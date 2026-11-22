@@ -62,7 +62,7 @@ def default_gamedbs() -> dict[str, Path]:
     (fm4_dlc.gamedb_path)."""
     from dsfforza.build import fm4_dlc
 
-    return {game: fm4_dlc.gamedb_path(game) for game in ("FH1", "FM4")}
+    return {game: fm4_dlc.gamedb_path(game) for game in ("FH1", "FM4", "FH2")}
 
 
 SURVEY_CACHE = REPO / "out" / "cache" / "host-survey.json"
@@ -1432,7 +1432,7 @@ def main(argv: list[str] | None = None) -> None:
         media, _, game = text.partition("@")
         game = game.upper() or None
         folder = None
-        for g in [game] if game else ["FH1", "FM4"]:
+        for g in [game] if game else ["FH1", "FM4", "FH2"]:
             candidate = args.cache / g.lower() / media
             if candidate.exists():
                 folder, game = candidate, g

@@ -1,0 +1,44 @@
+# Felony Rework patches (SFPD edition)
+
+Patches against the **Felony Rework** mod for Driver: San Francisco (a third-party mod: this repository does not contain
+it). They give it the SFPD fork's pursuit system:
+
+- police cars dealt by felony level out of a **unified pool**: patrol cars and Forza regular cars at levels 1 to 4,
+  the interceptor class (Forza interceptors, the Corvette, the SWAT truck) from level 5, and from level 1 against a
+  player car whose speed stat is above the fastest regular police car's (`FelonyRework_fastCarInterceptors`);
+- police cars that are **resident** in the chapter's mission pot (`tools/game/lua/dsfcars/register.lua`, `POLICE_POT`),
+  so a pursuit never loads a model;
+- regular cars that fall behind are **dismissed** (they stop chasing and drive off; `FelonyRework_dismissRegulars`);
+- roadblock cars get a **cop driver**; the pursuit's traffic is thinned for the police cars' slots;
+- the `[Scanner]` and census lines in `Driver.log` that [dsf-scanner](https://github.com/) reads.
+
+## Apply
+
+1. Install Driver: San Francisco 1.04, DriverNGHook and the Felony Rework release (its own readme), then this
+   fork's cars (`install.cmd --police`).
+2. Back up the five files below.
+3. From the game folder (the one with `Driver.exe`), with [git](https://git-scm.com/) installed:
+
+   ```
+   for %f in (<path to this folder>\patches\*.patch) do git apply --ignore-whitespace --whitespace=nowarn -p1 "%f"
+   ```
+
+   (or `patch -p1 -l < file` with GNU patch). The patches are for the unmodified release; a mod folder that was already
+   changed by hand may need the hunks applied by hand.
+
+| Patch | File |
+|---|---|
+| `UserLuaScripts__felonyrework__felonybackupmanager.lua.patch` | the pools, dismissal, fast-car rule, scanner lines |
+| `UserLuaScripts__felonyrework__roadblocks.lua.patch` | cop drivers in roadblock cars |
+| `UserLuaScripts__felonyrework__felonymusic.lua.patch` | the in-game pursuit music rotation |
+| `UserLuaScripts__felonyrework.lua.patch` | the optional dynamic-chatter hook, HUD values |
+| `LuaScripts__gamelogic__felony__felony_getaway.lua.patch` | extra log lines (the game's own script, patched) |
+
+Settings are the `FelonyRework_*` variables at the top of `felonybackupmanager.lua` (the pool sizes, the dismissal
+switches, `FelonyRework_dismissDespawn = false`: destroying dismissed cops crashed the game).
+
+## Notes
+
+- `dsfcars.ini` needs `vehicle_slots` of 45 or more for the resident pot (`police cars resident in the mission pot` in
+  `Driver.log`); more cars in the pot than slots hangs the loading screen.
+- This is tested by playing it, not by an automated test; read `Driver.log`.

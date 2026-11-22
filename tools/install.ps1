@@ -915,7 +915,7 @@ function Uninstall-CarPackages {
     if (Test-Path -LiteralPath $cars) {
         Get-ChildItem -LiteralPath $cars | Where-Object { $_.Name -ne 'manager.json' } | Remove-Item -Recurse -Force
     }
-    foreach ($relative in 'dsfcars\generated', 'Common\UserLuaScripts\dsfcars\packages.lua', 'Common\UserLuaScripts\dsfcars\packages_hud.lua') {
+    foreach ($relative in 'dsfcars\generated', 'Common\UserLuaScripts\dsfcars\packages.lua', 'Common\UserLuaScripts\dsfcars\packages_hud.lua', 'Common\UserLuaScripts\dsfcars\makers.lua') {
         $path = Join-Path $Game $relative
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force; Say "  removed  $relative" }
     }

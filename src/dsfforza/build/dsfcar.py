@@ -81,7 +81,7 @@ CAPABILITIES = {"archive.packages", "archive.ids", "archive.redirect_chain", "lu
 PIPELINE_REQUIRES = ["archive.packages", "archive.ids"]
 
 KEY = re.compile(r"^[a-z0-9]+\.[a-z0-9]+\.[A-Za-z0-9_\-]+$")
-TOP_KEYS = {"format", "format_version", "key", "version", "car", "names", "garage", "images", "requires", "source"}
+TOP_KEYS = {"format", "format_version", "key", "version", "car", "names", "garage", "images", "requires", "source", "police"}
 CAR_KEYS = {"file", "sha256", "model_id", "host", "sound_host"}
 NAME_KEYS = {"display", "make", "model", "family", "year", "maker_group"}
 GARAGE_KEYS = {"speed", "strength", "drift"}  # vehicleStats Speed/Strength/Drift: the garage stat bars, 0..1
@@ -426,8 +426,9 @@ def read(path: Path) -> tuple[dict, bytes, dict[str, bytes]]:
 # --- from a port_batch build ------------------------------------------------------------------
 
 
-def key_of(game: str, media: str) -> str:
-    return f"forza.{game.lower()}.{media}"
+def key_of(game: str, media: str, police: bool = False) -> str:
+    """<source>.<game>.<media>: a police version (police.py) is `police.<game>.<media>`, beside the civilian car."""
+    return f"{'police' if police else 'forza'}.{game.lower()}.{media}"
 
 
 def _png_bytes(image) -> bytes:
@@ -502,18 +503,25 @@ def pack(build: Path, media: list[str], out_dir: Path, version: int = 1, isos=No
         images[EMBLEM] = emblem
         temp = out_dir / f".{car['media']}.sp"
         model_id = car["spool_id"]
-        car_package.make(build / "work" / f"{car['media']}.chnk", None, car["host"], vanilla, temp)
+        car_package.make(
+            build / "work" / f"{car['media']}.chnk",
+            None,
+            car["host"],
+            vanilla,
+            temp,
+            car_package.POLICE_CATEGORY if car.get("police") else None,
+        )
         car_sp = temp.read_bytes()
         temp.unlink()
         bars = (car.get("handling") or {}).get("bars") or {}
         manifest = {
             "format": FORMAT,
             "format_version": FORMAT_VERSION,
-            "key": key_of(car["game"], car["media"]),
+            "key": key_of(car["game"], car["media"], bool(car.get("police"))),
             "version": version,
             "car": {"file": CAR, "sha256": "", "model_id": model_id, "host": car["host"]},
             "names": {
-                "display": car["name"],
+                "display": car["name"] + (" Police" if car.get("police") else ""),
                 "make": t["make"],
                 "model": t["model"],
                 "family": t["family"],
@@ -524,6 +532,8 @@ def pack(build: Path, media: list[str], out_dir: Path, version: int = 1, isos=No
             "requires": list(PIPELINE_REQUIRES),
             "source": {"pipeline": "dsfforza", "game": car["game"], "media": car["media"]},
         }
+        if car.get("police"):
+            manifest["police"] = car["police"].get("kind", "regular")  # police.KINDS: in the garage, not in the traffic, in the pursuit pools
         sound_host = (car.get("sound") or {}).get("sound_host")
         if _is_int(sound_host):
             manifest["car"]["sound_host"] = sound_host

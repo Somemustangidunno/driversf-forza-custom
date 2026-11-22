@@ -288,7 +288,7 @@ def prepare(game: Path, isos: list[Path], log=print, force: bool = False) -> dic
         port_car.write_atomic(target, text.replace("\n", "\r\n").encode("utf-8"))  # unluac's line ends
         log(f"wrote {target} from {package.name}")
         done[f"vehiclestats ({variant})"] = target
-    for name in ("FH1", "FM4"):
+    for name in ("FH1", "FM4", "FH2"):
         cached = port_car.extract_gamedb(isos, name, REPO / "out" / "cache")
         if cached is None:
             log(f"no {name} disc among the images; {name} cars can't be ported")

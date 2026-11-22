@@ -103,7 +103,7 @@ def default_dbs() -> list[Path]:
     (fm4_dlc.gamedb_path)."""
     from dsfforza.build import fm4_dlc
 
-    return [fm4_dlc.gamedb_path(game) for game in ("FH1", "FM4")]
+    return [fm4_dlc.gamedb_path(game) for game in ("FH1", "FM4", "FH2")]
 
 
 # Parameters set by other steps or tied to the body geometry and the converter.
@@ -434,6 +434,34 @@ def drift_index(params: dict[int, float]) -> float:
     m = value(params, 0)
     a, b, c = DRIFT_FIT
     return a * value(params, 16) / m + b * value(params, 369) / m + c * value(params, 368) / m
+
+
+# Race cars (host_select body class "race") are grippy: the handbrake-rotation index (drift_index, fitted on the vanilla
+# fleet: 5% -71, median -47, 95% -21; more negative = grips more) is brought down to RACE_DRIFT_TARGET by raising the tyre
+# grip limit (p368, which the index falls with) and the longitudinal stiffness (p367) by the same factor, at most
+# RACE_GRIP_CAP; the lateral stiffness (p369) the index rises with is left as it is. The Forza race cars the ports
+# came with sat at the 51st to 86th percentile and slid out.
+RACE_DRIFT_TARGET = -62.0
+RACE_GRIP_CAP = 1.5
+
+
+def race_grip(params: dict[int, float]) -> tuple[dict[int, float], dict]:
+    """`params` with the grip of a race car raised until drift_index reaches RACE_DRIFT_TARGET (see above)."""
+    p = dict(params)
+    before = drift_index(p)
+    report = {"drift index before": round(before, 1)}
+    if before <= RACE_DRIFT_TARGET:
+        return p, report
+    m = value(p, 0)
+    c = DRIFT_FIT[2]  # per p368 / mass (negative)
+    need = (RACE_DRIFT_TARGET - before) / c  # the rise of p368 / mass
+    base = value(p, 368) / m
+    factor = min(RACE_GRIP_CAP, (base + need) / base) if base > 0 else 1.0
+    for pid in (367, 368):
+        if pid in p:
+            p[pid] = p[pid] * factor
+    report.update({"grip x": round(factor, 3), "drift index after": round(drift_index(p), 1)})
+    return p, report
 
 
 TOP_RATIO = (1.0, 1.07)  # gearing rule GX (the leave-one-out check only; ports use GF)
@@ -798,6 +826,14 @@ def context(
     )
 
 
+# Hand-set values on top of the host's (and the in-game tuning's), from driving feedback. MCL_P1_13 is built on the
+# Cadillac CTS-V (host 147), whose steering is a sedan's: steering rates p386 and p388 1.5 and p389 2.5 (the fleet's
+# lowest decile; median 2, 2, 3) and p391 5 (median 2), and the P1 tops 195 world mph against the CTS-V's 143, so it
+# could not steer at speed like the other cars. The fleet's medians for those, and p379 (the speed-sensitive
+# angle) 1.3, between the median 1.1 and the 90th percentile 1.5.
+HAND_SET: dict[str, dict[int, float]] = {"MCL_P1_13": {379: 1.3, 386: 2.0, 388: 2.0, 389: 3.0, 391: 2.0}}
+
+
 def apply(
     base: dict[int, float], host_id: int, media: str, dbs: list[Path], feel: str = "medoid", log=print
 ) -> tuple[dict[int, float], dict]:
@@ -844,6 +880,9 @@ def apply(
                 out[int(key)] = value(out, int(key)) * float(factor)
                 tuned[int(key)] = out[int(key)]
             log(f"  handling (dsf): in-game tuned values {tuned} from {tune_cache.name}")
+    for pid, val in HAND_SET.get(media, {}).items():
+        changes.append((pid, out.get(pid), val, "hand-set (driving feedback)"))
+        out[pid] = val
     donors = sorted({rule.split(" from ")[1] for _, _, _, rule in changes if " from " in rule})
     log(
         f"  handling (dsf): {len(changes)} parameters changed on host {host_id}"

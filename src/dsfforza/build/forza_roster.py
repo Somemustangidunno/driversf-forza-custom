@@ -51,11 +51,11 @@ from dsfforza.formats.forzazip import ForzaZip
 from dsfforza.formats.stfs import MAGICS, Stfs, StfsError, in_image
 from dsfforza.formats.xiso import XIso
 
-TITLES = {0x4D530910: "FM4", 0x4D5309C9: "FH1"}
+TITLES = {0x4D530910: "FM4", 0x4D5309C9: "FH1", 0x4D530AA4: "FH2"}  # FH2: Forza Horizon 2 for the Xbox 360
 XEX_EXECUTION_INFO = 0x00040006
 # DLC packages read as car sources: FM4's (the 16 surveyed packs, research/forza-sources.md,
 # "FM4 DLC packs"). FH1's packs aren't surveyed.
-DLC_TITLES = {0x4D530910: "FM4"}
+DLC_TITLES = {0x4D530910: "FM4", 0x4D5309C9: "FH1"}  # FH1 added by the fh1-dlc updater
 MARKETPLACE_CONTENT = 0x00000002  # STFS header 0x344 of a downloaded add-on (all 16 FM4 packs)
 
 
@@ -371,7 +371,7 @@ def choose_source(
         for s in sources
     ]
     rank = {g: i for i, g in enumerate(order)}
-    best = min(sources, key=lambda s: (len(missing[id(s)]), rank.get(s.game, len(rank)), s.dlc))
+    best = min(sources, key=lambda s: (len(missing[id(s)]), s.dlc, rank.get(s.game, len(rank))))
     return best, notes
 
 
@@ -499,7 +499,7 @@ def roster(isos: list[Path], packages: list[Package] | None = None) -> tuple[dic
             cars.setdefault(name.lower(), Car(name)).sources.append(source)
     for key, car in cars.items():
         base = key[:-5] if key.endswith("_slod") else key
-        for game in ("FM4", "FH1"):
+        for game in ("FM4", "FH1", "FH2"):
             if car.year is None and base in years.get(game, {}):
                 car.year = years[game][base]
         if car.year is None:  # a DLC car: its pack's own Data_Car row

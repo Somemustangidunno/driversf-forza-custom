@@ -40,6 +40,11 @@ from dsfforza.formats import chnk
 GENERATED = Path("dsfcars") / "generated"
 REDIRECT = "redirect.txt"
 HUD_LUA = Path("Common") / "UserLuaScripts" / "dsfcars" / "packages_hud.lua"
+MAKERS_LUA = HUD_LUA.with_name("makers.lua")
+# The maker list sorts its groups by the raw ManufacturerName ("ID:<n>", research/asi.md, "Garage and save"), and the
+# game numbers its makers in no order. Every maker gets a string ID of its own from here up, numbered in the
+# alphabetical order of its name, and the vanilla entries are pointed at it by register.lua (makers.lua).
+MAKER_FIRST = 800000
 GUI = Path("Install") / "gui.sp"
 FONTS = Path("media") / "Fonts.fchunk"
 LOCALE = Path("Locale")
@@ -123,6 +128,7 @@ def plan(cars: list[dict], strings: dict[int, str], used_codes: set[int], used_s
     badge_codes: dict[str, int] = {}
     plate_codes: dict[str, int] = {}
     glyphs, pictures, hud = {}, {}, {}
+    makers_of: dict[int, str] = {}
     for car in sorted(cars, key=lambda c: c["id"]):
         n, folder = car["manifest"]["names"], Path(car["folder"])
         media = car["manifest"].get("source", {}).get("media") or car["key"].rsplit(".", 1)[-1]
@@ -149,17 +155,61 @@ def plan(cars: list[dict], strings: dict[int, str], used_codes: set[int], used_s
             if model in plate_codes:
                 entry["ModelGlyph"] = plate_codes[model]
         if (folder / "picture.dds").exists():
-            name = f"dsfforza_{media.lower()}"
+            # a police version has its own picture: the civilian car it is made from keeps its own
+            name = f"dsfforza_{'police_' if car['manifest'].get('police') else ''}{media.lower()}"
             pictures[name] = (folder / "picture.dds").read_bytes()
             entry["Picture1"] = name
         if car["id"] in emblem:
             entry[g.EMBLEM_FIELD] = 1
         hud[car["id"]] = entry
+        makers_of[car["id"]] = group
     if code > 0xD800:
         raise SystemExit(f"16-bit glyph codes run into the UTF-16 surrogate range ({code:#x})")
+    maker_map = alphabetical_makers(hud, makers_of, strings, used_strings)
     new_strings = dict(names.new)
+    new_strings.update(maker_map.pop("strings"))
     new_strings.update(g.glyph_strings(badge_codes.values()))  # the maker list's badges (mod_hud)
-    return hud, glyphs, new_strings, pictures
+    return hud, glyphs, new_strings, pictures, maker_map
+
+
+def alphabetical_makers(hud: dict, makers_of: dict, strings: dict[int, str], used: set[int]) -> dict:
+    """The makers' string IDs in alphabetical order: {"strings": {id: text}, "vanilla": {old ID string: new},
+    ...}. `hud` entries of the packages' cars are changed in place; `makers_of`: car ID -> its maker text."""
+    g = _gui()
+    text_of = {}  # maker text (upper case) -> the text as the game writes it
+    vanilla_ids = {}  # the vanilla ManufacturerName string -> maker text
+    for fields in g.vanilla_stats().values():
+        try:
+            raw = fields["ManufacturerName"]
+            text = strings[int(raw.split(":")[1])]
+        except (KeyError, ValueError, IndexError):
+            continue
+        vanilla_ids[raw] = text.upper()
+        text_of.setdefault(text.upper(), text)
+    for text in makers_of.values():
+        text_of.setdefault(text, text)
+    ranked = sorted(text_of, key=lambda t: (t.casefold(), t))
+    if MAKER_FIRST + len(ranked) >= 900000 or any(MAKER_FIRST + i in used for i in range(len(ranked))):
+        raise SystemExit("the string IDs for the alphabetical maker list are taken")
+    alias = {text: f"ID:{MAKER_FIRST + i}" for i, text in enumerate(ranked)}
+    for car_id, text in makers_of.items():
+        hud[car_id]["ManufacturerName"] = alias[text]
+    return {
+        "strings": {MAKER_FIRST + i: text_of[text] for i, text in enumerate(ranked)},
+        "vanilla": {raw: alias[text] for raw, text in vanilla_ids.items()},
+    }
+
+
+def write_makers_lua(path: Path, vanilla: dict[str, str]) -> None:
+    lines = [
+        "-- Written by dsff car_manager (src/dsfforza/build/car_gui.py); do not edit.",
+        "-- vanilla ManufacturerName -> the string ID that puts the garage's makers in alphabetical order.",
+        "return {",
+    ]
+    lines += [f'\t["{raw}"] = "{new}",' for raw, new in sorted(vanilla.items())]
+    lines += ["}", ""]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines), encoding="utf-8", newline="\n")
 
 
 def write_hud_lua(path: Path, hud: dict[int, dict]) -> None:
@@ -213,6 +263,7 @@ def clear(game: Path) -> None:
 
     shutil.rmtree(game / GENERATED, ignore_errors=True)
     (game / HUD_LUA).unlink(missing_ok=True)
+    (game / MAKERS_LUA).unlink(missing_ok=True)
     for a, b in _traffic_redirects(game):
         set_redirect(game, a, b)
 
@@ -269,7 +320,7 @@ def generate(game: Path, cars: list[dict], base: Path | None = None, log=print) 
             log(f"{len(own) - len(shown)} cars carry another garage card emblem: they keep the SF disc")
     else:
         shown = set()
-    hud, glyphs, new_strings, pictures = plan(cars, strings, codes, used_strings, emblem=shown)
+    hud, glyphs, new_strings, pictures, maker_map = plan(cars, strings, codes, used_strings, emblem=shown)
     out = game / GENERATED
     staged = out.with_name(out.name + ".new")
     shutil.rmtree(staged, ignore_errors=True)
@@ -302,6 +353,7 @@ def generate(game: Path, cars: list[dict], base: Path | None = None, log=print) 
     staged.replace(out)
     shutil.rmtree(old, ignore_errors=True)
     write_hud_lua(game / HUD_LUA, hud)
+    write_makers_lua(game / MAKERS_LUA, maker_map["vanilla"])
     report["redirects"] = [str(a) for a, _ in redirects]
     log(
         f"generated: {len(pictures)} pictures, {len(glyphs)} glyphs, {len(new_strings)} strings "

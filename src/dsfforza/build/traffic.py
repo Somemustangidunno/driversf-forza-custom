@@ -6,7 +6,7 @@ Settings (manager.json "traffic"; keys are package keys, so they survive reinsta
 
     {"cars": {"<key>": {"traffic": false, "regions": [6, 9]}},
      "ambient": {"default": {...set settings...}, "sets": {"Chapter 7": {...}}, "seed": 0},
-     "iv": {"ports": true, "per_region": 24}}
+     "iv": {"ports": true, "per_region": 24, "mix": false, "rotate": 0}}
 
 Set settings (ambient.default for every story set, ambient.sets.<name> over it for one):
 
@@ -648,6 +648,8 @@ class TrafficControl:
                 f"\tports = {ports},",
                 f"\tvanilla = {'false' if iv.get('vanilla') is False else 'true'},",
                 f"\tper_region = {int(iv.get('per_region', 24))},",
+                f"\tmix = {'true' if iv.get('mix') else 'false'},",
+                f"\trotate = {int(iv.get('rotate', 0))},",
                 "\tcars = {",
                 *rows,
                 "\t},",
@@ -682,7 +684,9 @@ class TrafficControl:
         out.append(
             f"interesting vehicles: ports {'off' if iv.get('ports') is False else 'on'}, "
             f"the game's {'off' if iv.get('vanilla') is False else 'on'}, "
-            f"{int(iv.get('per_region', 24))} per region (at most 128 in a region with the vanilla IDs)"
+            f"{int(iv.get('per_region', 24))} per region (at most 128 in a region with the vanilla IDs), "
+            + ("spread through the lists, " if iv.get("mix") else "after the game's, ")
+            + (f"dealt again every {int(iv['rotate'])} min" if iv.get("rotate") else "dealt once")
         )
         ai_path = self.game_ai()
         if ai_path.exists():

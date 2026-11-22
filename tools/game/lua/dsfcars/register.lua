@@ -85,6 +85,7 @@ local OPTIONS = {
 	                      --     (unlocked + owned flags, a "new vehicle" notice); back the save up first
 	guardProfile = true,  -- (2) ignore Lua SetVehicleUnlocked/Owned for added IDs 304 and up (save can't hold them;
 	                      --     with dsfcars.asi's save hooks only IDs above 999)
+	modMenu = true,       -- (4) the cars in WhiteSnoop's mod menu (mo_mods.lua) Spawn Car lists
 	probe = false,        -- log what the game sees (vehiclesAvailable, profile flags, traffic counts);
 	                      -- on by default in test sessions (config.lua with `ids`)
 	probeTicks = 360,     -- probe updates (every 30 frames), about 3 minutes
@@ -200,6 +201,15 @@ if ASI.packages then
 end
 addHud("dsfcars\\hud.lua")
 
+-- dsfcars\makers.lua (dsff car_manager): each vanilla ManufacturerName string -> the string that puts the garage's
+-- makers in alphabetical order (the maker list sorts its groups by the raw ManufacturerName; src/dsfforza/build/
+-- car_gui.py). The strings are in the generated global.fchunk, so only with the car packages loaded.
+local MAKERS
+if ASI.packages then
+	local found, map = user_open("dsfcars\\makers.lua")
+	if found and type(map) == "table" then MAKERS = map end
+end
+
 -- The cars: dsfcars\packages.lua (the enabled car packages, written by dsff car_manager;
 -- dsfcars.asi [archive] packages loads them) and, in the in-game tests, dsfcars\ported.lua
 -- (a build's dngvehicles.lua beside its merged archive, tools/wsb/guest/run-test.ps1). The
@@ -211,7 +221,8 @@ local function portedCar(car)
 		make = car.make, model = car.model, yearText = car.year,
 		year = car.year ~= "" and car.year or nil,
 		speed = car.speed, strength = car.strength, drift = car.drift,  -- handling_dsf.stat_bars
-		traffic = true,
+		police = car.police,   -- a police version: regular, suv, interceptor, interceptor-suv
+		traffic = car.police == nil,
 	}
 end
 -- loaded(id), when given, says whether the game has that car's model; a car it hasn't is left
@@ -369,7 +380,7 @@ local function hudEntry(id, car)
 	end
 	local picture = hud.Picture1
 	if car.media and type(picture) == "string" and string.sub(picture, 1, 9) == "dsfforza_"
-		and picture ~= "dsfforza_" .. string.lower(car.media) then
+		and picture ~= "dsfforza_" .. (car.police and "police_" or "") .. string.lower(car.media) then
 		log(string.format("id %d: hud.lua entry is for %s, not %s (another build's hud.lua); not used", id,
 			string.sub(picture, 10), tostring(car.media)))
 		return nil
@@ -464,6 +475,16 @@ function M.registerStats()
 				tostring(entry.ManufacturerName), tostring(entry.ModelName)))
 		end
 	end
+	if MAKERS then
+		local renamed = 0
+		for id, entry in pairs(vehicleStats) do
+			if type(entry) == "table" and CARS[id] == nil and MAKERS[entry.ManufacturerName] then
+				entry.ManufacturerName = MAKERS[entry.ManufacturerName]
+				renamed = renamed + 1
+			end
+		end
+		log(string.format("garage makers in alphabetical order: %d vehicleStats entries renamed", renamed))
+	end
 	-- Selectable vanilla (or other mods') cars per garage group, before ours.
 	local counts = {}
 	for id, entry in pairs(vehicleStats) do
@@ -477,7 +498,8 @@ function M.registerStats()
 		local car = CARS[id]
 		local entry = buildStats(id, car)
 		if entry then
-			if OPTIONS.garage and id <= GARAGE_MAX_ID then
+			if MAKERS and MAKERS[entry.ManufacturerName] then entry.ManufacturerName = MAKERS[entry.ManufacturerName] end
+			if OPTIONS.garage and id <= GARAGE_MAX_ID then  -- police versions too, like the game's own police cars
 				local group = garageGroup(entry.ManufacturerName, counts)
 				if group then
 					entry.ManufacturerName = group
@@ -578,6 +600,10 @@ local function injectRegions(regions)
 			end
 		end
 	end
+	local first = {}  -- region index -> the vanilla count before the added cars
+	for index, region in ipairs(regions) do
+		if type(region) == "table" and type(region.vehicleList) == "table" then first[index] = #region.vehicleList end
+	end
 	-- A pinned car goes at the front of its regions: the engine's pick favours the front of a list
 	-- (idx = round(n * (1 - cos(pi * r / 2))), 0x007EB970; research/traffic.md 2); the others go last.
 	local front = {}
@@ -601,7 +627,7 @@ local function injectRegions(regions)
 			elseif m > 1 then
 				wanted = {}
 				for index = 1, #regions do
-					if (index + k) % m == 0 then wanted[index] = true end
+					if (index + k + (state.rotation or 0)) % m == 0 then wanted[index] = true end
 				end
 			end
 			for index, region in ipairs(regions) do
@@ -628,11 +654,104 @@ local function injectRegions(regions)
 			end
 		end
 	end
+	-- traffic.mix: the added cars spread evenly through each list instead of following the
+	-- game's own, so the engine's pick (it favours the front of a list) treats them as it treats
+	-- the game's cars.
+	if TRAFFIC.mix then
+		for index, region in ipairs(regions) do
+			local list = region.vehicleList
+			local pins, own = front[index] or 0, first[index] or 0
+			local extra = type(list) == "table" and #list - pins - own or 0
+			if extra > 0 and own > 0 then
+				local pinned, vanilla, ours = {}, {}, {}
+				for i, model in ipairs(list) do
+					if i <= pins then table.insert(pinned, model)
+					elseif i <= pins + own then table.insert(vanilla, model)
+					else table.insert(ours, model) end
+				end
+				local merged, v, o = pinned, 1, 1
+				for i = 1, #vanilla + #ours do
+					-- car o takes the slot when its share of the list so far is due
+					if o <= #ours and (v > #vanilla or (o - 0.5) * (#vanilla + #ours) <= (i - 0.5) * #ours) then
+						table.insert(merged, ours[o]) o = o + 1
+					else
+						table.insert(merged, vanilla[v]) v = v + 1
+					end
+				end
+				region.vehicleList = merged
+			end
+		end
+	end
 	if full > 0 then
 		log(string.format("SetInterestingVehicleRegions: %d entries left out, their regions hold %d IDs (#562)", full,
 			REGION_MAX))
 	end
 	return added
+end
+
+local function deepCopy(value)
+	if type(value) ~= "table" then return value end
+	local copy = {}
+	for k, v in pairs(value) do copy[k] = deepCopy(v) end
+	return copy
+end
+
+-- traffic.rotate = N: every N minutes the cars dealt to each region move on (the deal is offset by
+-- one more), and the regions are sent to the game again; only cars beyond per_region of them make
+-- a difference.
+local function rotateRegions()
+	if not state.baseRegions or not state.originalSetRegions then return end
+	if state.pursuitTraffic then return end  -- the lists are thinned for a police pursuit (setPursuitTraffic)
+	state.rotation = (state.rotation or 0) + 1
+	local regions = deepCopy(state.baseRegions)
+	local added = injectRegions(regions)
+	log(string.format("traffic rotation %d: %d entries dealt", state.rotation, added))
+	state.originalSetRegions(regions)
+end
+
+-- A police pursuit needs vehicle slots for its cars (the felony rework's pools): setPursuitTraffic(true, keep) sends the
+-- interesting-vehicle regions again with only the first `keep` models of each of the game's own lists and none of the
+-- added cars, so the engine spools fewer traffic models; setPursuitTraffic(false) sends them as the wrapper makes them
+-- (the added cars dealt again). Returns whether the regions were sent. Called by felonyrework/felonybackupmanager.lua.
+state.pursuitTraffic = false
+function state.setPursuitTraffic(on, keep)
+	if not state.baseRegions or not state.originalSetRegions then return false end
+	on = on and true or false
+	if on == state.pursuitTraffic then return true end
+	local regions = deepCopy(state.baseRegions)
+	if on then
+		keep = math.max(1, tonumber(keep) or 6)
+		for _, region in ipairs(regions) do
+			if type(region) == "table" and type(region.vehicleList) == "table" then
+				local kept = {}
+				for i = 1, math.min(keep, #region.vehicleList) do kept[i] = region.vehicleList[i] end
+				region.vehicleList = kept
+			end
+		end
+	else
+		injectRegions(regions)
+	end
+	state.pursuitTraffic = on
+	log(string.format("pursuit traffic %s", on and "thinned" or "restored"))
+	state.originalSetRegions(regions)
+	return true
+end
+
+local function startRotation()
+	local minutes = tonumber(TRAFFIC.rotate) or 0
+	if minutes <= 0 or type(addUserUpdateFunction) ~= "function" then return end
+	local last
+	if type(removeUserUpdateFunction) == "function" then pcall(removeUserUpdateFunction, "dsfcars_rotate") end
+	addUserUpdateFunction("dsfcars_rotate", function()
+		local now = tonumber(g_NetworkTime)
+		if not now then return end
+		last = last or now
+		if now - last >= minutes * 60 then
+			last = now
+			local ok, err = pcall(rotateRegions)
+			if not ok then log("traffic rotation failed: " .. tostring(err)) end
+		end
+	end, 120)
 end
 
 local function wrapInterestingVehicles()
@@ -644,6 +763,7 @@ local function wrapInterestingVehicles()
 	if not state.wrapped.regions then
 		state.originalSetRegions = InterestingVehicleManager.SetInterestingVehicleRegions
 		InterestingVehicleManager.SetInterestingVehicleRegions = function(regions, ...)
+			state.baseRegions = deepCopy(regions)  -- the game's lists, for the rotation below
 			local added = injectRegions(regions)
 			log(string.format("SetInterestingVehicleRegions: %d regions, %d entries added",
 				type(regions) == "table" and #regions or -1, added))
@@ -656,6 +776,7 @@ local function wrapInterestingVehicles()
 	if type(spooling) == "table" and type(spooling.interestingVehicles) == "table" then
 		InterestingVehicleManager.SetInterestingVehicleRegions(spooling.interestingVehicles)
 	end
+	startRotation()
 end
 
 -- spooling.isMissionVehiclesSpooled requests "All chapters" plus the
@@ -738,6 +859,58 @@ function M.probeOnce()
 	end
 end
 
+---------------------------------------------------------------------------
+-- (4) WhiteSnoop's mod menu: Spawn Car
+---------------------------------------------------------------------------
+
+-- mo_mods.lua fills its vehicle lists (reverseVehicleStats: model IDs, normalVehicleStats: their
+-- names) once, from vehicleStats, when mo.lua loads; the chained bootstrap loads mo.lua before
+-- this file registers the cars, so the added cars were missing from them. Its global
+-- generateReverseVehicleStats appends to those two local tables (upvalues), so they are emptied
+-- (the menu items hold the same tables) and filled again, then the added cars get their names.
+local function refreshModMenu()
+	local generate = rawget(_G, "generateReverseVehicleStats")
+	if type(generate) ~= "function" then
+		return  -- no mod menu (or it loads later and reads vehicleStats itself)
+	end
+	if type(debug) ~= "table" or type(debug.getupvalue) ~= "function" then
+		log("mod menu: no debug library, the added cars are not in its Spawn Car lists")
+		return
+	end
+	local ids, names, tables = nil, nil, {}
+	for i = 1, 40 do
+		local name, value = debug.getupvalue(generate, i)
+		if not name then break end
+		if type(value) == "table" then
+			table.insert(tables, value)
+			if name == "reverseVehicleStats" then ids = value elseif name == "normalVehicleStats" then names = value end
+		end
+	end
+	if not (ids and names) and #tables == 2 then
+		ids, names = tables[1], tables[2]  -- no names in the chunk's debug info: the order of use
+	end
+	if not (ids and names) then
+		log("mod menu: generateReverseVehicleStats' lists not found")
+		return
+	end
+	for i = #ids, 1, -1 do ids[i] = nil end
+	for i = #names, 1, -1 do names[i] = nil end
+	local ok, err = pcall(generate)
+	if not ok then
+		log("mod menu: generateReverseVehicleStats failed: " .. tostring(err))
+		return
+	end
+	local named = 0
+	for i, id in ipairs(ids) do
+		local car = CARS[id]
+		if car and car.name then
+			names[i] = string.upper(car.name)
+			named = named + 1
+		end
+	end
+	log(string.format("mod menu: %d vehicles in the Spawn Car lists, %d of them added cars", #ids, named))
+end
+
 local probe = { ticks = 0 }
 
 local function update()
@@ -760,8 +933,56 @@ end
 
 ---------------------------------------------------------------------------
 
+-- The police versions' IDs, for the felony rework's pursuit pools: dsfcarsPolice.regular (patrol cars, felony 1 to 4) and
+-- .interceptor (the fast cars, from felony 3), each a list of model IDs.
+local function publishPolice()
+	local pool = { regular = {}, interceptor = {} }
+	for _, id in ipairs(sortedIds()) do
+		local kind = CARS[id].police
+		if kind then
+			table.insert(string.sub(kind, 1, 11) == "interceptor" and pool.interceptor or pool.regular, id)
+		end
+	end
+	_G.dsfcarsPolice = pool
+	if #pool.regular + #pool.interceptor > 0 then
+		log(string.format("police cars: %d regular, %d interceptor (dsfcarsPolice)", #pool.regular, #pool.interceptor))
+	end
+end
+
+-- The police cars the felony rework spawns are resident like Tanner's car: loading a model in the middle of the game
+-- crashed it (in free roam and in a pursuit), so a few of them are put in the "All chapters" pot, which the game loads on
+-- the chapter's loading screen, plus the Corvette (265) and the SWAT truck (118). Dealt at random at every start, so
+-- another set is in each session; the felony rework (felonybackupmanager.lua) picks its spawn tables from what is loaded.
+POLICE_POT = { regular = 7, interceptor = 4, extra = { 265, 118 } }
+local function addPolicePot()
+	local pots = type(spooling) == "table" and spooling.missionSpecificVehiclePots
+	local pool = rawget(_G, "dsfcarsPolice")
+	if type(pots) ~= "table" or type(pots["All chapters"]) ~= "table" or type(pool) ~= "table" then return end
+	local function add(id)
+		for _, model in ipairs(pots["All chapters"]) do
+			if model == id then return end
+		end
+		table.insert(pots["All chapters"], id)
+	end
+	pcall(function() math.randomseed(os.time()) end)
+	local chosen = {}
+	for kind, count in pairs({ regular = POLICE_POT.regular, interceptor = POLICE_POT.interceptor }) do
+		local left = {}
+		for i, id in ipairs(pool[kind] or {}) do left[i] = id end
+		for _ = 1, math.min(count, #left) do
+			local id = table.remove(left, math.random(#left))
+			add(id)
+			table.insert(chosen, id)
+		end
+	end
+	for _, id in ipairs(POLICE_POT.extra) do add(id) end
+	log("police cars resident in the mission pot: " .. table.concat(chosen, ","))
+end
+
 function M.apply()
 	applyTraffic()
+	publishPolice()
+	pcall(addPolicePot)
 	state.cars = CARS
 	state.saveMaxId = SAVE_MAX_ID
 	if ASI.save or ASI.garage then
@@ -786,6 +1007,10 @@ function M.apply()
 			.. "see plugins\\dsfcars.log", #PACKAGES.missing, PACKAGES.listed, table.concat(ids, ", ")))
 	end
 	M.registerStats()
+	if OPTIONS.modMenu then
+		local ok, err = pcall(refreshModMenu)
+		if not ok then log("mod menu: " .. tostring(err)) end
+	end
 	if OPTIONS.guardProfile then
 		guardProfile()
 	end

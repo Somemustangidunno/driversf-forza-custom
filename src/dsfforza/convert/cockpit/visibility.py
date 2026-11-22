@@ -16,24 +16,31 @@ def decimate_section(section: carbin.Section, cell: float) -> carbin.Section:
     triangles. Crude, but keeps UVs per material."""
     import copy
 
+    import numpy as np
+
     if cell <= 0:
         return section
     out = copy.copy(section)
     pool = section.lod0_vertices
     new_pool, subs = [], []
+    key_of = None  # the quantised (position / cell, normal x 2) key of every pool vertex, made once
     for sub in section.subsections:
         if sub.lod != 0:
             subs.append(sub)
             continue
+        if key_of is None:
+            pos = np.array([v.position for v in pool], dtype=np.float64).reshape(-1, 3)
+            nrm = np.array([v.normal for v in pool], dtype=np.float64).reshape(-1, 3)
+            quantised = np.concatenate([np.rint(pos / cell), np.rint(nrm * 2)], axis=1).astype(np.int64)
+            key_of = np.unique(quantised, axis=0, return_inverse=True)[1].reshape(-1).tolist() if len(pool) else []
         reps, tris = {}, []
         for t in sub.triangles():
             ids = []
             for i in t:
-                v = pool[i]
-                key = (tuple(round(c / cell) for c in v.position), tuple(round(c * 2) for c in v.normal))
+                key = key_of[i]
                 if key not in reps:
                     reps[key] = len(new_pool)
-                    new_pool.append(v)
+                    new_pool.append(pool[i])
                 ids.append(reps[key])
             if len(set(ids)) == 3:
                 tris.append(tuple(ids))

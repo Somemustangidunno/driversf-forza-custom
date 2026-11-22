@@ -1479,6 +1479,11 @@ def _shelf_pack(fitted: dict[int, Image], width: int, height: int | None, top: i
     return placed, y + shelf + 1
 
 
+# Vanilla glyph records whose offsets leave the badge off the 99 x 99 cell's centre, bottom-aligned as the rest are:
+# code 49, Lamborghini (31 x 35 texels at x offset 65, y offset 56: 31 texels right and 8 up of where the others sit).
+OFF_CENTRE_BADGES = (49,)
+
+
 def add_glyphs(fonts: Path, out: Path, glyphs: dict[int, Image], textures: dict[bytes, bytes] | None = None) -> dict:
     """Write a copy of Fonts.fchunk whose vehicles_font has `glyphs` (code ->
     image, at most 98 x 98). Codes below 256 go in new rows under the vanilla
@@ -1606,6 +1611,10 @@ def add_glyphs(fonts: Path, out: Path, glyphs: dict[int, Image], textures: dict[
         drsp.children = [c for c in drsp.children if c.tag != "MDID"] + extra + [mdid]
         mdid.payload = bytes(mdid_uids) + b"".join(textures)
 
+    for code in OFF_CENTRE_BADGES:  # the vanilla record puts it off the cell's centre (the garage's Lamborghini badge)
+        if code in records and code not in glyphs:
+            records[code][5] = (CELL - records[code][3]) // 2
+            records[code][6] = CELL - records[code][4]
     header = bytearray(fntd[:0x20])
     struct.pack_into("<II", header, 0, len(page_uids), len(records))
     table = b"".join(uid + struct.pack("<II", width, new_height) for uid in page_uids)
@@ -1877,7 +1886,7 @@ def car_texts(cars: list[dict], isos: list[Path] | None = None) -> dict[str, dic
         from dsfforza.formats import forza_strings
 
         for game, media in by_game.items():
-            for other in [game] + [g for g in ("fh1", "fm4") if g != game]:
+            for other in [game] + [g for g in ("fh1", "fm4", "fh2") if g != game]:
                 missing = [m for m in media if m not in found]
                 if not missing:
                     break

@@ -575,3 +575,36 @@ VW_SciroccoGT_09
 VW_SciroccoR_11
 VW_TouaregR50_08
 WIE_GTMF5_10
+
+# Forza Horizon 2 (Xbox 360 disc, imars.fh2.360.iso): the cars no other disc has, after the others so
+# the IDs of the cars above stay as they are.
+ALF_GiuliaTZ2_65
+AUD_R8Plus_13
+CHE_CorvetteStingray_14
+FER_250GTLusso_63
+FER_LaFerrari_13
+FOR_Capri_74
+FOR_Fiesta_PLAYER_09
+FOR_MustangBoss302_69
+FOR_Transit_11
+JEE_WillysMB_45
+LAM_Huracan_15
+LAM_Veneno_13
+MAS_Tipo61_60
+MCL_P1_13
+REN_AlpineA110_73
+VAU_Astra_12
+VW_Type2_63
+
+# More Forza Horizon 2 cars no other disc has (a fresh build left them out when only the 17 above were listed), after the others
+# so the IDs of the cars above stay as they are.
+AST_Vanquish_13
+AUD_RS4Avant_13
+BOW_NemesisEXR_12
+CAD_Escalade_12
+FER_F12_13
+FOR_F100_56
+HON_CivicSi_86
+LOT_ExigeS_12
+MER_G65AMG_13
+SUB_BRZ_13

@@ -64,6 +64,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import sqlite3
 import dataclasses
 import math
 import sys
@@ -883,7 +884,9 @@ def fallback_height(dm: DepthMap, prior_y: float, base: tuple[float, float]) -> 
     return y, size, note
 
 
-def window_search(dm: DepthMap, base: tuple[float, float], prior_y: float, ground: float, face_down: float):
+def window_search(
+    dm: DepthMap, base: tuple[float, float], prior_y: float, ground: float, face_down: float, allow_recess: bool = True
+):
     """(source, (s, y), tilt, size, note) of a plate-sized window on a flat face near the
     host's plate height: "recess" when its border ring steps out, else "flat"; None
     when there is neither."""
@@ -927,7 +930,7 @@ def window_search(dm: DepthMap, base: tuple[float, float], prior_y: float, groun
         # no face (the Audi RS2's rear bumper recess under its tail lamp band,
         # the host's plate on its boot lid).
         far = [k for k in cands if k[0] >= 0.3]
-        if recess or (far and not near):
+        if allow_recess and (recess or (far and not near)):
             source = "recess"
             pick = max(recess or far, key=lambda k: k[0] - 0.5 * abs(k[2] - prior_y) - 2.0 * abs(k[3]))
         elif near:
@@ -977,7 +980,18 @@ def window_search(dm: DepthMap, base: tuple[float, float], prior_y: float, groun
 
 
 def plan_end(
-    tris, end: str, host: HostPlate, prior_y: float, ground: float, half_width: float, forza_mesh=None, lamps=()
+    tris,
+    end: str,
+    host: HostPlate,
+    prior_y: float,
+    ground: float,
+    half_width: float,
+    forza_mesh=None,
+    lamps=(),
+    allow_recess: bool = True,
+    at=None,
+    scale: float = 1.0,
+    out: float = 0.0,
 ) -> Plate:
     base = host.size if host.size[0] > 0.15 else DEFAULT_SIZE
     if base[0] > 0.45:  # a vanilla oddity (Super Car 01's front: 0.99 m, several pieces)
@@ -1000,7 +1014,9 @@ def plan_end(
     pocket = None
     if end in POCKET_ENDS:
         pocket = choose_pocket(usable_pockets(pockets(dm, ground, face_down)), prior_y, lamps)
-    found = window_search(dm, base, prior_y, ground, face_down) if pocket is None else None
+    found = window_search(dm, base, prior_y, ground, face_down, allow_recess) if pocket is None and at is None else None
+    if at is not None:  # placed by hand (PLATE_PLACEMENT): the centre is given, the surface under it is read
+        pocket = None
     if pocket is not None:
         source, b = "pocket", pocket.tilt
         size = _fit_size(base, (pocket.size[0] - POCKET_ROOM[0], pocket.size[1] - POCKET_ROOM[1]))
@@ -1012,6 +1028,10 @@ def plan_end(
         )
     elif found is not None:
         source, (cs, cy), b, size, note = found
+    elif at is not None:
+        source, (cs, cy), b = "manual", at, 0.0
+        size = (base[0] * scale, base[1] * scale)
+        note = "placed by hand"
     else:
         source, cs = "host", 0.0
         b = 0.0
@@ -1030,10 +1050,11 @@ def plan_end(
         fit = fit_plane(dm, rows, cols, ok & np.isin(dm.cls[rows, cols], SURFACE_CLASSES))
         if fit is not None:
             b = float(np.clip(fit[0], -face_down, MAX_TILT))
-    if source == "host":
+    if source in ("host", "manual"):
         on_face = ok & face_cells(dm)[rows, cols]
-        b, bend, nearest, _ = rest(dm, rows, cols, (cs, cy), on_face if on_face.sum() >= 6 else ok)
-        depth = nearest - PROUD
+        # by hand: the nearest point under the plate, so it clears a grille's lip or a bumper's edge
+        b, bend, nearest, _ = rest(dm, rows, cols, (cs, cy), ok if source == "manual" else (on_face if on_face.sum() >= 6 else ok))
+        depth = nearest - PROUD - out  # out: by hand, further towards the viewer (a plate that sank into a grille)
     else:
         ii, _ = np.mgrid[rows, cols]
         depth = float(np.min(win[ok] - b * (dm.y_of(ii[ok]) - cy))) - PROUD
@@ -1099,8 +1120,10 @@ class PlatePlan:
         return [plate_section(p, template_version, lods) for p in self.plates]
 
 
-def plan(car_body, place, ground: float, host: HostPlates, lods, log=print) -> PlatePlan:
-    """Plates for the converted car: one per end the host has a plate at."""
+def plan(
+    car_body, place, ground: float, host: HostPlates, lods, log=print, skip_ends=(), placement=None
+) -> PlatePlan:
+    """Plates for the converted car: one per end the host has a plate at (and not in `skip_ends`)."""
     first = 1 if 1 in lods else min(lods)
     tris = body_triangles(car_body, first, place)
     if not tris:
@@ -1120,6 +1143,12 @@ def plan(car_body, place, ground: float, host: HostPlates, lods, log=print) -> P
     hy0, hy1 = host.body_y
     for end in ("rear", "front"):
         hp = host.plates.get(end)
+        by_hand = (placement or {}).get(end, {}).get("at")
+        if hp is None and by_hand is not None:  # a host without a plate here (a pickup): a default one
+            hp = HostPlate(end, (by_hand[0], by_hand[1], 0.0), DEFAULT_SIZE, (0, 0), 0)
+        if end in skip_ends:
+            report[end] = {"source": "none", "note": "no plate at this end on this car"}
+            continue
         if hp is None:
             report[end] = {"source": "none", "note": "the host has no plate here"}
             continue
@@ -1132,8 +1161,24 @@ def plan(car_body, place, ground: float, host: HostPlates, lods, log=print) -> P
         host_y = prior_y
         if lamps and end in POCKET_ENDS:
             prior_y = lamp_height(lamps, hp.size[1])
+        chosen = (placement or {}).get(end, {})
+        if "height" in chosen:  # where the real car carries its plate: centre height above the ground, m
+            prior_y = ground + chosen["height"]
         try:
-            p = plan_end(by_end[end], end, hp, prior_y, ground, half_width, mesh, lamps)
+            p = plan_end(
+                by_end[end],
+                end,
+                hp,
+                prior_y,
+                ground,
+                half_width,
+                mesh,
+                lamps,
+                allow_recess=not chosen.get("no_recess"),
+                at=chosen.get("at"),
+                scale=chosen.get("scale", 1.0),
+                out=chosen.get("out", 0.0),
+            )
         except ValueError as error:
             report[end] = {"source": "none", "note": str(error)}
             log(f"plates: {error}")
@@ -1218,6 +1263,236 @@ def to_forza(section: carbin.Section, place) -> carbin.Section:
     return out
 
 
+# Cars that wear no licence plate at all: the numbered race cars and the track-only specials
+# (media names, lower case). Their Forza plate quads are dropped and none is added (conversion.py).
+NO_PLATES = frozenset(
+    (
+        'acu_15_arx01b_08', 'acu_26_arx01b_08', 'acu_66_arx01b_08', 'acu_66_arx02a_09',
+        'acu_66_jharx02a_09', 'ast_007_amrlola_09', 'ast_007_dbr9_06', 'ast_009_amrone_11',
+        'ast_009_dbr9_08', 'ast_6_amrlola_11', 'aud_14_r10_10', 'aud_2_a4_11', 'aud_2_r10_08',
+        'aud_2_r15_11', 'aud_2_r15tdi_09', 'aud_2_r8_06', 'aud_2_sportquattro_86',
+        'aud_3_a4_11', 'aud_3_r18tdi_11', 'aud_4_a4_11', 'aud_5_a4_11', 'aud_6_a4_11',
+        'aud_8_ttr_04', 'aud_r8lms_09', 'ben_7_speed8_03', 'bmw_15_lmr_99', 'bmw_2_m3gtr_05',
+        'bmw_6_m3gtr_01', 'bmw_79_m3gt2_10', 'bmw_92_m3gtr_09', 'bmw_z4gt3_10', 'cad_6_lmp_02',
+        'che_2_montecarloss_11', 'che_3_corvettec5r_04', 'che_4_corvettec6r_06',
+        'che_4_corvettezr1_11', 'che_55_flm09_10', 'che_89_flm09_10', 'che_99_flm09_10',
+        'dod_11_vipercc_08', 'dod_126_vipergtsr_03', 'dod_2_vipercc_08', 'dod_91_vipergtsr_00',
+        'dod_vipercc_03', 'dod_vipersrt10acrx_12', 'fer_12_333sp_98', 'fer_2_312pb_72',
+        'fer_458challenge_11', 'fer_599xx_10', 'fer_599xxevolution_12', 'fer_62_f430gt_06',
+        'fer_62_f458_11', 'fer_83_f430gt_10', 'fer_89_f430gt_10', 'fer_90_f430gt_08',
+        'fer_f40competizione_89', 'fer_f50gt_96', 'fer_fxx_05', 'for_17_fgfalcon_11',
+        'for_19_fgfalcon_11', 'for_1_fusion_11', 'for_40_gtr_09', 'for_4_fgfalcon_11',
+        'for_5_fgfalcon_11', 'for_9_fgfalcon_11', 'hol_11_commodoreve_11',
+        'hol_1_commodoreve_11', 'hol_33_commodoreve_11', 'hol_88_commodoreve_11',
+        'hol_8_commodoreve_11', 'hon_18_nsx_05', 'hon_33_lola_11', 'hon_hpdrallyfit_10',
+        'hyu_genesiscoupeforza_10', 'hyu_genesiscoupermr_10', 'hyu_velosterrmr_11',
+        'jag_33_xkr_10', 'lam_008_gallardo_11', 'lam_diablogtr_99', 'lam_sestoelemento_11',
+        'lex_1_sc430_10', 'lot_2eleven_09', 'lot_evoratype124_10', 'lot_exige240_06',
+        'mas_15_mc12_05', 'mas_granturismomc_10', 'mas_mc12corsa_08', 'mas_tipo61_60',
+        'maz_16_b09_09', 'maz_16_b09_10', 'maz_55_787b_91', 'maz_furai_08',
+        'mcl_41_mclarenf1gtr_98', 'mcl_43_mclarenf1gtr_97', 'mcl_59_mp412c_11',
+        'mer_1_cclass_11', 'mer_35_slsamg_11', 'mer_63_sauberc9_89', 'mit_hks_06',
+        'nis_12_gtr_10', 'nis_12_skyline_03', 'nis_23_gtr_08', 'nis_24_gtr_08',
+        'nis_32_r390gt1_98', 'nis_3_fairladyz_03', 'nis_3_gtr_08', 'nis_46_fairladyz_05',
+        'ope_5_astrav8_03', 'pag_17_zondagr_03', 'pag_huayra_12', 'pag_zondar_10',
+        'pan_050_abruzzi_11', 'pan_11_lmp_03', 'pan_51_esperante_05', 'peu_10_908_11',
+        'peu_207super2000_07', 'peu_3_905evo_93', 'peu_9_908_09', 'por_045_gt3rsr_11',
+        'por_16_rsspyder_08', 'por_17_911gt3rsr_11', 'por_17_962c_87', 'por_23_911gt3cup_11',
+        'por_26_gt1_98', 'por_2_911gt3cup_08', 'por_31_911gt3rsr_05', 'por_54_911gt3cup_11',
+        'por_66_911gt3cup_05', 'por_7_rsspyder_08', 'por_80_gt3rsr_07', 'rad_sr8lm_10',
+        'sal_2_s7_03', 'sea_leonsupercup_07', 'sub_77_impreza_03', 'suz_1_sx4_11',
+        'toy_25_sc430_08', 'toy_3_gt1_99', 'toy_6_sc430_08', 'toy_6_supra_05',
+        'vip_91_viper_13', 'vip_93_viper_13'
+    )
+)
+
+# Cars that wear no front plate (sports cars and exotics with no room for one): plan() skips the
+# front end, the rear plate is placed as for any car.
+NO_FRONT_PLATE = frozenset(
+    (
+        'acu_nsx_05', 'acu_nsx_97', 'ah_3000_65', 'ah_sprite_58', 'alf_giuliatz2_65',
+        'alf_montreal_70', 'alf_spider_86', 'amc_javelinamx_71', 'asc_kz1r_12',
+        'ast_db7zagato_03', 'ast_dbr1_58', 'ast_v12vantage_10', 'ast_v12zagato_12',
+        'ast_vanquish_01', 'ast_vanquish_13', 'ast_virage_12', 'aud_r8plus_13',
+        'aus_minicoopers_65', 'aus_showcaseminicoopers_65', 'ben_continentalgt_11',
+        'ben_pmcontinental_11', 'ber_mantide_10', 'bmw_850csi_96', 'bmw_e36m3_97', 'bmw_m1_81',
+        'bmw_m1design_81', 'bmw_m5_09', 'bmw_m5_12', 'bmw_m5_95', 'bmw_m5design_12',
+        'bmw_m635csi_84', 'bmw_m6_13', 'bug_veyron_09', 'bug_veyronss_11', 'cad_ctsv_09',
+        'cad_ctsvcoupe_11', 'che_camaro35thanniversary_02', 'che_camaroz28_70',
+        'che_corvair_69', 'che_corvettestingray_14', 'che_corvettestingray_67',
+        'che_corvettez06_06', 'che_corvettezr1_09', 'chr_300_12', 'det_pantera_71',
+        'dev_gtx_10', 'dod_challenger392_12', 'dod_chargerdaytona_69', 'dod_durango_99',
+        'dod_rampagechallenger_11', 'dod_vipersrt10acr_08', 'eae_speedster_12', 'fer_250gt_60',
+        'fer_250gtlusso_63', 'fer_250gto_64', 'fer_250testarossa_57', 'fer_458challenge_11',
+        'fer_512tr_91', 'fer_512tr_hzn_91', 'fer_575_02', 'fer_599_06', 'fer_612_04',
+        'fer_dino246_69', 'fer_f142_10', 'fer_f151_11', 'fer_f40_87', 'fer_f430scuderia_07',
+        'fer_f50_95', 'fer_laferrari_13', 'fia_puntoevosport_10', 'for_coupe_40', 'for_gt40_66',
+        'for_gt_05', 'for_gtx1_06', 'for_lcesvtraptor_12', 'for_mustangboss302_69',
+        'for_mustangboss302_pza_13', 'for_mustangmach1_71', 'for_pinto_71', 'for_rs500_87',
+        'for_svtraptorhalo_12', 'for_thunderbird_57', 'gum_apolloenraged_12', 'gum_apollos_10',
+        'hen_venomgt_12', 'hol_hsvw427_09', 'hon_civicmugen_04', 'hon_integramugen_02',
+        'hon_nsxr_05', 'hon_nsxr_92', 'hon_nsxrgt_05', 'hon_s2000_03', 'hum_h1alpha_06',
+        'hum_h1alphaopentop_06', 'jag_dtype_56', 'jag_xj220_93', 'koe_agera_11', 'koe_cc8_02',
+        'koe_ccgt_08', 'koe_ccx_06', 'koe_ccxr_09', 'lam_aventadorj_12', 'lam_gallardo_05',
+        'lam_gallardolp570_11', 'lam_gallardolp570spyder_12', 'lam_huracan_15',
+        'lam_lp6704sv_10', 'lam_lp7004_12', 'lam_murcielago_05', 'lam_murcielagolp640_07',
+        'lam_reventon_08', 'lam_reventonroadster_09', 'lam_superleggera_07', 'lam_veneno_13',
+        'lan_037stradale_82', 'lan_delta_92', 'lan_deltas4_86', 'lan_stratos_74', 'lex_isf_09',
+        'lex_lfa_10', 'lex_lfanurburgring_12', 'lot_carlton_89', 'lot_elise111s_05',
+        'lot_espritturbo_80', 'lot_evora_09', 'lot_evoras_11', 'lot_exige240_06',
+        'lot_exiges_12', 'mas_300s_57', 'mas_quattroporte_12', 'maz_mx5sl_10',
+        'maz_rx7spiritr_02', 'maz_rx8mazdaspeed_04', 'maz_rx8r3_11', 'mcl_f1_93', 'mcl_f1gt_97',
+        'mcl_mp412c_11', 'mcl_p1_13', 'mer_c63amg_10', 'mer_clkgtr_98', 'mer_clkgtr_hzn_98',
+        'mer_sl65amg_09', 'mer_slr_05', 'mer_slrstirlingmoss_10', 'mer_slsamg_11',
+        'min_coopers_11', 'min_johncooperworks_09', 'mit_fto_98', 'mit_lancerevoixmr_06',
+        'mit_lancerevovigsr_99', 'mit_lancerevoviiimr_04', 'mit_lancerevoxgsr_08',
+        'mit_lcelancerevoxgsr_08', 'mos_mt900s_10', 'mrc_cougareliminator_70', 'nis_370z_10',
+        'nis_fairlady432z_69', 'nis_fairladyz_03', 'nis_gtr_12', 'nis_gtrspecv_10',
+        'nis_leaf_11', 'nis_micra_11', 'nis_r390_98', 'nis_r390_hzn_98',
+        'nis_skyline2000gtr_71', 'nis_skylinegtr_93', 'nis_skylinegtrvspec_95',
+        'nis_skylinegtrvspecii_02', 'nis_skylineminesr32_93', 'nis_skylineminesr34_02',
+        'nis_topsecretsilvia_00', 'nob_m600_10', 'ope_speedster_04', 'peu_107_11',
+        'pon_solsticegxp_09', 'por_550aspyder_56', 'por_911gt2_12', 'por_911gt2_95',
+        'por_911turbo_82', 'por_914_70', 'por_944turbo_89', 'por_959_87', 'por_996gt3_04',
+        'por_997gt3_07', 'por_997gt3rs_07', 'por_997turbo_07', 'por_carreragt_03',
+        'por_carrerars_73', 'por_caymanr_12', 'ren_5turbo_80', 'ren_meganers250_10',
+        'ros_q1_10', 'ruf_ctr2_95', 'ruf_rgt8_11', 'ruf_rt12r_11', 'ruf_rt12s_11',
+        'sal_s281_00', 'sal_s281_06', 'sal_s331supercab_08', 'sal_s5sraptor_10', 'sal_s7_04',
+        'sat_skyredline_07', 'sci_frs_13', 'sea_leoncupra_07', 'sea_leoncuprar_03',
+        'sea_leoncuprar_10', 'she_1000_12', 'she_cobra427_65', 'she_cobradaytona_65',
+        'she_gt500428cj_69', 'she_gt500_07', 'she_gt500kr_68', 'she_series1_99',
+        'spy_aileron_12', 'spy_c8lm85_10', 'ssc_ultimateaero_10', 'sub_brz_13',
+        'sub_impreza22b_98', 'sub_s204_06', 'sub_wrxsti_04', 'sub_wrxsti_05', 'sub_wrxsti_08',
+        'sub_wrxsti_11', 'tes_roadsters_11', 'toy_2000gt_69', 'toy_celicassi_03',
+        'toy_celicast185_90', 'toy_celicasupra_84', 'toy_mr2gt_95', 'toy_mr2sc_89',
+        'toy_supra20gt_92', 'toy_topsecretsupra_98', 'tvr_cerbera_98', 'tvr_sagaris_05',
+        'tvr_tuscans_01', 'ult_gtr_12', 'vau_astra_12', 'vau_vx220_04', 'vip_viper_13',
+        'vw_corrado_95', 'vw_golfgti_10', 'vw_sciroccos_81', 'wie_gtmf5_10', 'wie_gtmf5_11'
+    )
+)
+
+
+# Where a plate goes on cars the generator got wrong, by hand: media name (lower case) -> end ->
+# {"height": plate centre above the ground in m (the real car's), "no_recess": True to skip the
+# car's own recesses (a grille or lamp surround taken for a plate recess), "at": [s, y] the plate's
+# centre across the car and up (the surface under it is read, as for the host-position fallback),
+# "scale": the plate's size against the host's, "out": m further towards the viewer}. See plate_placement().
+PLATE_PLACEMENT: dict = {'acu_tsx_10': {'front': {'at': [0.0, 0.0906]}},
+ 'alf_155_92': {'rear': {'at': [0.0, 0.122]}},
+ 'alf_brerati_09': {'front': {'at': [0.0, -0.0086]}},
+ 'alf_giulietta_11': {'front': {'at': [0.0, 0.091]}},
+ 'alf_mito_09': {'front': {'at': [0.0, 0.13]}},
+ 'ast_dbs_09': {'front': {'at': [0.0, -0.2773], 'scale': 0.923}},
+ 'ast_v12zagato_12': {'rear': {'no_recess': True}},
+ 'aud_lcesportquattro_83': {'rear': {'at': [0.0, 0.473]}},
+ 'aud_rs2_95': {'front': {'at': [0.0, -0.2061], 'scale': 0.916}},
+ 'bmw_135icoupe_09': {'front': {'no_recess': True}},
+ 'bmw_e46m3_05': {'front': {'at': [0.0, -0.2794]}},
+ 'bmw_z4design_08': {'rear': {'no_recess': True}},
+ 'bmw_z4mcoupe_08': {'rear': {'at': [0.0, -0.1523]}},
+ 'bug_eb110ss_92': {'rear': {'at': [0.0, 0.3834], 'scale': 0.91}},
+ 'che_camaroz28_69': {'front': {'at': [0.0, 0.2061]}},
+ 'dod_challengersrt8392_12': {'front': {'no_recess': True}, 'rear': {'at': [0.0, -0.2322]}},
+ 'dod_challengersrt8_09': {'front': {'at': [0.0, -0.2324]}, 'rear': {'at': [0.0, -0.2322]}},
+ 'dod_chargersrt8_12': {'front': {'at': [0.0, -0.4495]}},
+ 'dod_lcechargersrt8_12': {'front': {'at': [0.0, -0.4495]}},
+ 'dod_ramsrt10_06': {'front': {'at': [0.0, -0.411]}},
+ 'dod_vipersrt10acr_08': {'rear': {'no_recess': True}},
+ 'eag_talon_98': {'rear': {'at': [0.0, 0.1366], 'scale': 0.764}},
+ 'fer_575_02': {'rear': {'at': [0.0, -0.1085]}},
+ 'fer_f430_04': {'rear': {'no_recess': True}},
+ 'fer_f50_95': {'rear': {'at': [0.0, 0.0849]}},
+ 'for_f350superduty_08': {'front': {'at': [0.0, 0.227]}, 'rear': {'at': [0.0, 0.2814]}},
+ 'for_fairlane_64': {'rear': {'at': [0.0, 0.021]}},
+ 'for_focusrs500_10': {'front': {'no_recess': True}},
+ 'for_focusrs_09': {'front': {'at': [0.0, 0.1364]}, 'rear': {'at': [0.0, 0.4755]}},
+ 'for_focusst_12': {'rear': {'at': [0.0, 0.4645]}},
+ 'for_mustangboss302_pza_13': {'rear': {'at': [0.0, 0.2557]}},
+ 'for_shelbygt500_10': {'front': {'at': [0.0, 0.1482], 'scale': 0.899}},
+ 'gmc_typhoon_93': {'rear': {'at': [0.0, -0.1775]}},
+ 'gum_apolloenraged_12': {'rear': {'at': [0.0, 0.0681], 'scale': 0.953}},
+ 'hol_hsvgts_11': {'rear': {'at': [0.0, 0.0369]}},
+ 'hon_civicsi_86': {'front': {'at': [0.0, 0.2445]}},
+ 'hon_civictyper_07': {'rear': {'at': [0.0, 0.4914]}},
+ 'hon_civictyper_97': {'front': {'at': [0.0, 0.0772]}},
+ 'hon_civictypermugen_10': {'rear': {'at': [0.0, 0.4794]}},
+ 'hon_fitsport_09': {'rear': {'at': [0.0, 0.565]}},
+ 'hon_preludesir_00': {'front': {'at': [0.0, 0.1102], 'scale': 0.901}},
+ 'hon_s2000_03': {'rear': {'at': [0.0, -0.1781]}},
+ 'hum_h1alpha_06': {'rear': {'no_recess': True}},
+ 'hum_h1alphaopentop_06': {'rear': {'no_recess': True}},
+ 'kia_ceed_11': {'front': {'at': [0.0, -0.307], 'scale': 0.923}},
+ 'koe_ccgt_08': {'rear': {'no_recess': True}},
+ 'lam_countach_88': {'rear': {'no_recess': True}},
+ 'lam_reventonroadster_09': {'rear': {'at': [0.005, 0.0635], 'scale': 0.915}},
+ 'lam_veneno_13': {'rear': {'at': [0.0, 0.3319], 'scale': 0.899}},
+ 'lan_delta_92': {'rear': {'at': [0.0, 0.467]}},
+ 'lex_gs350_13': {'front': {'at': [0.0, -0.2625], 'scale': 0.852}, 'rear': {'at': [0.0, 0.4899]}},
+ 'lot_cortina_66': {'rear': {'at': [0.0, 0.2448]}},
+ 'lot_exiges_12': {'rear': {'no_recess': True}},
+ 'maz_familiamazdaspeed_01': {'front': {'at': [0.0, -0.298]}},
+ 'maz_roadstermazdaspeed_01': {'rear': {'at': [0.0, 0.3421]}},
+ 'maz_rx3_73': {'front': {'at': [0.0, -0.1934]}},
+ 'mcl_f1_93': {'rear': {'at': [0.0, 0.3776], 'out': 0.02}},
+ 'mer_a200turbo_09': {'rear': {'at': [0.0, 0.4286]}},
+ 'mer_clkgtr_98': {'rear': {'at': [0.0, 0.1874]}},
+ 'mer_clkgtr_hzn_98': {'rear': {'at': [0.0, 0.1874]}},
+ 'mit_lancerevovigsr_99': {'rear': {'at': [0.0, 0.094]}},
+ 'mrc_cougareliminator_70': {'rear': {'at': [0.0, -0.1328], 'scale': 0.9}},
+ 'nis_240sx_94': {'rear': {'at': [0.0, 0.2115], 'scale': 0.848}},
+ 'nis_r390_98': {'rear': {'at': [0.0, 0.1595], 'scale': 0.8}},
+ 'nis_skyline2000gtr_71': {'rear': {'at': [0.0, 0.3034]}},
+ 'nis_skylineminesr34_02': {'rear': {'at': [0.0, 0.2001]}},
+ 'nis_topsecretsilvia_00': {'rear': {'at': [0.0, 0.2447]}},
+ 'peu_207rc_07': {'rear': {'at': [0.0, 0.4154]}},
+ 'peu_308gti_11': {'front': {'at': [0.0, -0.054]}},
+ 'ruf_rgt8_11': {'rear': {'at': [0.0, -0.3256]}},
+ 'saa_93aero_02': {'rear': {'at': [0.0, 0.4793]}},
+ 'saa_93turbox_08': {'rear': {'at': [0.0, 0.5092]}},
+ 'sub_legacyb4gt_10': {'rear': {'at': [0.0, 0.0501]}},
+ 'sub_s204_06': {'rear': {'at': [0.0, -0.2622]}},
+ 'toy_celicast205_94': {'front': {'at': [0.0, 0.155]}},
+ 'toy_fjcruiser_12': {'front': {'no_recess': True}},
+ 'tvr_cerbera_98': {'rear': {'at': [0.0, 0.2118]}},
+ 'vau_corsavxr_09': {'front': {'at': [0.0, 0.1165], 'scale': 0.901}},
+ 'vol_s60_11': {'rear': {'at': [0.0, 0.5226], 'scale': 0.699}},
+ 'vw_corrado_95': {'rear': {'at': [-0.02, 0.2326], 'scale': 0.898}},
+ 'vw_pologti_11': {'front': {'at': [0.0, 0.1281]}, 'rear': {'at': [0.0, 0.1671]}},
+ 'vw_sciroccogt_09': {'front': {'at': [0.0, 0.1945], 'scale': 0.801}},
+ 'vw_type2_63': {'rear': {'at': [0.0, 0.6107], 'scale': 0.777}}}
+
+
+def plate_placement(media: str) -> dict:
+    return PLATE_PLACEMENT.get(media.lower(), {})
+
+
+# Race cars (the game database's CarTypeID 3: the numbered cars, GT and touring cars) of games or packs the
+# lists above predate also wear none, bar these (a tour bus; two cars that keep their rear plate).
+RACE_TYPE_KEEP_PLATES = frozenset(("bus_tour_12", "gum_apolloenraged_12", "mer_clkgtr_hzn_98"))
+
+
+def is_race_car(gamedb, media: str) -> bool:
+    if not gamedb or media.lower() in RACE_TYPE_KEEP_PLATES:
+        return False
+    try:
+        db = sqlite3.connect(f"file:{gamedb}?mode=ro", uri=True)
+        try:
+            row = db.execute("SELECT CarTypeID FROM Data_Car WHERE lower(MediaName) = lower(?)", (media,)).fetchone()
+        finally:
+            db.close()
+    except sqlite3.Error:
+        return False
+    return bool(row and row[0] == 3)
+
+
+def has_no_plates(media: str) -> bool:
+    return media.lower() in NO_PLATES
+
+
+def has_no_front_plate(media: str) -> bool:
+    return media.lower() in NO_FRONT_PLATE
+
+
 def without_forza_plates(sections) -> list:
     """Sections with their numberplate subsections removed (copies where needed)."""
     out = []
@@ -1229,10 +1504,10 @@ def without_forza_plates(sections) -> list:
     return out
 
 
-def apply(car, place, ground: float, host: HostPlates, log=print):
+def apply(car, place, ground: float, host: HostPlates, log=print, skip_ends=(), placement=None):
     """(new body section list, PlatePlan): Forza plate quads replaced by DSF plates."""
     lods = sorted({sub.lod for s in car.body for sub in s.subsections if sub.lod > 0})
-    pp = plan(car.body, place, ground, host, lods, log=log)
+    pp = plan(car.body, place, ground, host, lods, log=log, skip_ends=skip_ends, placement=placement)
     version = car.body[0].version if car.body else 3
     new = [to_forza(s, place) for s in pp.sections(version, lods)]
     body = (without_forza_plates(car.body) if pp.plates else list(car.body)) + new

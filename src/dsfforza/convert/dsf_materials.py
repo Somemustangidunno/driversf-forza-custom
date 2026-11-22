@@ -311,6 +311,12 @@ CHASSIS_ALPHA_LUM, CHASSIS_ALPHA_GAIN = 45, 0.55
 PAINT_THROUGH_ALPHA, PAINT_THROUGH_MIN_RGB = 16, 200
 
 
+def _stripe_uv(technique: str):
+    from dsfforza.convert.forza2dsf.materials import stripe_uv
+
+    return stripe_uv(technique)
+
+
 def _paint_through(family: str, r: int, g: int, b: int, a: int) -> bool:
     return fm.base_family(family) == fm.NODAMAGE and a < PAINT_THROUGH_ALPHA and min(r, g, b) > PAINT_THROUGH_MIN_RGB
 
@@ -527,6 +533,9 @@ def shared_macos(stream, entries, uids) -> dict[bytes, Entry]:
 # detailed wheel doesn't shrink the rest of the car's atlas (the Veyron's
 # nodamage scale went from 0.59 to 0.49 without it).
 WHEEL_WEIGHT = 1.0
+# The lamps' atlas share (Texturing.weights) on a car with a livery drawn from the body atlas: lamps are small, the
+# livery is the whole car (the M3 Design's 1024 texels per side came down to 0.66 with the lamps at the same scale).
+LIVERY_LIGHTS_WEIGHT = 0.5
 WHEEL_TEXELS = 256
 DROP = "drop"  # triangle_uvs tag: leave this triangle out (alpha-tested away in Forza)
 # Trim artwork (src/dsfforza/convert/trim_art.py: the Alfa GTA's quadrifoglio badges,
@@ -1374,6 +1383,12 @@ def _zbuffer(pos: np.ndarray, uvs: np.ndarray, x0: float, y0: float, width: int,
     return depth, uv
 
 
+# Set for one car's conversion (forza2dsf.conversion, police.tweaks_for "wheel_dark"): rim texels lighter than this
+# (0-255) are scaled by WHEEL_LIGHT_DARKEN. None: the rims as Forza has them.
+WHEEL_LIGHT_DARKEN: float | None = None
+WHEEL_LIGHT_FROM = 150
+
+
 @dataclass
 class Texturing:
     """Decides, for one Forza car, which DSF material and UVs each subsection
@@ -1394,6 +1409,9 @@ class Texturing:
     mips: int = DEFAULT_MIPS
     swatch_trims: bool = False  # give swatch trims (black, frame...) their Forza colour
     plain: tuple[int, int, int, int] = DEFAULT_PLAIN
+    # A race livery drawn from the atlas (livery.bake_paint): the colour of the paint-through texels
+    # (white, alpha 0: Forza lets the paint show there), the car's own first factory colour.
+    paint_through: tuple[int, int, int] | None = None
     weights: dict[str, float] = field(default_factory=lambda: {fm.NODAMAGE: 1.0, fm.LIGHTS: 1.0, fm.INTERIOR: 1.0})
     # Cockpit carbins (src/dsfforza/convert/cockpit/): the _LOD0 atlases, fm.classify_cockpit,
     # and interior_LOD0 as a third family.
@@ -1492,6 +1510,9 @@ class Texturing:
         spinning-wheel picture (fm.WHEEL_BLUR) through the atlas when the car folder
         has it (WHEEL_BLUR_MAT); else it keeps the shared disc."""
         self.atlases = fm.AtlasCache(self.car_dir, lod0=self.lod0)
+        if self.paint_through is not None:
+            # a livery printed in the body atlas: the artwork takes the atlas area the lamps' texels would
+            self.weights[fm.LIGHTS] = min(self.weights[fm.LIGHTS], LIVERY_LIGHTS_WEIGHT)
         work = [(section, lods) for section in sections]
         if wheels is not None and self.wheel_texture():
             if fm.WHEEL not in self.families:
@@ -1797,6 +1818,10 @@ class Texturing:
         settings = fm.wheel_shader_settings(self.car_dir)
         w, h, rgba = self.atlases.get(fm.WHEEL)
         scales: dict[str, float] = {}
+        if WHEEL_LIGHT_DARKEN:  # a police car's rims: the light texels (the plates between the spokes) darkened
+            _px = np.frombuffer(rgba, dtype=np.uint8).reshape(h, w, 4)
+            light = _px[:, :, :3].mean(axis=2) > WHEEL_LIGHT_FROM
+            _px[:, :, :3][light] = np.rint(_px[:, :, :3][light] * WHEEL_LIGHT_DARKEN).astype(np.uint8)
         triangles: dict[float, list] = {}
         for section in sections:
             for sub in section.subsections:
@@ -2103,6 +2128,18 @@ class Texturing:
             import dataclasses
 
             m = dataclasses.replace(m, family=fm.scaled_family(m.family, scale))
+        if technique == "dsf_stripe" and _stripe_uv(m.technique) is not None:
+            # a neutral racing stripe: the shared paint material at a grey texel (forza2dsf.materials.STRIPE_GREYS), so it
+            # takes scratches and dents; a coloured one stays a flat cell
+            import dataclasses
+
+            return dataclasses.replace(m, role=fm.PAINT)
+        if technique in ("dsf_stripe", "dsf_panel", "dsf_siren"):  # a racing stripe (stripes.py), a police panel (police.py): one flat colour cell
+            import dataclasses
+
+            from dsfforza.convert import stripes
+
+            return dataclasses.replace(m, kind="swatch", colour=stripes.colour_of(m.technique))
         if technique in GREY_TECHNIQUES and self.atlases is not None and m.kind == "textured":
             return self._art_swatch(section, sub, m)
         tiling_lamp = m.role == fm.TEXTURED and fm.base_family(m.family) == fm.LIGHTS and m.kind == "tiling"
@@ -2604,6 +2641,9 @@ class Texturing:
                 r, g, b, a, self._red_lamp_curve(), self._red_lens_scale(), self._white_lens_scale()
             )
         if _paint_through(family, r, g, b, a):
+            if self.paint_through is not None:
+                pr, pg, pb = self.paint_through
+                return pr, pg, pb, max(0, min(255, int(((pr + pg + pb) / 3 - CHASSIS_ALPHA_LUM) * CHASSIS_ALPHA_GAIN)))
             return self.plain  # paint-through body texel
         lum = (r + g + b) / 3
         return r, g, b, max(0, min(255, int((lum - CHASSIS_ALPHA_LUM) * CHASSIS_ALPHA_GAIN)))
@@ -3143,6 +3183,7 @@ def prepare(
     wheels=None,
     uid_seed: bytes | None = None,
     blur_materials: dict | None = None,
+    paint_through: tuple[int, int, int] | None = None,
     rotor_fits: dict | None = None,
 ) -> tuple[Binding, Binding | None]:
     """Plan and encode the car's atlas and install it in a host vehicle's full
@@ -3166,7 +3207,13 @@ def prepare(
     # itself samples the shared paint texture, PAINT_TEXEL_UV).
     plain = DEFAULT_PLAIN
     t = Texturing(
-        Path(car_dir), size=size, mips=mips, swatch_trims=swatch_trims, plain=plain, rotor_fits=dict(rotor_fits or {})
+        Path(car_dir),
+        size=size,
+        mips=mips,
+        swatch_trims=swatch_trims,
+        plain=plain,
+        paint_through=paint_through,
+        rotor_fits=dict(rotor_fits or {}),
     )
     blur_materials = blur_materials or {}
     t.plan(sections, set(lods), wheels=wheels, wheel_blur=all(u in blur_materials for u in SPOKE_DISC_MATERIALS))

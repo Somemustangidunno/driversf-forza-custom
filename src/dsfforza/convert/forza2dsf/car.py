@@ -57,6 +57,61 @@ def _has_tyre(wheel_sections) -> bool:
     )
 
 
+# Window sections (dsf_materials.WINDOW_SECTIONS) whose glass uses a lamp-lens technique: the Noble M600's engine
+# cover (glassR, `detail_glass_clear`) was baked as a lamp lens over the engine, a flat pale panel (pink in game).
+WINDOW_SECTION_NAMES = ("glassf", "glassr", "glasslf", "glassrf", "glasslm", "glassrm", "glasslr", "glassrr", "glasst")
+
+
+def window_lenses(sections):
+    """`sections` with a window section's `detail_glass*` subsections on the plain `window` technique."""
+    import dataclasses
+
+    out = []
+    for section in sections:
+        subs = section.subsections
+        if section.name.lower() in WINDOW_SECTION_NAMES and any(s.material.lower().startswith("detail_glass") for s in subs):
+            subs = [
+                dataclasses.replace(s, material="window") if s.material.lower().startswith("detail_glass") else s
+                for s in subs
+            ]
+            section = dataclasses.replace(section, subsections=subs)
+        out.append(section)
+    return out
+
+
+WHEEL_LOD_SIZE = 0.25  # a wheel LOD bigger than the finest LOD's by more than this share is broken
+
+
+def sane_wheel_lods(wheel):
+    """The wheel sections without the LODs whose meshes are not the wheel: the McLaren P1's (FH2) LODs 2 to 4 have
+    a tyre 3 times the size of its LOD 1's (rim and blur disc with it: a giant disc over every wheel at
+    the distance the garage cutscene shows the car, and its shadow). Without them wheel_lod falls
+    back to the nearest LOD that is intact."""
+    import dataclasses
+
+    import numpy as np
+
+    size: dict[int, float] = {}
+    for s in wheel:
+        for sub in s.subsections:
+            pool = s.vertices_for(sub)
+            used = {i for tri in sub.triangles() for i in tri}
+            if used:
+                p = np.array([pool[i].position for i in used], dtype=np.float64)
+                size[sub.lod] = max(size.get(sub.lod, 0.0), float(np.hypot(p[:, 1], p[:, 2]).max()))
+    # the reference: the smallest size over the LODs with a tyre-sized outline is not safe either, so the finest LOD's (1, else the lowest)
+    fine = min((lod for lod in size if lod >= 1), default=None)
+    if fine is None:
+        return wheel
+    ref = size[fine]
+    bad = {lod for lod, r in size.items() if lod >= 1 and r - ref > WHEEL_LOD_SIZE * ref}
+    if not bad:
+        return wheel
+    return [
+        dataclasses.replace(s, subsections=[sub for sub in s.subsections if sub.lod not in bad]) for s in wheel
+    ]
+
+
 def load_car(folder: Path, name: str) -> ForzaCar:
     """The car's main carbin. The wheel is its `wheel` section; without one, the
     vanilla variant of a `wheela`/`wheelb` pair (the Minis), else the `wheel` section
@@ -69,7 +124,7 @@ def load_car(folder: Path, name: str) -> ForzaCar:
     path = find_file(folder, f"{name}.carbin")
     if path is None:
         raise FileNotFoundError(f"{name}.carbin not in {folder}")
-    sections = carbin.parse(path.read_bytes())
+    sections = window_lenses(carbin.parse(path.read_bytes()))
     vanilla = vanilla_sections(sections)
     wheel = [s for s in sections if s.name == "wheel"]
     if not wheel:
@@ -88,7 +143,7 @@ def load_car(folder: Path, name: str) -> ForzaCar:
         Path(folder),
         sections,
         [s for s in vanilla if s.name != "wheel" and id(s) not in taken],
-        wheel,
+        sane_wheel_lods(wheel),
         load_rotors(folder),
     )
 

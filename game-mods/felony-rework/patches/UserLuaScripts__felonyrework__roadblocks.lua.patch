@@ -1,0 +1,34 @@
+--- a/Common/UserLuaScripts/felonyrework/roadblocks.lua
++++ b/Common/UserLuaScripts/felonyrework/roadblocks.lua
+@@ -135,6 +135,7 @@
+ 	 local vehicles = Spawn.Spawn(settings)
+ 	   for i, gameVehicle in ipairs(vehicles) do
+ 	     roadblockCarRight1 = vehicleManager.registerVehicle({gameVehicle = gameVehicle})
++	     pcall(FelonyRework_copDriver, gameVehicle)
+          GameVehicleResource.setLights({
+            gameVehicle = gameVehicle,
+            LightType = "Siren",
+@@ -175,6 +176,7 @@
+ 	 local vehicles = Spawn.Spawn(settings)
+ 	   for i, gameVehicle in ipairs(vehicles) do
+ 	     roadblockCarRight2 = vehicleManager.registerVehicle({gameVehicle = gameVehicle})
++	     pcall(FelonyRework_copDriver, gameVehicle)
+          GameVehicleResource.setLights({
+            gameVehicle = gameVehicle,
+            LightType = "Siren",
+@@ -216,6 +218,7 @@
+ 	 local vehicles = Spawn.Spawn(settings)
+ 	   for i, gameVehicle in ipairs(vehicles) do
+ 	     roadblockCarLeft1 = vehicleManager.registerVehicle({gameVehicle = gameVehicle})
++	     pcall(FelonyRework_copDriver, gameVehicle)
+          GameVehicleResource.setLights({
+            gameVehicle = gameVehicle,
+            LightType = "Siren",
+@@ -256,6 +259,7 @@
+ 	 local vehicles = Spawn.Spawn(settings)
+ 	   for i, gameVehicle in ipairs(vehicles) do
+ 	     roadblockCarLeft2 = vehicleManager.registerVehicle({gameVehicle = gameVehicle})
++	     pcall(FelonyRework_copDriver, gameVehicle)
+          GameVehicleResource.setLights({
+            gameVehicle = gameVehicle,
+            LightType = "Siren",

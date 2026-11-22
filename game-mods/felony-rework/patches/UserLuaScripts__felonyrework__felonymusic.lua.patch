@@ -1,0 +1,131 @@
+--- a/Common/UserLuaScripts/felonyrework/felonymusic.lua
++++ b/Common/UserLuaScripts/felonyrework/felonymusic.lua
+@@ -6,14 +6,87 @@
+ 
+ felonyMusicPlaying = nil
+ chapterSelected = nil
++
++-- Pursuit music rotation: a new song is picked every FelonyRework_musicSwitchSeconds (3 minutes), but only
++-- once the song playing has finished. The game gives scripts no "song finished" event (Music has only
++-- Start/Stop), so a song counts as finished after its length: FelonyRework_songSeconds[song], else
++-- FelonyRework_defaultSongSeconds. The next song is never the one that just played.
++-- A song that is replaced, and the music when the pursuit ends, fades out over FelonyRework_musicFadeSeconds
++-- first: Music.StopChallengeMusic cuts it off, so the volume is taken down with the Wwise game parameter
++-- FelonyRework_musicFadeRTPC (Sound.SetRTPC, from FelonyRework_musicFadeFrom to 0) and put back after the stop.
++-- The game's scripts name no music volume parameter, so the name below is a guess: if the fade is not
++-- heard, the song is still cut off at the end of the fade as before; set the right name here.
++FelonyRework_musicSwitchSeconds = 180
++FelonyRework_musicFadeSeconds = 4
++FelonyRework_musicFadeRTPC = "Music_Volume"
++FelonyRework_musicFadeFrom = 100
++FelonyRework_defaultSongSeconds = 150
++FelonyRework_songSeconds = {
++  -- ["Uid04855_Exp_WagonThreeZero_Play"] = 180,   -- a song's length in seconds, where known
++}
++songStartedAt = nil
++lastSong = nil
++
++function FelonyRework_musicRotate()
++  if musicFadeStart ~= nil then
++    FelonyRework_musicFadeStep()  -- as well as its own update function, in case that one is not called
++  end
++  if felonyMusicPlaying ~= true or songStartedAt == nil or not selectedSong then
++    return
++  end
++  local length = FelonyRework_songSeconds[selectedSong] or FelonyRework_defaultSongSeconds
++  if g_NetworkTime - songStartedAt < math.max(FelonyRework_musicSwitchSeconds, length) then
++    return
++  end
++  -- the song is over and the time is up: fade it out, stop it, and let the chase music pick and load the next
++  lastSong = selectedSong
++  felonyMusicPlaying = false
++  chapterSongSelected = false
++  songStartedAt = nil
++  FelonyRework_musicFadeOut()
++end
++
++-- Fade the music out, then stop it (and restore the volume). Called with the song state already reset, so
++-- the next song is picked and loaded meanwhile; it starts after the fade (musicFadeUntil) as it starts after
++-- the loading delay.
++musicFadeStart = nil
++musicFadeUntil = 0
++function FelonyRework_musicFadeOut()
++  if musicFadeStart ~= nil then
++    return
++  end
++  musicFadeStart = g_NetworkTime
++  musicFadeUntil = g_NetworkTime + FelonyRework_musicFadeSeconds
++  addUserUpdateFunction("FelonyRework_FelonyMusicFading", FelonyRework_musicFadeStep, 10)
++end
++
++function FelonyRework_musicFadeStep()
++  if musicFadeStart == nil then
++    removeUserUpdateFunction("FelonyRework_FelonyMusicFading")
++    return
++  end
++  local done = (g_NetworkTime - musicFadeStart) / math.max(0.1, FelonyRework_musicFadeSeconds)
++  if done < 1 then
++    pcall(Sound.SetRTPC, FelonyRework_musicFadeRTPC, FelonyRework_musicFadeFrom * (1 - done))
++    return
++  end
++  Music.StopChallengeMusic()
++  pcall(Sound.SetRTPC, FelonyRework_musicFadeRTPC, FelonyRework_musicFadeFrom)
++  musicFadeStart = nil
++  removeUserUpdateFunction("FelonyRework_FelonyMusicFading")
++end
++
+ function FelonyRework_felonyMusicCheck()
+   if not isMissionActive() then 
+     if localPlayer.primaryFelony.getawayGameVehicle then
++      FelonyRework_musicRotate()
+       FelonyRework_startFelonyChaseMusic()  
+     elseif felonyMusicPlaying == true then
+       if not Getaway.IsAGetawayActive() or not Chase.IsAChaseActive() then
+-        Music.StopChallengeMusic()
++        FelonyRework_musicFadeOut()
+ 	    felonyMusicPlaying = false
++	    songStartedAt = nil
++	    lastSong = nil
+ 	    chapterSelected = false
+ 	    chapterLoadStarted = false
+ 	    chapterSongSelected = false
+@@ -36,10 +109,11 @@
+   if felonyMusicLoaded == true and not chapterSongSelected then
+     FelonyRework_selectChapterSong()
+   end
+-  if chapterSongSelected == true and not felonyMusicPlaying and felonyMusicLoaded == true and g_NetworkTime - delaySongStart >= 1 then
++  if chapterSongSelected == true and not felonyMusicPlaying and felonyMusicLoaded == true and g_NetworkTime - delaySongStart >= 1 and musicFadeStart == nil then
+     print(tostring(selectedSong))
+ 	feedbackSystem.startMusic(selectedSong)
+     felonyMusicPlaying = true
++    songStartedAt = g_NetworkTime
+   end
+ end
+ 
+@@ -73,12 +147,20 @@
+ 	  "Uid04869_CH08_Standard_Showdown_Play",
+ 	  "Uid08526_CH08_Standard_VoicesInMyHead_Play"
+ 	}
+-	if ProfileSettings.GetProgression() < 22 then
+-	  selectedSong = songList[math.random(1, 23)]
+-	elseif ProfileSettings.GetProgression() == 22 then
+-	  selectedSong = songList[math.random(1, 26)]
+-	elseif felonyNightmareActive == true then
+-	  selectedSong = songList[math.random(24, 26)]
++	local function roll()
++	  if ProfileSettings.GetProgression() < 22 then
++	    return songList[math.random(1, 23)]
++	  elseif ProfileSettings.GetProgression() == 22 then
++	    return songList[math.random(1, 26)]
++	  elseif felonyNightmareActive == true then
++	    return songList[math.random(24, 26)]
++	  end
++	  return selectedSong
++	end
++	selectedSong = roll()
++	for _ = 1, 8 do  -- not the song that just played
++	  if selectedSong ~= lastSong then break end
++	  selectedSong = roll()
+ 	end  
+ 	  if selectedSong == "Uid04855_Exp_WagonThreeZero_Play" then
+ 	    local MissionID = 4855

@@ -88,6 +88,8 @@ SEAM_REACH = 0.2  # m; crush fades in over this distance from a pinned seam
 MIRRORS = (40, 41)
 MOUNT_TOUCH = 0.02  # m; mirror points this close to a panel's count towards it as the mirror's mount
 MOUNT_REACH = 0.06  # m; no panel touched: the nearest one within this is the mount
+MIRROR_BASE = 0.03  # m; mirror triangles wholly this close to the mount's panel are its base: they stay on it
+MIRROR_BASE_MAX = 0.5  # the base is at most this share of the mirror's triangles (more: flush with the body)
 # Vertex positions are int16 in 1/4096 m (forza2dsf.POSITION_SCALE); the w
 # component (baked sky term) uses the same scale, 4096 = 1.
 POSITION_UNITS = 4096

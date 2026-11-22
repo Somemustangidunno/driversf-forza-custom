@@ -121,13 +121,47 @@ PLATE_TECHNIQUE = "dsf_plate"
 # writes and DamagePlan replaces with a projection onto the shared chassis
 # texture and a baked sky.
 INNER_TECHNIQUE = "dsf_inner"
+# A police car's grey door/roof panel (src/dsfforza/convert/police.py): paint material, so it takes
+# the damage decal's scratches and dents, with UV0 on the texel the vanilla cop's doors use
+# (texel (853, 238) of the shared atlas, red 156, green 198, blue 0: a fixed grey that the
+# palette doesn't tint).
+PANEL_TECHNIQUE = "dsf_paintpanel"
+PANEL_UV = (853.5 / 1024, 238.5 / 512)
+
+# Neutral racing stripes (stripes.py `dsf_stripe~RRGGBB` of a white, grey or black): drawn on the shared paint material, like
+# the police panels, on a fixed texel of the shared atlas (blue 0: the palette doesn't tint it) of about their grey, so
+# they take the damage decal's scratches and dents. Uniform blocks of the atlas (texel centres): grey level -> UV0.
+STRIPE_GREYS = {
+    0: (540.5 / 1024, 9.5 / 512),  # (0, 0, 0): matt black
+    49: (849.5 / 1024, 273.5 / 512),  # (49, 198, 0): dark, glossy
+    127: (69.5 / 1024, 3.5 / 512),  # (127, 127, 0)
+    156: PANEL_UV,  # (156, 198, 0): the vanilla cop's door grey
+    201: (735.5 / 1024, 363.5 / 512),  # (201, 200, 0)
+    255: (519.5 / 1024, 123.5 / 512),  # (255, 255, 0): white
+}
+STRIPE_NEUTRAL = 28  # a stripe whose colour channels differ by more than this is coloured: it keeps its own cell
+
+
+def stripe_uv(technique: str) -> tuple[float, float] | None:
+    """UV0 of a neutral `dsf_stripe~RRGGBB` stripe on the shared paint (STRIPE_GREYS), None for a coloured one."""
+    name, _, hexed = technique.partition("~")
+    if name.lower() != "dsf_stripe" or len(hexed) < 6:
+        return None
+    try:
+        r, g, b = int(hexed[0:2], 16), int(hexed[2:4], 16), int(hexed[4:6], 16)
+    except ValueError:
+        return None
+    if max(r, g, b) - min(r, g, b) > STRIPE_NEUTRAL:
+        return None
+    grey = 0.299 * r + 0.587 * g + 0.114 * b
+    return STRIPE_GREYS[min(STRIPE_GREYS, key=lambda k: abs(k - grey))]
 
 
 def material_for(name: str) -> bytes | None:
     n = name.lower()
     if "blur" in n:  # blur_rim, blur_lip, chrome_blur_lip: Forza's spinning-wheel discs
         return None
-    if n.startswith("body") or n in (PLATE_TECHNIQUE, INNER_TECHNIQUE):
+    if n.startswith("body") or n in (PLATE_TECHNIQUE, INNER_TECHNIQUE, PANEL_TECHNIQUE):
         return PAINT
     if "glass" in n or "window" in n:
         return GLASS

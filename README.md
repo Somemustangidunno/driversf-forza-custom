@@ -1,4 +1,45 @@
-# driversf-forza
+# driversf-forza, SFPD edition
+
+A fork of [xob0t/driversf-forza](https://github.com/xob0t/driversf-forza) (v0.3.0) that adds the cars from your
+own Forza Horizon and Forza Motorsport 4 discs to Driver: San Francisco on PC, and goes further on the police side:
+**51 SFPD police cars** built from those cars, a felony system that deals them out by felony level, and the
+car-building changes that came with them. It is a fork in its own right: it installs and builds by itself, no
+updater and no patch over the upstream release.
+
+The cars are built on your PC from your discs. This project ships no game, no Forza and no third-party audio files.
+
+## What the fork adds
+
+**SFPD police cars** (`install.cmd --police`; the list is `tools/batches/police.txt`)
+- Fifty-one police versions of the ported cars, in the game's own black and white: grey door and roof panels, the star
+  badge, the roof lightbar and a push bar on the common patrol cars.
+- The door and roof panels, and the racing stripes of other cars, are drawn on the game's shared paint material, so they
+  scratch and dent like the paint itself.
+- A small stat boost for police cars (speed, acceleration, a little more crash strength).
+- A livery editor (`tools/livery_editor.py`) and per-car tweaks (`tools/batches/police-livery.json`).
+
+**Felony system** (`game-mods/felony-rework/`, for the Felony Rework mod; patches, not the mod)
+- Police cars deal by felony level: patrol cars and Forza regular cars at levels 1 to 4, interceptors, the Corvette and
+  the SWAT truck from level 5, or from level 1 against a player car the regular cars cannot keep up with.
+- The police cars stay loaded in the chapter's mission pot, so no model is loaded in the middle of a pursuit.
+- Regular cars that fall behind are dismissed, roadblock cars get cop drivers, and the log carries the lines the
+  companion [dsf-scanner](https://github.com/) (police-scanner chatter and pursuit music) reads.
+
+**Car building**
+- Top speed fitted to Forza's (`handling_sim.fit_top_speed`), more grip for race cars, rear windows that stay on the
+  body, active spoilers on hosts that have one, sharper stripe and decal edges, an opaque sun banner on the Ferrari
+  F430 GT and the McLaren F1 GTR.
+- Race liveries and racing stripes, hand-placed number plates, Forza Horizon 2 cars, engine-sound fixes.
+- The full list, patch by patch: [CHANGELOG.md](CHANGELOG.md) and `tools/batches/patchlogs/`.
+
+**Crash guard** (`tools/replayguard/`): a small plugin that stops three null-pointer crashes of `Driver.exe` 1.04 found
+while testing.
+
+Credits and what is not included: [NOTICE.md](NOTICE.md).
+
+---
+
+# driversf-forza (upstream README)
 
 Adds the cars from your own Forza Horizon and Forza Motorsport 4 discs (Xbox 360)
 to Driver: San Francisco on PC. The cars are built on your PC from your discs; this
@@ -20,8 +61,8 @@ project ships no game or Forza files.
 
 ## Install
 
-1. Download the latest `driversf-forza-<version>.zip` from
-   [Releases](https://github.com/xob0t/driversf-forza/releases) and unzip it.
+1. Download the latest `driversf-forza-<version>.zip` from this
+   repository's Releases and unzip it.
 2. Put your Forza `.iso` files in its `assets` folder.
 3. Close the game and double-click `install.cmd`. Windows may say it can't
    verify the publisher (the zip came from the internet): click **Run**. To

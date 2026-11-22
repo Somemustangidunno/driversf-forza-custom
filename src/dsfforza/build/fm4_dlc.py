@@ -39,6 +39,7 @@ from pathlib import Path
 
 from dsfforza import REPO
 
+GAMES = ("FH1", "FM4")  # games whose DLC packs are read (forza_roster.DLC_TITLES)
 ENV = "DSFF_FM4_DLC"  # "0": leave the packs out (port_batch/install --no-fm4-dlc)
 FORMAT = 1  # of the merged database (bump when the merge changes)
 FOLDER = "dlc-{key}"  # under <cache>/fm4/
@@ -55,14 +56,22 @@ def disable() -> None:
     os.environ[ENV] = "0"
 
 
-def packages(root: Path | None = None) -> list:
-    """The FM4 DLC packs the build uses: one package per pack, from assets/ (or `root`), in
-    path order; none when turned off (DSFF_FM4_DLC=0)."""
+def packages(root: Path | None = None, game: str | None = None) -> list:
+    """The Forza DLC packs the build uses (FM4's and FH1's): one package per pack, from assets/
+    (or `root`), in path order, only `game`'s when given; none when turned off
+    (DSFF_FM4_DLC=0)."""
     if not enabled():
         return []
     from dsfforza.build import forza_roster
 
-    return forza_roster.unique_packages(forza_roster.dlc_packages(root))
+    found = forza_roster.unique_packages(forza_roster.dlc_packages(root))
+    return [p for p in found if game is None or p.game == game.upper()]
+
+
+def games_with_packs(root: Path | None = None) -> dict[str, list]:
+    """{game: its packs}, games in GAMES order, a game without packs left out."""
+    found = packages(root)
+    return {game: packs for game in GAMES if (packs := [p for p in found if p.game == game])}
 
 
 def key(disc: Path, packs: list) -> str:
@@ -147,26 +156,29 @@ def merge(disc: Path, patches: list[tuple[int, str, bytes]], target: Path) -> di
     return counts
 
 
-def merged_gamedb(isos: list[Path], cache: Path, packs: list | None = None, log=print) -> Path | None:
-    """The merged FM4 gamedb for `packs` (default: packages()), written when missing; None
-    without packs or without FM4's disc gamedb."""
+def merged_gamedb(
+    isos: list[Path], cache: Path, packs: list | None = None, log=print, game: str = "FM4"
+) -> Path | None:
+    """`game`'s merged gamedb for its `packs` (default: that game's packages()), written when
+    missing; None without packs of that game or without the game's disc gamedb."""
     from dsfforza.build import port_car
 
-    packs = packages() if packs is None else packs
+    game = game.upper()
+    packs = packages(game=game) if packs is None else [p for p in packs if p.game == game]
     if not packs:
         return None
-    disc = port_car.extract_gamedb(isos, "FM4", cache)
+    disc = port_car.extract_gamedb(isos, game, cache)
     if disc is None:
         return None
-    folder = Path(cache) / "fm4" / FOLDER.format(key=key(disc, packs))
+    folder = Path(cache) / game.lower() / FOLDER.format(key=key(disc, packs))
     target = folder / "gamedb.slt"
     if target.exists():
         return target
     patches = [p for pack in packs for p in patch_files(pack)]
     counts = merge(disc, patches, target)
-    stamp = {"disc": str(disc), "packs": [p.name for p in packs], "patches": counts}
+    stamp = {"game": game, "disc": str(disc), "packs": [p.name for p in packs], "patches": counts}
     port_car.write_atomic(folder / "merge.json", json.dumps(stamp, indent=1).encode())
-    log(f"FM4 gamedb with {len(packs)} DLC packs: {sum(counts.values())} rows from {len(counts)} patches -> {target}")
+    log(f"{game} gamedb with {len(packs)} DLC packs: {sum(counts.values())} rows from {len(counts)} patches -> {target}")
     return target
 
 
@@ -175,10 +187,9 @@ def gamedb(isos: list[Path], game: str, cache: Path) -> Path | None:
     the disc's (port_car.extract_gamedb)."""
     from dsfforza.build import port_car
 
-    if game.upper() == "FM4":
-        merged = merged_gamedb(isos, cache)
-        if merged is not None:
-            return merged
+    merged = merged_gamedb(isos, cache, game=game)
+    if merged is not None:
+        return merged
     return port_car.extract_gamedb(isos, game, cache)
 
 
@@ -188,26 +199,29 @@ def for_source(source, isos: list[Path], cache: Path) -> Path | None:
     from dsfforza.build import port_car
 
     if source.dlc:
-        return merged_gamedb(isos, cache) or port_car.extract_gamedb(isos, source.game, cache)
+        return merged_gamedb(isos, cache, game=source.game) or port_car.extract_gamedb(
+            isos, source.game, cache
+        )
     return port_car.extract_gamedb(isos, source.game, cache)
 
 
-def existing(cache: Path | None = None) -> Path | None:
-    """The merged FM4 gamedb already written for the packs found now, or None (nothing is
+def existing(cache: Path | None = None, game: str = "FM4") -> Path | None:
+    """`game`'s merged gamedb already written for the packs found now, or None (nothing is
     extracted or written: for readers outside the build)."""
     cache = Path(cache) if cache else REPO / "out" / "cache"
-    disc = cache / "fm4" / "gamedb.slt"
-    packs = packages()
+    game = game.upper()
+    disc = cache / game.lower() / "gamedb.slt"
+    packs = packages(game=game)
     if not packs or not disc.is_file():
         return None
-    target = cache / "fm4" / FOLDER.format(key=key(disc, packs)) / "gamedb.slt"
+    target = cache / game.lower() / FOLDER.format(key=key(disc, packs)) / "gamedb.slt"
     return target if target.is_file() else None
 
 
 def gamedb_path(game: str, folder: Path | None = None) -> Path:
     """`game`'s gamedb for the readers of out/db/<game>_gamedb.slt (dsff game_data prepare):
     FM4's merged one when it has been written for the packs found, else that file."""
-    if game.upper() == "FM4" and (merged := existing()) is not None:
+    if (merged := existing(game=game)) is not None:
         return merged
     return (Path(folder) if folder else REPO / "out" / "db") / f"{game.lower()}_gamedb.slt"
 
@@ -216,7 +230,7 @@ def beside(car_folder: Path) -> Path:
     """The gamedb next to an extracted car folder (<cache>/<game>/<car>/..): FM4's merged one
     when written for the packs found, else <cache>/<game>/gamedb.slt."""
     parent = Path(car_folder).parent
-    if parent.name.lower() == "fm4" and (merged := existing(parent.parent)) is not None:
+    if parent.name.upper() in GAMES and (merged := existing(parent.parent, parent.name)) is not None:
         return merged
     return parent / "gamedb.slt"
 
@@ -228,19 +242,21 @@ def car_names(media: list[str], isos: list[Path] | None = None, cache: Path | No
     from dsfforza.build import forza_roster
     from dsfforza.formats import forza_strings
 
-    packs = packages()
-    if not packs or not media:
+    by_game = games_with_packs()
+    if not by_game or not media:
         return {}
-    disc_db = (Path(cache) if cache else REPO / "out" / "cache") / "fm4" / "gamedb.slt"
-    try:
-        disc_strings = forza_strings.Strings("fm4", isos=isos)
-    except LookupError:  # no FM4 disc: the packs' own tables only
-        disc_strings = None
+    root = Path(cache) if cache else REPO / "out" / "cache"
     wanted = {m.lower(): m for m in media}
-    out = {}
-    for pack in packs:
-        info = forza_roster.pack_info(pack, disc_db if disc_db.is_file() else None, disc_strings)
-        out.update({wanted[k]: v for k, v in info.items() if k in wanted and wanted[k] not in out})
+    out: dict[str, dict] = {}
+    for game, packs in by_game.items():
+        disc_db = root / game.lower() / "gamedb.slt"
+        try:
+            disc_strings = forza_strings.Strings(game.lower(), isos=isos)
+        except LookupError:  # that game's disc isn't there: the packs' own tables only
+            disc_strings = None
+        for pack in packs:
+            info = forza_roster.pack_info(pack, disc_db if disc_db.is_file() else None, disc_strings)
+            out.update({wanted[k]: v for k, v in info.items() if k in wanted and wanted[k] not in out})
     return out
 
 
@@ -297,12 +313,16 @@ def main(argv=None) -> None:
     args = parser.parse_args(argv)
     from dsfforza.build import forza_roster
 
-    packs = packages()
-    print(f"FM4 DLC packs: {len(packs)}" + ("" if enabled() else f" (turned off: {ENV}=0)"))
-    for p in packs:
-        print(f"  {p.name}: {p.path}")
+    by_game = games_with_packs()
+    total = sum(len(p) for p in by_game.values())
+    print(f"Forza DLC packs: {total}" + ("" if enabled() else f" (turned off: {ENV}=0)"))
+    for game, packs in by_game.items():
+        print(f"  {game}: {len(packs)}")
+        for p in packs:
+            print(f"    {p.name}: {p.path}")
     isos = [p.resolve() for p in (args.iso or forza_roster.default_images())]
-    print(f"merged gamedb: {merged_gamedb(isos, args.cache, packs)}")
+    for game, packs in by_game.items():
+        print(f"{game} merged gamedb: {merged_gamedb(isos, args.cache, packs, game=game)}")
 
 
 if __name__ == "__main__":

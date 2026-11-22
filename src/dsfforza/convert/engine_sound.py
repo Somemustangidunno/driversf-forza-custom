@@ -571,7 +571,7 @@ def _engine_tuning(car: str, game: str, isos: list[Path], package: Path | None =
     discs' (research/engine-sound.md, "FM4 DLC cars")."""
     from dsfforza.formats import forza_audio as fa
 
-    order = [game] + [g for g in ("fh1", "fm4") if g != game]
+    order = [game] + [g for g in ("fh1", "fm4", "fh2") if g != game]
     loaded = {}
 
     def load(g):
@@ -717,6 +717,10 @@ def pick_emissions(forza: dict, wanted: dict[str, str] | None = None) -> dict[st
     return out
 
 
+SILENT_RMS = 1e-4  # a loop whose rms (of a full-scale 1.0) is below this is silent
+SILENT_FROM = 0.4  # of the redline: silent loops at and above this rpm are dropped
+
+
 def pick_loops(loops: list[ForzaLoop], n: int, redline: float) -> list[ForzaLoop]:
     """n loops from the lowest to the highest at or below the redline (+10%),
     chosen to minimise the largest rpm ratio between neighbours (then the sum of
@@ -726,6 +730,11 @@ def pick_loops(loops: list[ForzaLoop], n: int, redline: float) -> list[ForzaLoop
     (periodic resample: the loop plays faster, as the game would pitch it)."""
     from itertools import combinations
 
+    # a loop that plays as silence in the body of the rev range (volume 0, as the Corvette Stingray's EngineAmbient 5333
+    # rpm has: the level the bank gets is the loop's samples times its volume, so the engine went quiet around there, at
+    # the top of the revs) is no loop: its neighbours are pitched across the gap instead. Below SILENT_FROM of the
+    # redline a volume-0 loop is left as it is (low loops many cars have, never heard on their own).
+    loops = [l for l in loops if not (l.rpm >= SILENT_FROM * redline and (l.volume <= 0 or rms(l.pcm) <= SILENT_RMS))] or loops
     usable = [l for l in loops if l.rpm <= redline * 1.1] or loops
     if len(usable) < n:
         out = sorted(usable, key=lambda l: l.rpm)

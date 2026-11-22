@@ -8,6 +8,9 @@ from dsfforza.convert.forza2dsf.materials import (
     GLASS,
     PAINT,
     PAINT_UV,
+    PANEL_UV,
+    PANEL_TECHNIQUE,
+    stripe_uv,
     PLATE_TECHNIQUE,
     TRIM,
     TRIM_UV,
@@ -165,6 +168,8 @@ def add_geometry(
                 # Shared chrome: its grey's texel (bare metal's own, chrome_uv); in the vertex
                 # key, so metal of two greys on one vertex pool keeps both.
                 grey_uv = chrome_uv(sub.material) if material == CHROME or material == shared.get("chrome") else None
+                if material == PAINT or material == shared.get("paint"):
+                    grey_uv = stripe_uv(sub.material)  # a neutral racing stripe on the shared paint (None otherwise)
                 for k, tri in enumerate(sub.triangles()):
                     if keep is not None and not keep(section, sub, k, tri):
                         continue  # damage.DamagePlan: another panel's triangle
@@ -241,11 +246,13 @@ def add_geometry(
                                 uv0 = v.uv1  # the shared SpokeDisc texture, mapped like vanilla discs
                             elif wheel and tag is None:
                                 uv0 = tyre_uv[n] if tyre_uv else WHEEL_UV[role]
+                            elif sub.material == PANEL_TECHNIQUE:
+                                uv0 = PANEL_UV  # the vanilla cop's door grey on the shared paint
                             elif sub.material == PLATE_TECHNIQUE:
                                 uv0 = v.uv0  # the plate in the shared paint atlas (src/dsfforza/convert/plates.py)
                             elif material == PAINT or material == shared.get("paint"):
                                 # The paint shader overlays the chassis texture: a plain texel.
-                                uv0 = textures.paint_uv if textured else PAINT_UV
+                                uv0 = grey_uv or (textures.paint_uv if textured else PAINT_UV)
                             elif material in glass_materials and pane is not None:
                                 uv0 = slots.uv(pane, pos)  # the window's own slot (src/dsfforza/convert/glass.py)
                             elif material in glass_materials:

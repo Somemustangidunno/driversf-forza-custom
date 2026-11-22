@@ -99,7 +99,7 @@ from dsfforza.formats.vehicle_mesh import child, payload
 from dsfforza.formats.xiso import XIso
 from dsfforza.game import game_paths
 
-GAME_PREFERENCE = ("FH1", "FM4")
+GAME_PREFERENCE = ("FH1", "FM4", "FH2")
 FULL_LADDER = ("4:3,8:4,16:5", "4:4,8:4,16:5", "4:4,8:5,16:5", "4:5,8:5,16:5")
 EXTERIOR_LADDER = (1, 2, 3, 4)
 SHADOW_LOD = 5
@@ -265,13 +265,13 @@ def car_entry(
 @dataclass
 class CarRequest:
     media: str
-    game: str | None  # "FH1", "FM4" or None (prefer FH1)
+    game: str | None  # "FH1", "FM4", "FH2" or None (prefer FH1)
 
 
 def parse_car(text: str) -> CarRequest:
     name, _, game = text.partition("@")
-    if game and game.lower() not in ("fh1", "fm4"):
-        raise SystemExit(f"--car {text}: suffix must be @fh1 or @fm4")
+    if game and game.lower() not in ("fh1", "fm4", "fh2"):
+        raise SystemExit(f"--car {text}: suffix must be @fh1, @fm4 or @fh2")
     return CarRequest(name, game.upper() or None)
 
 
@@ -881,7 +881,21 @@ def build_car(
     attempts = []
     use_cockpit = not args.no_cockpit
     use_rotors = not getattr(args, "no_brake_rotors", False)
+    use_decals = 2  # livery decals and racing stripes: 2 both entries, 1 exterior only, 0 none
+    livery_level = 0  # livery.LIVERY_ATLASES: the sharper atlas of a livery drawn from the body atlas
+    from dsfforza.convert import livery as _livery
+
+    livery_car = _livery.race_livery(gamedb, car.name)
+    start = getattr(args, "start_state", None)
+    if start and len(start) == 5 and start[0] < len(full_ladder) and start[1] < len(ext_ladder) and start[4] < len(_livery.LIVERY_ATLASES):
+        # port_batch: the state of the attempt before the one the car ended at last time. That attempt's full
+        # entry is checked alone (a probe); the attempts before it are skipped (the full entry only grows with each).
+        fi, ei, use_rotors, use_decals, livery_level = start[0], start[1], bool(start[2]) and use_rotors, start[3], start[4]
+        probes = 1
     while True:
+        # the first (1024 x 1024) atlas with the largest size known to load: a bigger VEHC than the vanilla ones
+        relaxed = livery_car and livery_level == 0
+        limits = {k: max(v, _livery.LIVERY_RELAXED_MDXN) for k, v in mdxn_max.items()} if relaxed else mdxn_max
         probe = len(attempts) < probes  # the full entry alone (see above)
         lods = clamp_lods(full_ladder[fi], available)
         shadow = clamp_lods(f"1:{SHADOW_LOD}", available)[1]
@@ -903,16 +917,19 @@ def build_car(
             uid_seed=uid_prefix("geometry", car.name, spool_id),
             cockpit=use_cockpit,
             chase_cabin=not args.no_chase_cabin and use_cockpit,
-            exterior_check=lambda vehc: check_entry(vehc, 2, nonr_limit, mdxn_max)[1],
+            exterior_check=lambda vehc: check_entry(vehc, 2, nonr_limit, limits)[1],
             gamedbs=[gamedb] if gamedb else [],
             glass_links=args.glass_links,
             same_vehicle_host=same_vehicle,
             plates=not getattr(args, "no_plates", False),
             exhaust=not getattr(args, "no_exhaust", False),
             split_rear_wheel=not getattr(args, "no_rear_wheel_part", False),
-            cockpit_opts=cockpit.CockpitOptions(mdxn_limit=mdxn_max[1]) if use_cockpit else None,
+            cockpit_opts=cockpit.CockpitOptions(mdxn_limit=limits[1]) if use_cockpit else None,
             wheel_blur=not getattr(args, "no_wheel_blur", False),
             brake_rotors=use_rotors,
+            decals=use_decals,
+            livery_atlas=_livery.LIVERY_ATLASES[livery_level],
+            police=getattr(args, "police", None),
             blur_materials=dsf_materials.shared_macos(stream, entries, dsf_materials.SPOKE_DISC_MATERIALS),
             full_only=probe,
         )
@@ -922,16 +939,26 @@ def build_car(
             opts.damage, opts.damage_opts = True, damage.DamageOptions(hull=args.damage == "hull")
         report = forza2dsf.convert(stream, clones[0], clones[2], car, dims, opts, log=log, interior=clones[1])
         if not args.no_handling:
+            try:  # the body class (host_select): race cars get more grip
+                from dsfforza.build import host_select
+
+                body = host_select.forza_info(car.name, {car.game: gamedb} if gamedb else None, car.game).body
+            except Exception:  # unknown car or database: no class
+                body = None
             report["handling"] = apply_handling(
-                stream, clones[0], spool_id, car.name, gamedb, log, host=host, mode=args.handling
+                stream, clones[0], spool_id, car.name, gamedb, log, host=host, mode=args.handling, body=body
+            )
+        if getattr(args, "police", None):
+            report["police_boost"] = police_boost(
+                stream, clones[0], log, ((report.get("handling") or {}).get("top_speed") or {}).get("target")
             )
         if not getattr(args, "no_settle", False):  # on the final VO3D
             report["placement"]["settle"] = forza2dsf.settle_wheels(stream, clones[0], log)
         forza_report = dict(forza_sound_report or {"ok": False, "reason": "disabled (--no-forza-sound)"})
         if forza_sound is not None:
-            forza_report = fit_forza_sound(stream, clones[0], forza_sound, nonr_limit, mdxn_max, log)
+            forza_report = fit_forza_sound(stream, clones[0], forza_sound, nonr_limit, limits, log)
         checks = {
-            kind: check_entry(clones[kind], kind, nonr_limit, mdxn_max) for kind in ((0,) if probe else (0, 1, 2))
+            kind: check_entry(clones[kind], kind, nonr_limit, limits) for kind in ((0,) if probe else (0, 1, 2))
         }
         if probe and not checks[0][1]:  # the full entry fits: convert this attempt whole
             log(f"{car.name}: the full entry fits at LODs {lods} (size check); converting the car")
@@ -942,6 +969,9 @@ def build_car(
                 "lods": {str(m): v for m, v in lods.items()},
                 "exterior_lod": exterior_lod,
                 "brake_rotors": bool(report.get("brake_rotors")),
+                "decals": report.get("decals", 0),
+                "livery_atlas": list(_livery.LIVERY_ATLASES[livery_level] or ()) if report.get("livery_paint") else None,
+                "state": [fi, ei, int(use_rotors), use_decals, livery_level],  # args.start_state of a later build
                 "problems": {k: p for k, (_, p) in checks.items() if p},
             }
         )
@@ -961,6 +991,16 @@ def build_car(
             log(f"{car.name}: the converted interior is over the limits; keeping the host's interior")
             use_cockpit = False
             continue
+        if use_decals and over & {0, 2} and report.get("decals"):
+            # livery decals and racing stripes are the first detail to give way: they never
+            # cost the body a LOD (src/dsfforza/convert/livery.py, stripes.py); first the
+            # full entry's (traffic, other views), then the exterior's, the player's car
+            use_decals -= 1
+            log(
+                f"{car.name}: over the limits; retrying "
+                + ("with the livery decals and racing stripes on the exterior only" if use_decals else "without them")
+            )
+            continue
         if use_rotors and over & {0, 2} and report.get("brake_rotors"):
             # the brake rotors give way before the body's detail does
             log(f"{car.name}: over the limits; retrying without the brake rotors")
@@ -972,8 +1012,15 @@ def build_car(
         if 2 in over and ei + 1 < len(ext_ladder):
             ei, stepped = ei + 1, True
         if not stepped:
+            if report.get("livery_paint") and livery_level + 1 < len(_livery.LIVERY_ATLASES):
+                # the livery's sharper atlas is the last detail to give way: the next size, from the finest LODs again
+                livery_level += 1
+                use_rotors, use_decals, fi, ei = not getattr(args, "no_brake_rotors", False), 2, 0, 0
+                log(f"{car.name}: over the size limits at the coarsest LODs; retrying with the livery's next atlas size")
+                continue
             raise SystemExit(f"{car.name}: over the size limits at the coarsest LODs; see the log above")
         log(f"{car.name}: over the limits, retrying with coarser LODs")
+        use_decals = 2  # a coarser body may have room for them again
     chosen = forza_report.pop("_sound", None)
     if chosen is not None:
         r = chosen.report
@@ -1003,8 +1050,45 @@ def build_car(
     return clones, report
 
 
+# A police version drives a little better than the civilian car in every department: the VO3D parameters scaled
+# (p0 mass: ramming power; p18 engine torque: acceleration; p160 top speed; p368 grip and p369 lateral stiffness:
+# handling; the meanings are the ones handling_dsf.py's fits use).
+# VO3D parameters (handling.PARAMS) x factor: 0 mass (sturdier in a crash), 18 engine torque (acceleration), 160 top speed
+# limit, 368/369 tyre grip and stiffness (kept with the heavier car). Patch 6: torque 1.08 -> 1.18, top speed 1.04 -> 1.15,
+# mass 1.08 -> 1.16 (a little sturdier: there is no durability setting but the mass), grip 1.05 -> 1.12.
+POLICE_BOOST = {0: 1.16, 18: 1.18, 160: 1.15, 368: 1.12, 369: 1.12}
+
+
+def police_boost(stream, full, log, top_speed_mph: float | None = None) -> dict:
+    """The police stat boost (POLICE_BOOST). top_speed_mph: the Forza car's top speed the handling was fitted to: the car is
+    fitted again to POLICE_BOOST[160] times it, so the extra governor speed is a speed it can reach (handling_sim)."""
+    vo3d_entry = child(child(full, "NONR"), "VO3D")
+    vo3d = handling.VO3D.parse(payload(stream, vo3d_entry))
+    params = dict(vo3d.params)
+    done = {}
+    for pid, factor in POLICE_BOOST.items():
+        if pid in params:
+            params[pid] = params[pid] * factor
+            done[pid] = factor
+    if top_speed_mph:
+        from dsfforza.build import handling_sim
+
+        params, done["top_speed_fit"] = handling_sim.fit_top_speed(params, top_speed_mph * POLICE_BOOST[160])
+    vo3d_entry.payload = handling.VO3D(vo3d.spool_id, params, vo3d.version).build()
+    log(f"  police: stats boosted {done}")
+    return done
+
+
 def apply_handling(
-    stream, full, spool_id: int, media: str, gamedb: Path | None, log, host: int | None = None, mode: str = "dsf"
+    stream,
+    full,
+    spool_id: int,
+    media: str,
+    gamedb: Path | None,
+    log,
+    host: int | None = None,
+    mode: str = "dsf",
+    body: str | None = None,
 ) -> dict:
     """Replace the clone's VO3D. mode "dsf" (default, src/dsfforza/build/handling_dsf.py): the host's
     VO3D changed only where Reflections' own fleet rules say the car's specs require
@@ -1028,6 +1112,14 @@ def apply_handling(
 
         base = handling.VO3D.parse(payload(stream, vo3d_entry))
         params, report = handling_dsf.apply(dict(base.params), host, media, [gamedb], log=log)
+        if forza.top_speed_mph:  # the Forza car's top speed, as the speedometer shows it (handling_sim.fit_top_speed)
+            from dsfforza.build import handling_sim
+
+            params, report["top_speed"] = handling_sim.fit_top_speed(params, forza.top_speed_mph)
+            log(f"  handling: top speed {report['top_speed']}")
+        if body == "race":  # a race car grips (handling_dsf.race_grip)
+            params, report["race_grip"] = handling_dsf.race_grip(params)
+            log(f"  handling: race car {report['race_grip']}")
         vo3d_entry.payload = handling.VO3D(base.spool_id, params, base.version).build()
         return report
     host = handling.Host(
@@ -1392,6 +1484,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="bind windscreen/rear-window glass to the host's glass-panel records, like vanilla "
         "glass (default: the chassis; untested in game)",
+    )
+    parser.add_argument(
+        "--police",
+        choices=["regular", "interceptor", "suv", "interceptor-suv", "noroof"],
+        help="an SFPD police version, like the game's police cars: a black body, the first door white (an SUV's both), the roof too on a regular car (not an interceptor or an SUV), the star badge and the roof lightbar (src/dsfforza/convert/police.py)",
     )
     parser.add_argument(
         "--no-plates",

@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SFPD Livery Editor</title>
+<style>
+  :root { --bg:#f4f5f7; --panel:#fff; --ink:#1b1d21; --muted:#667; --line:#d5d8de; --accent:#1f5fbf; --warn:#c0392b; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#16181c; --panel:#1f2227; --ink:#e8eaee; --muted:#9aa1ad; --line:#343942; --accent:#6aa3ff; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 system-ui,sans-serif; }
+  .app { display:grid; grid-template-columns:190px 1fr 270px; gap:12px; padding:12px; min-height:100vh; }
+  @media (max-width:1000px) { .app { grid-template-columns:1fr; } }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px; }
+  h1 { font-size:15px; margin:0 0 8px; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:14px 0 6px; }
+  #list { max-height:calc(100vh - 80px); overflow:auto; }
+  #list button { display:block; width:100%; text-align:left; margin:0 0 2px; padding:5px 8px; border:0; background:none; color:var(--ink); border-radius:5px; cursor:pointer; font:inherit; }
+  #list button.on { background:var(--accent); color:#fff; }
+  #list button .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--accent); margin-right:6px; visibility:hidden; }
+  #list button.edited .dot { visibility:visible; }
+  #list button.on .dot { background:#fff; }
+  canvas { width:100%; height:auto; display:block; border-radius:6px; cursor:crosshair; touch-action:none; background:#555; }
+  .tools { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; align-items:center; }
+  .tools button, .row button { padding:6px 10px; border:1px solid var(--line); background:var(--panel); color:var(--ink); border-radius:6px; cursor:pointer; font:inherit; }
+  .tools button.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .sep { width:1px; height:22px; background:var(--line); margin:0 4px; }
+  .row { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px; }
+  label { display:block; margin:4px 0; }
+  input[type=range] { width:100%; }
+  .hint { color:var(--muted); font-size:12px; }
+  .shapes div { display:flex; justify-content:space-between; align-items:center; padding:3px 4px; border-bottom:1px solid var(--line); font-size:12px; cursor:pointer; border-radius:4px; }
+  .shapes div.sel { background:color-mix(in srgb, var(--accent) 18%, transparent); }
+  .shapes button { border:0; background:none; color:var(--warn); cursor:pointer; font-size:14px; }
+  .swatch { display:inline-block; width:10px; height:10px; border:1px solid #888; margin-right:5px; vertical-align:-1px; }
+  .primary { background:var(--accent)!important; color:#fff!important; border-color:var(--accent)!important; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
+  .seg button { border:0; border-radius:0; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="panel"><h1>Cars</h1><div id="list"></div></div>
+  <div class="panel">
+    <div class="tools" id="tools">
+      <div class="seg" id="modeSeg"><button data-mode="white" class="on">White</button><button data-mode="black">Black</button></div>
+      <span class="sep"></span>
+      <button data-tool="rect" class="on">Rectangle</button>
+      <button data-tool="ellipse">Ellipse</button>
+      <button data-tool="poly">Polygon</button>
+      <button data-tool="free">Free draw</button>
+      <button data-tool="select">Select / move</button>
+      <span class="sep"></span>
+      <button id="undo">Undo</button>
+      <button id="reset">Reset car</button>
+      <label style="margin:0 0 0 auto"><input type="checkbox" id="preview" checked> Live preview</label>
+    </div>
+    <canvas id="cv" width="1400" height="640"></canvas>
+    <p class="hint" id="help"></p>
+  </div>
+  <div class="panel">
+    <h1 id="title"></h1>
+    <div class="hint" id="kind"></div>
+    <h2>Whole parts</h2>
+    <div class="row">
+      <button id="doorWhite">Door: all white</button>
+      <button id="doorBlack">Door: all black</button>
+    </div>
+    <label><input type="checkbox" id="roof"> Roof white</label>
+    <h2>Shapes <span class="hint" id="selname"></span></h2>
+    <div class="shapes" id="shapes"></div>
+    <h2>Smoothing (selected shape)</h2>
+    <label>Smooth <span id="smval"></span><input type="range" id="smooth" min="0" max="30" step="1" value="0"></label>
+    <label>Simplify <span id="sival"></span><input type="range" id="simplify" min="0" max="20" step="1" value="0"></label>
+    <label><input type="checkbox" id="pin" checked> Keep sharp corners</label>
+    <label><input type="checkbox" id="snap"> Snap to the mesh <span class="hint">(whole triangles, white only)</span></label>
+    <h2>Lightbar</h2>
+    <label>Position <span id="barval"></span><input type="range" id="bar" min="0" max="1" step="0.01"></label>
+    <span class="hint">0 at the windscreen, 1 at the rear glass</span>
+    <h2>Save</h2>
+    <div class="row"><button id="export" class="primary">Export police-livery.json</button></div>
+    <p class="hint">Put the file in <code>tools/batches/</code> and build the police cars again. Edits stay in this browser until then.</p>
+  </div>
+</div>
+<script>
+const CARS = /*CARS*/[];
+const KEY = "sfpd-livery-editor-v2";
+const defaultBar = 0.40;
+const el = id => document.getElementById(id);
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) {}
+
+// ---- state: per car { shapes:[{mode, kind, pts:[[z,y]], smooth, simplify, pin, snap}], extra:{...other tweaks} }
+const rectPts = (z0, z1, y0, y1) => [[z0, y0], [z1, y0], [z1, y1], [z0, y1]];
+function fromTweaks(tw) {
+  const shapes = [];
+  for (const [list, mode] of [[tw.fill || [], "white"], [tw.clear || [], "black"]]) {
+    for (const b of list) {
+      if (b.poly) shapes.push({ mode, kind: "poly", pts: b.poly.map(p => p.slice()), smooth: 0, simplify: 0, pin: true, snap: !!b.snap });
+      else shapes.push({ mode, kind: "rect", pts: rectPts(b.zm[0], b.zm[1], b.ym[0], b.ym[1]), smooth: 0, simplify: 0, pin: true, snap: !!b.snap });
+    }
+  }
+  const extra = {};
+  for (const k of Object.keys(tw)) if (k !== "fill" && k !== "clear") extra[k] = tw[k];
+  return { shapes, extra };
+}
+const state = {};
+for (const c of CARS) state[c.key] = saved[c.key] || fromTweaks(c.tweaks);
+const initial = {};
+for (const c of CARS) initial[c.key] = JSON.stringify(fromTweaks(c.tweaks));
+
+let cur = CARS[0], mode = "white", tool = "rect", drag = null, polyPts = null, hover = null, selected = -1, history = {};
+const cv = el("cv"), g = cv.getContext("2d");
+const imgs = {};
+const S = () => state[cur.key];
+function persist() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+function snapshot() { (history[cur.key] = history[cur.key] || []).push(JSON.stringify(S())); }
+const edited = c => JSON.stringify(state[c.key]) !== initial[c.key];
+
+// ---- coordinates
+const toX = z => cur.map.x0 + cur.map.kx * z, toY = y => cur.map.y0 + cur.map.ky * y;
+const toZ = x => (x - cur.map.x0) / cur.map.kx, toM = y => (y - cur.map.y0) / cur.map.ky;
+function pos(ev) { const r = cv.getBoundingClientRect(); return [(ev.clientX - r.left) * cv.width / r.width, (ev.clientY - r.top) * cv.height / r.height]; }
+
+// ---- smoothing: resample, average (corners kept), simplify
+function turn(pts, i, k) {
+  const n = pts.length, a = pts[(i - k + n) % n], b = pts[i], c = pts[(i + k) % n];
+  const v1 = [b[0] - a[0], b[1] - a[1]], v2 = [c[0] - b[0], c[1] - b[1]];
+  const l1 = Math.hypot(...v1), l2 = Math.hypot(...v2);
+  if (!l1 || !l2) return 0;
+  return Math.acos(Math.max(-1, Math.min(1, (v1[0] * v2[0] + v1[1] * v2[1]) / (l1 * l2))));
+}
+function resample(pts, step) {
+  const out = [], n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const a = pts[i], b = pts[(i + 1) % n], len = Math.hypot(b[0] - a[0], b[1] - a[1]), m = Math.max(1, Math.round(len / step));
+    for (let k = 0; k < m; k++) out.push([a[0] + (b[0] - a[0]) * k / m, a[1] + (b[1] - a[1]) * k / m, k === 0 ? 1 : 0]);
+  }
+  return out;
+}
+function rdp(pts, eps) {
+  if (pts.length < 4) return pts;
+  const keep = new Array(pts.length).fill(false); keep[0] = keep[pts.length - 1] = true;
+  const stack = [[0, pts.length - 1]];
+  while (stack.length) {
+    const [s, e] = stack.pop(); let dmax = 0, idx = -1;
+    const a = pts[s], b = pts[e], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy);
+    for (let i = s + 1; i < e; i++) {
+      const d = l ? Math.abs(dy * (pts[i][0] - a[0]) - dx * (pts[i][1] - a[1])) / l : Math.hypot(pts[i][0] - a[0], pts[i][1] - a[1]);
+      if (d > dmax) { dmax = d; idx = i; }
+    }
+    if (dmax > eps && idx > 0) { keep[idx] = true; stack.push([s, idx], [idx, e]); }
+  }
+  return pts.filter((_, i) => keep[i]);
+}
+function finalPts(sh) {
+  let pts = sh.pts;
+  if (!sh.smooth && !sh.simplify) return pts;
+  let r = resample(pts, 0.01).map(p => [p[0], p[1]]);
+  const pinned = r.map((_, i) => sh.pin && turn(r, i, 8) > 1.0);  // > ~50 degrees: a corner
+  for (let pass = 0; pass < sh.smooth; pass++) {
+    const n = r.length, next = r.map(p => p.slice());
+    for (let i = 0; i < n; i++) {
+      if (pinned[i]) continue;
+      const w = [1, 2, 3, 2, 1]; let x = 0, y = 0;
+      for (let k = -2; k <= 2; k++) { const q = r[(i + k + n) % n]; x += q[0] * w[k + 2]; y += q[1] * w[k + 2]; }
+      next[i] = [x / 9, y / 9];
+    }
+    r = next;
+  }
+  const eps = Math.max(sh.simplify * 0.001, 0.0015);
+  const closed = rdp(r.concat([r[0]]), eps); closed.pop();
+  return closed.length >= 3 ? closed : r;
+}
+function ellipsePts(z0, z1, y0, y1) {
+  const out = [], cz = (z0 + z1) / 2, cy = (y0 + y1) / 2, rz = (z1 - z0) / 2, ry = (y1 - y0) / 2;
+  for (let i = 0; i < 48; i++) { const a = 2 * Math.PI * i / 48; out.push([cz + rz * Math.cos(a), cy + ry * Math.sin(a)]); }
+  return out;
+}
+
+// ---- drawing
+function path(pts) { g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(toX(p[0]), toY(p[1])) : g.moveTo(toX(p[0]), toY(p[1]))); g.closePath(); }
+function inside(pts, x, y) {
+  let c = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const xi = toX(pts[i][0]), yi = toY(pts[i][1]), xj = toX(pts[j][0]), yj = toY(pts[j][1]);
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+const WHITE = "#ececf0", BLACK = "#0e0e10";
+function draw() {
+  const c = cur, s = S(), live = el("preview").checked, f = c.frame;
+  g.clearRect(0, 0, cv.width, cv.height);
+  if (imgs[c.key]) g.drawImage(imgs[c.key], 0, 0, cv.width, cv.height);
+  if (!live) {  // outlines on the original picture: the door the converter found
+    g.setLineDash([6, 5]); g.lineWidth = 2; g.strokeStyle = "#f2c200";
+    g.strokeRect(toX(f.door[0]), Math.min(toY(f.door[2]), toY(f.door[3])), toX(f.door[1]) - toX(f.door[0]), Math.abs(toY(f.door[3]) - toY(f.door[2])));
+    g.setLineDash([]);
+  }
+  // what the converter does: the white shapes, then the black ones on top
+  for (const m of ["white", "black"]) {
+    s.shapes.forEach((sh, i) => {
+      if (sh.mode !== m) return;
+      path(finalPts(sh));
+      if (live) { g.fillStyle = m === "white" ? WHITE : BLACK; g.fill(); }
+      else { g.fillStyle = m === "white" ? "rgba(255,255,255,.5)" : "rgba(0,0,0,.55)"; g.fill(); }
+    });
+  }
+  s.shapes.forEach((sh, i) => {
+    const sel = i === selected;
+    if (!live || sel) { path(finalPts(sh)); g.lineWidth = sel ? 3 : 2; g.setLineDash(sh.snap ? [3, 3] : []); g.strokeStyle = sel ? "#f2c200" : (sh.mode === "white" ? "#fff" : "#000"); g.stroke(); g.setLineDash([]); }
+  });
+  // guides
+  g.strokeStyle = "#5aa0ff"; g.lineWidth = 1.5; g.setLineDash([4, 4]);
+  for (const z of [f.z_ws, f.z_rg]) { g.beginPath(); g.moveTo(toX(z), 0); g.lineTo(toX(z), 26); g.stroke(); }
+  g.setLineDash([]);
+  const zf = Math.min(f.z_ws, f.z_rg), zr = Math.max(f.z_ws, f.z_rg), bz = zf + (s.extra.bar_forward ?? defaultBar) * (zr - zf);
+  g.strokeStyle = "#ff4a4a"; g.lineWidth = 3;
+  g.beginPath(); g.moveTo(toX(bz), toY(f.roof_y) - 40); g.lineTo(toX(bz), toY(f.roof_y) + 10); g.stroke();
+  // shape being drawn
+  const colour = mode === "white" ? WHITE : BLACK;
+  g.lineWidth = 2; g.strokeStyle = "#f2c200";
+  if (drag && (tool === "rect" || tool === "ellipse")) {
+    const [x0, y0, x1, y1] = drag;
+    const pts = tool === "rect" ? rectPts(toZ(x0), toZ(x1), toM(y0), toM(y1)) : ellipsePts(toZ(x0), toZ(x1), toM(y0), toM(y1));
+    path(pts); if (live) { g.fillStyle = colour; g.fill(); } g.stroke();
+  } else if (drag && tool === "free") {
+    g.beginPath(); drag.pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath();
+    if (live) { g.fillStyle = colour; g.fill(); } g.stroke();
+  } else if (polyPts) {
+    g.beginPath(); polyPts.forEach((p, i) => i ? g.lineTo(toX(p[0]), toY(p[1])) : g.moveTo(toX(p[0]), toY(p[1])));
+    if (hover) g.lineTo(hover[0], hover[1]);
+    g.stroke();
+    polyPts.forEach(p => { g.fillStyle = "#f2c200"; g.fillRect(toX(p[0]) - 3, toY(p[1]) - 3, 6, 6); });
+  }
+}
+
+// ---- shapes
+function addShape(kind, pts) {
+  snapshot();
+  const d = { smooth: 0, simplify: 0 };
+  if (kind === "free") d.smooth = 8;
+  S().shapes.push({ mode, kind, pts, smooth: d.smooth, simplify: d.simplify, pin: el("pin").checked, snap: el("snap").checked && mode === "white" });
+  selected = S().shapes.length - 1;
+  refresh();
+}
+function finishPoly() { if (polyPts) polyPts = polyPts.filter((q, i) => !i || Math.hypot(q[0] - polyPts[i - 1][0], q[1] - polyPts[i - 1][1]) > 0.003); if (polyPts && polyPts.length >= 3) addShape("poly", polyPts); polyPts = null; hover = null; refresh(); }
+function hit(x, y) {
+  const sh = S().shapes;
+  for (let i = sh.length - 1; i >= 0; i--) if (inside(finalPts(sh[i]), x, y)) return i;
+  return -1;
+}
+
+cv.addEventListener("pointerdown", ev => {
+  const p = pos(ev);
+  if (tool === "poly") {
+    if (!polyPts) polyPts = [];
+    if (polyPts.length >= 3 && Math.hypot(toX(polyPts[0][0]) - p[0], toY(polyPts[0][1]) - p[1]) < 10) { finishPoly(); return; }
+    polyPts.push([toZ(p[0]), toM(p[1])]); draw(); return;
+  }
+  cv.setPointerCapture(ev.pointerId);
+  if (tool === "select") { selected = hit(p[0], p[1]); drag = selected >= 0 ? { move: true, last: p } : null; if (drag) snapshot(); refresh(); return; }
+  drag = tool === "free" ? { pts: [p] } : [p[0], p[1], p[0], p[1]];
+});
+cv.addEventListener("pointermove", ev => {
+  const p = pos(ev);
+  if (tool === "poly" && polyPts) { hover = p; draw(); return; }
+  if (!drag) return;
+  if (drag.move) {
+    const sh = S().shapes[selected], dz = toZ(p[0]) - toZ(drag.last[0]), dy = toM(p[1]) - toM(drag.last[1]);
+    sh.pts = sh.pts.map(q => [q[0] + dz, q[1] + dy]); drag.last = p; draw(); return;
+  }
+  if (tool === "free") drag.pts.push(p); else { drag[2] = p[0]; drag[3] = p[1]; }
+  draw();
+});
+cv.addEventListener("pointerup", ev => {
+  if (!drag) return;
+  const d = drag; drag = null;
+  if (d.move) { refresh(); return; }
+  if (tool === "free") { if (d.pts.length > 4) addShape("free", d.pts.map(q => [toZ(q[0]), toM(q[1])])); else refresh(); return; }
+  if (Math.abs(d[2] - d[0]) > 6 && Math.abs(d[3] - d[1]) > 6) {
+    const z0 = toZ(Math.min(d[0], d[2])), z1 = toZ(Math.max(d[0], d[2])), a = toM(d[1]), b = toM(d[3]), y0 = Math.min(a, b), y1 = Math.max(a, b);
+    addShape(tool, tool === "rect" ? rectPts(z0, z1, y0, y1) : ellipsePts(z0, z1, y0, y1));
+  } else refresh();
+});
+cv.addEventListener("dblclick", ev => { if (tool === "poly") finishPoly(); });
+addEventListener("keydown", ev => {
+  if (ev.target.tagName === "INPUT") return;
+  if (ev.key === "Enter" && polyPts) finishPoly();
+  else if (ev.key === "Escape") { polyPts = null; hover = null; drag = null; draw(); }
+  else if ((ev.key === "Delete" || ev.key === "Backspace") && selected >= 0) { snapshot(); S().shapes.splice(selected, 1); selected = -1; refresh(); }
+  else if (ev.key === "z" && (ev.ctrlKey || ev.metaKey)) el("undo").click();
+});
+
+for (const b of document.querySelectorAll("#tools [data-tool]")) b.onclick = () => { tool = b.dataset.tool; polyPts = null; hover = null; for (const o of document.querySelectorAll("#tools [data-tool]")) o.classList.toggle("on", o === b); help(); draw(); };
+for (const b of document.querySelectorAll("#modeSeg [data-mode]")) b.onclick = () => {
+  mode = b.dataset.mode; for (const o of document.querySelectorAll("#modeSeg [data-mode]")) o.classList.toggle("on", o === b);
+  if (selected >= 0 && tool === "select") { snapshot(); S().shapes[selected].mode = mode; if (mode === "black") S().shapes[selected].snap = false; refresh(); }
+};
+function help() {
+  el("help").textContent = {
+    rect: "Drag a rectangle on the car's right side.", ellipse: "Drag the ellipse's bounding box.",
+    poly: "Click the corners; click the first point, double-click or press Enter to close; Esc cancels.",
+    free: "Draw an outline freely; it closes when you let go. Smoothing evens it out afterwards.",
+    select: "Click a shape to select it (then Smooth, Simplify, Delete work on it); drag to move it.",
+  }[tool] + " White paints the body inside it white, black takes the white away (black wins where they overlap); both sides of the car change. The preview is the shape only: the paint stays on the body, not on glass.";
+}
+el("undo").onclick = () => { const h = history[cur.key]; if (h && h.length) { state[cur.key] = JSON.parse(h.pop()); selected = -1; refresh(); } };
+el("reset").onclick = () => { snapshot(); state[cur.key] = JSON.parse(initial[cur.key]); selected = -1; refresh(); };
+el("preview").onchange = draw;
+function doorShape(m) { const d = cur.frame.door; snapshot(); S().shapes.push({ mode: m, kind: "rect", pts: rectPts(d[0], d[1], d[2], d[3]), smooth: 0, simplify: 0, pin: true, snap: false }); selected = S().shapes.length - 1; refresh(); }
+el("doorWhite").onclick = () => doorShape("white");
+el("doorBlack").onclick = () => doorShape("black");
+el("roof").onchange = () => { snapshot(); if (el("roof").checked) delete S().extra.no_roof; else S().extra.no_roof = true; refresh(); };
+el("bar").oninput = () => { S().extra.bar_forward = +el("bar").value; el("barval").textContent = (+el("bar").value).toFixed(2); persist(); draw(); };
+function slider(id, field, scale) {
+  el(id).oninput = () => {
+    const v = +el(id).value;
+    if (selected >= 0) { S().shapes[selected][field] = v; persist(); }
+    el(id === "smooth" ? "smval" : "sival").textContent = id === "simplify" ? (v * scale).toFixed(0) + " mm" : v;
+    draw();
+  };
+}
+slider("smooth", "smooth", 1); slider("simplify", "simplify", 1);
+el("pin").onchange = () => { if (selected >= 0) { S().shapes[selected].pin = el("pin").checked; persist(); draw(); } };
+el("snap").onchange = () => { if (selected >= 0) { const sh = S().shapes[selected]; sh.snap = el("snap").checked && sh.mode === "white"; persist(); refresh(); } };
+
+function refresh() {
+  const s = S();
+  persist();
+  el("title").textContent = cur.name;
+  el("kind").textContent = "Livery: " + cur.kind + (cur.kind === "regular" ? "" : " (roof stays black)");
+  el("roof").checked = !s.extra.no_roof && cur.kind === "regular";
+  el("roof").disabled = cur.kind !== "regular";
+  el("bar").value = s.extra.bar_forward ?? defaultBar; el("barval").textContent = (+el("bar").value).toFixed(2);
+  const sh = selected >= 0 ? s.shapes[selected] : null;
+  for (const id of ["smooth", "simplify", "pin", "snap"]) el(id).disabled = !sh;
+  el("smooth").value = sh ? sh.smooth : 0; el("smval").textContent = sh ? sh.smooth : "";
+  el("simplify").value = sh ? sh.simplify : 0; el("sival").textContent = sh ? sh.simplify + " mm" : "";
+  el("pin").checked = sh ? sh.pin : true; el("snap").checked = sh ? !!sh.snap : false;
+  el("selname").textContent = sh ? "· " + sh.kind + " selected" : "";
+  const box = el("shapes"); box.innerHTML = "";
+  s.shapes.forEach((q, i) => {
+    const d = document.createElement("div"); d.className = i === selected ? "sel" : "";
+    d.innerHTML = `<span><span class="swatch" style="background:${q.mode === "white" ? "#fff" : "#000"}"></span>${q.mode} ${q.kind}${q.snap ? " · snap" : ""}</span>`;
+    d.onclick = () => { selected = i; tool = "select"; for (const o of document.querySelectorAll("#tools [data-tool]")) o.classList.toggle("on", o.dataset.tool === "select"); refresh(); };
+    const x = document.createElement("button"); x.textContent = "✕"; x.onclick = ev => { ev.stopPropagation(); snapshot(); s.shapes.splice(i, 1); selected = -1; refresh(); };
+    d.appendChild(x); box.appendChild(d);
+  });
+  for (const b of el("list").children) b.classList.toggle("edited", edited(CARS.find(c => c.name === b.dataset.name)));
+  draw();
+}
+function select(c) {
+  cur = c; selected = -1; polyPts = null;
+  for (const b of el("list").children) b.classList.toggle("on", b.dataset.name === c.name);
+  if (!imgs[c.key]) { const im = new Image(); im.onload = () => { imgs[c.key] = im; draw(); }; im.src = c.image; }
+  refresh();
+}
+for (const c of CARS) {
+  const b = document.createElement("button"); b.dataset.name = c.name; b.innerHTML = `<span class="dot"></span>${c.name}`;
+  b.onclick = () => select(c); el("list").appendChild(b);
+}
+
+el("export").onclick = () => {
+  const out = {}, r = v => +v.toFixed(4);
+  for (const c of CARS) {
+    const s = state[c.key], t = { ...s.extra };
+    if (t.bar_forward === defaultBar) delete t.bar_forward;
+    const shape = sh => ({ poly: finalPts(sh).map(p => [r(p[0]), r(p[1])]), ...(sh.snap ? { snap: true } : {}) });
+    const fill = s.shapes.filter(q => q.mode === "white").map(shape), clear = s.shapes.filter(q => q.mode === "black").map(shape);
+    if (fill.length) t.fill = fill;
+    if (clear.length) t.clear = clear;
+    const had = Object.keys(c.tweaks).some(k => !Array.isArray(c.tweaks[k]) || c.tweaks[k].length);
+    if (Object.keys(t).length || had || edited(c)) out[c.key] = t;
+  }
+  const blob = new Blob([JSON.stringify(out)], { type: "application/json" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "police-livery.json"; a.click();
+};
+
+help();
+if (CARS.length) select(CARS[0]); else document.body.insertAdjacentHTML("afterbegin", "<p style='padding:20px'>No cars in this build.</p>");
+</script>
+</body>
+</html>

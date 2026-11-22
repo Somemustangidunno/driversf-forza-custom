@@ -65,7 +65,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from dsfforza import REPO
-from dsfforza.build import gentle
+from dsfforza.build import gentle, patchlog
 from dsfforza.build.install_display import (
     GIB,
     MIB,
@@ -113,6 +113,7 @@ DEFAULT_LIST = REPO / "tools" / "batches" / "all.txt"
 DEFAULT_OUT = REPO / "out" / "build"
 LOG_DIR = REPO / "out" / "logs"
 SAVE_BACKUPS = REPO / "out" / "save-backups"
+FULL_SPEED_JOBS = 14  # --full-speed
 ASI_ROOT_LIMIT = 3003  # every base ID below 1000 (3 entries each) plus SSIC, DMWK, BINF
 VS_INSTALLER = Path(r"C:\Program Files (x86)\Microsoft Visual Studio\Installer")
 VCVARS_DEFAULT = Path(r"C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars32.bat")
@@ -396,7 +397,9 @@ def dlc_preflight(packages: list, use: str = "build") -> list[str]:
         "named": "only the cars --list/--car names are built",
         "off": "left out (--no-fm4-dlc)",
     }[use]
-    return [f"FM4 DLC packs: {len(found)} ({', '.join(found)}); {how}", *notes]
+    games = {g: sum(p.game == g for p in packages) for g in ("FM4", "FH1")}
+    per_game = ", ".join(f"{g} {n}" for g, n in games.items() if n)
+    return [f"Forza DLC packs: {len(found)} ({per_game}): {', '.join(found)}; {how}", *notes]
 
 
 def count_cars(lists: list[Path], cars: list[str]) -> int:
@@ -1108,9 +1111,15 @@ class Run:
                 f"The cars built so far are kept in {dirs.staging} and reused by the next run.",
             ) from error
         self.build_dir = promote(dirs)
+        if args.patch_log:  # exactly those logs: the level rises as far as they run on from the build's own
+            patchlog.write_level(self.build_dir, patchlog.level_after(self.build_level(sources), args.patch_log))
+        elif args.update_cars is None or not [n for item in args.update_cars for n in item.split(",") if n.strip()]:
+            patchlog.write_level(self.build_dir, patchlog.latest())  # every patch log so far is in this build
         if self.build_dir != dirs.out:
             self.summary.notes.append(f"{dirs.out} could not be replaced (in use?); this build is in {self.build_dir}")
         self.read_report(self.build_dir)
+        if args.police:
+            self.build_police()
 
     def port_batch_argv(self, staging: Path, sources: list[Path]) -> list[str]:
         """port_batch build's command line for this run: into `staging`, the cars of the lists
@@ -1134,12 +1143,68 @@ class Run:
         for source in sources:
             argv += ["--reuse", str(source)]
         argv += ["--jobs", str(args.jobs), "--verify-reuse", str(args.verify_reuse if sources else 0)]
+        if args.update_cars is not None:
+            if not sources:
+                raise StageError("--update-cars needs an earlier build to keep the cars of (out/build or --reuse DIR).")
+            # the code changed, the cars did not: reuse every car as it is, rebuild the named ones
+            names = sorted({n.strip().lower() for item in args.update_cars for n in item.split(",") if n.strip()})
+            # --patch-log: exactly those logs' cars; no names: the logs above the build's level (build/patchlog.py)
+            if args.patch_log:
+                names = sorted({*names, *patchlog.cars_of(args.patch_log)})
+            elif not names:
+                names = patchlog.cars_since(self.build_level(sources))
+            argv += ["--trust-code", "--rebuild-where", f"media.lower() in {names!r}" if names else "False"]
         # A reused car that comes out different when built again doesn't stop a player's build:
         # its fresh copy is used and its build's other cars are converted again.
         argv += ["--verify-mismatch", "rebuild"]
         if args.verify_pack:
             argv += ["--verify-pack"]
         return argv
+
+    def police_dir(self) -> Path:
+        """The police build's folder, beside the main build (out/build-police)."""
+        return Path(self.args.out).parent / (Path(self.args.out).name + "-police")
+
+    def build_police(self) -> None:
+        """--police: the SFPD versions of the cars tools/batches/police.txt lists, built as police.<game>.<media>
+        packages (port_batch build --police) into their own folder; the install hands them to the car manager
+        after the main packages, so the build's own packages stay one per car."""
+        from dsfforza.build import port_batch
+        from dsfforza.game import game_paths
+
+        args = self.args
+        dirs = BuildDirs.of(self.police_dir())
+        start_staging(dirs)
+        sources = reuse_sources(dirs, [], args.no_reuse)
+        self.reporter.stage("build", "running", "police cars" + (" (reusing the earlier build)" if sources else ""))
+        argv = ["build", "--out", str(dirs.staging), "--dsf", str(self.vanilla_archive), "--gui", "--packages", "--police"]
+        argv += ["--id-policy", "asi", "--root-limit", str(ASI_ROOT_LIMIT), "--wide-glyphs"]
+        argv += ["--list", str(port_batch.POLICE_LIST)]  # the DLC packs are read for the cars it names (the Porsche pack's 911 GT2, 997 Turbo and Cayenne are in them)
+        for iso in self.isos:
+            argv += ["--iso", str(iso)]
+        for source in sources:
+            argv += ["--reuse", str(source)]
+        argv += ["--jobs", str(args.jobs), "--verify-reuse", "0", "--verify-mismatch", "rebuild"]
+        build_args = port_batch.build_parser().parse_args(argv)
+        build_args.dsf = game_paths.vanilla(build_args.dsf, quiet=True)
+        build_args.progress = self.reporter.event
+        os.environ["DSF_GAME_DIR"] = str(self.game)
+        log("port_batch " + " ".join(argv))
+        try:
+            port_batch.cmd_build(build_args)
+        except SystemExit as error:
+            raise StageError(
+                f"The police build stopped: {error.code}",
+                f"The cars built so far are kept in {dirs.staging} and reused by the next run.",
+            ) from error
+        self.police_build = promote(dirs)
+
+    def build_level(self, sources: list) -> int:
+        """The patch level the cars an update keeps are at: --since-patch, else the lowest level the reused
+        builds record (a build without a record is below every patch log: 0)."""
+        if self.args.since_patch is not None:
+            return self.args.since_patch
+        return min((patchlog.read_level(s) or 0 for s in sources), default=0)
 
     def read_report(self, build: Path) -> None:
         """The summary's cars, failures and notes from a build's batch-report.json."""
@@ -1279,6 +1344,9 @@ class Run:
             )
         if self.probes.running(game):
             raise StageError("Driver.exe is running from the game folder.", "Close the game and run --install-only.")
+        # The install replaces the game's car packages, the police cars with them: a game that has some gets them back
+        # (from the police build, as --police would install them) unless the build lacks them.
+        had_police = any((game / "dsfcars" / "cars").glob("police.*")) if (game / "dsfcars" / "cars").is_dir() else False
         self.reporter.stage("install", "running", "backing up the save")
         self.summary.save_backup = None if args.no_save_backup else self.backup_save()
         hook, loader = self.hook_files()
@@ -1301,7 +1369,27 @@ class Run:
         s.uninstall = uninstall_command(args.game)
         s.replaced = [e["path"] for e in entries if e.get("action") == "replaced"]
         s.created = [e["path"] for e in entries if e.get("action") == "created"]
-        return f"{len(record.get('cars') or [])} cars into {game}"
+        if args.traffic_mix is not None:
+            from dsfforza.build import car_manager
+
+            car_manager.main(
+                ["traffic", "iv", "on", "--mix", "on", "--rotate", str(args.traffic_mix), "--game", str(game)]
+            )
+        extra = ""
+        police = getattr(self, "police_build", None) or self.police_dir()
+        if had_police and not args.police and not (police / "packages").is_dir():
+            log(
+                "install: the game had police cars, and there is no police build to put them back from: "
+                f"run `{command_name()} --police` (it builds them) to have them again"
+            )
+            extra = " (the police cars it had are gone: run it with --police)"
+        if (args.police or had_police) and (police / "packages").is_dir():
+            from dsfforza.build import car_manager
+
+            self.reporter.stage("install", "running", "the police cars, through the car manager")
+            car_manager.main(["install", str(police / "packages"), "--game", str(game)])
+            extra = f" and {len(list((police / 'packages').glob('*.dsfcar')))} police cars"
+        return f"{len(record.get('cars') or [])} cars{extra} into {game}"
 
 
 def command_name() -> str:
@@ -1495,6 +1583,56 @@ def build_parser() -> argparse.ArgumentParser:
     inst.add_argument("--asi-loader", type=Path, help="the Ultimate ASI Loader's dinput8.dll or its zip")
     inst.add_argument("--skip-hook", action="store_true", help="don't install DriverNGHook or an ASI loader")
     inst.add_argument("--keep-backup", action="store_true", help="with --uninstall: keep dsfcars-backup")
+    build.add_argument(
+        "--full-speed",
+        action="store_true",
+        help="the PC does nothing else while this runs: 14 cars at a time (unless --jobs) at Normal priority, "
+        "not Below Normal (out/gentle is ignored)",
+    )
+    build.add_argument(
+        "--update-cars",
+        nargs="*",
+        metavar="NAME",
+        default=None,
+        help="update the installed cars instead of building everything again: every car of the last build is kept as it is (even when the code changed) and only the named ones (media names), plus any car the last build lacks, are converted; the plugin and hook stages are left alone. Without names: the cars of the patch logs above the build's level "
+        "(--check-cars lists them; --since-patch). Needs an earlier build",
+    )
+    inst.add_argument(
+        "--traffic-mix",
+        nargs="?",
+        type=int,
+        const=10,
+        default=None,
+        metavar="MINUTES",
+        help="after the install, spread the Forza cars through the interesting-vehicle lists with the game's own "
+        "(instead of after them) and deal them to the regions again every MINUTES (default 10; 0: once)",
+    )
+    build.add_argument(
+        "--patch-log",
+        type=int,
+        nargs="+",
+        metavar="N",
+        help="update with exactly these patch logs (tools/batches/patchlogs): the cars they list are built again, every other car is kept as it is; implies --update-cars. Any listed number, in any order",
+    )
+    build.add_argument(
+        "--since-patch",
+        type=int,
+        metavar="N",
+        help="with --update-cars and no names: the build already has the patch logs up to N (default: what its "
+        "patch-level.json says; a build without one has none)",
+    )
+    build.add_argument(
+        "--police",
+        action="store_true",
+        help="also build the SFPD police versions of the cars in tools/batches/police.txt (into <out>-police) and "
+        "install them: they are in the garage and the felony rework's pursuit pools, not in the traffic",
+    )
+    build.add_argument(
+        "--check-cars",
+        action="store_true",
+        help="list the cars --update-cars with no names would build (the patch logs above the build's level) and stop",
+    )
+    parser.add_argument("--menu", action="store_true", help="choose the options from a menu (the default when started without any)")
     parser.add_argument("--plain", action="store_true", help="plain text progress (the default when not a terminal)")
     parser.add_argument("--log", type=Path, help="the log file (default: out/logs/install-<time>.log)")
     return parser
@@ -1524,26 +1662,142 @@ def passthrough(args) -> int:
     return subprocess.run(command, check=False).returncode
 
 
+def _police_count() -> str:
+    """How many cars tools/batches/police.txt lists (the menu says so; it was a number typed in once and went out of date)."""
+    try:
+        words = (line.split("#", 1)[0].split() for line in (REPO / "tools" / "batches" / "police.txt").read_text(encoding="utf-8").splitlines())
+        return str(sum(1 for w in words if len(w) >= 2 and not w[0].startswith("[")))
+    except OSError:
+        return "the SFPD"
+
+
+# (flag, what it does) for the menu; each is a plain on/off option of the parser
+MENU_FLAGS = (
+    ("--full-speed", "full speed: 14 cars at a time at Normal priority (don't use the PC meanwhile)"),
+    ("--force", "replace another mod's bootstrap.lua (ours runs it first)"),
+    ("--no-reuse", "convert every car again (ignore the earlier build)"),
+    ("--no-save-backup", "don't copy the save folder first"),
+    ("--no-write-profile", "don't mark garage cars owned in the save"),
+    ("--no-download", "download nothing (vgmstream, DriverNGHook, the ASI loader)"),
+    ("--police", f"also build and install the SFPD police cars ({_police_count()} cars; pursuit pools of the felony rework)"),
+    ("--traffic-mix", "spread the Forza cars through the interesting-vehicle lists, dealt again every 10 minutes"),
+    ("--skip-hook", "don't install DriverNGHook or an ASI loader"),
+    ("--rebuild-plugin", "build dsfcars.asi here (needs Visual Studio Build Tools)"),
+    ("--verify-pack", "after a pack that reused the last build's, make a full pack too and compare"),
+)
+
+
+def check_cars(build: Path, since: int | None = None, patch_log=None) -> int:
+    """--check-cars: the cars an update with no names would build, from the build's patch level."""
+    level = since if since is not None else patchlog.read_level(build)
+    cars = patchlog.cars_of(patch_log) if patch_log else patchlog.cars_since(level or 0)
+    present = {p.stem.lower() for p in (build / "work").glob("*.json") if not p.name.endswith((".job.json", ".fp.json"))}
+    print(f"build at patch {level if level is not None else 'unrecorded (0)'}, this code at patch {patchlog.latest()}:")
+    print(f"{len(cars)} cars to build ({len([c for c in cars if c in present])} of them in the build):")
+    print("\n".join("  " + media for media in cars))
+    return 0
+
+
+def choose_options(parser) -> list[str]:
+    """The menu: what to do (a full build, or update the cars the updater changed / named ones) and
+    each on/off option; returns the command line it stands for."""
+    mode = 0
+    modes = ("build everything (reusing what an earlier build still fits)", "update only the cars the patch logs list (since the build's patch level)",
+             "update only the cars I name", "install exactly one patch log")
+    on: set[str] = set()
+    jobs = ""
+    names = ""
+    since = ""
+    patch = ""
+    while True:
+        print("\ndsff install - options (numbers toggle options, e.g. 1 3 5; Enter starts)\n")
+        print("  m. what to do (m moves to the next):")
+        for k, text in enumerate(modes):
+            extra = f" [{names}]" if k == 2 and mode == 2 and names else ""
+            print(f"       ({'*' if k == mode else ' '}) {text}{extra}")
+        for i, (flag, text) in enumerate(MENU_FLAGS, 1):
+            print(f"  {i}. [{'x' if flag in on else ' '}] {text}   ({flag})")
+        print(f"  j. cars at a time: {jobs or 'automatic'}")
+        if mode == 3:
+            print(f"  p. patch log to install: {patch or '(not chosen)'}")
+        if mode == 1:
+            print(f"  p. patch level of the existing build: {since or 'from its patch-level.json (none: 0)'}")
+        try:
+            answer = input("> ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            raise SystemExit(1) from None
+        if not answer:
+            if mode == 3 and not patch.replace(",", " ").split():
+                print("choose the patch log first (p)")
+                continue
+            break
+        if answer == "m":
+            mode = (mode + 1) % len(modes)
+            if mode == 2:
+                names = input("car media names, separated by spaces or commas: ").strip()
+        elif answer == "p" and mode == 3:
+            patch = input("patch log number(s), e.g. 2 or 1 2: ").strip()
+        elif answer == "p" and mode == 1:
+            since = input("patches the build already has, 0 for none (empty: as recorded): ").strip()
+            since = since if since.isdigit() else ""
+        elif answer == "j":
+            jobs = input("cars at a time (empty: automatic): ").strip()
+            jobs = jobs if jobs.isdigit() else ""
+        else:  # one or several option numbers: "1", "1 3 5" or "1,3,5"
+            for word in answer.replace(",", " ").split():
+                if word.isdigit() and 1 <= int(word) <= len(MENU_FLAGS):
+                    on ^= {MENU_FLAGS[int(word) - 1][0]}
+    argv = sorted(on)
+    if jobs:
+        argv += ["--jobs", jobs]
+    if mode == 3 and patch.replace(",", " ").split():
+        argv += ["--patch-log", *patch.replace(",", " ").split()]
+    if mode == 1:
+        argv.append("--update-cars")
+        if since:
+            argv += ["--since-patch", since]
+    elif mode == 2:
+        argv += ["--update-cars", *names.replace(",", " ").split()]
+    parser.parse_args(argv)  # fail here, not in the build, if the menu made something up
+    return argv
+
+
 def main(argv: list[str] | None = None) -> int:
     """dsff install: the stages, with a display on the terminal and everything the tools
     print in the log; --status, --uninstall, --migrate and --report run their own tools.
     Returns the exit code."""
-    args = build_parser().parse_args(sys.argv[1:] if argv is None else argv)
+
+    given = sys.argv[1:] if argv is None else argv
+    parser = build_parser()
+    args = parser.parse_args(given)
+    if args.menu or (not given and sys.stdin.isatty() and sys.stdout.isatty()):
+        given = choose_options(parser) + (["--plain"] if args.plain else [])
+        args = parser.parse_args(given)
     if args.status or args.uninstall or args.migrate:
         return passthrough(args)
     if args.report:
         from dsfforza.build import report
 
         return report.main(["--game", str(args.game)] if args.game else [])
+    if args.check_cars:
+        return check_cars(Path(args.build or args.out), args.since_patch, args.patch_log)
+    if args.full_speed:
+        os.environ["DSFFORZA_FULL_SPEED"] = "1"
+        if args.jobs is None:
+            args.jobs = FULL_SPEED_JOBS
+    if args.patch_log and args.update_cars is None:
+        args.update_cars = []
+    if args.update_cars is not None:
+        args.skip_hook = True
     if args.jobs is None:
-        args.jobs = default_jobs(os.cpu_count(), gentle_on=gentle.enabled())
+        args.jobs = default_jobs(os.cpu_count(), gentle_on=gentle.enabled() and not args.full_speed)
     args.out = Path(args.out).resolve()
     log_path = args.log or LOG_DIR / f"install-{datetime.datetime.now():%Y%m%d-%H%M%S}.log"
     with to_log(log_path) as (term, term_fd):
         reporter = make_reporter(term, term_fd, plain=args.plain)
         run = Run(args, reporter)
         run.summary.log = log_path
-        log(f"dsff install {' '.join(sys.argv[1:] if argv is None else argv)}")
+        log(f"dsff install {' '.join(given)}")
         log(f"started by {os.environ.get('DSFF_LAUNCHER') or 'dsff install'}")  # for dsff report
         log(f"display: {'rich (live)' if isinstance(reporter, LiveReporter) else 'plain text'}")
         with reporter:

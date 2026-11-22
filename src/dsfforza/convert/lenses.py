@@ -84,6 +84,10 @@ MAX_LAYERS = 4  # lens layers composited before the opaque surface
 # reads as the lens's grain. Roster lenses: median 1.25 mm a texel, 98th percentile 5.8 mm.
 SCRAMBLED_SPREAD = 0.03  # m
 COARSE_TEXEL = 0.006  # m: sqrt(lens area / its distinct texels)
+# A lens coarser than this is a swatch whether or not its points are scrambled: baking the lamp behind it into
+# texels this large shows as blocks (the Corvette C6.R's yellow lexan covers: 1330 texels over a headlamp), where the
+# swatch's way, its tint laid over the lamp's own surfaces, keeps the lamp's detail.
+COARSE_SWATCH = 0.008  # m
 SWATCH_SHARE = 0.5  # a coarse lens with more of its texel samples scrambled keeps all its texels
 # Such a swatch lens is left out and its tint laid over the Lights surfaces behind it
 # (_tint_behind) when this share of its rays meets one; else it keeps its flat tint.
@@ -1128,6 +1132,8 @@ def _scrambled(samples, h: int, w: int) -> np.ndarray:
         far = spread[k] > SCRAMBLED_SPREAD
         if texel > COARSE_TEXEL and far.any():
             out[k if far.mean() > SWATCH_SHARE else k[far]] = True
+        elif texel > COARSE_SWATCH:
+            out[k] = True
     return out.reshape(h, w)
 
 

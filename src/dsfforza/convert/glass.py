@@ -1525,3 +1525,45 @@ def main(argv: list[str] | None = None) -> None:
 
 if __name__ == "__main__":
     main()
+
+
+BANNER_COLOUR = "dsf_panel~0E0E10"  # a flat, opaque dark cell (the police black): the sun banner is a solid colour
+BANNER_SHARES = {"f430gt": 0.38, "f1gtr": 0.3}  # car folder (lower case) contains -> the top share of the windscreen that is the banner
+
+
+def banner_share(folder_name: str) -> float:
+    """The share of the windscreen's height that is the opaque sun banner on this car, 0 when it has none."""
+    n = folder_name.lower()
+    return next((share for key, share in BANNER_SHARES.items() if key in n), 0.0)
+
+
+def windscreen_banner(sections, share: float = 0.3):
+    """The race cars' windscreen: Forza draws a black sun banner over its top and clear glass below (lexanF's `window` is
+    all of it; the trim layers don't draw as a banner here: classed as shared trim they came out missing or pale). The
+    `window` triangles in the top `share` of its height become a solid dark swatch (BANNER_COLOUR, opaque like the police
+    cars' black); the rest stays glass."""
+    import dataclasses
+
+    out = []
+    for section in sections:
+        if section.name.lower() != "lexanf":
+            out.append(section)
+            continue
+        subs = []
+        for sub in section.subsections:
+            if sub.material != "window":
+                subs.append(sub)
+                continue
+            pool = section.vertices_for(sub)
+            tris = sub.triangles()
+            ys = [sum(pool[i].position[1] for i in tri) / 3 for tri in tris]
+            if not ys:
+                subs.append(sub)
+                continue
+            cut = min(ys) + (1 - share) * (max(ys) - min(ys))
+            top = [t for t, y in zip(tris, ys) if y >= cut]
+            low = [t for t, y in zip(tris, ys) if y < cut]
+            subs.append(dataclasses.replace(sub, index_type=4, indices=[i for t in low for i in t]))
+            subs.append(dataclasses.replace(sub, material=BANNER_COLOUR, index_type=4, indices=[i for t in top for i in t]))
+        out.append(dataclasses.replace(section, subsections=subs))
+    return out

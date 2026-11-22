@@ -592,7 +592,7 @@ def survey(cars: list[str], cache: Path, build: Path | None = None) -> dict:
     order)."""
     from dsfforza.build import fm4_dlc
 
-    games = ("fh1", "fm4")
+    games = ("fh1", "fm4", "fh2")
     palettes = build_palettes(build) if build else None
     rows = []
     for media in cars:

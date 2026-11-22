@@ -69,12 +69,18 @@ def host_vsct(archive: Path, host: int) -> bytes:
     return b"".join(mine)
 
 
-def make(chnk: Path, new_id: int | None, host: int, archive: Path, out: Path) -> int:
+POLICE_CATEGORY = 2  # a VSCT record's last byte (host_select): the game's police cars
+
+
+def make(chnk: Path, new_id: int | None, host: int, archive: Path, out: Path, category: int | None = None) -> int:
     """Write the package; returns the ID the car had in chnk. new_id None keeps that ID
     (a distributed package: dsfcars.asi writes the listed ID in memory)."""
     if new_id is not None and not 1 <= new_id <= 999:
         raise ValueError("a base model ID is 1..999 (the LOD request adds 1000 and 2000)")
     vsct = host_vsct(archive, host)
+    if category is not None:  # a police version: the police category, whatever its host's was
+        size = VSCT_RECORD.size
+        vsct = b"".join(vsct[i : i + size - 1] + bytes([category]) for i in range(0, len(vsct), size))
     with chnk.open("rb") as stream:
         root = read_chunk(stream, 0)
         entries = root.entries

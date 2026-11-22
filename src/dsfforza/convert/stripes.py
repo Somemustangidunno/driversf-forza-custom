@@ -1,0 +1,114 @@
+"""Racing stripes: the stripe mask in the body paint's atlas texels, drawn as geometry.
+
+Forza paints a stripe (the Ford GT's racing stripes and "FORD GT" lettering, the Boss 429's
+bonnet stripe, ...) in the body shader: `lerp(PaintColor, StripeColor, mask)` with the mask
+in the alpha channel of the `nodamage` atlas under the paint triangles' UV0, and the colour
+per paint from `Combo_Colors_Exceptions.ColorStripe` (research/paint-re.md). DSF's paint
+material samples a shared texture instead of the car's own, so it cannot draw a mask.
+
+Here the mask becomes geometry, as alpha-tested decals do (cutout.py): for a car the game
+database marks as striped, each body-paint subsection whose triangles reach the mask gets a
+sibling subsection `dsf_stripe~RRGGBB`. The cut-out step trims the sibling to the mask and
+lifts it cutout.STRIPE_LIFT off the paint; Texturing draws it as one flat colour cell.
+
+DSF has one palette per car and no stripe channel, so one stripe colour serves every paint:
+the colour most of the car's factory paints use for their stripe (`stripe_colour`).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import sqlite3
+
+import numpy as np
+
+from dsfforza.convert import forza_materials as fm
+from dsfforza.convert import livery
+
+TECHNIQUE = "dsf_stripe"
+MIN_TEXELS = 16  # stripe texels a subsection needs under its triangles to get a sibling
+
+
+def stripe_name(rgb: tuple[int, int, int]) -> str:
+    return f"{TECHNIQUE}{fm.SOURCE_SUFFIX}{rgb[0]:02X}{rgb[1]:02X}{rgb[2]:02X}"
+
+
+def colour_of(name: str) -> tuple[int, int, int, int]:
+    """(r, g, b, 255) of a `dsf_stripe~RRGGBB` technique."""
+    hexed = fm.technique_source(name)
+    return int(hexed[0:2], 16), int(hexed[2:4], 16), int(hexed[4:6], 16), 255
+
+
+def stripe_colour(gamedb, media: str) -> tuple[int, int, int] | None:
+    """The stripe colour most of the car's factory paints use, or None when the game
+    database gives the car no stripe. `ColorStripe` is an integer 0xRRGGBB (16777215 = white),
+    read as `Combo_Colors.RGB` is (paint.forza_colours); ties go to the first paint."""
+    try:
+        db = sqlite3.connect(f"file:{gamedb}?mode=ro", uri=True)
+        try:
+            row = db.execute("SELECT Id FROM Data_Car WHERE lower(MediaName) = lower(?)", (media,)).fetchone()
+            rows = (
+                db.execute(
+                    "SELECT HasStripe, ColorStripe FROM Combo_Colors_Exceptions WHERE Ordinal = ? ORDER BY Sequence",
+                    (row[0],),
+                ).fetchall()
+                if row
+                else []
+            )
+        finally:
+            db.close()
+    except sqlite3.Error:
+        return None
+    votes: dict[int, int] = {}
+    for has, raw in rows:
+        if not has:
+            continue
+        try:
+            value = int(raw) & 0xFFFFFF
+        except (ValueError, TypeError):
+            continue
+        votes[value] = votes.get(value, 0) + 1
+    if not votes:
+        return None
+    best = max(votes.items(), key=lambda kv: kv[1])[0]  # max keeps the first of equal counts
+    return (best >> 16) & 255, (best >> 8) & 255, best & 255
+
+
+def _reaches_mask(section, sub, m: fm.SubMaterial, alpha: np.ndarray) -> bool:
+    """Whether the paint triangles' UV0 lands on at least MIN_TEXELS of stripe mask."""
+    height, width = alpha.shape
+    pool = section.vertices_for(sub)
+    total = 0
+    for tri in sub.triangles():
+        share, texels = livery._triangle_opaque(
+            alpha, [((u := m.uv(pool[i].uv0))[0] * width, u[1] * height) for i in tri]
+        )
+        total += round(share * texels)
+        if total >= MIN_TEXELS:
+            return True
+    return False
+
+
+def add_stripes(sections, atlases: fm.AtlasCache, rgb: tuple[int, int, int], lods=None):
+    """`sections` with a `dsf_stripe~RRGGBB` sibling beside every body-paint subsection that
+    reaches the stripe mask (at `lods`, None: all). Returns (sections, report)."""
+    try:
+        width, height, rgba = atlases.get(fm.NODAMAGE)
+    except (FileNotFoundError, OSError):
+        return sections, {}
+    alpha = np.frombuffer(rgba, dtype=np.uint8)[3::4].reshape(height, width)
+    name = stripe_name(rgb)
+    out, report = [], {}
+    for section in sections:
+        extra = []
+        for sub in section.subsections:
+            if sub.material.startswith(TECHNIQUE) or (lods is not None and sub.lod not in lods):
+                continue
+            m = fm.resolve(section, sub)
+            if m.role != fm.PAINT or m.family != fm.NODAMAGE or m.kind != "textured":
+                continue
+            if _reaches_mask(section, sub, m, alpha):
+                extra.append(dataclasses.replace(sub, material=name))
+                report[section.name] = report.get(section.name, 0) + 1
+        out.append(dataclasses.replace(section, subsections=[*section.subsections, *extra]) if extra else section)
+    return out, report

@@ -144,7 +144,7 @@ _add(
 )
 # Synthetic plate sections (src/dsfforza/convert/plates.py): paint material, UVs on the
 # shared atlas's plate (not a Forza technique).
-_add(PAINT, None, "dsf_plate dsf_inner")  # dsf_inner: damage.split_exposed (panel undersides)
+_add(PAINT, None, "dsf_plate dsf_inner dsf_paintpanel")  # dsf_paintpanel: police.py (a door/roof panel on the shared paint)  # dsf_inner: damage.split_exposed (panel undersides)
 # Trim triangles on light artwork (trim_art.split_trim_art: the Alfa GTA's quadrifoglio
 # badges are `misc` triangles on white and green texels): drawn through the atlas.
 _add(TEXTURED, NODAMAGE, "dsf_trim_art")
@@ -228,6 +228,15 @@ _add(TRIM, None, "dsf_needle")
 # the atlas they showed as bright yellow/blue streaks on the dashboard and blue patches
 # behind the windscreen. No livery: nothing to draw.
 _add(SKIP, None, "liveryBadge")
+# Racing-stripe geometry (stripes.py): "dsf_stripe~RRGGBB", drawn as a flat colour cell.
+_add(TEXTURED, NODAMAGE, "dsf_stripe")
+# A police car's white doors and lightbar (police.py): "dsf_panel~RRGGBB", a flat colour cell.
+_add(TEXTURED, NODAMAGE, "dsf_panel")
+# A police lightbar's lens (police.py): "dsf_siren~RRGGBB", a flat colour cell of the Lights atlas, so it glows when its siren is lit.
+_add(TEXTURED, LIGHTS, "dsf_siren")
+# A factory race livery printed in the body atlas (livery.bake_paint): "dsf_livery~<technique>", the
+# paint subsection drawn from the car's own atlas texels instead of the shared paint.
+_add(TEXTURED, NODAMAGE, "dsf_livery")
 _add(
     TYRE,
     None,
@@ -245,6 +254,7 @@ ALPHA_TESTED = {
     "badge_chrome",
     "stripe_badge",
     "liveryBadge",
+    "liveryBadge_art",
     "cockpit_badge",
     "brake_badge",
     "wheel_emblem",

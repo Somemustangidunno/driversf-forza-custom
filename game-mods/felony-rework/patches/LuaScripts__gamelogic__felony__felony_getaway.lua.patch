@@ -1,0 +1,81 @@
+--- a/Common/LuaScripts/gamelogic/felony/felony_getaway.lua
++++ b/Common/LuaScripts/gamelogic/felony/felony_getaway.lua
+@@ -1,3 +1,6 @@
++-- Felony level thresholds (the felony score, the willpower earned, that a level starts at), raised by the
++-- Corvette mod: level 2 starts at 1500, 3 at 4500, 4 at 7000, 5 at 12500, 6 at 25000 (the original 1000, 3000, 4500, 7500, 10000).
++-- The conditions below hold the new numbers.
+ module("felony_getaway", package.seeall)
+ local promptTable = {
+   counter = true,
+@@ -650,7 +653,7 @@
+     end
+   end
+   if resistedArrest or skipTrafficStop then
+-    if getCurrentHeatLevel() ~= 1 and felony_feedback.felonyHUDTable.value < 1000 then
++    if getCurrentHeatLevel() ~= 1 and felony_feedback.felonyHUDTable.value < 1500 then
+ 	  heatTable["Heat0"] = false
+       heatTable["Heat1"] = true
+ 	  heatTable["Heat2"] = false
+@@ -663,7 +666,7 @@
+ 	  moodSystem.addMoodFlash("Awesome", "Awesome", 0.35, 2)
+ 	  Getaway.SetSettings(localPlayer.primaryFelony.getawayGameVehicle, Heat[1])
+       print("getawaysettings changed to Heat1")
+-    elseif getCurrentHeatLevel() ~= 2 and felony_feedback.felonyHUDTable.value >= 1000 and felony_feedback.felonyHUDTable.value < 3000 then
++    elseif getCurrentHeatLevel() ~= 2 and felony_feedback.felonyHUDTable.value >= 1500 and felony_feedback.felonyHUDTable.value < 4500 then
+ 	  heatTable["Heat0"] = false
+ 	  heatTable["Heat1"] = false
+       heatTable["Heat2"] = true
+@@ -676,7 +679,7 @@
+ 	  moodSystem.addMoodFlash("Awesome", "Awesome", 0.35, 2.5)
+ 	  Getaway.SetSettings(localPlayer.primaryFelony.getawayGameVehicle, Heat[2])
+       print("getawaysettings changed to Heat2")
+-    elseif getCurrentHeatLevel() ~= 3 and felony_feedback.felonyHUDTable.value >= 3000 and felony_feedback.felonyHUDTable.value < 4500 then
++    elseif getCurrentHeatLevel() ~= 3 and felony_feedback.felonyHUDTable.value >= 4500 and felony_feedback.felonyHUDTable.value < 7000 then
+ 	  heatTable["Heat0"] = false
+ 	  heatTable["Heat1"] = false
+ 	  heatTable["Heat2"] = false
+@@ -689,7 +692,7 @@
+ 	  heatMultiplier = 4
+ 	  Getaway.SetSettings(localPlayer.primaryFelony.getawayGameVehicle, Heat[3])
+       print("getawaysettings changed to Heat3")
+-    elseif getCurrentHeatLevel() ~= 4 and felony_feedback.felonyHUDTable.value >= 4500 and felony_feedback.felonyHUDTable.value < 7500 then
++    elseif getCurrentHeatLevel() ~= 4 and felony_feedback.felonyHUDTable.value >= 7000 and felony_feedback.felonyHUDTable.value < 12500 then
+ 	  heatTable["Heat0"] = false
+ 	  heatTable["Heat1"] = false
+ 	  heatTable["Heat2"] = false
+@@ -702,7 +705,7 @@
+ 	  moodSystem.addMoodFlash("Awesome", "Awesome", 0.35, 3.5)
+ 	  Getaway.SetSettings(localPlayer.primaryFelony.getawayGameVehicle, Heat[4])
+       print("getawaysettings changed to Heat4")
+-    elseif getCurrentHeatLevel() ~= 5 and felony_feedback.felonyHUDTable.value >= 7500 and felony_feedback.felonyHUDTable.value < 10000 then
++    elseif getCurrentHeatLevel() ~= 5 and felony_feedback.felonyHUDTable.value >= 12500 and felony_feedback.felonyHUDTable.value < 25000 then
+ 	  heatTable["Heat0"] = false
+ 	  heatTable["Heat1"] = false
+ 	  heatTable["Heat2"] = false
+@@ -716,7 +719,7 @@
+ 	  Getaway.SetSettings(localPlayer.primaryFelony.getawayGameVehicle, Heat[5])
+ 	  Sound.OverrideAmbience("WakingNightmare")
+       print("getawaysettings changed to Heat5")
+-    elseif getCurrentHeatLevel() ~= 6 and felony_feedback.felonyHUDTable.value >= 10000 then
++    elseif getCurrentHeatLevel() ~= 6 and felony_feedback.felonyHUDTable.value >= 25000 then
+ 	  heatTable["Heat0"] = false
+ 	  heatTable["Heat1"] = false
+ 	  heatTable["Heat2"] = false
+@@ -1004,7 +1007,7 @@
+ 	  end
+ 	  if FelonyReworkConfig_PursuitTermination == true then
+ 	    if not pursuitTerminationScoreSet then
+-	      pursuitTerminationScore = math.random(15000, 20000)
++	      pursuitTerminationScore = math.random(26250, 35000)
+ 		  pursuitTerminationScoreSet = true
+ 	    end
+ 	  end
+@@ -1529,6 +1532,8 @@
+ -- addFelChaserJoined = false
+ getawayChasers = {}
+ function chaserAdded(getawayGameVehicle, chaserGameVehicle)
++  felony_rework.FelonyRework_copDriver(chaserGameVehicle)
++  pcall(function() print("Chaser joined: model " .. tostring(chaserGameVehicle.model_id) .. ", emergency type " .. tostring(GameVehicleResource.getEmergencyType(chaserGameVehicle))) end)
+   if not felony_rework.FelonyRework_tableContainsValue(getawayChasers, chaserGameVehicle) then
+     table.insert(getawayChasers, chaserGameVehicle)
+ 	print("ADDED VEHICLE: " .. tostring(chaserGameVehicle) .. " TO CHASER TABLE")

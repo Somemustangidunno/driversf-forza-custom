@@ -3,6 +3,7 @@ interior entries in memory."""
 
 from __future__ import annotations
 
+import json
 import os
 import struct
 import time
@@ -72,6 +73,15 @@ class ConvertOptions:
     split_rear_wheel: bool = True
     empty_other_parts: bool = False
     textures: str | None = None  # None, "replace" or "clone"
+    # Race-livery decals and racing stripes (livery.py, stripes.py): geometry on the car's own
+    # texture, the first detail to go when the car is over the size limits (port_car): 2 on
+    # both entries, 1 on the exterior entry (the car the player drives) only, 0 none.
+    decals: int = 2
+    # The sharper atlas for a race livery drawn from the body atlas (livery.LIVERY_ATLAS); port_car
+    # turns it off when a car is over the size limits at the coarsest LODs.
+    livery_atlas: tuple[int, int] | None = (1024, 1024)
+    # An SFPD police version (police.py): a black body, white doors, a roof lightbar.
+    police: str | None = None  # the kind (police.KINDS)
     atlas_size: tuple[int, int] | None = None
     swatch_trims: bool = False
     merge_submodels: bool = False
@@ -290,6 +300,54 @@ def convert(
         from dsfforza.convert import forza_materials as fm
 
         lods = set(opts.lods.values()) | {opts.shadow_lod, opts.exterior_lod}
+        from dsfforza.convert import livery, paint, stripes
+
+        report["decals"] = 0
+        decal_lods = lods if opts.decals >= 2 else {opts.exterior_lod}
+        from dsfforza.convert import glass as _glass
+
+        banner = _glass.banner_share(car.folder.name)
+        if banner:  # a sun banner over the windscreen's top (glass.windscreen_banner)
+            car = dataclasses.replace(car, body=_glass.windscreen_banner(car.body, banner))
+        if opts.decals and not opts.police:  # a police version has only the police decals (police.py)
+            # Race-livery decals that point at real artwork (the `liveryBadge` slots,
+            # livery.py), and racing stripes (the Ford GT's: the paint's stripe mask as a
+            # sibling subsection, stripes.py); the cut-out below trims both to their masks.
+            body, marked = livery.mark_art(car.body, car.folder, lods=decal_lods)
+            if marked:
+                car = dataclasses.replace(car, body=body)
+                report["livery"] = {"subsections": marked}
+                report["decals"] = opts.decals
+                log(f"race-livery decals: {marked} subsections")
+            gamedb = paint.find_gamedb(car.folder)
+            stripe_rgb = stripes.stripe_colour(gamedb, car.name) if gamedb else None
+            if stripe_rgb:
+                body, found = stripes.add_stripes(car.body, fm.AtlasCache(car.folder), stripe_rgb, lods=decal_lods)
+                if found:
+                    car = dataclasses.replace(car, body=body)
+                    report["stripes"] = {"colour": "%02X%02X%02X" % stripe_rgb, "subsections": found}
+                    report["decals"] = opts.decals
+                    log("racing stripes: " + ", ".join(f"{k} {v}" for k, v in sorted(found.items())))
+        # A factory race livery printed in the body atlas: the paint subsections drawn from the
+        # car's own atlas (livery.bake_paint). No geometry, so it is not part of the decal budget.
+        if opts.police:
+            from dsfforza.convert import police
+
+            body, found = police.apply(car.body, kind=opts.police, tweaks=police.tweaks_for(car.name))
+            car = dataclasses.replace(car, body=body)
+            report["police"] = found
+            log(f"police: {found['white_triangles']} white door triangles, lightbar {found['lightbar']}")
+            log("police frame: " + json.dumps({**found.get("frame", {}), "dy": round(place.dy, 4), "dz": round(place.dz, 4)}))
+        livery_db = paint.find_gamedb(car.folder)
+        livery_colour = None
+        if not opts.police and livery.race_livery(livery_db, car.name):  # (a police version is plain black)
+            body, baked = livery.bake_paint(car.body, fm.AtlasCache(car.folder), lods=lods)
+            if baked:
+                car = dataclasses.replace(car, body=body)
+                report["livery_paint"] = {"subsections": baked}
+                factory = paint.forza_colours(livery_db, car.name, car.folder)
+                livery_colour = factory[0].rgb if factory else None
+                log(f"race livery drawn from the body atlas: {baked} paint subsections")
         # Alpha-tested badges as geometry: DSF's Chassis material has no alpha test,
         # so a badge quad drew its whole rectangle (src/dsfforza/convert/cutout.py).
         body, cut = cutout.cut_alpha_tested(car.body, fm.AtlasCache(car.folder), lods=lods)
@@ -318,6 +376,11 @@ def convert(
         wheels = None
         if not opts.no_wheel:  # the wheel LODs add_geometry will draw (wheel_lod)
             wheels = (car.wheel, {wheel_lod(car.wheel, lod) for lod in [*opts.lods.values(), opts.exterior_lod]})
+        dsf_materials.WHEEL_LIGHT_DARKEN = None
+        from dsfforza.convert import police as _police
+
+        # light rims darkened for the cars that have a "wheel_dark" setting (the Viper's white plates between the spokes)
+        dsf_materials.WHEEL_LIGHT_DARKEN = _police.tweaks_for(car.name).get("wheel_dark")
         tex_full, tex_ext = dsf_materials.prepare(
             stream,
             full,
@@ -326,13 +389,15 @@ def convert(
             car.body,
             lods,
             mode=opts.textures,
-            size=opts.atlas_size,
+            # a livery printed in the body atlas needs the sharper atlas (livery.LIVERY_ATLAS)
+            size=opts.atlas_size or (opts.livery_atlas if report.get("livery_paint") else None),
             swatch_trims=opts.swatch_trims,
             log=log,
             interior_vehc=interior,
             uid_seed=seed,
             wheels=wheels,
             blur_materials=opts.blur_materials,
+            paint_through=livery_colour,
             # the fit each axle's rotor is drawn with (wheel_sections), for the blur ramp (#596)
             rotor_fits={"front": (*fits["front"], *dims.tyre_centre), "rear": (*rear_fit, *dims.tyre_centre)},
         )
@@ -432,10 +497,20 @@ def convert(
 
         from dsfforza.convert import plates
 
-        host = plates.host_plates(stream, full)
-        body, plate_plan = plates.apply(car, place, hw.hub_y - front_radius, host, log=log)
-        car = dataclasses.replace(car, body=body)
-        report["plates"] = plate_plan.report
+        from dsfforza.convert import paint as _paint
+
+        if plates.has_no_plates(car.name) or plates.is_race_car(_paint.find_gamedb(car.folder), car.name):
+            log("plates: none (race car / track special)")
+            car = dataclasses.replace(car, body=plates.without_forza_plates(car.body))
+            report["plates"] = {"plates": {}, "dropped_forza_plates": [], "no_plates": True}
+        else:
+            host = plates.host_plates(stream, full)
+            skip = ("front",) if plates.has_no_front_plate(car.name) else ()
+            body, plate_plan = plates.apply(
+                car, place, hw.hub_y - front_radius, host, log=log, skip_ends=skip, placement=plates.plate_placement(car.name)
+            )
+            car = dataclasses.replace(car, body=body)
+            report["plates"] = plate_plan.report
 
     if opts.damage and car.body:
         # Bonnet/boot undersides and the trims under the bonnet into their own
@@ -483,6 +558,16 @@ def convert(
                     "lights: head lamp colour through their lenses: "
                     + ", ".join(f"{'/'.join(map(str, k[:2]))}#{k[3]} {a} -> {b}" for k, (a, b) in tinted.items())
                 )
+        if opts.police:  # the lightbar's modules light as sirens on spare host entries
+            specs = [
+                {**s, "position": place.point(s["position"]), "direction": place.normal(s["direction"])}
+                for s in report["police"].get("sirens", [])
+            ]
+            specs.sort(key=lambda s: police.SIREN_ORDER.index(int(s["section"][len("police_siren") :])))
+            n_sirens = lamps.add_sirens(car.body, specs)
+            report["lights"] = lamps.report()
+            report["police"]["sirens_lit"] = n_sirens
+            log(f"police: {n_sirens} of {len(specs)} siren modules on spare light entries")
         log(f"lights: {len(lamps.lamps)} lamps on {len(lamps.slots)} host light entries, {len(lamps.unlit)} unlit")
 
     dmg = None
@@ -587,6 +672,9 @@ def convert(
         if dmg is not None:
             upvh = child(nonr, "UPVH")
             upvh.payload, _ = dmg.patch_upvh(payload(stream, upvh))
+        if lamps is not None:
+            upvh = child(nonr, "UPVH")
+            upvh.payload = lamps.rehome_sirens(payload(stream, upvh))  # sirens break with nothing: under the root
         vertex_bytes = sum(len(b) for b in builder.buffers.values())
         log(
             f"full entry: {len(builder.subs)} submodels, {vertex_bytes // 1024} KiB vertices, "
@@ -881,6 +969,8 @@ def convert(
 
         gamedb = next((Path(g) for g in opts.gamedbs if g and Path(g).exists()), None) or paint.find_gamedb(car.folder)
         colours = paint.forza_colours(gamedb, car.name, car.folder) if gamedb else []
+        if opts.police:  # one black paint (police.py)
+            colours = [paint.ForzaColour(1, police.BLACK, False, "Black")]
         # Leave room under the NONR buffer for handling edits made after this.
         report["paint"] = paint.install(stream, full, colours, nonr_limit=NONR_LIMIT[0] - 0x400)
         log(f"paint: {report['paint'].get('installed')} factory colours (host had {report['paint'].get('host_count')})")

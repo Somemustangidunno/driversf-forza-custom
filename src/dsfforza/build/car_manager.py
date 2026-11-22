@@ -247,12 +247,36 @@ class Manager:
     def allocate(self, key: str) -> int:
         if key in self.state["ids"]:
             return self.state["ids"][key]
+        # The same car under another game's name (a car the FH1 DLC packs had, now taken from the FH2 disc, which outranks
+        # them): it takes the ID the old key held, if that key's car is not installed, so no new ID is used up and the save's
+        # garage flags stay on the car.
+        old = self._same_car_key(key)
+        if old is not None:
+            self.state["ids"][key] = self.state["ids"].pop(old)
+            self.log(f"{key}: takes the ID {self.state['ids'][key]} of {old}")
+            return self.state["ids"][key]
         taken = self.taken()
         for i in id_order():
             if i not in taken:
                 self.state["ids"][key] = i
                 return i
         raise SystemExit(f"no free model ID below {MAX_BASE_ID + 1} for {key}")
+
+    def _same_car_key(self, key: str) -> str | None:
+        """A known key of the same kind (forza / police) and media as `key` but another game, that holds an ID and has no
+        installed car."""
+        kind, _, rest = key.partition(".")
+        media = rest.partition(".")[2].casefold()
+        for other in sorted(self.state["ids"]):
+            okind, _, orest = other.partition(".")
+            if (
+                other != key
+                and okind == kind
+                and orest.partition(".")[2].casefold() == media
+                and other not in self.state["cars"]
+            ):
+                return other
+        return None
 
     def sp_path(self, key: str) -> Path:
         """The installed form, in the car's folder under the package's name for it."""
@@ -348,6 +372,8 @@ class Manager:
                 f"year = {_lua_string(n.get('year') or '')}",
                 f"game = {_lua_string(src.get('game') or '')}",
             ] + [f"{k} = {g[k]}" for k in ("speed", "strength", "drift") if k in g]
+            if m.get("police"):  # a police version (police.py): out of the traffic, into the pursuit pools (and in the garage, like the game's own police cars)
+                fields.append(f"police = {_lua_string(m['police'])}")
             rows.append(f"\t\t[{i}] = {{ " + ", ".join(fields) + " },")
         return "\n".join(
             [
@@ -494,6 +520,16 @@ class Manager:
             shutil.rmtree(gone)
         self.log(f"{key}: removed; ID {car['id']} stays reserved for it")
 
+    def forget_ids(self, keys) -> None:
+        """Drop the ID map entries of removed cars (`remove --forget-ids`): their IDs are free for new cars. Only for
+        cars the save keeps no flags for (police cars are in no garage); installed cars are left alone."""
+        for key in keys:
+            if key in self.state["cars"]:
+                self.log(f"{key}: still installed; its ID stays")
+            elif self.state["ids"].pop(key, None) is not None:
+                self.log(f"{key}: ID forgotten, free for another car")
+        self.save()
+
     def uninstall(self, *, forget_ids: bool = False) -> None:
         """Every file the manager wrote goes: the cars' folders, the plugin's
         list, the generated GUI copies, packages.lua and packages_hud.lua. The key -> ID map
@@ -637,7 +673,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     i.add_argument("--force", action="store_true", help="install over a newer version")
     for name, text in KEY_COMMANDS.items():
-        sub.add_parser(name, parents=[common], help=text).add_argument("keys", nargs="+")
+        key_parser = sub.add_parser(name, parents=[common], help=text)
+        key_parser.add_argument("keys", nargs="+")
+        if name == "remove":
+            key_parser.add_argument(
+                "--forget-ids", action="store_true", help="also free the removed cars' IDs (save flags may not match)"
+            )
     sub.add_parser("status", parents=[common], help="list the installed cars")
     sub.add_parser("verify", parents=[common], help="check the installed cars")
     u = sub.add_parser("uninstall", parents=[common], help="remove every car package and file the manager wrote")
@@ -703,6 +744,8 @@ def add_traffic_parser(sub, common) -> None:
     iv.add_argument("state", choices=["on", "off"])
     iv.add_argument("--per-region", type=int)
     iv.add_argument("--vanilla", choices=["on", "off"], help="the game's own interesting vehicles")
+    iv.add_argument("--mix", choices=["on", "off"], help="spread the cars through each list, not after the game's")
+    iv.add_argument("--rotate", type=int, metavar="MINUTES", help="deal the cars to the regions again every N minutes (0: once)")
 
 
 def run_traffic(m: Manager, args) -> None:
@@ -730,6 +773,10 @@ def run_traffic(m: Manager, args) -> None:
                 tc.t["iv"]["vanilla"] = args.vanilla == "on"
             if args.per_region is not None:
                 tc.t["iv"]["per_region"] = args.per_region
+            if args.mix is not None:
+                tc.t["iv"]["mix"] = args.mix == "on"
+            if args.rotate is not None:
+                tc.t["iv"]["rotate"] = max(0, args.rotate)
         elif act == "ambient":
             if args.off:
                 tc.ambient_off()
@@ -841,6 +888,8 @@ def main(argv: list[str] | None = None) -> None:
                 m.install(path, force=args.force)
     elif args.cmd in KEY_COMMANDS:
         run_key_command(m, args.cmd, args.keys)
+        if args.cmd == "remove" and args.forget_ids:
+            m.forget_ids(args.keys)
     elif args.cmd == "uninstall":
         m.uninstall(forget_ids=args.forget_ids)
     elif args.cmd == "seed":

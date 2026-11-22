@@ -17,6 +17,8 @@ from dsfforza.convert.damage.core import (
     DOORS,
     LAYOUT,
     MAX_HINGE_MOVE,
+    MIRROR_BASE,
+    MIRROR_BASE_MAX,
     MIRRORS,
     MOUNT_REACH,
     MOUNT_TOUCH,
@@ -82,6 +84,14 @@ from dsfforza.formats.vehicle_mesh import child, payload
 VOTE_RINGS = (1, 2, 3, 5, 7)  # DamagePlan._votes: rings (at most 7) up to which points are decided in turn
 VOTE_BLOCK = 4  # DamagePlan._votes: candidates are found per block of this many cells a side
 VOTE_CHUNK = 400_000  # DamagePlan._votes: candidates scored at once
+
+
+def _nearest(points: np.ndarray, others: np.ndarray) -> np.ndarray:
+    """Distance from each of `points` to the nearest of `others` (both N x 3)."""
+    d = np.full(len(points), np.inf)
+    for k in range(0, len(others), 2048):
+        d = np.minimum(d, np.sqrt(((points[:, None, :] - others[None, k : k + 2048, :]) ** 2).sum(-1)).min(1))
+    return d
 
 
 class DamagePlan:
@@ -175,6 +185,7 @@ class DamagePlan:
         self._pins: dict = {}  # pair -> Grid of its pinned seam positions (current LOD)
         self._motion: dict = {}  # id(HostField) -> {frozenset of roles: median host border crush}
         self.swinging: set = set()  # doors/wings that are Forza parts (assignment): own transform slot
+        self._mount_hint: dict = {}  # mirror panel -> the panel its base was left on (_split_mirror_bases)
         self.report: dict = {"panels": {}}
 
     # -- panel lookup --
@@ -524,6 +535,12 @@ class DamagePlan:
         door_groups = set()  # majority groups of side windows
         keys_of = {}  # "nearest" section -> per triangle (vertex keys, position keys)
         cabin = []  # the `interior` section: (name, tris, normals), door cards
+        trunk_z = None  # z range of the Forza car's trunk lid (a lid the rear window may sit in), None without one
+        for s in sections:
+            if s.name.lower().startswith("trunk"):
+                zs = [self.place.point(v.position)[2] for sub in s.subsections if sub.lod == lod for v in s.vertices_for(sub)]
+                if zs:
+                    trunk_z = (min(zs), max(zs))
         for section in sections:
             kind, roles = section_rule(section.name)
             tris, shape = [], []  # (sub id, index, centroid); (unit normal, area, corner keys, paint)
@@ -556,7 +573,19 @@ class DamagePlan:
             elif kind == "glass":
                 pair = self._glass_panel(roles[0])
             if kind == "glass" and pair is None:
-                kind, roles = "majority", ((4, 37, 38) if roles[0] == "front" else (124, 5, 38))
+                if roles[0] == "rear" and not (trunk_z and trunk_z[0] - 0.05 <= centroid[2] <= trunk_z[1] + 0.05):
+                    # The host has no rear glass record and the Forza car's rear window is not in a lid (the 911 GT2 has no
+                    # trunk section at all; the 997 Turbo's lid is behind it): the glass stays on the body, not on the boot.
+                    kind, roles = "fixed", (38,)
+                    pair = self._first(roles)
+                else:
+                    kind, roles = "majority", ((4, 37, 38) if roles[0] == "front" else (124, 5, 38))
+            if kind == "majority" and 124 in roles and section.name.lower().startswith(("wing", "spoiler")):
+                # A wing on a host whose spoiler record has a hinge (the R8's active spoiler, which the engine swings with the
+                # car's speed): all of the wing goes on that record, at every LOD, so it is the active spoiler.
+                active = [p for p in self.panels_with((124,)) if p.record.hinge >= 0 and p.pair in f.by_pair]
+                if active:
+                    kind, roles, pair = "fixed", (124,), active[0].pair
             off = 0.1 * self.forza_box.size[0] / 2
             if kind == "side" and min(t[2][0] for t in tris) < -off and max(t[2][0] for t in tris) > off:
                 # One section with parts on both sides (a twin exhaust, both
@@ -684,6 +713,7 @@ class DamagePlan:
                     else:
                         out[(sid, k)] = pair
                 per_section[name] = Counter(out[(sid, k)] for sid, k, *_ in picks)
+        self._split_mirror_bases(sections, lod, out, per_section)
         self._assign[key] = out
         members: dict[tuple, set] = defaultdict(set)
         sub_owner = {id(sub): id(section) for section in sections for sub in section.subsections}
@@ -694,6 +724,73 @@ class DamagePlan:
             name: {self.label(p): n for p, n in votes.items()} for name, votes in per_section.items()
         }
         return out
+
+    def _split_mirror_bases(self, sections, lod: int, out: dict, per_section: dict) -> None:
+        """Leave each mirror's base on the panel it is mounted on, so that only the head
+        comes off with the mirror record: a mirror section is one Forza mesh (foot cover,
+        stalk, housing, glass), and drawn whole by the mirror record its foot left the door
+        with it. The base is the mirror triangles wholly within MIRROR_BASE of the mount's
+        panel (the body panel with the most mirror vertices within MOUNT_TOUCH, else the
+        nearest within MOUNT_REACH, as _mirror_mount does on the host); a mirror that is
+        mostly base (MIRROR_BASE_MAX) is flush with the body and stays whole."""
+        mount_roles = BODY + (4, 5)
+        mirrors: dict = defaultdict(list)  # mirror panel -> [(key, section name, corners)]
+        bodies: dict = defaultdict(list)  # candidate mount panel -> its vertices
+        for section in sections:
+            is_mirror = section.name.lower().startswith("mirror")
+            for sub in section.subsections:
+                if sub.lod != lod:
+                    continue
+                pool = section.vertices_for(sub)
+                for k, t in enumerate(sub.triangles()):
+                    pair = out.get((id(sub), k))
+                    panel = self.panels.get(pair)
+                    if panel is None:
+                        continue
+                    pts = [self.place.point(pool[i].position) for i in t]
+                    if is_mirror and panel.role in MIRRORS:
+                        mirrors[pair].append(((id(sub), k), section.name, pts))
+                    elif panel.role in mount_roles:
+                        bodies[pair].extend(pts)
+        split = {}
+        for pair, tris in mirrors.items():
+            corners = np.array([p for _, _, pts in tris for p in pts], dtype=float).reshape(-1, 3)
+            lo, hi = corners.min(0) - MOUNT_REACH, corners.max(0) + MOUNT_REACH
+            best = None
+            # The finest LOD decides the mount; coarser ones keep it (a base on the door at
+            # one LOD and on the chassis at the next would jump as the car drives away).
+            for other, opts in bodies.items():
+                if pair in self._mount_hint and other != self._mount_hint[pair]:
+                    continue
+                q = np.array(opts, dtype=float).reshape(-1, 3)
+                q = q[((q >= lo) & (q <= hi)).all(1)]
+                if not len(q):
+                    continue
+                d = _nearest(corners, q)
+                if d.min() > MOUNT_REACH:
+                    continue
+                score = (int((d <= MOUNT_TOUCH).sum()), -float(d.min()))
+                if best is None or score > best[0]:
+                    best = (score, other, q)
+            if best is None:
+                continue
+            _, mount, q = best
+            base = [
+                key
+                for key, _, pts in tris
+                if (_nearest(np.array(pts, dtype=float), q) <= MIRROR_BASE).all()
+            ]
+            if not base or len(base) > MIRROR_BASE_MAX * len(tris):
+                continue
+            for key in base:
+                out[key] = mount
+            self._mount_hint[pair] = mount
+            split[self.label(pair)] = {"mount": self.label(mount), "base": len(base), "of": len(tris)}
+        if split:
+            self.report.setdefault("mirror_base", {})[str(lod)] = split
+            for name in {n for tris in mirrors.values() for _, n, _ in tris}:
+                keys = [key for tris in mirrors.values() for key, n, _ in tris if n == name]
+                per_section[name] = Counter(out[key] for key in keys)
 
     def label(self, pair) -> str:
         p = self.panels.get(pair)
@@ -1445,6 +1542,8 @@ class DamagePlan:
         """The panel a mirror panel is mounted on: the one with the most mirror points
         within MOUNT_TOUCH of its own (finest full-entry LOD), else the nearest within
         MOUNT_REACH; None if no panel is that close."""
+        if pair in self._mount_hint:  # the base was left on it (_split_mirror_bases)
+            return self._mount_hint[pair]
         pts = np.array(self.boxes.get(pair, ()), dtype=float).reshape(-1, 3)
         if not len(pts):
             return None
