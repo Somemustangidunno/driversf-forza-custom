@@ -1,0 +1,8 @@
+# build output, caches and the player's own files
+/out/
+/.venv/
+__pycache__/
+*.pyc
+/assets/*
+!/assets/PUT-YOUR-FORZA-ISOS-HERE.txt
+*.log

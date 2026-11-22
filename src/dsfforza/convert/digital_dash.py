@@ -1,0 +1,1377 @@
+"""Live digital displays in the cockpit view, through DSF's own digital dials.
+
+Driver: San Francisco has a live digital-dashboard path of its own, used by 14
+vanilla interiors (Volt, LP670, Alfa 8C, ...; research/cockpit.md, "Digital
+displays"): materials `*_Digital_Dials.matxml` whose vertex shader adds
+`g_fDigiData[(id - 1) * 4 + comp]` to the vertex's v texture coordinate. The
+vertex format is the needles' (DashboardInstrument (u, v, id, comp)), and the
+game fills, every frame (FUN_00891670):
+
+    id 1, comp 0: rpm / redline x 0.5
+    id 2, comp 0..3: mph digits, units to thousands: (digit + 1) x 23/256,
+                     0 for a leading blank
+    id 6, comp 0: gear / 7 (0 = reverse)
+    id 7, comp 0: 0.5 when the gear isn't reverse
+    ids 3..5: never written (0); dsfcars.asi's dash module writes km/h digits
+              on id 3 like the mph digits on id 2 (tools/asi/src/mod_dash.cpp)
+
+So a digit is a quad over the blank cell of a strip of 11 cells (blank, 0..9,
+23/256 apart), a gear a quad over the first of 7 cells, and an rpm bar segment
+a quad whose single v samples a column that is transparent below a threshold
+and lit above it (alpha-tested away when transparent). Static artwork uses id
+5 (no offset). Everything samples one texture per car, built here.
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+import warnings
+from dataclasses import dataclass, field
+
+import numpy as np
+
+# The vanilla Volt's digital material (entry 148, Chevrolet_Volt_2011_Digital_Dials.matxml):
+# alpha test 0.5, g_texDiffuseMap b012ecfc52fb762a. Its submodel sits in the
+# interior's needle part with MODL flag 1, in a needle-layout buffer.
+VANILLA_MATERIAL = bytes.fromhex("e012cc80f0aa8829")
+VANILLA_TEXTURE = bytes.fromhex("b012ecfc52fb762a")
+MODL_FLAG = 1
+
+RPM = (1, 0)  # (id, comp): rpm / redline x 0.5
+SPEED_DIGITS = [(2, k) for k in range(4)]  # units, tens, hundreds, thousands
+GEAR = (6, 0)  # gear / 7, 0 = reverse
+KMH_DIGITS = [(3, k) for k in range(4)]  # km/h digits: dsfcars.asi [dash] writes them (mod_dash.cpp)
+STATIC = (5, 0)  # never written: no offset
+DIGIT_PITCH = 23 / 256  # v between digit cells (blank, 0..9)
+GEAR_PITCH = 1 / 7  # v between gear cells (R, 1..6)
+BAR_LIT_FROM = 0.505  # bar columns: lit from this v up, transparent below
+BAR_MAX = 0.49  # largest threshold (rpm at the redline gives 0.5)
+# km per mile: the international mile is 1609.344 m exactly (1959 international yard
+# and pound agreement); dsfcars.asi's km/h digits use the same (mod_dash.cpp kKmhPerMph).
+KMH_PER_MPH = 1.609344
+
+
+@dataclass
+class Quad:
+    corners: list  # 4 Forza-space points, in order round the quad (more for a bar piece)
+    uvs: list  # a (u, v) texture coordinate per corner
+    slot: tuple  # (id, comp)
+    tris: list | None = None  # triangles over the corners; None: the quad's two
+
+    def triangles(self) -> list:
+        return self.tris if self.tris is not None else [(0, 1, 2), (0, 2, 3)]
+
+
+@dataclass
+class DigitalPlan:
+    """What a car's digital displays add to its interior: one texture and quads."""
+
+    width: int
+    height: int
+    rgba: bytearray
+    quads: list = field(default_factory=list)
+    report: dict = field(default_factory=dict)
+    needles: list = field(default_factory=list)  # _needles: needles for DSF's gauge needles
+    patches: list = field(default_factory=list)  # the DisplayPatches it is drawn on
+
+    def blit(self, x: int, y: int, image) -> None:
+        """Paste an RGBA PIL image at texel (x, y) (top left)."""
+        w, h = image.size
+        data = image.tobytes()
+        for row in range(h):
+            o = ((y + row) * self.width + x) * 4
+            self.rgba[o : o + w * 4] = data[row * w * 4 : (row + 1) * w * 4]
+
+    def fill(self, x0: int, y0: int, x1: int, y1: int, colour) -> None:
+        px = bytes(colour)
+        for row in range(y0, y1):
+            o = (row * self.width + x0) * 4
+            self.rgba[o : o + (x1 - x0) * 4] = px * (x1 - x0)
+
+
+def dxt5_dds(width: int, height: int, rgba: bytes | bytearray, template: bytes | None = None) -> bytes:
+    """A single-mip DXT5 DDS (the vanilla digital textures are DXT5/DXT1; a single
+    mip is never dropped by the texture-quality setting and keeps the cells and
+    bar columns from bleeding into each other)."""
+    from dsfforza.convert import dsf_materials as dm
+
+    return dm.dds_file(rgba, width, height, 1, template)
+
+
+VANILLA_STRIDE = 16  # the Volt's digital buffer: s0 position 4 x i16, s8 4 x f16 (u, v, id, comp)
+
+_VANILLA: dict = {}  # id(stream) -> (the stream, so its id stays its own; its MACO)
+_VANILLA_VB: dict = {}  # id(stream) -> (the stream; its VXCK)
+
+
+def vanilla_buffer(stream):
+    """The VXCK the vanilla Volt draws its digital dials from: its vertex declaration
+    (no normal) is the one the digital-dials shaders are drawn with."""
+    hit = _VANILLA_VB.get(id(stream))
+    if hit is None or hit[0] is not stream:
+        from dsfforza.convert import dsf_materials as dm
+        from dsfforza.formats import chnk
+        from dsfforza.formats.vehicle_mesh import child
+
+        root = chnk.read_root(stream)
+        vb, found = None, None
+        for e in root.entries:
+            for _, c in chnk.walk([e]):
+                if c.tag == "SBMC" and c.is_chunk:
+                    d = dm.current(stream, child(c, "SBBH"))
+                    if d[8:16] == VANILLA_MATERIAL:
+                        vb = d[16:24]
+            if vb is not None:
+                for _, c in chnk.walk([e]):
+                    if c.tag == "VXCK" and c.is_chunk and dm.current(stream, child(c, "VXHD"))[:8] == vb:
+                        found = c
+                break
+        if found is None:
+            raise ValueError("the vanilla Volt's digital-dials buffer is not in the source archive")
+        _VANILLA_VB.clear()  # one source archive at a time
+        hit = _VANILLA_VB[id(stream)] = (stream, found)
+    return hit[1]
+
+
+def vanilla_material(stream):
+    """The vanilla Volt digital MACO (Entry) and its TEXC, from the source archive."""
+    hit = _VANILLA.get(id(stream))
+    if hit is None or hit[0] is not stream:
+        from dsfforza.convert import dsf_materials as dm
+        from dsfforza.formats import chnk
+
+        root = chnk.read_root(stream)
+        found = None
+        for e in root.entries:
+            for _, c in chnk.walk([e]):
+                if c.tag == "MACO" and c.is_chunk and dm.material_info(stream, c)["uid"] == VANILLA_MATERIAL:
+                    found = c
+                    break
+            if found is not None:
+                break
+        if found is None:
+            raise ValueError("vanilla digital material e012cc80f0aa8829 (Volt) not in the source archive")
+        _VANILLA.clear()
+        hit = _VANILLA[id(stream)] = (stream, found)
+    return hit[1]
+
+
+def vertices(plan: DigitalPlan, place, stride: int) -> tuple[list[bytes], list[tuple[int, int, int]]]:
+    """Needle-layout vertices and double-sided triangles for the plan's quads."""
+    from dsfforza.convert import cockpit
+
+    verts, tris = [], []
+    for q in plan.quads:
+        uvs = q.uvs
+        a, b, c = (q.corners[i] for i in q.triangles()[0])
+        n = cockpit._norm(cockpit._cross(cockpit._sub(b, a), cockpit._sub(c, a)))
+        base = len(verts)
+        for p, uv in zip(q.corners, uvs, strict=True):
+            verts.append(cockpit._needle_vertex(place.point(p), uv, q.slot[0], place.normal(n), stride, q.slot[1]))
+        tris += [(base + i, base + j, base + k) for i, j, k in q.triangles()]
+        tris += [(base + i, base + k, base + j) for i, j, k in q.triangles()]
+    return verts, tris
+
+
+# --- Forza's dash scenes -> DSF digital dials ------------------------------------------
+TEXTURE_SIZE = (512, 512)
+RT_W, RT_H = 1280, 720  # the scene's presentation (render-target) size
+SCALE = 2  # render-target pixels are drawn this many texels wide before fitting
+RPM_STEPS = 40  # rpm thresholds tried for the bar pieces (0 .. the scene's tach full scale)
+LIT_DIFFERENCE = 0.06  # a pixel is lit when its colour moved this far from the rest state
+MAX_BAR_COLUMNS = 16  # bar columns at most (rarer colour sequences fold onto these)
+PALETTE = 12  # flat colours of the bar pieces (one texture column each)
+COLUMN = 4  # texels per bar colour column (a DXT block)
+CELL_MARGIN = 2  # texels kept clear round each digit/gear cell
+# m towards the eye over the drawn display: bar pieces, then digits over them. Positions
+# are stored in 1/4096 m (0.24 mm) steps, so layers sit 0.8 mm apart or more.
+PIECE_LIFT = 0.0008
+DIGIT_LIFT = 0.0016
+# Bar pieces are cells this size (m) at the least, each with its pixels' mean colours.
+# Forza's bars have detail finer than a screen pixel (the S2000's arc is radial stripes
+# 1 to 2 render-target pixels wide, 0.27 mm). Drawn as pieces, those were thinner than
+# the 0.24 mm position step and than a pixel, and shimmered as the head camera moved.
+# 1 mm is about a pixel in the cockpit view at 1600 x 900 (the S2000's
+# 255 mm display spans 340 pixels) and 4 position steps; the vanilla Zonda's rpm
+# segments are 1.6 mm at their thinnest. Coarser cells (1.5 mm) shimmered no less and
+# blurred the Viper 2013's fan more.
+PIECE_SIZE = 0.001
+CELL_SHOWN = 0.9  # share of a cell on the displays' triangles for it to be drawn
+EDGE_SHOWN = 0.6  # share of an edge piece's box on the display
+SEGMENT_STEPS = 6  # rpm steps a segment may light over (it lights at their median; GranTurismo S: 4 to 5)
+SEGMENT_HULL = 1.3  # a group lit at one step is a segment when its convex hull is at most this x its area
+SEGMENT_FOREIGN = 0.08  # share of a segment's hull that may be other lit pixels (antialiased rims)
+SEGMENT_DETAIL = 0.02  # ... and static detail or pixels off the display
+STATIC_DETAIL = 0.2  # rest luminance (0..1) off the bar's that makes a never-lit pixel detail
+STATIC_SHARE = 0.05  # share of a cell that may be static detail for it to be drawn
+CELL_BLUR = 0.4  # cell colours are blurred first, by a Gaussian this many cells wide (sigma)
+CHANGES = 2  # colour changes per pixel the rpm makes (rest -> lit -> warning)
+# The digital dials draw their texel unlit (shader program 163 has no light term) in a
+# dim, lit cabin, and the game's tone curve flattens bright texels: the Panoz's face at
+# texel luminance 157 shows at 205, at 108 still at 181 (runs vm1-20261028-124014,
+# -124528). Vanilla digital textures are dark screens with bright glyphs (backgrounds at
+# median luminance 0 to 47); Forza's LCD scenes are often pale (Panoz, Acura ARX, Devon:
+# 120 to 190) and the LFA's ring is white. The whole texture is scaled down until the
+# displays' mean luminance is at most the brightest vanilla background and their 95th
+# percentile at most:
+DISPLAY_MEAN_LUMINANCE = 48.0
+DISPLAY_PEAK_LUMINANCE = 160.0
+SPEED_SLOTS = 3  # digits laid out for the speed readout (units, tens, hundreds)
+GEAR_CHARS = "R123456"  # g_fDigiData gear: 0 = reverse, then 1..6 (no neutral in DSF)
+BLANK_TEXT = (  # readouts DSF has no value for: drawn empty
+    "TEXT_TACH",
+    "TEXT_CURRENT_LAP",
+    "TEXT_MAX_LAPS",
+    "PLACE",
+    "PLACE_OF",
+    "TEXT_CURRENT_LAP_TIME",
+    "TEXT_LAST_LAP_TIME",
+    "TEXT_BEST_LAP_TIME",
+)
+RPM_METERS = ("METER_TACH", "METER_TACH_MEMORY", "METER_SHIFT_LIGHTS")
+
+
+@dataclass
+class DisplayPatch:
+    """One digital_gauge subsection: its triangles (Forza space, UV0) and the window of
+    the scene it shows (render-target uv = uv0 x scale + offset)."""
+
+    section: str
+    subsection: int
+    transform: tuple  # (x_off, x_scale, y_off, y_scale)
+    points: list  # per triangle: 3 Forza-space points
+    uv0: list  # per triangle: 3 UV0
+    towards_eye: tuple  # unit normal of the display, towards the driver
+
+    def rt(self, uv):
+        xo, xs, yo, ys = self.transform
+        return ((uv[0] * xs + xo) * RT_W, (uv[1] * ys + yo) * RT_H)
+
+    def window(self) -> tuple:
+        """(x0, x1, y0, y1) render-target pixels the triangles show."""
+        pts = [self.rt(uv) for tri in self.uv0 for uv in tri]
+        return (min(p[0] for p in pts), max(p[0] for p in pts), min(p[1] for p in pts), max(p[1] for p in pts))
+
+    def point(self, x: float, y: float, lift: float = 0.0):
+        """The Forza-space point showing render-target pixel (x, y): barycentric in the
+        triangle holding it (else the nearest, extrapolated), `lift` towards the eye."""
+        best, best_d = None, None
+        for k, tri in enumerate(self.uv0):
+            (ax, ay), (bx, by), (cx, cy) = (self.rt(uv) for uv in tri)
+            d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+            if abs(d) < 1e-12:
+                continue
+            l1 = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / d
+            l2 = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / d
+            l3 = 1 - l1 - l2
+            miss = -min(l1, l2, l3, 0.0)
+            if best_d is None or miss < best_d:
+                best, best_d = (k, l1, l2, l3), miss
+                if miss == 0:
+                    break
+        k, l1, l2, l3 = best
+        p = self.points[k]
+        out = tuple(l1 * p[0][i] + l2 * p[1][i] + l3 * p[2][i] for i in range(3))
+        return tuple(out[i] + self.towards_eye[i] * lift for i in range(3))
+
+    def contains(self, x: float, y: float) -> bool:
+        x0, x1, y0, y1 = self.window()
+        return x0 <= x <= x1 and y0 <= y <= y1
+
+    def covers(self, x: float, y: float, tolerance: float = 0.5) -> bool:
+        """Whether render-target pixel (x, y) lies on one of the display's triangles
+        (within `tolerance` pixels), not just inside its window."""
+        for tri in self.uv0:
+            (ax, ay), (bx, by), (cx, cy) = (self.rt(uv) for uv in tri)
+            d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+            if abs(d) < 1e-12:
+                continue
+            ls = (
+                ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / d,
+                ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / d,
+            )
+            ls = (*ls, 1 - ls[0] - ls[1])
+            # barycentric slack worth `tolerance` pixels along the triangle's shortest height
+            edge = max(math.dist((ax, ay), (bx, by)), math.dist((bx, by), (cx, cy)), math.dist((cx, cy), (ax, ay)))
+            slack = tolerance * edge / abs(d)
+            if min(ls) >= -slack:
+                return True
+        return False
+
+
+def coverage(patches: list, view: tuple, width: int, height: int):
+    """Boolean (height, width) mask of the render-target pixels of `view` (x0, x1, y0,
+    y1; one pixel per array cell) that the displays' triangles show. Pixels in a
+    display's window but off its triangles (round dials, the corners of an oval) aren't
+    drawn by Forza, and a live quad there would float off the display in its plane."""
+    from PIL import Image, ImageDraw
+
+    img = Image.new("L", (width, height), 0)
+    draw = ImageDraw.Draw(img)
+    for p in patches:
+        for tri in p.uv0:
+            draw.polygon([(p.rt(uv)[0] - view[0], p.rt(uv)[1] - view[2]) for uv in tri], fill=255, outline=255)
+    return np.asarray(img) > 0
+
+
+def _bbox(alpha, threshold: float = 0.02):
+    ys, xs = np.nonzero(alpha > threshold)
+    if not len(xs):
+        return None
+    return int(xs.min()), int(xs.max()) + 1, int(ys.min()), int(ys.max()) + 1
+
+
+def _palette(colours, k: int):
+    """k-means (a few rounds) of RGB rows; returns (centres, labels)."""
+    colours = np.asarray(colours, np.float32)
+    if len(colours) <= k:
+        return colours, np.arange(len(colours))
+    order = np.argsort(colours.sum(1))
+    centres = colours[order[np.linspace(0, len(order) - 1, k).astype(int)]].copy()
+    for _ in range(8):
+        labels = ((colours[:, None, :] - centres[None]) ** 2).sum(-1).argmin(1)
+        for j in range(k):
+            sel = colours[labels == j]
+            if len(sel):
+                centres[j] = sel.mean(0)
+    labels = ((colours[:, None, :] - centres[None]) ** 2).sum(-1).argmin(1)
+    return centres, labels
+
+
+def pixel_size(patches: list) -> float:
+    """Metres per render-target pixel on the finest of the displays (0 if none has area)."""
+    best = 0.0
+    for p in patches:
+        area3, area2 = 0.0, 0.0
+        for tri, uvs in zip(p.points, p.uv0, strict=True):
+            a, b, c = (np.asarray(q, float) for q in tri)
+            area3 += float(np.linalg.norm(np.cross(b - a, c - a))) / 2
+            (ax, ay), (bx, by), (cx, cy) = (p.rt(uv) for uv in uvs)
+            area2 += abs((bx - ax) * (cy - ay) - (cx - ax) * (by - ay)) / 2
+        if area3 > 0 and area2 > 0:
+            size = math.sqrt(area3 / area2)
+            best = size if not best else min(best, size)
+    return best
+
+
+def _blocks(a, c: int):
+    """Sums of `a` over c x c blocks of its first two axes (padded with zeros)."""
+    h, w = a.shape[:2]
+    rows, cols = -(-h // c), -(-w // c)
+    a = np.pad(a, [(0, rows * c - h), (0, cols * c - w)] + [(0, 0)] * (a.ndim - 2))
+    return a.reshape(rows, c, cols, c, *a.shape[2:]).sum((1, 3))
+
+
+def _block_values(a, c: int, fill):
+    """(rows, cols, c * c): each block's values of a 2-D array (padded with `fill`)."""
+    h, w = a.shape
+    rows, cols = -(-h // c), -(-w // c)
+    a = np.pad(a, [(0, rows * c - h), (0, cols * c - w)], constant_values=fill)
+    return a.reshape(rows, c, cols, c).transpose(0, 2, 1, 3).reshape(rows, cols, c * c)
+
+
+def _blur(a, weight, sigma: float):
+    """`a` (H, W, 3) blurred by a Gaussian of `sigma` pixels, each pixel counted by its
+    `weight` (H, W): pixels of weight 0 (off the displays) don't bleed in."""
+    if sigma <= 0:
+        return a
+    r = int(math.ceil(3 * sigma))
+    k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2).astype(np.float32)
+    num, den = a * weight[..., None], weight[..., None].astype(np.float32)
+    for axis in (0, 1):
+        pad = [(0, 0)] * 3
+        pad[axis] = (r, r)
+        pn, pd = np.pad(num, pad), np.pad(den, pad)
+        n = a.shape[axis]
+        num = sum(k[t] * (pn[t : t + n] if axis == 0 else pn[:, t : t + n]) for t in range(2 * r + 1))
+        den = sum(k[t] * (pd[t : t + n] if axis == 0 else pd[:, t : t + n]) for t in range(2 * r + 1))
+    return num / np.maximum(den, 1e-6)
+
+
+def static_detail(base, ev_step, shown, c: int):
+    """Shown pixels the rpm never changes that stand out from the bar at rest (the
+    Viper 2013's numerals and ticks over its lit fan): a cell over them would draw them
+    as its mean colour. Their rest luminance differs by STATIC_DETAIL or more from the
+    mean rest luminance of the lit pixels near them (5 cells round)."""
+    lum = base[..., :3] @ np.array([0.299, 0.587, 0.114], np.float32)
+    lit = (ev_step[0] >= 0).astype(np.float32)
+    near = _blur((lum * lit)[..., None], lit, 2.5 * c)[..., 0]  # one channel: _blur's are independent
+    seen = _blur(lit[..., None], np.ones_like(lit), 2.5 * c)[..., 0] > 0.01
+    return shown & (ev_step[0] < 0) & seen & (np.abs(lum - near) >= STATIC_DETAIL)
+
+
+def bar_cells(base, ev_step, ev_col, shown, c: int, blocked=None, detail=None):
+    """What the rpm changes, filtered onto cells of c x c render-target pixels: (rest,
+    colours, steps, drawn). Per cell, `rest` and each `colours[level]` are the mean colours
+    of its shown pixels at rest and after each change (pixels that don't change keep their
+    colour), blurred first: detail finer than a cell (the S2000's stripes, 3.5 pixels
+    apart in cells of 4) would otherwise beat with the cells into a mottle of two shades.
+    `steps[0]` is the median step its pixels first change at, and
+    `steps[1]` the step of the second change if at least half of them have one (else -1).
+    A cell is `drawn` when it is CELL_SHOWN on the displays, changes visibly, holds no more
+    than STATIC_SHARE of static detail and no `blocked` pixel. `detail`: static_detail of
+    these, if made already."""
+    weight = shown.astype(np.float32)
+    n = _blocks(weight, c)
+    per = np.maximum(n, 1)[..., None]
+    sigma = CELL_BLUR * c if c > 1 else 0.0
+    rest = _blocks(_blur(base[..., :3], weight, sigma) * weight[..., None], c) / per
+    state, colours = base[..., :3], []
+    for level in range(CHANGES):
+        state = np.where((ev_step[level] >= 0)[..., None], ev_col[level], state)
+        colours.append(_blocks(_blur(state, weight, sigma) * weight[..., None], c) / per)
+    first = _block_values(np.where(ev_step[0] >= 0, ev_step[0], -1), c, -1).astype(np.float32)
+    lit = first >= 0
+    count = lit.sum(-1)
+    with warnings.catch_warnings():  # cells with no lit pixel: all-NaN medians
+        warnings.simplefilter("ignore", RuntimeWarning)
+        steps = [np.nanpercentile(np.where(lit, first, np.nan), 50, axis=-1, method="lower")]
+        for level in range(1, CHANGES):
+            later = _block_values(ev_step[level], c, -1).astype(np.float32)
+            gap = np.where(lit & (later >= 0), later - first, np.nan)
+            has = (later >= 0).sum(-1) * 2 >= np.maximum(count, 1)
+            mid = np.nanpercentile(gap, 50, axis=-1, method="lower")
+            steps.append(np.where(has & (count > 0), steps[0] + mid, np.nan))
+    steps = np.stack([np.where(np.isnan(s), -1, s) for s in steps]).astype(np.int32)
+    change = np.abs(colours[0] - rest).max(-1)
+    detail = static_detail(base, ev_step, shown, c) if detail is None else detail
+    covers = _blocks(detail.astype(np.float32), c) > STATIC_SHARE * c * c
+    if blocked is not None:  # pixels another piece covers: no overlap at all
+        covers |= _blocks(blocked.astype(np.float32), c) > 0
+    drawn = (count > 0) & (n >= CELL_SHOWN * c * c) & (change > LIT_DIFFERENCE) & ~covers
+    steps[:, ~drawn] = -1
+    return rest, np.stack(colours), steps, drawn
+
+
+def cell_runs(step, column, drawn) -> list:
+    """Per row of cells, the runs (j0, j1, step, column) of drawn cells with one step and
+    one column."""
+    rows = []
+    for i in range(drawn.shape[0]):
+        runs, j = [], 0
+        while j < drawn.shape[1]:
+            if not drawn[i, j]:
+                j += 1
+                continue
+            j1 = j + 1
+            while j1 < drawn.shape[1] and drawn[i, j1] and (step[i, j1], column[i, j1]) == (step[i, j], column[i, j]):
+                j1 += 1
+            runs.append((j, j1, int(step[i, j]), int(column[i, j])))
+            j = j1
+        rows.append(runs)
+    return rows
+
+
+def _labels(mask):
+    """The 8-connected groups of a boolean mask: (label image, -1 off the mask; their
+    bounding boxes (x0, x1, y0, y1) by label)."""
+    labels = np.full(mask.shape, -1, np.int32)
+    boxes = []
+    for y, x in zip(*np.nonzero(mask), strict=True):
+        if labels[y, x] >= 0:
+            continue
+        n = len(boxes)
+        labels[y, x] = n
+        todo, box = [(y, x)], [x, x + 1, y, y + 1]
+        while todo:
+            cy, cx = todo.pop()
+            box = [min(box[0], cx), max(box[1], cx + 1), min(box[2], cy), max(box[3], cy + 1)]
+            for ny in range(max(0, cy - 1), min(mask.shape[0], cy + 2)):
+                for nx in range(max(0, cx - 1), min(mask.shape[1], cx + 2)):
+                    if mask[ny, nx] and labels[ny, nx] < 0:
+                        labels[ny, nx] = n
+                        todo.append((ny, nx))
+        boxes.append(tuple(int(v) for v in box))
+    return labels, boxes
+
+
+def _components(mask) -> list:
+    """Bounding boxes (x0, x1, y0, y1) of the 8-connected groups of a boolean mask."""
+    return _labels(mask)[1]
+
+
+def _hull(group, x0: int, y0: int, corners: bool = True) -> list:
+    """Convex hull of the True pixels of `group` (a mask whose top left pixel is (x0, y0)):
+    of their corners (a polygon covering them), or of their centres."""
+    g = np.pad(group, 1)
+    edge = group & ~(g[:-2, 1:-1] & g[2:, 1:-1] & g[1:-1, :-2] & g[1:-1, 2:])
+    ys, xs = np.nonzero(edge)
+    offsets = ((0, 0), (0, 1), (1, 0), (1, 1)) if corners else ((0.5, 0.5),)
+    pts = sorted(
+        {(x0 + x + dx, y0 + y + dy) for x, y in zip(xs.tolist(), ys.tolist(), strict=True) for dx, dy in offsets}
+    )
+    if len(pts) < 3:
+        return pts
+
+    def turn(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    def half(points):
+        out = []
+        for q in points:
+            while len(out) >= 2 and turn(out[-2], out[-1], q) <= 0:
+                out.pop()
+            out.append(q)
+        return out
+
+    lower, upper = half(pts), half(pts[::-1])
+    return lower[:-1] + upper[:-1]
+
+
+def _area(poly) -> float:
+    return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(poly, poly[1:] + poly[:1], strict=True))) / 2
+
+
+def _polygon_mask(poly, box):
+    """Pixels of `box` (x0, x1, y0, y1) whose centres are inside the polygon."""
+    from PIL import Image, ImageDraw
+
+    x0, x1, y0, y1 = box
+    img = Image.new("L", (x1 - x0, y1 - y0), 0)
+    ImageDraw.Draw(img).polygon([(x - x0 - 0.5, y - y0 - 0.5) for x, y in poly], fill=255)
+    return np.asarray(img) > 0
+
+
+def _means(base, ev_step, ev_col, on, box, k: int):
+    """(rest, colours, steps) of a piece lit at step k over the pixels `on` (a mask of
+    `box`): their mean colours at rest and after each change, like bar_cells' cells; None
+    if they hardly change."""
+    x0, x1, y0, y1 = box
+    on = on.reshape(-1)
+    if not on.any():
+        return None
+    rest = base[y0:y1, x0:x1, :3].reshape(-1, 3)[on].mean(0)
+    state, colours = base[y0:y1, x0:x1, :3], []
+    for level in range(CHANGES):
+        state = np.where((ev_step[level][y0:y1, x0:x1] >= 0)[..., None], ev_col[level][y0:y1, x0:x1], state)
+        colours.append(state.reshape(-1, 3)[on].mean(0))
+    if np.abs(colours[0] - rest).max() <= LIT_DIFFERENCE:
+        return None
+    first = ev_step[0][y0:y1, x0:x1].reshape(-1)[on]
+    steps, lit = [int(k)], first >= 0
+    for level in range(1, CHANGES):
+        later = ev_step[level][y0:y1, x0:x1].reshape(-1)[on]
+        has = lit & (later >= 0)
+        steps.append(int(k + np.median(later[has] - first[has])) if has.sum() * 2 >= max(1, lit.sum()) else -1)
+    return rest, np.stack(colours), steps
+
+
+def _rect(box) -> list:
+    x0, x1, y0, y1 = box
+    return [(x0, y1), (x1, y1), (x1, y0), (x0, y0)]
+
+
+def _segment_labels(mask):
+    """The parts of a boolean mask joined only by bridges a pixel or two wide (the
+    antialiased pixels under a segmented bar's separators): the mask opened (eroded by a
+    pixel, labelled, grown back by two inside the mask). Pixels of no part are -1."""
+    m = np.pad(mask, 1)
+    core = mask & m[:-2, 1:-1] & m[2:, 1:-1] & m[1:-1, :-2] & m[1:-1, 2:]
+    labels, _ = _labels(core)
+    for _ in range(2):
+        grown = labels.copy()
+        for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            shifted = np.full(labels.shape, -1, np.int32)
+            ys = slice(max(0, dy), labels.shape[0] + min(0, dy))
+            yd = slice(max(0, -dy), labels.shape[0] + min(0, -dy))
+            xs = slice(max(0, dx), labels.shape[1] + min(0, dx))
+            xd = slice(max(0, -dx), labels.shape[1] + min(0, -dx))
+            shifted[yd, xd] = labels[ys, xs]
+            take = mask & (grown < 0) & (shifted >= 0)
+            grown[take] = shifted[take]
+        labels = grown
+    count = int(labels.max()) + 1
+    ys, xs = np.nonzero(labels >= 0)
+    ns = labels[ys, xs]
+    lo_x, lo_y = np.full(count, labels.shape[1]), np.full(count, labels.shape[0])
+    hi_x, hi_y = np.zeros(count, int), np.zeros(count, int)
+    np.minimum.at(lo_x, ns, xs)
+    np.minimum.at(lo_y, ns, ys)
+    np.maximum.at(hi_x, ns, xs + 1)
+    np.maximum.at(hi_y, ns, ys + 1)
+    return labels, [(int(a), int(b), int(c), int(d)) for a, b, c, d in zip(lo_x, hi_x, lo_y, hi_y, strict=True)]
+
+
+def bar_segments(base, ev_step, ev_col, shown, detail, c: int):
+    """Segments: parts of what the rpm lights (`_segment_labels`: joined to the rest by
+    bridges a pixel or two wide at most) lit within SEGMENT_STEPS steps and nearly convex,
+    each one piece over its convex hull, lit at its median step: shift lights and LEDs (the Zonda
+    Cinque's, on displays of their own), the segments of segmented bars (GranTurismo S,
+    599XX, LP700-4). Cells would cut a segment into parts, each mostly off a light's
+    display or over the separators between segments. The hull is the segment's core's
+    (its rim may reach over a separator); it takes in at most SEGMENT_FOREIGN of other
+    lit pixels or earlier segments and SEGMENT_DETAIL of static detail or pixels off the
+    display. Specks under half a cell (a needle's trace) are left to the cells,
+    which average them as the eye would. Returns ([(outline, rest, colours, steps)], the
+    pixels the segments cover)."""
+    first = ev_step[0]
+    labels, boxes = _segment_labels(first >= 0)
+    covered = np.zeros(first.shape, bool)
+    out = []
+    for n, (x0, x1, y0, y1) in enumerate(boxes):
+        group = labels[y0:y1, x0:x1] == n
+        s = first[y0:y1, x0:x1][group]
+        if s.max() - s.min() > SEGMENT_STEPS or min(x1 - x0, y1 - y0) < c / 2 or group.sum() < c * c / 4:
+            continue
+        outline = _hull(group, x0, y0)
+        if len(outline) < 3 or _area(outline) > SEGMENT_HULL * group.sum():
+            continue  # not convex (an arc lit at one step): cells
+        # The piece covers the segment's core (pixels whose 4 neighbours are lit too): its
+        # antialiased rim may reach over a separator.
+        lit = np.pad(first >= 0, 1)[y0 : y1 + 2, x0 : x1 + 2]
+        core = group & lit[:-2, 1:-1] & lit[2:, 1:-1] & lit[1:-1, :-2] & lit[1:-1, 2:]
+        if core.sum() < 3:
+            continue
+        hull = _hull(core, x0, y0)
+        box = (x0, x1, y0, y1)
+        inside = _polygon_mask(_hull(core, x0, y0, corners=False), box) | core
+        if (
+            len(hull) < 3
+            or (inside & (detail[y0:y1, x0:x1] | ~shown[y0:y1, x0:x1])).sum() > SEGMENT_DETAIL * inside.sum()
+        ):
+            continue
+        other = (labels[y0:y1, x0:x1] != n) & (first[y0:y1, x0:x1] >= 0) | covered[y0:y1, x0:x1]
+        if (inside & other).sum() > SEGMENT_FOREIGN * inside.sum():
+            continue
+        m = _means(base, ev_step, ev_col, group, box, int(np.median(s)))
+        if m is None:
+            continue
+        covered[y0:y1, x0:x1] |= inside | group
+        out.append((hull, *m))
+    return out, covered
+
+
+def edge_pieces(base, ev_step, ev_col, shown, in_cell, c: int, detail=None) -> list:
+    """The rpm's changes the segments and cells leave out (a bar along a display's edge,
+    where cells are mostly off the display), per step and connected group as one
+    rectangle: its box if EDGE_SHOWN of it is on the display, else the rows and columns of
+    the box CELL_SHOWN shown. Each is off every drawn cell and earlier piece, a cell or
+    more on each side (no slivers), and takes the mean colours of its shown pixels:
+    [(outline, rest, colours, steps)] like bar_segments. `detail`: static_detail of these,
+    if made already."""
+    first = ev_step[0]
+    if detail is None:
+        detail = static_detail(base, ev_step, shown, c)
+    taken = in_cell | detail  # drawn cells, detail, then each edge piece
+    left = (first >= 0) & ~taken
+    out = []
+    for k in np.unique(first[left]):
+        for box in _components(left & (first == k)):
+            x0, x1, y0, y1 = box
+            if taken[y0:y1, x0:x1].any() or shown[y0:y1, x0:x1].mean() < EDGE_SHOWN:
+                free = shown & ~taken
+                (a, b), (t, u) = _shown_box(free, box, CELL_SHOWN)
+                x0, x1, y0, y1 = int(math.floor(a)), int(math.ceil(b)), int(math.floor(t)), int(math.ceil(u))
+                if x1 <= x0 or y1 <= y0 or not free[y0:y1, x0:x1].all():
+                    continue
+            if min(x1 - x0, y1 - y0) < c:
+                continue
+            m = _means(base, ev_step, ev_col, shown[y0:y1, x0:x1], (x0, x1, y0, y1), int(k))
+            if m is None:
+                continue
+            taken[y0:y1, x0:x1] = True
+            out.append((_rect((x0, x1, y0, y1)), *m))
+    return out
+
+
+def run_outline(rows: list, i: int, run: tuple) -> tuple[list, list]:
+    """The x (cell edges) along the top and the bottom of run `run` of row `i`: its ends
+    and every end of the rows above and below inside it. Neighbouring pieces then share
+    every vertex along their common edges, with no T-junction: positions are rounded to
+    1/4096 m, and a vertex rounded off its neighbour's edge opens a crack."""
+
+    def chain(other):
+        inner = {e for r in other for e in r[:2] if run[0] < e < run[1]}
+        return sorted({run[0], run[1]} | inner)
+
+    above = rows[i - 1] if i > 0 else []
+    below = rows[i + 1] if i + 1 < len(rows) else []
+    return chain(above), chain(below)
+
+
+def zipper(top: list, bottom: list) -> list:
+    """Triangles over a strip between two chains of x that start and end together:
+    corners 0..len(top)-1 along the top, then the bottom's."""
+    tris, i, j, n = [], 0, 0, len(top)
+    while i < len(top) - 1 or j < len(bottom) - 1:
+        if j == len(bottom) - 1 or (i < len(top) - 1 and top[i + 1] <= bottom[j + 1]):
+            tris.append((i, i + 1, n + j))
+            i += 1
+        else:
+            tris.append((i, n + j + 1, n + j))
+            j += 1
+    return tris
+
+
+def _shown_spans(slots: list) -> list:
+    """Per slot rectangle (x0, x1, y0, y1), the x span it is drawn over: where two
+    neighbours overlap, each keeps its side of the middle of the overlap."""
+    spans = [[r[0], r[1]] for r in slots]
+    order = sorted(range(len(slots)), key=lambda k: slots[k][0])
+    for left, right in itertools.pairwise(order):
+        if spans[left][1] > spans[right][0]:
+            cut = (spans[left][1] + spans[right][0]) / 2
+            spans[left][1], spans[right][0] = cut, cut
+    return [tuple(s) for s in spans]
+
+
+def _shown_box(shown, rect, full: float = 0.9) -> tuple:
+    """The part of `rect` (x0, x1, y0, y1, pixels of the `shown` mask) to keep on the
+    display: ((x0, x1), (y0, y1)), first the rows at least `full` shown, then, in those,
+    the columns."""
+    x0, x1 = max(0, math.floor(rect[0])), min(shown.shape[1], math.ceil(rect[1]))
+    y0, y1 = max(0, math.floor(rect[2])), min(shown.shape[0], math.ceil(rect[3]))
+    sub = shown[y0:y1, x0:x1]
+    rows = np.flatnonzero(sub.mean(1) >= full) if sub.size else []
+    if not len(rows):
+        return (rect[0], rect[0]), (rect[2], rect[2])
+    cols = np.flatnonzero(sub[rows[0] : rows[-1] + 1].mean(0) >= full)
+    if not len(cols):
+        return (rect[0], rect[0]), (rect[2], rect[2])
+    xs = (rect[0] if cols[0] == 0 else x0 + cols[0], rect[1] if cols[-1] == sub.shape[1] - 1 else x0 + cols[-1] + 1)
+    ys = (rect[2] if rows[0] == 0 else y0 + rows[0], rect[3] if rows[-1] == sub.shape[0] - 1 else y0 + rows[-1] + 1)
+    return xs, ys
+
+
+def _rgba(colour) -> tuple:
+    return (*(int(round(float(v) * 255)) for v in colour[:3]), 255)
+
+
+def _subtree(dash, root: int) -> set:
+    out, todo = set(), [root]
+    while todo:
+        i = todo.pop()
+        out.add(i)
+        todo += dash.children.get(i, [])
+    return out
+
+
+def speed_units(dash) -> str:
+    """ "kmh" when the scene labels its speed in km/h (texture names, element names,
+    texts: KMH, KM/H, KPH) and nowhere in mph, else "mph"."""
+    import re
+
+    words = []
+    for o in dash.fbf["objects"]:
+        words.append(o.name)
+        words.append(str(o.props.get("path", "")))
+        words.append(str(o.props.get("text", "")))
+    text = " ".join(words).lower()
+    kmh = re.search(r"km\s*/\s*h|kmh|km_h|kph", text) is not None
+    mph = "mph" in text
+    return "kmh" if kmh and not mph else "mph"
+
+
+def _rest_state(dash, tach_max: float) -> None:
+    dash.text_override.clear()
+    dash.apply_state(0.0, 0.0, "", tach_max_default=tach_max)
+    for key in ("TEXT_SPEED", "TEXT_GEAR", *BLANK_TEXT):
+        dash.text(key, "")
+
+
+def _layer(dash, element: int, view, only=None):
+    """One element alone, RGBA at the render scale, over the view."""
+    from dsfforza.convert import dash_scene as ds
+
+    return np.asarray(ds.render(dash, RT_W * SCALE, keep=lambda i: i == element, only=only, alpha=True, view=view))
+
+
+NEEDLE_ASPECT = 4.0  # a turning element this much longer than wide is a needle, not a cover
+NEEDLE_SAMPLES = 12  # poses the needle fit samples, up to full scale
+NEEDLE_LIFT = 0.0025  # m towards the eye: a converted needle over the display
+NEEDLE_METERS = {"METER_TACH": "tach", "METER_SPEED": "speed"}
+
+
+def _turning(dash) -> dict:
+    """Elements an rpm or speed meter turns: {element: family} for those with a
+    rotation track on the meter's PROGRESS slide."""
+    from dsfforza.convert import dash_scene as ds
+
+    out = {}
+    for key, family in NEEDLE_METERS.items():
+        c = dash.bound(key)
+        for s in dash.slides.get(c, []) if c is not None else []:
+            if s["name"].upper() != "PROGRESS":
+                continue
+            for en in s["entries"]:
+                for on, ti in en["tracks"]:
+                    name = ds.HP.get(dash.bgf["tracks"][ti]["prop"] & 0xFFFFFF, "")
+                    if on and name.startswith("rotation"):
+                        out.setdefault(en["elem"], family)
+    return out
+
+
+def _pose(dash, element: int):
+    """(2 x 2 A, t) of the first quad drawn in an element's subtree: world = local @ A + t."""
+    sub = _subtree(dash, element)
+    for d in dash.drawables():
+        if d[-2] in sub and d[0] in ("quad", "mesh"):
+            m = d[1]
+            return m[:2, :2].copy(), m[3, :2].copy()
+    return None
+
+
+def _set_meter(dash, family: str, value: float, tach_max: float, speed_max: float) -> None:
+    if family == "tach":
+        for key in RPM_METERS:
+            if dash.bound(key) is not None:
+                dash.progress(key, value / tach_max)
+    else:
+        dash.progress("METER_SPEED", value / speed_max)
+
+
+def gauge_scale(family: str, per_unit: float, top: float, units: str) -> tuple[float, float]:
+    """(degrees per gauge unit, top in gauge units) for a needle fitted in the scene's
+    units. DSF's gauges count rpm and mph (cockpit.geometry.GAUGE_UNITS: gauge 2's input
+    is mph x 0.0125, FUN_00891670), so a speed needle on a km/h scene (speed_units) turns
+    KMH_PER_MPH times as far per mph as per km/h, and its top in mph is the km/h top over
+    KMH_PER_MPH. The sweep over the face (per_unit x top) stays the scene's."""
+    if family == "speed" and units == "kmh":
+        return per_unit * KMH_PER_MPH, top / KMH_PER_MPH
+    return per_unit, top
+
+
+def _needles(dash, view, patches, tach_max: float, top_rpm: float) -> tuple[list, set]:
+    """Needles the scene turns with the rpm or the speed, as DSF needles: a flat quad
+    over the needle's rest pose, turned by the engine (gauge id 1 or 2) about the pivot
+    the scene turns it about, at the scene's degrees per rpm or speed unit (mph or km/h:
+    build_plan turns them into the gauge's, gauge_scale). Returns ([needle dicts], the
+    elements they are made of)."""
+    speed_max = dash.number("SPEED_MAX") or 200.0
+    found, elements = [], set()
+    for element, family in _turning(dash).items():
+        if any(n["family"] == family for n in found):
+            continue
+        _rest_state(dash, tach_max)
+        img = _layer_tree(dash, element, view)
+        alpha = img[..., 3] / 255.0
+        ys, xs = np.nonzero(alpha > 0.3)
+        if len(xs) < 6:
+            continue
+        pts = np.stack([xs, ys], 1).astype(np.float64) / SCALE + (view[0], view[2])
+        centre = pts.mean(0)
+        _, vecs = np.linalg.eigh(np.cov((pts - centre).T))
+        major, minor = vecs[:, 1], vecs[:, 0]
+        a = (pts - centre) @ major
+        b = (pts - centre) @ minor
+        if (a.max() - a.min()) < NEEDLE_ASPECT * max(1.0, b.max() - b.min()):
+            continue  # a cover or mask turning over a bar, not a needle
+        top = top_rpm if family == "tach" else speed_max
+        pose0 = _pose(dash, element)
+        values = [top * k / NEEDLE_SAMPLES for k in range(1, NEEDLE_SAMPLES + 1)]
+        poses = []
+        for value in values:
+            _set_meter(dash, family, value, tach_max, speed_max)
+            poses.append(_pose(dash, element))
+        _rest_state(dash, tach_max)
+        if pose0 is None or any(q is None for q in poses):
+            continue
+
+        def turn(p, q):
+            r = np.linalg.solve(p[0], q[0])  # local rotation from pose p to pose q
+            return math.atan2(r[0, 1], r[0, 0])
+
+        # the world point the rest and the full-scale pose both hold (scene units, y up)
+        A = np.linalg.solve(pose0[0], poses[-1][0])
+        t = poses[-1][1] - pose0[1] @ A
+        try:
+            fixed = np.linalg.solve(np.eye(2) - A.T, t)
+        except np.linalg.LinAlgError:
+            continue
+        pivot = (fixed[0] + RT_W / 2, RT_H / 2 - fixed[1])  # render-target pixels
+        # Angles from the rest pose, unwrapped step by step; DSF's needle is linear, so
+        # fit angle = rest + rate x value over the upper three quarters (the range
+        # driven in; non-linear faces such as the LFA's are off below it).
+        angles, last = [], 0.0
+        for q in poses:
+            a_ = turn(pose0, q)
+            while a_ - last > math.pi:
+                a_ -= 2 * math.pi
+            while a_ - last < -math.pi:
+                a_ += 2 * math.pi
+            angles.append(a_)
+            last = a_
+        sel = [k for k, v in enumerate(values) if v >= 0.25 * top]
+        xs_, ys_ = np.array([values[k] for k in sel]), np.array([angles[k] for k in sel])
+        rate, rest = np.polyfit(xs_, ys_, 1)
+        full = rate * top
+        p = next((q for q in patches if q.contains(*pivot)), None)
+        if p is None or abs(full) < 1e-3:
+            continue
+        # the needle's quad turned to the fitted rest (0 rpm / 0 mph)
+        c, sn = math.cos(rest), math.sin(rest)
+        ends = [centre + major * a.min() + minor * b.min(), centre + major * a.max() + minor * b.min()]
+        ends += [centre + major * a.max() + minor * b.max(), centre + major * a.min() + minor * b.max()]
+        # render-target y is down: a scene angle r turns (dx, -dy) by r
+        ends = [
+            np.array(
+                (
+                    pivot[0] + (e[0] - pivot[0]) * c - (-(e[1] - pivot[1])) * sn,
+                    pivot[1] - ((e[0] - pivot[0]) * sn + (-(e[1] - pivot[1])) * c),
+                )
+            )
+            for e in ends
+        ]
+        corners = [p.point(float(x), float(y), NEEDLE_LIFT) for x, y in ends]
+        colour = tuple(int(c) for c in (img[ys, xs, :3].mean(0)).round()) + (255,)
+        # The scene turns counter-clockwise for positive angles (y up); seen on the
+        # display the same, so a negative angle is clockwise for the driver.
+        found.append(
+            {
+                "family": family,
+                "patch": p,
+                "pivot": pivot,  # render-target pixels
+                "pivot3d": p.point(*pivot),
+                "rt": [tuple(float(c) for c in e) for e in ends],
+                "corners": corners,
+                "colour": colour,
+                "per_unit": float(abs(math.degrees(rate))),  # degrees per rpm or scene speed unit
+                "rest_deg": float(math.degrees(rest)),
+                "reverse": bool(full > 0),  # counter-clockwise as the driver sees it
+                "top": float(top),
+            }
+        )
+        elements |= _subtree(dash, element)
+    return found, elements
+
+
+def _layer_tree(dash, element: int, view):
+    """An element and its subtree alone, RGBA at the render scale, over the view."""
+    from dsfforza.convert import dash_scene as ds
+
+    keep = _subtree(dash, element)
+    return np.asarray(ds.render(dash, RT_W * SCALE, keep=lambda i: i in keep, alpha=True, view=view))
+
+
+def build_plan(dash, patches: list, redline: float) -> DigitalPlan | None:
+    """The DSF digital dials for a car's dash scene on its displays: the scene at rest
+    as the displays' artwork (id 3), the speed digits (id 2) and gear (id 6) as cells of
+    Forza's own glyphs, and everything the rpm lights up (bars, shift lights) as flat
+    pieces lit from their rpm (id 1). Needles that turn with the rpm and readouts DSF
+    has no value for stay out (research/cockpit.md, "Digital displays")."""
+    from PIL import Image
+
+    from dsfforza.convert import dash_scene as ds
+
+    if not patches:
+        return None
+    tach_max = dash.number("TACH_MAX") or redline
+    units = speed_units(dash)
+    report: dict = {"tach_max": tach_max, "patches": len(patches), "units": units}
+    # The part of the scene the displays show (render-target pixels, whole).
+    wins = [p.window() for p in patches]
+    ux0, ux1 = max(0, math.floor(min(w[0] for w in wins))), min(RT_W, math.ceil(max(w[1] for w in wins)))
+    uy0, uy1 = max(0, math.floor(min(w[2] for w in wins))), min(RT_H, math.ceil(max(w[3] for w in wins)))
+    if ux1 - ux0 < 4 or uy1 - uy0 < 4:
+        return None
+    view = (ux0, ux1, uy0, uy1)
+    # Needles become DSF needles and leave the artwork.
+    found, needles = _needles(dash, view, patches, tach_max, min(tach_max, redline))
+    for n in found:  # from the scene's speed units into the gauge's mph (#593)
+        n["per_unit"], n["top"] = gauge_scale(n["family"], n["per_unit"], n["top"], units)
+    report["needles"] = [n["family"] for n in found]
+
+    def keep_static(i):
+        return i not in needles
+
+    # 1. The scene at rest.
+    _rest_state(dash, tach_max)
+    base = np.asarray(ds.render(dash, RT_W * SCALE, keep=keep_static, view=view), np.float32) / 255.0
+    W, H = TEXTURE_SIZE
+    plan = DigitalPlan(W, H, bytearray(W * H * 4))
+
+    # 2. Speed digits and gear: cells of the text element's glyphs.
+    columns = []  # (kind, cell images (None = blank), slot rects in render-scale px)
+    speed = dash.bound("TEXT_SPEED")
+    if speed is not None:
+        tmpl = "8" * SPEED_SLOTS
+        cells = [None]
+        for d in range(10):
+            dash.text_override[speed] = tmpl[:-1] + str(d)
+            cells.append(_layer(dash, speed, view, {speed: {SPEED_SLOTS - 1}}))
+        dash.text_override[speed] = tmpl
+        rects = [
+            _bbox(_layer(dash, speed, view, {speed: {SPEED_SLOTS - 1 - j}})[..., 3] / 255.0) for j in range(SPEED_SLOTS)
+        ]
+        boxes = [b for b in (_bbox(c[..., 3] / 255.0) for c in cells[1:]) if b]
+        _rest_state(dash, tach_max)
+        if all(rects) and boxes:
+            cell = (
+                min(b[0] for b in boxes),
+                max(b[1] for b in boxes),
+                min(b[2] for b in boxes),
+                max(b[3] for b in boxes),
+            )
+            # each slot: the '8' rect's offset applied to the cell box of slot 0
+            slots = [(cell[0] + r[0] - rects[0][0], cell[1] + r[0] - rects[0][0], cell[2], cell[3]) for r in rects]
+            columns.append(("speed", cells, cell, slots))
+    gear = dash.bound("TEXT_GEAR")
+    if gear is not None:
+        cells = []
+        for ch in GEAR_CHARS:
+            dash.text_override[gear] = ch
+            cells.append(_layer(dash, gear, view))
+        _rest_state(dash, tach_max)
+        boxes = [b for b in (_bbox(c[..., 3] / 255.0) for c in cells) if b]
+        if boxes:
+            cell = (
+                min(b[0] for b in boxes),
+                max(b[1] for b in boxes),
+                min(b[2] for b in boxes),
+                max(b[3] for b in boxes),
+            )
+            columns.append(("gear", cells, cell, [cell]))
+
+    # 3. What the rpm changes: per pixel up to two changes (white -> green -> orange on
+    # the LFA's ring), the step each happens at and the colour it brings. A pixel that
+    # goes back to its rest colour (a needle sweeping past) stays at rest.
+    # Texts don't change with the rpm (the rpm readout stays blank): left out, for speed.
+    def keep_rpm(i):
+        return keep_static(i) and dash.E[i].type != 4
+
+    base1 = np.asarray(ds.render(dash, RT_W, keep=keep_rpm, view=view, ss=1), np.float32) / 255.0
+    hgt, wid = base1.shape[:2]
+    ev_step = np.full((CHANGES, hgt, wid), -1, np.int32)
+    ev_col = np.zeros((CHANGES, hgt, wid, 3), np.float32)
+    count = np.zeros((hgt, wid), np.int32)
+    flicker = np.zeros((hgt, wid), bool)
+    # Up to the Forza redline, which the bar reaches at DSF's (the engine feeds
+    # rpm / p42 x 0.5: the bar shows the rpm as a share of the redline).
+    top = min(tach_max, redline)
+    steps = [top * (k + 1) / RPM_STEPS for k in range(RPM_STEPS)]
+    meters = [k for k in RPM_METERS if dash.bound(k) is not None]
+    if meters:
+        cur = base1.copy()
+        for k, rpm in enumerate(steps):
+            _rest_state(dash, tach_max)
+            for key in meters:
+                dash.progress(key, rpm / tach_max)
+            img = np.asarray(ds.render(dash, RT_W, keep=keep_rpm, view=view, ss=1), np.float32) / 255.0
+            on = np.abs(img - base1).max(-1) > LIT_DIFFERENCE
+            flicker |= (count > 0) & ~on
+            changed = (np.abs(img - cur).max(-1) > LIT_DIFFERENCE) & on
+            for level in range(CHANGES):
+                sel = changed & (count == level)
+                ev_step[level][sel] = k
+                ev_col[level][sel] = img[sel]
+            # while a pixel settles (fades in) its latest colour refines the change
+            settle = ~changed & on & (count > 0)
+            for level in range(CHANGES):
+                sel = settle & (count == level + 1)
+                ev_col[level][sel] = img[sel]
+            count[changed] = np.minimum(count[changed] + 1, CHANGES)
+            cur[changed] = img[changed]
+        _rest_state(dash, tach_max)
+    ev_step[:, flicker] = -1
+    # Only what the displays' triangles show: Forza draws nothing of the scene off them.
+    shown = coverage(patches, view, wid, hgt)
+    report["rpm_pixels_off_display"] = int(((ev_step[0] >= 0) & ~shown).sum())
+    ev_step[:, ~shown] = -1
+    report["rpm_pixels"] = int((ev_step[0] >= 0).sum())
+    report["flicker_pixels"] = int(flicker.sum())
+    # The bar pieces are drawn from cells no finer than PIECE_SIZE, box-filtered.
+    size = pixel_size(patches)
+    cell_px = max(1, math.ceil(PIECE_SIZE / size - 1e-6)) if size else 1
+    detail = static_detail(base1, ev_step, shown, cell_px)
+    segments, covered = bar_segments(base1, ev_step, ev_col, shown, detail, cell_px)
+    rest_step = ev_step.copy()  # what the segments leave to the cells
+    rest_step[:, covered] = -1
+    rest_detail = static_detail(base1, rest_step, shown, cell_px)  # for bar_cells and edge_pieces
+    g_rest, g_col, g_step, lit = bar_cells(base1, rest_step, ev_col, shown, cell_px, covered, rest_detail)
+    # lit pixels in no drawn cell (cells mostly off the display, or hardly changing)
+    in_cell = np.repeat(np.repeat(lit, cell_px, 0), cell_px, 1)[:hgt, :wid] | covered
+    edges = segments + edge_pieces(base1, rest_step, ev_col, shown, in_cell, cell_px, rest_detail)
+    for outline, *_ in edges[len(segments) :]:
+        (x0, y1), (x1, _), _, (_, y0) = outline
+        in_cell[y0:y1, x0:x1] = True
+    report["rpm_pixels_left_out"] = int(((ev_step[0] >= 0) & ~in_cell).sum())
+
+    # Texture: columns on the right, the artwork on the left. The digital dials draw
+    # opaque (no alpha test), so every cell carries the artwork under it.
+    x = W
+    cols = []  # (kind, slot index, x, width)
+    for kind, _, cell, slots in columns:
+        pitch = int(DIGIT_PITCH * H) if kind == "speed" else int(GEAR_PITCH * H)
+        aspect = (cell[1] - cell[0]) / max(1, cell[3] - cell[2])
+        w = max(4, int(math.ceil((pitch - 2 * CELL_MARGIN) * aspect / 4.0)) * 4) + 2 * CELL_MARGIN
+        for j in range(len(slots)):
+            x -= w
+            cols.append((kind, j, x, w))
+    # Bar columns: one per (rest, first, second colour, steps between the changes).
+    signatures, sig_img = {}, None
+    if lit.any() or edges:
+        # cells first, then the edge pieces
+        e_rest = np.array([e[1] for e in edges], np.float32).reshape(-1, 3)
+        e_col = np.array([e[2] for e in edges], np.float32).reshape(-1, CHANGES, 3)
+        e_step = np.array([e[3] for e in edges], np.int32).reshape(-1, CHANGES)
+        st = [np.concatenate([g_step[level][lit], e_step[:, level]]) for level in range(CHANGES)]
+        states = [np.concatenate([g_rest[lit], e_rest])]
+        states += [np.concatenate([g_col[level][lit], e_col[:, level]]) for level in range(CHANGES)]
+        palette, labels = _palette(np.concatenate(states), PALETTE)
+        n = len(states[0])
+        lab = [labels[i * n : (i + 1) * n] for i in range(CHANGES + 1)]
+        later = [np.where(st[level] >= 0, lab[level + 1], -1) for level in range(1, CHANGES)]
+        gaps = [np.where(st[level] >= 0, st[level] - st[0], -1) for level in range(1, CHANGES)]
+        keys = np.stack([lab[0], lab[1], *later, *gaps], 1)
+        uniq, inverse, freq = np.unique(keys, axis=0, return_counts=True, return_inverse=True)
+        room = max(0, min(MAX_BAR_COLUMNS, (x - 256) // COLUMN))
+        order = np.argsort(-freq)
+        keep = set(order[:room].tolist())
+        # signatures that don't fit fold onto their first change only
+        for s_idx in range(len(uniq)):
+            if s_idx in keep:
+                signatures[s_idx] = tuple(int(v) for v in uniq[s_idx])
+        fold = {}
+        for s_idx in range(len(uniq)):
+            if s_idx not in keep:  # the most common kept column with the same first change,
+                same = [k for k in order[:room] if tuple(uniq[k][:2]) == tuple(uniq[s_idx][:2])]
+                if not same and room:  # else the nearest in rest and lit colour (a hole otherwise)
+                    near = [((palette[uniq[k][:2]] - palette[uniq[s_idx][:2]]) ** 2).sum() for k in order[:room]]
+                    same = [order[int(np.argmin(near))]]
+                fold[s_idx] = int(same[0]) if same else -1
+        inverse = np.array([fold.get(int(k), int(k)) for k in inverse.ravel()])
+        sig_img = np.full(lit.shape, -1, np.int32)
+        sig_img[lit] = inverse[: int(lit.sum())]
+        edge_sig = inverse[int(lit.sum()) :]
+        x -= COLUMN * len(signatures)
+        bar_x = x
+        report["bar_columns"] = len(signatures)
+        report["bar_signatures"] = int(len(uniq))
+    bg_w = (x // 4) * 4
+    if bg_w < 64:
+        return None
+    # The artwork: the union of the displays' windows.
+    k_bg = min(bg_w / max(1e-6, ux1 - ux0), H / max(1e-6, uy1 - uy0))
+    bw, bh = max(1, int((ux1 - ux0) * k_bg)), max(1, int((uy1 - uy0) * k_bg))
+    full = Image.fromarray((np.clip(base, 0, 1) * 255 + 0.5).astype(np.uint8))
+    plan.blit(0, 0, full.convert("RGBA").resize((bw, bh), Image.LANCZOS))
+    report["artwork"] = [bw, bh]
+
+    def art_uv(px, py):
+        return ((px - ux0) * k_bg / W, (py - uy0) * k_bg / H)
+
+    for p in patches:
+        for tri in p.uv0:
+            pts = [p.rt(uv) for uv in tri]
+            corners = [p.point(*q) for q in pts]
+            uv = [art_uv(*q) for q in pts]
+            plan.quads.append(Quad([*corners, corners[2]], [*uv, uv[2]], STATIC))
+            plan.quads[-1].rt = [*pts, pts[2]]
+
+    def patch_for(px, py):
+        return next((p for p in patches if p.covers(px, py)), None)
+
+    def rect_quad(p, rect, uvbox, slot, lift):
+        x0, x1, y0, y1 = rect
+        corners = [p.point(cx, cy, lift) for cx, cy in ((x0, y1), (x1, y1), (x1, y0), (x0, y0))]
+        u0, v0, u1, v1 = uvbox  # texture box: (u0, v0) top left
+        plan.quads.append(Quad(corners, [(u0, v1), (u1, v1), (u1, v0), (u0, v0)], slot))
+        plan.quads[-1].rt = [(x0, y1), (x1, y1), (x1, y0), (x0, y0)]
+        return plan.quads[-1]
+
+    # Digit and gear cells: cell 0 at the top (blank: the artwork), the engine adds the
+    # offset. Each slot has its own column: the artwork under it differs.
+    base_img = (np.clip(base, 0, 1) * 255 + 0.5).astype(np.uint8)
+    placed: dict = {}
+    shown_x = {kind: _shown_spans(slots) for kind, _, _, slots in columns}
+    for kind, j, cx, cw in cols:
+        _, cells, cell, slots = next(c for c in columns if c[0] == kind)
+        r = slots[j]
+        pitch = DIGIT_PITCH * H if kind == "speed" else GEAR_PITCH * H
+        ch = int(pitch) - 2 * CELL_MARGIN
+        under = base_img[max(0, r[2]) : r[3], max(0, r[0]) : r[1], :3].astype(np.float32)
+        for n, img in enumerate(cells):
+            out = under.copy()
+            if img is not None:
+                g = img[cell[2] : cell[3], cell[0] : cell[1]].astype(np.float32)
+                g = g[: out.shape[0], : out.shape[1]]
+                a = g[..., 3:4] / 255.0
+                out[: g.shape[0], : g.shape[1]] = out[: g.shape[0], : g.shape[1]] * (1 - a) + g[..., :3] * a
+            tile = Image.fromarray(np.clip(out + 0.5, 0, 255).astype(np.uint8)).convert("RGBA")
+            tile = tile.resize((cw - 2 * CELL_MARGIN, ch), Image.LANCZOS)
+            y = int(round(n * pitch)) + CELL_MARGIN
+            plan.blit(cx + CELL_MARGIN, y, tile)
+            # the margins repeat the cell's edge texels: filtering at its border stays inside it
+            t = np.asarray(tile)
+            for m in range(CELL_MARGIN):
+                plan.blit(cx + CELL_MARGIN, y - 1 - m, Image.fromarray(t[:1]))
+                plan.blit(cx + CELL_MARGIN, y + ch + m, Image.fromarray(t[-1:]))
+        # Neighbouring slots whose cells overlap (wide glyphs, tight tracking) meet half way:
+        # two quads in one plane z-fight where they overlap.
+        a, b = shown_x[kind][j]
+        # ... and keep to the rows and columns the display shows: a cell reaching past its
+        # edge (a slanted top, a rounded corner) draws its black outside over the bezel.
+        c, d = _shown_box(shown, (a / SCALE, b / SCALE, r[2] / SCALE, r[3] / SCALE))
+        a, b = max(a, c[0] * SCALE), min(b, c[1] * SCALE)
+        row0, row1 = max(r[2], d[0] * SCALE), min(r[3], d[1] * SCALE)
+        if b - a < 1 or row1 - row0 < 1:
+            continue
+        u0, u1 = (cx + CELL_MARGIN) / W, (cx + cw - CELL_MARGIN) / W
+        v0, v1 = CELL_MARGIN / H, (CELL_MARGIN + ch) / H
+        uvbox = (
+            u0 + (u1 - u0) * (a - r[0]) / (r[1] - r[0]),
+            v0 + (v1 - v0) * (row0 - r[2]) / (r[3] - r[2]),
+            u0 + (u1 - u0) * (b - r[0]) / (r[1] - r[0]),
+            v0 + (v1 - v0) * (row1 - r[2]) / (r[3] - r[2]),
+        )
+        digits = KMH_DIGITS if units == "kmh" else SPEED_DIGITS
+        slot = digits[j] if kind == "speed" else GEAR
+        rr = (ux0 + a / SCALE, ux0 + b / SCALE, uy0 + row0 / SCALE, uy0 + row1 / SCALE)
+        p = patch_for((rr[0] + rr[1]) / 2, (rr[2] + rr[3]) / 2)
+        if p is not None:
+            rect_quad(p, rr, uvbox, slot, DIGIT_LIFT)
+            placed[kind] = placed.get(kind, 0) + 1
+    report.update(placed)
+
+    # Bar pieces: runs of cells along a row with one step and one column. A piece's v puts
+    # its first change at its rpm (share of the redline), the column the later one the
+    # same number of steps on.
+    if signatures:
+        step_v = 0.5 * top / RPM_STEPS / max(1.0, redline)
+        for col, sig in enumerate(signatures.values()):
+            cx0 = bar_x + col * COLUMN
+            c0, c1 = palette[sig[0]], palette[sig[1]]
+            rows = [(0, BAR_LIT_FROM, c0), (BAR_LIT_FROM, 1.0, c1)]
+            later, gaps = sig[2 : 2 + CHANGES - 1], sig[2 + CHANGES - 1 :]
+            for lab_, gap in zip(later, gaps, strict=True):
+                if lab_ >= 0 and gap > 0:
+                    rows.append((BAR_LIT_FROM + gap * step_v, 1.0, palette[lab_]))
+            for v0, v1, c in rows:
+                plan.fill(cx0, int(math.ceil(v0 * H)), cx0 + COLUMN, int(math.ceil(v1 * H)), _rgba(c))
+        col_of = {s_idx: k for k, s_idx in enumerate(signatures)}
+        runs = cell_runs(g_step[0], sig_img, lit)
+        pieces, shared = 0, {}  # shared: rt point -> its Forza point, the same for every piece
+        for i, row in enumerate(runs):
+            y0, y1 = uy0 + i * cell_px, uy0 + (i + 1) * cell_px
+            for run in row:
+                j0, j1, k, s_idx = run
+                if s_idx not in col_of:
+                    continue
+                x0, x1 = ux0 + j0 * cell_px, ux0 + j1 * cell_px
+                p = patch_for((x0 + x1) / 2, (y0 + y1) / 2)
+                if p is None:
+                    continue
+                v = BAR_LIT_FROM - min(BAR_MAX, 0.5 * steps[k] / max(1.0, redline))
+                u = (bar_x + col_of[s_idx] * COLUMN + COLUMN / 2) / W
+                above, below = run_outline(runs, i, run)
+                rt = [(float(ux0 + e * cell_px), float(y0)) for e in above]
+                rt += [(float(ux0 + e * cell_px), float(y1)) for e in below]
+                corners = [shared.setdefault(q, p.point(*q, PIECE_LIFT)) for q in rt]
+                plan.quads.append(Quad(corners, [(u, v)] * len(rt), RPM, zipper(above, below)))
+                plan.quads[-1].rt = rt
+                pieces += 1
+        for (outline, _, _, e_steps), s_idx in zip(edges, edge_sig, strict=True):
+            if int(s_idx) not in col_of:
+                continue
+            rt = [(float(ux0 + x), float(uy0 + y)) for x, y in outline]
+            p = patch_for(sum(q[0] for q in rt) / len(rt), sum(q[1] for q in rt) / len(rt))
+            if p is None:
+                continue
+            v = BAR_LIT_FROM - min(BAR_MAX, 0.5 * steps[e_steps[0]] / max(1.0, redline))
+            u = (bar_x + col_of[int(s_idx)] * COLUMN + COLUMN / 2) / W
+            corners = [p.point(x, y, PIECE_LIFT) for x, y in rt]
+            fan = [(0, i, i + 1) for i in range(1, len(rt) - 1)]
+            plan.quads.append(Quad(corners, [(u, v)] * len(rt), RPM, fan))
+            plan.quads[-1].rt = rt
+            pieces += 1
+        report["bar_pieces"] = pieces
+        report["bar_segments"] = len(segments)
+        report["bar_edge_pieces"] = len(edges) - len(segments)
+        report["bar_cell_mm"] = round(cell_px * size * 1000, 2)
+    # Dim pale and glaring displays (DISPLAY_MEAN_LUMINANCE); dark ones stay as they are.
+    big = np.repeat(np.repeat(shown, SCALE, 0), SCALE, 1)[: base.shape[0], : base.shape[1]]
+    lum = base[: big.shape[0], : big.shape[1], :3] @ np.array([0.299, 0.587, 0.114], np.float32) * 255
+    if big.any():
+        mean, peak = float(lum[big].mean()), float(np.percentile(lum[big], 95))
+        gain = min(1.0, DISPLAY_MEAN_LUMINANCE / max(1.0, mean), DISPLAY_PEAK_LUMINANCE / max(1.0, peak))
+        report["luminance"] = [round(mean, 1), round(peak, 1)]
+        if gain < 1.0:
+            texels = np.frombuffer(bytes(plan.rgba), np.uint8).reshape(-1, 4).copy()
+            texels[:, :3] = np.clip(texels[:, :3] * gain + 0.5, 0, 255).astype(np.uint8)
+            plan.rgba = bytearray(texels.tobytes())
+            report["gain"] = round(gain, 3)
+    plan.report = report
+    plan.needles = found
+    plan.patches = patches
+    return plan
+
+
+def digi_data(mph: float, rpm: float, gear: int, redline: float) -> dict:
+    """g_fDigiData as FUN_00891670 fills it: (id, comp) -> v offset."""
+    out = {RPM: 0.5 * min(rpm, redline) / max(1.0, redline), GEAR: gear / 7.0, (7, 0): 0.5 if gear else 0.0}
+    for slots, value in ((SPEED_DIGITS, mph), (KMH_DIGITS, mph * KMH_PER_MPH)):  # km/h: dsfcars.asi
+        digits = str(int(round(abs(value))))
+        for k, slot in enumerate(slots):
+            out[slot] = (int(digits[-1 - k]) + 1) * DIGIT_PITCH if k < len(digits) else 0.0
+    return out
+
+
+def preview(
+    plan: DigitalPlan,
+    mph: float,
+    rpm: float,
+    gear: int,
+    redline: float,
+    window=None,
+    scale: float = 1.0,
+    label: bool = True,
+):
+    """The displays as the engine would draw the plan (render-target space, alpha test
+    0.5), for offline checks."""
+    from PIL import Image, ImageDraw
+
+    tex = np.frombuffer(bytes(plan.rgba), np.uint8).reshape(plan.height, plan.width, 4)
+    digi = digi_data(mph, rpm, gear, redline)
+    pts = [p for q in plan.quads for p in q.rt]
+    x0, x1, y0, y1 = window or (
+        min(p[0] for p in pts),
+        max(p[0] for p in pts),
+        min(p[1] for p in pts),
+        max(p[1] for p in pts),
+    )
+    w, h = int((x1 - x0) * scale) + 1, int((y1 - y0) * scale) + 1
+    out = np.zeros((h, w, 3), np.uint8)
+    gx, gy = np.meshgrid(np.arange(w) + 0.5, np.arange(h) + 0.5)
+    for q in plan.quads:
+        uvs = q.uvs
+        off = digi.get(q.slot, 0.0)
+        for tri in q.triangles():
+            P = [((q.rt[i][0] - x0) * scale, (q.rt[i][1] - y0) * scale) for i in tri]
+            (ax, ay), (bx, by), (cx, cy) = P
+            d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+            if abs(d) < 1e-9:
+                continue
+            bx0, bx1 = int(max(0, min(ax, bx, cx))), int(min(w, max(ax, bx, cx) + 1))
+            by0, by1 = int(max(0, min(ay, by, cy))), int(min(h, max(ay, by, cy) + 1))
+            if bx1 <= bx0 or by1 <= by0:
+                continue
+            X, Y = gx[by0:by1, bx0:bx1], gy[by0:by1, bx0:bx1]
+            l1 = ((by - cy) * (X - cx) + (cx - bx) * (Y - cy)) / d
+            l2 = ((cy - ay) * (X - cx) + (ax - cx) * (Y - cy)) / d
+            l3 = 1 - l1 - l2
+            m = (l1 >= 0) & (l2 >= 0) & (l3 >= 0)
+            U = l1 * uvs[tri[0]][0] + l2 * uvs[tri[1]][0] + l3 * uvs[tri[2]][0]
+            V = l1 * uvs[tri[0]][1] + l2 * uvs[tri[1]][1] + l3 * uvs[tri[2]][1] + off
+            tx = np.clip((U % 1.0) * plan.width, 0, plan.width - 1).astype(int)
+            ty = np.clip((V % 1.0) * plan.height, 0, plan.height - 1).astype(int)
+            texel = tex[ty, tx]
+            m &= texel[..., 3] >= 128
+            region = out[by0:by1, bx0:bx1]
+            region[m] = texel[..., :3][m]
+    for n in plan.needles:  # turned as the engine turns them (clockwise unless reverse)
+        value = min(rpm, redline) if n["family"] == "tach" else mph
+        deg = n["per_unit"] * value * (1 if n["reverse"] else -1)  # y down: negative is clockwise
+        c, sn = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+        px, py = n["pivot"]
+        poly = []
+        for x, y in n["rt"]:
+            dx, dy = x - px, -(y - py)
+            poly.append(((px + dx * c - dy * sn - x0) * scale, (py - (dx * sn + dy * c) - y0) * scale))
+        pil = Image.fromarray(out)
+        ImageDraw.Draw(pil).polygon(poly, fill=n["colour"][:3])
+        out = np.asarray(pil).copy()
+    img = Image.fromarray(out)
+    if label:
+        ImageDraw.Draw(img).text((4, 4), f"{mph:.0f} mph {rpm:.0f} rpm gear {gear}", fill=(255, 255, 0))
+    return img
