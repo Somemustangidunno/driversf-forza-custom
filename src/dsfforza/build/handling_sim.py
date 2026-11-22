@@ -247,8 +247,9 @@ def fit_top_speed(params: dict[int, float], target_mph: float) -> tuple[dict[int
         return p, report
     p[160] = max(p.get(160, 0.0), H.dsf_top_speed(_ForzaTop(target_mph)))
     # gearing: the top speed with ample torque and no drag is what the gears and the redline allow
+    torque = accessor(p)(18)  # the car's own, or the game's default when it sets none
     ample = dict(p)
-    ample[18] = p[18] * 4
+    ample[18] = torque * 4
     ample[509] = 0.0
     ample[160] = 500.0  # not the governor: what the gears alone allow
     gear_top = shown_top_speed(ample)
@@ -269,7 +270,7 @@ def fit_top_speed(params: dict[int, float], target_mph: float) -> tuple[dict[int
         report["drag x"] = round(f, 2)
     if now < target_mph * TOP_SPEED_TOLERANCE:
         for f in (1.1, 1.2, 1.3, 1.4, TOP_SPEED_TORQUE_CAP):
-            p[18] = params[18] * f
+            p[18] = torque * f
             now = shown_top_speed(p)
             if now >= target_mph * TOP_SPEED_TOLERANCE:
                 break
