@@ -1376,6 +1376,12 @@ class Run:
             car_manager.main(
                 ["traffic", "iv", "on", "--mix", "on", "--rotate", str(args.traffic_mix), "--game", str(game)]
             )
+        try:  # the top speeds of the cars, for the felony rework's fast-car rule (a car that reaches 190 mph)
+            from dsfforza.build import topspeeds
+
+            log(f"install: top speeds written to {topspeeds.write(game, build, self.vanilla_archive)}")
+        except Exception as error:  # the rule falls back to the speed stat
+            log(f"install: no top speed table ({error})")
         extra = ""
         police = getattr(self, "police_build", None) or self.police_dir()
         if had_police and not args.police and not (police / "packages").is_dir():

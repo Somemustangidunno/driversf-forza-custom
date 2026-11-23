@@ -1,16 +1,25 @@
+diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felonyrework.lua
 --- a/Common/UserLuaScripts/felonyrework.lua
 +++ b/Common/UserLuaScripts/felonyrework.lua
-@@ -22,6 +22,9 @@
+@@ -21,6 +21,9 @@ function FelonyRework_initializeChecks()
+ 	end
  	if FelonyReworkConfig_FelonyMusic == true then
        user_open("felonyrework\\felonymusic.lua")
- 	end
++	end
 +	if FelonyReworkConfig_DynamicChatter == true then
 +      user_open("felonyrework\\felonychatter.lua")
-+	end
+ 	end
  	if FelonyReworkConfig_FelonyNightmares == true then
        user_open("felonyrework\\felonynightmares.lua")
- 	end	
-@@ -130,7 +133,7 @@
+@@ -34,6 +37,7 @@ function FelonyRework_initializeChecks()
+ 	if FelonyReworkConfig_ParkedVehicles == true then
+ 	  user_open("felonyrework\\parkedvehicles.lua")
+ 	end
++	pcall(user_open, "felonyrework\\topspeeds.lua")  -- the top speeds of the cars (dsff topspeeds): the fast-car rule
+ 	user_open("felonyrework\\felonybackupmanager.lua")
+ 	user_open("felonyrework\\felonychasertannerandjones.lua")
+   end
+@@ -130,7 +134,7 @@ function FelonyRework_initializeChecks()
  	-- end
    end
    if localPlayer.currentVehicle then 
@@ -19,7 +28,7 @@
        if not isMissionActive() and not gameStatus.onlineSession then
          addUserUpdateFunction("FelonyRework_AddCopTables", FelonyRework_checkPlayerCopCar, 120)
  	  end
-@@ -603,7 +606,7 @@
+@@ -603,7 +607,7 @@ function FelonyRework_changeHeatLevel(heatArg)
  	    felony_getaway.heatTable["Heat4"] = false
  	    felony_getaway.heatTable["Heat5"] = false
  	    felony_getaway.heatTable["Heat6"] = false
@@ -28,7 +37,7 @@
        elseif heatArg == 3 then
          felony_getaway.heatTable["Heat0"] = false
  	    felony_getaway.heatTable["Heat1"] = false
-@@ -611,7 +614,7 @@
+@@ -611,7 +615,7 @@ function FelonyRework_changeHeatLevel(heatArg)
  	    felony_getaway.heatTable["Heat4"] = false
  	    felony_getaway.heatTable["Heat5"] = false
  	    felony_getaway.heatTable["Heat6"] = false
@@ -37,7 +46,7 @@
        elseif heatArg == 4 then
          felony_getaway.heatTable["Heat0"] = false
  	    felony_getaway.heatTable["Heat1"] = false
-@@ -619,7 +622,7 @@
+@@ -619,7 +623,7 @@ function FelonyRework_changeHeatLevel(heatArg)
  	    felony_getaway.heatTable["Heat3"] = false
  	    felony_getaway.heatTable["Heat5"] = false
  	    felony_getaway.heatTable["Heat6"] = false
@@ -46,7 +55,7 @@
        elseif heatArg == 5 then
          felony_getaway.heatTable["Heat0"] = false
  	    felony_getaway.heatTable["Heat1"] = false
-@@ -627,7 +630,7 @@
+@@ -627,7 +631,7 @@ function FelonyRework_changeHeatLevel(heatArg)
  	    felony_getaway.heatTable["Heat3"] = false
  	    felony_getaway.heatTable["Heat4"] = false
  	    felony_getaway.heatTable["Heat6"] = false 
@@ -55,7 +64,7 @@
        elseif heatArg == 6 then
          felony_getaway.heatTable["Heat0"] = false
  	    felony_getaway.heatTable["Heat1"] = false
-@@ -635,7 +638,7 @@
+@@ -635,7 +639,7 @@ function FelonyRework_changeHeatLevel(heatArg)
  	    felony_getaway.heatTable["Heat3"] = false
  	    felony_getaway.heatTable["Heat4"] = false
  	    felony_getaway.heatTable["Heat5"] = false
@@ -64,7 +73,7 @@
  	  end
  	elseif heatArg == felony_getaway.getCurrentHeatLevel() then
        print("FELONY LEVEL WAS ALREADY " ..tostring(heatArg))
-@@ -1209,7 +1212,7 @@
+@@ -1209,7 +1213,7 @@ function FelonyRework_driverPedControl()
  end
  
  function FelonyRework_checkPlayerCopCar()
@@ -73,7 +82,7 @@
  	 addUserUpdateFunction("FelonyRework_CopControlChecking", FelonyRework_controlCheck, 1200)
     elseif localPlayer.inZap or localPlayer.inCutsceneOrIcam or localPlayer.currentVehicle.model_id ~= 62 or localPlayer.currentVehicle.model_id ~= 188 or localPlayer.currentVehicle.model_id ~= 265 or localPlayer.currentVehicle.model_id ~= 302 then
        FelonyVehicleSpawnManager.ClearModelTypes()
-@@ -1236,6 +1239,8 @@
+@@ -1236,6 +1240,8 @@ function FelonyRework_controlCheck()
  	  FelonyRework_enableInterceptorTable()
  	elseif localPlayer.currentVehicle.controlled and localPlayer.currentVehicle and localPlayer.currentVehicle.model_id == 302 and not localPlayer.inCutsceneOrIcam then
  	  FelonyRework_enableMonacoTable()
@@ -82,7 +91,7 @@
    end
    removeUserUpdateFunction("FelonyRework_CopControlChecking")
    addUserUpdateFunction("FelonyRework_AddCopTables", FelonyRework_checkPlayerCopCar, 1200)
-@@ -1397,10 +1402,9 @@
+@@ -1397,10 +1403,9 @@ function FelonyRework_enableTorinoTable()
    end
  end
  
@@ -96,7 +105,7 @@
      {
        246,
        167,
-@@ -1472,6 +1476,12 @@
+@@ -1472,6 +1477,12 @@ function FelonyRework_enableInterceptorTable()
        62
      }
    }
@@ -109,7 +118,7 @@
    for i = 1, #copChaseIdealMapping do
      if TrafficSpooler.IsMissionVehicleLoaded(265) then
        FelonyVehicleSpawnManager.AddModelType(265, 1, copChaseIdealMapping[i])
-@@ -1479,6 +1489,34 @@
+@@ -1479,6 +1490,34 @@ function FelonyRework_enableInterceptorTable()
    end
  end
  

@@ -4,6 +4,8 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 
 ## Unreleased (patch 6, on upstream v0.3.0)
 
+Felony rework: an escape in a damaged car is complete only after a repair (until then the car is a reported vehicle patrol cops can spot; spotted again, the escape is undone: felony score and willpower back, and the cop has found a wanted suspect); the fast-car rule is a car that reaches 190 mph (`dsff topspeeds` writes the table, the installer too).
+
 Rear wings stay fixed on every Forza car (`ACTIVE_SPOILER_CARS` in `convert/damage/plan.py` is empty): the host's spoiler hinge only rotates, the real active wings rise and tilt, and their keyframes (`car_animations_*.gr2`) cannot be read. Rebuild the 997 Turbo, Veyron, LP700-4 and the other cars with wings to apply it. Scanner game lines: collision, escaping, roadblock distance and cutscene flag (`game-mods/felony-rework`).
 
 Police agencies (CHP regular cars, FBI interceptors with slicktop lights; `convert/police_agency.py`) are written but off until the liveries are finished: `--agencies` turns them on. Every police car with a push bar has the Charger cop's bar (X5 M, Explorer, 300C, Taurus SHO, Cayenne, Challenger, Shelby GT500 2010); the Volvo S60 has none.

@@ -9,7 +9,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
    if localPlayer.inZap or localPlayer.currentVehicle then
      if not isMissionActive() and simulation.getSpeed() ~= 0 and not gameStatus.simulationPaused and not localPlayer.inCutsceneOrIcam then
        if localPlayer.currentVehicle and not Getaway.IsAGetawayActive() or localPlayer.currentVehicle and not Chase.IsAChaseActive() then
-@@ -852,4 +853,69 @@ function FelonyRework_startReportedOffenderFelonyChase()
+@@ -852,4 +853,89 @@ function FelonyRework_startReportedOffenderFelonyChase()
    reportTime = 0
  end
  
@@ -30,6 +30,9 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +  if not gameVehicle or (gameVehicle.damage or 0) < FelonyRework_repairDamage then
 +    return
 +  end
++  -- what the escape is about to change: the felony score (it decides the level) and the willpower it pays out
++  FelonyRework_preScore = felony_feedback.felonyHUDTable.value
++  FelonyRework_preReward = math.floor((felony_feedback.felonyHUDTable.value or 0) * (felony_getaway.heatMultiplier or 0))
 +  FelonyRework_repairPending = true
 +  FelonyRework_repairVehicle = gameVehicle
 +  FelonyRework_repairSeenIdle = false
@@ -43,6 +46,22 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +
 +local function repairPrompt(text, seconds)
 +  feedbackSystem.menusMaster.primaryTextPromptParam({ prompt = text, priority = 1, overrideTime = seconds, felony = true })
++end
++
++-- Spotted again before the repair: the escape does not count. The chase goes on from the felony score it had and the
++-- willpower the escape paid out is taken back.
++function FelonyRework_restoreEscape()
++  pcall(function()
++    if FelonyRework_preScore then
++      felony_feedback.felonyHUDTable.value = FelonyRework_preScore
++    end
++  end)
++  pcall(function()
++    if FelonyRework_preReward and FelonyRework_preReward ~= 0 then
++      scoreSystem.willpowerReward(-FelonyRework_preReward, "copChase")
++    end
++  end)
++  print(string.format("[Scanner] escape undone score=%s reward=%s", tostring(FelonyRework_preScore), tostring(FelonyRework_preReward)))
 +end
 +
 +function FelonyRework_repairDone(how)
@@ -65,6 +84,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +  if Getaway.IsAGetawayActive() or Chase.IsAChaseActive() then
 +    -- the escape itself is still ending; a chase that starts after that is a new one (the car was spotted)
 +    if FelonyRework_repairSeenIdle then
++      FelonyRework_restoreEscape()
 +      FelonyRework_repairDone("repair cancelled")
 +    end
 +    return

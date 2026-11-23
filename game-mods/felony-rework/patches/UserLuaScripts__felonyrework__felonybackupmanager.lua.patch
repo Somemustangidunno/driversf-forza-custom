@@ -582,7 +582,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    end
  end
  
-@@ -209,82 +578,831 @@ getawayHeavyVehicle = false
+@@ -209,82 +578,853 @@ getawayHeavyVehicle = false
  SWATBackup = false
  SWATBackupInvalid = false
  function FelonyRework_felonySWATBackup()
@@ -662,9 +662,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +      SWATBackup = false
 +      print("We didn't add fake SWAT; something has likely failed")
 +    end
-   end
--  if not getawayHeavyVehicle == true then
--	SWATBackupCheckComplete = true
++  end
 +end
 +
 +-- Corvettes at felony level 5 and 6: every police car that spawns is a Corvette except the SWAT truck (118),
@@ -676,8 +674,9 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +
 +-- A fast player car outruns the regular police cars: against one the interceptor class (the Forza interceptors and the
 +-- Corvette) takes over from felony level 1, the regular cars leave as they do at level 5 (the SWAT truck still comes with
-+-- level 5). "Fast" is the car's speed stat (vehicleStats[model].speed, 0 to 1) above the fastest regular police car's
-+-- plus FelonyRework_fastMargin.
++-- level 5). "Fast" is a car that can reach FelonyRework_fastMph (190) or more (topspeeds.lua); a car with no top speed on
++-- record falls back to its speed stat (vehicleStats[model].speed, 0 to 1) above the fastest regular police car's plus
++-- FelonyRework_fastMargin.
 +FelonyRework_fastCarInterceptors = true
 +FelonyRework_fastMargin = 0.02
 +local regularSpeedMax = nil
@@ -704,20 +703,41 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  return regularSpeedMax
 +end
 +
++-- The top speed (mph) the car with this model ID can reach: a base-game car's from FelonyRework_topSpeedByModel, a ported
++-- car's from FelonyRework_topSpeedByMedia by the media name the car registry keeps. nil when the car is in neither.
++function FelonyRework_topSpeedMph(modelId)
++  local mph = FelonyRework_topSpeedByModel and FelonyRework_topSpeedByModel[modelId]
++  if mph == nil then
++    local registry = rawget(_G, "dsfcarsRegister")
++    local car = registry and registry.cars and registry.cars[modelId]
++    mph = car and FelonyRework_topSpeedByMedia and FelonyRework_topSpeedByMedia[car.media]
++  end
++  return mph
++end
++
 +function FelonyRework_playerIsFast()
 +  if not FelonyRework_fastCarInterceptors then
 +    return false
 +  end
 +  local ok, fast = pcall(function()
 +    local vehicle = localPlayer.primaryFelony.getawayGameVehicle
-+    local stats = vehicle and vehicleStats[vehicle.model_id]
-+    if stats == nil or stats.speed == nil then
-+      return false
++    local mph = vehicle and FelonyRework_topSpeedMph(vehicle.model_id)
++    local isFast, how
++    if mph ~= nil then
++      isFast = mph >= (FelonyRework_fastMph or 190)
++      how = string.format("top speed %.0f mph", mph)
++    else
++      -- no top speed on record: the speed stat against the fastest regular police car's, as before
++      local stats = vehicle and vehicleStats[vehicle.model_id]
++      if stats == nil or stats.speed == nil then
++        return false
++      end
++      isFast = stats.speed > FelonyRework_regularSpeedMax() + FelonyRework_fastMargin
++      how = "speed stat " .. string.format("%.2f", stats.speed)
 +    end
-+    local isFast = stats.speed > FelonyRework_regularSpeedMax() + FelonyRework_fastMargin
 +    if fastCarReported ~= vehicle.model_id then
 +      fastCarReported = vehicle.model_id
-+      print("Player car " .. tostring(vehicle.model_id) .. ": speed stat " .. string.format("%.2f", stats.speed) ..
++      print("Player car " .. tostring(vehicle.model_id) .. ": " .. how ..
 +        (isFast and ", too fast for the regular police cars: interceptors from felony level 1" or ", the regular cars can chase it"))
 +    end
 +    return isFast
@@ -824,7 +844,9 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    if corvetteHeatTierApplied == 0 then
 +      print("Corvettes: felony level " .. tostring(heat) .. ", the Corvette and the interceptors replace the patrol cars")
 +    end
-+  end
+   end
+-  if not getawayHeavyVehicle == true then
+-	SWATBackupCheckComplete = true
 +  corvetteHeatTierApplied = heat
 +end
 +
@@ -1476,7 +1498,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if SWATBackupCheckComplete then
      SWATBackupCheckComplete = false
    end
-@@ -394,7 +1512,7 @@ function FelonyRework_felonyChaseBackupManager()
+@@ -394,7 +1534,7 @@ function FelonyRework_felonyChaseBackupManager()
      felonyChaseBackupValid = false
    end
    if validCopModelSet and felonyChaseBackupValid and validCopModelsChecked then
