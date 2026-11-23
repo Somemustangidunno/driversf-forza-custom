@@ -936,10 +936,13 @@ end
 -- The police versions' IDs, for the felony rework's pursuit pools: dsfcarsPolice.regular (patrol cars, felony 1 to 4) and
 -- .interceptor (the fast cars, from felony 3), each a list of model IDs.
 local function publishPolice()
-	local pool = { regular = {}, interceptor = {} }
+	-- rhino: the SUV interceptor (the Raptor) rams from felony level 4 and is always resident
+	local pool = { regular = {}, interceptor = {}, rhino = {} }
 	for _, id in ipairs(sortedIds()) do
 		local kind = CARS[id].police
-		if kind then
+		if kind == "interceptor-suv" then
+			table.insert(pool.rhino, id)
+		elseif kind then
 			table.insert(string.sub(kind, 1, 11) == "interceptor" and pool.interceptor or pool.regular, id)
 		end
 	end
@@ -976,6 +979,7 @@ local function addPolicePot()
 		end
 	end
 	for _, id in ipairs(POLICE_POT.extra) do add(id) end
+	for _, id in ipairs(pool.rhino or {}) do add(id) end
 	log("police cars resident in the mission pot: " .. table.concat(chosen, ","))
 end
 
