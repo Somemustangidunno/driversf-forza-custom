@@ -1,7 +1,7 @@
 diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 --- a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 +++ b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-@@ -4,8 +4,358 @@ function FelonyRework_initFelonyBackupManager()
+@@ -4,8 +4,374 @@ function FelonyRework_initFelonyBackupManager()
    addUserUpdateFunction("FelonyRework_managingFelonyBackup", FelonyRework_felonyBackupManagerChecks, 120)
  end
  
@@ -308,8 +308,24 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    end
 +  end
 +  local resp = (collisionData.GameVehicleResponsibleForCollision == collisionData.GameVehicle) and "player" or "other"
-+  print(string.format("[Scanner] collision with=%s resp=%s force=%.0f model=%s", with, resp, collisionData.Force or 0,
-+    other and tostring(other.model_id) or "0"))
++  -- where the cop was hit when the player's car ran into it: front, rear or side of the cop (from the cop's travel
++  -- direction and where the player's car is; "" when the cop stands still)
++  local dir = ""
++  if with == "cop" and resp == "player" then
++    pcall(function()
++      local cv, pv = other.velocity, collisionData.GameVehicle.position
++      local cp = other.position
++      local sp = math.sqrt(cv.x * cv.x + cv.z * cv.z)
++      local rx, rz = pv.x - cp.x, pv.z - cp.z
++      local dist = math.sqrt(rx * rx + rz * rz)
++      if sp > 3 and dist > 0.1 then
++        local c = (cv.x * rx + cv.z * rz) / (sp * dist)
++        dir = c > 0.6 and "front" or (c < -0.6 and "rear" or "side")
++      end
++    end)
++  end
++  print(string.format("[Scanner] collision with=%s resp=%s force=%.0f model=%s dir=%s", with, resp, collisionData.Force or 0,
++    other and tostring(other.model_id) or "0", dir))
 +end
 +
 +function FelonyRework_scannerStep()
@@ -360,7 +376,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
      if localPlayer.primaryFelony.getawayGameVehicle then
  	  if localPlayer.primaryFelony.settings.getawayMode == "Cop" or localPlayer.primaryFelony.settings.chaseMode == "Cop" then
  	    FelonyRework_felonyBackupManager()
-@@ -21,6 +371,21 @@ function FelonyRework_felonyBackupManagerChecks()
+@@ -21,6 +387,21 @@ function FelonyRework_felonyBackupManagerChecks()
  	  felonyChaseBackupEnable = false
  	  felonyChaseCurrentVehicleOrEvader = nil
  	  forceUpdateSpooledPoliceVehicles = false
@@ -382,7 +398,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
  	  getawayFastVehicle = false
  	  getawayHeavyVehicle = false
  	  InterceptorBackup = false
-@@ -61,6 +426,7 @@ function FelonyRework_felonyBackupManager()
+@@ -61,6 +442,7 @@ function FelonyRework_felonyBackupManager()
  	  SWATBackupCheckComplete = true
  	end
    end
@@ -390,7 +406,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if Chase.IsAChaseActive() then
      if task then
  	  if not felonyChaseBackupMissionCheck then
-@@ -106,102 +472,89 @@ end
+@@ -106,102 +488,89 @@ end
  
  getawayFastVehicle = false
  interceptorBackupInvalid = false
@@ -566,7 +582,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    end
  end
  
-@@ -209,82 +562,831 @@ getawayHeavyVehicle = false
+@@ -209,82 +578,831 @@ getawayHeavyVehicle = false
  SWATBackup = false
  SWATBackupInvalid = false
  function FelonyRework_felonySWATBackup()
@@ -1460,7 +1476,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if SWATBackupCheckComplete then
      SWATBackupCheckComplete = false
    end
-@@ -394,7 +1496,7 @@ function FelonyRework_felonyChaseBackupManager()
+@@ -394,7 +1512,7 @@ function FelonyRework_felonyChaseBackupManager()
      felonyChaseBackupValid = false
    end
    if validCopModelSet and felonyChaseBackupValid and validCopModelsChecked then
