@@ -6,6 +6,8 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 
 Active spoiler only on the cars that have one (`ACTIVE_SPOILER_CARS` in `convert/damage/plan.py`, the 997 Turbo for now); the other cars with a wing on the R8-style host (the police R8 GT) keep it fixed once rebuilt. Scanner game lines: collision, escaping, roadblock distance and cutscene flag (`game-mods/felony-rework`).
 
+Police agencies: the regular cars are California Highway Patrol cars (the badge drawn in `convert/police_agency.py`), the interceptors FBI cars (black, a blue stripe laid on the body with a silver line, "PURSUIT" / "HWY CMD" / "C790" lettering, slicktop lights inside the glass instead of a roof bar); the Raptor and the Corvette Stingray stay SFPD. `--sfpd-only` keeps the SFPD livery on all of them. Ram bar (the Charger cop's) on the Challenger and the Shelby GT500 (2010); the Volvo S60 has none.
+
 ## Patch 6
 
 Police door and roof panels on the shared paint (they scratch and dent, vanilla cop grey), resident police cars, one pool by felony level, dismissal of regular cars, roadblock cop drivers

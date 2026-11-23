@@ -930,6 +930,7 @@ def build_car(
             decals=use_decals,
             livery_atlas=_livery.LIVERY_ATLASES[livery_level],
             police=getattr(args, "police", None),
+            sfpd_only=getattr(args, "sfpd_only", False),
             blur_materials=dsf_materials.shared_macos(stream, entries, dsf_materials.SPOKE_DISC_MATERIALS),
             full_only=probe,
         )
@@ -1489,6 +1490,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--police",
         choices=["regular", "interceptor", "suv", "interceptor-suv", "noroof"],
         help="an SFPD police version, like the game's police cars: a black body, the first door white (an SUV's both), the roof too on a regular car (not an interceptor or an SUV), the star badge and the roof lightbar (src/dsfforza/convert/police.py)",
+    )
+    parser.add_argument(
+        "--sfpd-only",
+        action="store_true",
+        help="with --police: every car in the SFPD livery (default: regular cars are CHP, interceptors FBI with slicktop lights)",
     )
     parser.add_argument(
         "--no-plates",

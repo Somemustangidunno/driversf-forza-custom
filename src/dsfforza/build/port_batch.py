@@ -2082,7 +2082,7 @@ def cmd_build(args) -> None:
     warm_caches(dsf, port_args)
     timings["plan"] = round(time.time() - started, 1)
 
-    jobs = build_jobs(picks, dsf, isos, args.cache, port_options, out_dir, police=getattr(args, "police", False))
+    jobs = build_jobs(picks, dsf, isos, args.cache, port_options, out_dir, police=getattr(args, "police", False), sfpd_only=getattr(args, "sfpd_only", False))
     store, reuse, before = open_reuse(args, work)
     t = time.time()
     reused = take_earlier(jobs, work, resume=args.resume, reuse=reuse)
@@ -2166,6 +2166,7 @@ def build_jobs(
     port_options: list[str],
     out_dir: Path,
     police: bool = False,
+    sfpd_only: bool = False,
 ) -> list[dict]:
     """A worker job per car: the car and its ID, the inputs and port_car options
     (fingerprint.job_key reads them), and where its outputs go (out_dir/work, out_dir/sound).
@@ -2188,7 +2189,7 @@ def build_jobs(
             "game_dir": str(game_from_dsf(dsf)),
             "cache": str(cache),
             "isos": [str(i) for i in isos],
-            "port_options": port_options + (["--police", kinds[p.media.lower()]] if kinds else []),
+            "port_options": port_options + (["--police", kinds[p.media.lower()], *(["--sfpd-only"] if sfpd_only else [])] if kinds else []),
             "sound_dir": str(out_dir / "sound"),
             "chunk": str(work / f"{p.media}.chnk"),
             "report": str(work / f"{p.media}.json"),
@@ -3059,6 +3060,11 @@ def build_parser() -> argparse.ArgumentParser:
                 help="build the selected cars as SFPD police cars (convert/police.py), each in the livery its kind in "
                 "tools/batches/police.txt says (use --list tools/batches/police.txt and an --out of its own); their "
                 "packages are keyed police.<game>.<media>, so they sit beside the civilian cars",
+            )
+            p.add_argument(
+                "--sfpd-only",
+                action="store_true",
+                help="with --police: every car in the SFPD livery (default: regular cars CHP, interceptors FBI)",
             )
             p.add_argument(
                 "--no-store",

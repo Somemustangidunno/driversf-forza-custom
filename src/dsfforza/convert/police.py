@@ -34,6 +34,8 @@ SILL = 0.22  # m above the car's lowest point
 SIDE_GLASS = re.compile(r"^glass[lr][fmr]$", re.I)
 
 COP_SPOOL = 271  # the Crown Victoria cop: the bar and the badge are read from it
+CHARGER_SPOOL = 269  # the Dodge Charger SRT8 cop: its push bar is the ram bar the Challenger and the Mustang get
+RAMBAR_FILE = "ram_bar.json"
 SIREN_LAMPS = (15, 16, 17, 18, 19, 20)  # its roof siren lamps (the lightbar's modules)
 BADGE_BOX = (860, 748, 1024, 900)  # the badge in the shared livery texture (x0, y0, x1, y1)
 STAR_SIZE = 0.40  # m, the star's width on the door
@@ -795,7 +797,7 @@ def _with_planes(chosen, planes):
     return (chosen[0], (*chosen[1], *planes)) if chosen and chosen[0] else chosen
 
 
-def fill_pick(frame, box):
+def fill_pick(frame, box, facing=SIDE_FACING):
     """The body paint on both sides that touches the box or shape (see CAR_TWEAKS, LIVERY_FILE): its triangles; the
     cutting to the shape is whiten's `within`."""
     regions = _regions(frame, box)
@@ -810,7 +812,7 @@ def fill_pick(frame, box):
         pts = np.array([[pool[i].position for i in tri] for tri in tris])  # (triangles, 3 corners, xyz)
         n = _normals(pool, tris)
         lo, hi = pts.min(1), pts.max(1)  # a triangle that reaches into the shape is cut to it, whatever its middle
-        hit = (np.abs(pts[:, :, 0]).mean(1) > 0.4) & (np.abs(n[:, 0]) >= SIDE_FACING)
+        hit = (np.abs(pts[:, :, 0]).mean(1) > 0.4) & (np.abs(n[:, 0]) >= facing)
         hit &= (hi[:, 2] > z0) & (lo[:, 2] < z1) & (hi[:, 1] > y0) & (lo[:, 1] < y1)
         return (set(np.flatnonzero(hit).tolist()), ()) if hit.any() else None
 
@@ -912,7 +914,9 @@ CAR_TWEAKS = {
     "explorer": {"bar_forward": 0.24, "bullbar": True},
     "300c": {"bullbar": True},
     "taurussho": {"bullbar": True},
-    "s60": {"bullbar": True},
+    "corvettestingray": {"agency": "sfpd"},
+    "challengersrt8": {"ram_bar": True},
+    "shelbygt500_10": {"ram_bar": True},
     "vipersrt10_03": {"wheel_dark": 0.12},
     "911gt2": {"bar_forward": 0.26, "bar_lift": -0.04},
     "cayenne": {"bar_forward": 0.30, "bullbar": True, "door_union": True, "door_down": 0.1, "door_up": 0.04},
@@ -1113,6 +1117,27 @@ def door_surface_x(sections, frame):
     return best
 
 
+def ram_bar_asset(archive=None) -> list:
+    """The vanilla Charger cop's push bar: its triangles [[(x, y, z) x3, (nx, ny, nz) x3]...] (+z forward, +x left, the
+    car's units), read from the game once, then from the cache. The bar is the dark (GLOBAL_Chassis_Simple) geometry in
+    front of the Charger's nose (z above 2.36 m), which is the frame of two uprights and cross bars and its feet."""
+    path = CACHE / RAMBAR_FILE
+    if path.exists():
+        return json.loads(path.read_text())
+    from dsfforza.game import car_render as cr
+    from dsfforza.game import game_paths
+
+    archive = game_paths.vanilla(archive, quiet=True)
+    scene = cr.load_scene(archive, CHARGER_SPOOL, interior=False, entry="full", physical=True)
+    centre = scene.pos.mean(1)
+    dark = [i for i, m in enumerate(scene.materials) if str(getattr(m, "name", getattr(m, "path", m))).endswith("GLOBAL_Chassis_Simple.matxml")] or [3]
+    sel = np.isin(scene.mat, dark) & (centre[:, 2] > 2.36)
+    out = [[scene.pos[t].tolist(), scene.nrm[t].tolist()] for t in np.flatnonzero(sel)]
+    CACHE.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(out))
+    return out
+
+
 BULLBAR_COLOUR = (14, 14, 16)  # flat dark, like the police black
 BULLBAR_TUBE = 0.022  # m: half a tube's thickness
 BULLBAR_GAP = 0.05  # m: the bar's front stands this far ahead of the bumper's
@@ -1176,28 +1201,89 @@ def bullbar(sections, lods):
     return section
 
 
-def apply(sections, archive=None, kind="regular", tweaks=None):
-    """(sections with the livery, the star and the lightbar, report)."""
+def ram_bar(sections, lods, frame, asset):
+    """The Charger cop's push bar on the front bumper, scaled to the car's width and set at the bumper's height, flat dark, as
+    a section named like a front bumper part (it follows the bumper's panel); or None. Forza space: the front at -z."""
+    pts = [
+        _positions(s, sub)
+        for s in sections
+        if s.name.lower().startswith("bumperf") and not s.name.lower().startswith("bumperframe")
+        for sub in s.subsections
+        if sub.lod == min(x.lod for x in s.subsections)
+    ]
+    pts = [p for p in pts if len(p)]
+    if not pts or not asset:
+        return None
+    flat = np.concatenate(pts)
+    lo, hi = flat.min(0), flat.max(0)
+    height = float(hi[1] - lo[1])
+    if height < 0.15:
+        return None
+    vp = np.array([t[0] for t in asset]).reshape(-1, 3)
+    v_lo, v_hi = vp.min(0), vp.max(0)
+    scale = min(1.2, max(0.8, float(frame["half"]) / 1.03))
+    y_centre = float(lo[1]) + 0.55 * height
+    z_front = float(lo[2]) - 0.02
+    yc_v = float((v_lo[1] + v_hi[1]) / 2)
+    tris = []
+    for p, nrm in asset:
+        tri = tuple((-scale * q[0], y_centre + scale * (q[1] - yc_v), z_front + scale * (float(v_hi[2]) - q[2])) for q in p)
+        nm = np.mean(nrm, axis=0)
+        tris.append((tri, np.array([-nm[0], nm[1], -nm[2]])))
+    return _grouped_section(BULLBAR_SECTION, {BULLBAR_COLOUR: tris}, lods, sections, lambda lod: lod <= BULLBAR_LOD_MAX)
+
+
+AGENCY_BY_KIND = {"interceptor": "fbi", "interceptor-suv": "sfpd"}  # every other kind is a highway patrol car
+
+
+def agency_of(kind, tweaks=None):
+    """"chp" (the regular cars), "fbi" (the interceptors), "sfpd" (the Raptor and what a car's tweaks name): sets the livery."""
+    return (tweaks or {}).get("agency") or AGENCY_BY_KIND.get(kind, "chp")
+
+
+def apply(sections, archive=None, kind="regular", tweaks=None, agency=None):
+    """(sections with the livery, the badge and the lights, report). agency: see agency_of (None: SFPD, the game's own look)."""
+    from dsfforza.convert import police_agency
+
+    agency = agency or "sfpd"
     frame = car_frame(sections)
     if frame is None:
-        return sections, {"kind": kind, "white_triangles": 0, "lightbar": False, "star": False}
+        return sections, {"kind": kind, "agency": agency, "white_triangles": 0, "lightbar": False, "star": False}
     assets = vanilla_assets(archive)
-    sections, doors, roof = paint_doors_roof(sections, frame, kind, tweaks)
-    lods = {sub.lod for s in sections for sub in s.subsections}
     extra = []
-    bar = lightbar(sections, lods, frame, assets, (tweaks or {}).get("bar_forward", BAR_FORWARD), (tweaks or {}).get("bar_lift", 0.0))
+    if agency == "fbi":  # a black car: no white doors or roof
+        doors = roof = 0
+    else:
+        sections, doors, roof = paint_doors_roof(sections, frame, kind, tweaks)
+    lods = {sub.lod for s in sections for sub in s.subsections}
+    if agency == "fbi":
+        bar = police_agency.slicktop(sections, lods, frame)
+    else:
+        bar = lightbar(sections, lods, frame, assets, (tweaks or {}).get("bar_forward", BAR_FORWARD), (tweaks or {}).get("bar_lift", 0.0))
     sirens = list(bar[1]) if bar is not None else []
     if bar is not None:
         extra.extend(bar[0])
-    star = star_decals(sections, lods, frame, assets, door_surface_x(sections, frame))
+    paint_x = door_surface_x(sections, frame)
+    if agency == "fbi":
+        sections, more, moved = police_agency.fbi_livery(sections, lods, frame, paint_x)
+        extra.extend(more)
+        doors += moved
+        star = None
+    elif agency == "chp":
+        star = police_agency.chp_badge(sections, lods, frame, paint_x)
+    else:
+        star = star_decals(sections, lods, frame, assets, paint_x)
     if star is not None:
         extra.append(star)
     guard = bullbar(sections, lods) if (tweaks or {}).get("bullbar") else None
+    if (tweaks or {}).get("ram_bar"):
+        guard = ram_bar(sections, lods, frame, ram_bar_asset(archive))
     if guard is not None:
         extra.append(guard)
     return [*sections, *extra], {
         "bullbar": guard is not None,
         "kind": kind,
+        "agency": agency,
         "white_triangles": doors + roof,
         "doors": doors,
         "roof": roof,

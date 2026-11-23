@@ -1178,6 +1178,7 @@ class Run:
         sources = reuse_sources(dirs, [], args.no_reuse)
         self.reporter.stage("build", "running", "police cars" + (" (reusing the earlier build)" if sources else ""))
         argv = ["build", "--out", str(dirs.staging), "--dsf", str(self.vanilla_archive), "--gui", "--packages", "--police"]
+        argv += ["--sfpd-only"] if args.sfpd_only else []
         argv += ["--id-policy", "asi", "--root-limit", str(ASI_ROOT_LIMIT), "--wide-glyphs"]
         argv += ["--list", str(port_batch.POLICE_LIST)]  # the DLC packs are read for the cars it names (the Porsche pack's 911 GT2, 997 Turbo and Cayenne are in them)
         for iso in self.isos:
@@ -1628,6 +1629,11 @@ def build_parser() -> argparse.ArgumentParser:
         "install them: they are in the garage and the felony rework's pursuit pools, not in the traffic",
     )
     build.add_argument(
+        "--sfpd-only",
+        action="store_true",
+        help="with --police: every police car in the SFPD livery (default: the regular cars are CHP, the interceptors FBI with slicktop lights)",
+    )
+    build.add_argument(
         "--check-cars",
         action="store_true",
         help="list the cars --update-cars with no names would build (the patch logs above the build's level) and stop",
@@ -1680,6 +1686,7 @@ MENU_FLAGS = (
     ("--no-write-profile", "don't mark garage cars owned in the save"),
     ("--no-download", "download nothing (vgmstream, DriverNGHook, the ASI loader)"),
     ("--police", f"also build and install the SFPD police cars ({_police_count()} cars; pursuit pools of the felony rework)"),
+    ("--sfpd-only", "with --police: all police cars in the SFPD livery (default: CHP regular cars, FBI interceptors)"),
     ("--traffic-mix", "spread the Forza cars through the interesting-vehicle lists, dealt again every 10 minutes"),
     ("--skip-hook", "don't install DriverNGHook or an ASI loader"),
     ("--rebuild-plugin", "build dsfcars.asi here (needs Visual Studio Build Tools)"),
