@@ -4,6 +4,8 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 
 ## Unreleased (patch 6, on upstream v0.3.0)
 
+Felony rework: the game's own patrol cars and the Forza regular cars are one list in the pursuit pool, every car as likely as any other (the game's own still stop above level 3).
+
 Felony rework: a traffic stop fine is capped at 100000 willpower (`maxTicketCost` in `felony_getaway.lua`).
 
 Felony rework: an escape in a damaged car is complete only after a repair (until then the car is a reported vehicle patrol cops can spot; spotted again, the escape is undone: felony score and willpower back, and the cop has found a wanted suspect); the fast-car rule is a car that reaches 190 mph (`dsff topspeeds` writes the table, the installer too).

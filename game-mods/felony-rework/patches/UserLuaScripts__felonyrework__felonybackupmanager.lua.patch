@@ -594,7 +594,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    end
  end
  
-@@ -209,82 +590,853 @@ getawayHeavyVehicle = false
+@@ -209,82 +590,851 @@ getawayHeavyVehicle = false
  SWATBackup = false
  SWATBackupInvalid = false
  function FelonyRework_felonySWATBackup()
@@ -761,9 +761,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +function FelonyRework_interceptorLevel()
 +  if FelonyRework_playerIsFast() then
 +    return 1
-   end
--  if not getawayHeavyVehicle == true then
--	SWATBackupCheckComplete = true
++  end
 +  return FelonyRework_corvetteFromLevel
 +end
 +FelonyRework_corvettePoolSeconds = 10
@@ -1190,7 +1188,9 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +        table.insert(policeVanillaList, id)
 +      end
 +    end
-+  end
+   end
+-  if not getawayHeavyVehicle == true then
+-	SWATBackupCheckComplete = true
 +  return policeVanillaList or {}
 +end
 +policeRotatedAt = nil
@@ -1417,16 +1417,14 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +      consider(118)
 +    end
 +  else
-+    -- level 1 to 4: the Forza regular cars; of the game's own patrol cars only the FelonyRework_policeVanillaCount dealt
-+    -- (policeActive.vanilla), and none from level 4 (FelonyRework_vanillaUntil)
++    -- level 1 to 4: the Forza regular cars and the game's own patrol cars dealt (policeActive.vanilla; none from level 4,
++    -- FelonyRework_vanillaUntil) are one list: every car is as likely as any other
 +    for _, id in ipairs(policeActive.regular) do consider(id) end
-+  end
-+  local chosen = {}
-+  if heat < FelonyRework_interceptorLevel() and heat <= FelonyRework_vanillaUntil then
-+    for _, id in ipairs(policeActive.vanilla) do
-+      if FelonyRework_policeIsLoaded(id) then table.insert(chosen, id) end
++    if heat <= FelonyRework_vanillaUntil then
++      for _, id in ipairs(policeActive.vanilla) do consider(id) end
 +    end
 +  end
++  local chosen = {}
 +  -- the rhino (the Raptor, always resident) rams from level 4 on, with the regular cars below the interceptor level
 +  local rhinos = {}
 +  if heat >= FelonyRework_rhinoFrom then
@@ -1510,7 +1508,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if SWATBackupCheckComplete then
      SWATBackupCheckComplete = false
    end
-@@ -394,7 +1546,7 @@ function FelonyRework_felonyChaseBackupManager()
+@@ -394,7 +1544,7 @@ function FelonyRework_felonyChaseBackupManager()
      felonyChaseBackupValid = false
    end
    if validCopModelSet and felonyChaseBackupValid and validCopModelsChecked then
