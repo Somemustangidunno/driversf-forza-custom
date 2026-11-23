@@ -1,15 +1,16 @@
 diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaScripts/felonyrework/crimewatch.lua
 --- a/Common/UserLuaScripts/felonyrework/crimewatch.lua
 +++ b/Common/UserLuaScripts/felonyrework/crimewatch.lua
-@@ -6,6 +6,7 @@ function FelonyRework_initCrimeWatcher()
+@@ -6,6 +6,8 @@ function FelonyRework_initCrimeWatcher()
  end
  
  function FelonyRework_crimeWatchCheck()
 +  pcall(FelonyRework_repairWatch)
++  pcall(FelonyRework_restoreStep)
    if localPlayer.inZap or localPlayer.currentVehicle then
      if not isMissionActive() and simulation.getSpeed() ~= 0 and not gameStatus.simulationPaused and not localPlayer.inCutsceneOrIcam then
        if localPlayer.currentVehicle and not Getaway.IsAGetawayActive() or localPlayer.currentVehicle and not Chase.IsAChaseActive() then
-@@ -852,4 +853,95 @@ function FelonyRework_startReportedOffenderFelonyChase()
+@@ -852,4 +854,113 @@ function FelonyRework_startReportedOffenderFelonyChase()
    reportTime = 0
  end
  
@@ -48,20 +49,38 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +  feedbackSystem.menusMaster.primaryTextPromptParam({ prompt = text, priority = 1, overrideTime = seconds, felony = true })
 +end
 +
-+-- Spotted again before the repair: the escape does not count. The chase goes on from the felony score it had and the
-+-- willpower the escape paid out is taken back.
++-- Spotted again before the repair: the escape does not count. The willpower the escape paid out is taken back at once; the
++-- felony score (it decides the level) comes back once the new felony has started (a chase that begins with a traffic stop sets
++-- its score only when level 1 is reached, which would undo it earlier), so the chase goes on from the level it had.
++FelonyRework_restoreScore = nil
++FelonyRework_restoreUntil = 0
 +function FelonyRework_restoreEscape()
-+  pcall(function()
-+    if FelonyRework_preScore then
-+      felony_feedback.felonyHUDTable.value = FelonyRework_preScore
-+    end
-+  end)
 +  pcall(function()
 +    if FelonyRework_preReward and FelonyRework_preReward ~= 0 then
 +      scoreSystem.willpowerReward(-FelonyRework_preReward, "copChase")
 +    end
 +  end)
++  FelonyRework_restoreScore = FelonyRework_preScore
++  FelonyRework_restoreUntil = g_NetworkTime + 180
 +  print(string.format("[Scanner] escape undone score=%s reward=%s", tostring(FelonyRework_preScore), tostring(FelonyRework_preReward)))
++end
++
++function FelonyRework_restoreStep()
++  if not FelonyRework_restoreScore then
++    return
++  end
++  if g_NetworkTime > FelonyRework_restoreUntil or not Getaway.IsAGetawayActive() then
++    if g_NetworkTime > FelonyRework_restoreUntil then
++      FelonyRework_restoreScore = nil
++    end
++    return
++  end
++  local level = felony_getaway.getCurrentHeatLevel()
++  if level and level >= 1 then
++    felony_feedback.felonyHUDTable.value = FelonyRework_restoreScore
++    print("[Scanner] felony score restored to " .. tostring(FelonyRework_restoreScore))
++    FelonyRework_restoreScore = nil
++  end
 +end
 +
 +function FelonyRework_repairDone(how)
