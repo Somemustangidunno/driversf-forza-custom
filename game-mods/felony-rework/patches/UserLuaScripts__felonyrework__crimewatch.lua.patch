@@ -1,0 +1,83 @@
+diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaScripts/felonyrework/crimewatch.lua
+--- a/Common/UserLuaScripts/felonyrework/crimewatch.lua
++++ b/Common/UserLuaScripts/felonyrework/crimewatch.lua
+@@ -6,6 +6,7 @@ function FelonyRework_initCrimeWatcher()
+ end
+ 
+ function FelonyRework_crimeWatchCheck()
++  pcall(FelonyRework_repairWatch)
+   if localPlayer.inZap or localPlayer.currentVehicle then
+     if not isMissionActive() and simulation.getSpeed() ~= 0 and not gameStatus.simulationPaused and not localPlayer.inCutsceneOrIcam then
+       if localPlayer.currentVehicle and not Getaway.IsAGetawayActive() or localPlayer.currentVehicle and not Chase.IsAChaseActive() then
+@@ -852,4 +853,69 @@ function FelonyRework_startReportedOffenderFelonyChase()
+   reportTime = 0
+ end
+ 
+-FelonyRework_initCrimeWatcher()
+\ No newline at end of file
++FelonyRework_initCrimeWatcher()
++
++-- After an escape the car has to be repaired to fully escape. Until then it is the reported vehicle (the crime-report
++-- machinery above): a patrol cop that sees it starts a getaway again. The scanner is told with "[Scanner] repair needed",
++-- "[Scanner] repaired" and "[Scanner] repair cancelled" lines. A car that is not damaged has nothing to repair.
++FelonyRework_repairPending = false
++FelonyRework_repairVehicle = nil
++FelonyRework_repairSeenIdle = false
++FelonyRework_repairPromptAt = nil
++FelonyRework_repairDamage = 0.05
++
++function FelonyRework_escapeNeedsRepair(gameVehicle)
++  if not gameVehicle or (gameVehicle.damage or 0) < FelonyRework_repairDamage then
++    return
++  end
++  FelonyRework_repairPending = true
++  FelonyRework_repairVehicle = gameVehicle
++  FelonyRework_repairSeenIdle = false
++  FelonyRework_repairPromptAt = g_NetworkTime + 4
++  storedOffenderGameVehicle = gameVehicle
++  storedOffenderGameVehicleSet = true
++  offenderGameVehicleReported = true
++  FelonyRework_setReportedOffenderGameVehicle()
++  print(string.format("[Scanner] repair needed damage=%.2f", gameVehicle.damage or 0))
++end
++
++local function repairPrompt(text, seconds)
++  feedbackSystem.menusMaster.primaryTextPromptParam({ prompt = text, priority = 1, overrideTime = seconds, felony = true })
++end
++
++function FelonyRework_repairDone(how)
++  FelonyRework_repairPending = false
++  FelonyRework_repairVehicle = nil
++  FelonyRework_repairPromptAt = nil
++  if how == "repaired" then
++    FelonyRework_clearReportedOffenderGameVehicle()
++    FelonyRework_clearStoredOffenderGameVehicle()
++    repairPrompt("FULLY ESCAPED", 4)
++    OneShotSound.Play("HUD_Gen_Positive", false)
++  end
++  print("[Scanner] " .. how)
++end
++
++function FelonyRework_repairWatch()
++  if not FelonyRework_repairPending then
++    return
++  end
++  if Getaway.IsAGetawayActive() or Chase.IsAChaseActive() then
++    -- the escape itself is still ending; a chase that starts after that is a new one (the car was spotted)
++    if FelonyRework_repairSeenIdle then
++      FelonyRework_repairDone("repair cancelled")
++    end
++    return
++  end
++  FelonyRework_repairSeenIdle = true
++  if FelonyRework_repairPromptAt and g_NetworkTime >= FelonyRework_repairPromptAt then
++    FelonyRework_repairPromptAt = nil
++    repairPrompt("REPAIR YOUR CAR TO FULLY ESCAPE!", 10)
++  end
++  local gv = FelonyRework_repairVehicle
++  local repaired = (not gv) or (gv.damage or 1) < FelonyRework_repairDamage
++  local swapped = localPlayer.currentVehicle and localPlayer.currentVehicle.gameVehicle ~= gv
++  if repaired or swapped then
++    FelonyRework_repairDone("repaired")
++  end
++end
