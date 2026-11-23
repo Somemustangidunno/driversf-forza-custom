@@ -94,8 +94,10 @@ def _nearest(points: np.ndarray, others: np.ndarray) -> np.ndarray:
     return d
 
 
-# Cars (lower case) whose rear wing really is an active one; the others keep a fixed wing.
-ACTIVE_SPOILER_CARS = {"por_997turbo_07"}
+# Cars (lower case) whose rear wing is bound to the host's hinged spoiler record, which the engine swings with speed. Empty:
+# the hinge only rotates about the host's pivot, while a Forza active wing rises and tilts (car_animations_*.gr2, which cannot be
+# read: Granny compression type 2), so every Forza wing stays fixed. A car goes here to try the swing again.
+ACTIVE_SPOILER_CARS: set[str] = set()
 
 
 class DamagePlan:

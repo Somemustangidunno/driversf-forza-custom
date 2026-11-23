@@ -4,7 +4,7 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 
 ## Unreleased (patch 6, on upstream v0.3.0)
 
-Active spoiler only on the cars that have one (`ACTIVE_SPOILER_CARS` in `convert/damage/plan.py`, the 997 Turbo for now); the other cars with a wing on the R8-style host (the police R8 GT) keep it fixed once rebuilt. Scanner game lines: collision, escaping, roadblock distance and cutscene flag (`game-mods/felony-rework`).
+Rear wings stay fixed on every Forza car (`ACTIVE_SPOILER_CARS` in `convert/damage/plan.py` is empty): the host's spoiler hinge only rotates, the real active wings rise and tilt, and their keyframes (`car_animations_*.gr2`) cannot be read. Rebuild the 997 Turbo, Veyron, LP700-4 and the other cars with wings to apply it. Scanner game lines: collision, escaping, roadblock distance and cutscene flag (`game-mods/felony-rework`).
 
 Police agencies: the regular cars are California Highway Patrol cars (the badge drawn in `convert/police_agency.py`), the interceptors FBI cars (black, a blue stripe laid on the body with a silver line, "PURSUIT" / "HWY CMD" / "C790" lettering, slicktop lights inside the glass instead of a roof bar); the Raptor and the Corvette Stingray stay SFPD. `--sfpd-only` keeps the SFPD livery on all of them. Ram bar (the Charger cop's) on the Challenger and the Shelby GT500 (2010); the Volvo S60 has none.
 
