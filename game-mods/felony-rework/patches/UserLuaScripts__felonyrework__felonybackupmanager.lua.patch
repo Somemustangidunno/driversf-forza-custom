@@ -959,8 +959,8 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +-- it crashed twice, a few seconds after the pool was made (ReplayVehicleManager, a vehicle that was not registered);
 +-- the base game and the Corvette pool never have more than five or six. So at most FelonyRework_policeTypeCap types
 +-- are in the tables at a time; the rotation changes which ones, every FelonyRework_policeRotateSeconds.
-+FelonyRework_policeTypeCap = 6
-+FelonyRework_policeRegularCount = 8
++FelonyRework_policeTypeCap = 8
++FelonyRework_policeRegularCount = 10
 +FelonyRework_policeInterceptorCount = 3
 +FelonyRework_policePoolSeconds = 8
 +-- Loading the Forza police cars (dsfcars): through the game's own spooling system, as the mod menu spawns a car (the

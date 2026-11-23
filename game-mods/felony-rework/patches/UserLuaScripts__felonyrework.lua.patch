@@ -60,7 +60,7 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
  	    felony_getaway.heatTable["Heat4"] = false
  	    felony_getaway.heatTable["Heat6"] = false 
 -	    felony_feedback.felonyHUDTable.value = 7500
-+	    felony_feedback.felonyHUDTable.value = 12500
++	    felony_feedback.felonyHUDTable.value = felony_getaway.heat5Score
        elseif heatArg == 6 then
          felony_getaway.heatTable["Heat0"] = false
  	    felony_getaway.heatTable["Heat1"] = false
@@ -69,7 +69,7 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
  	    felony_getaway.heatTable["Heat4"] = false
  	    felony_getaway.heatTable["Heat5"] = false
 -	    felony_feedback.felonyHUDTable.value = 10000
-+	    felony_feedback.felonyHUDTable.value = 25000
++	    felony_feedback.felonyHUDTable.value = felony_getaway.heat6Score
  	  end
  	elseif heatArg == felony_getaway.getCurrentHeatLevel() then
        print("FELONY LEVEL WAS ALREADY " ..tostring(heatArg))
