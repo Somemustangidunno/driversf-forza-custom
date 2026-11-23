@@ -1267,7 +1267,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +-- spawn tables are made again every FelonyRework_policeReplaceSeconds, and the list backup and roadblocks draw from
 +-- (FelonyRework_spooledPoliceVehicles) holds the same cars: the game's own, the Forza regular cars in the pool, the SWAT
 +-- truck if the cops have one.
-+FelonyRework_policeReplaceFrom = 3
++FelonyRework_policeReplaceFrom = 1
 +FelonyRework_policeReplaceTo = 4
 +FelonyRework_policeReplaceSeconds = 8
 +policeBaseList = nil
