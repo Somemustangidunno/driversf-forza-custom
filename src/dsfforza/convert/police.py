@@ -910,16 +910,16 @@ LENS_MIN = 70  # brightest channel of a lightbar colour that is a lens
 #   metres the door box reaches higher / lower than the window's find of it. door_box: the door is the door box cut to its edges, not found by its shut line (a
 #   car whose shut line leads round the wrong panel).
 CAR_TWEAKS = {
-    "x5m": {"bar_forward": 0.29, "bullbar": True},
-    "explorer": {"bar_forward": 0.24, "bullbar": True},
-    "300c": {"bullbar": True},
-    "taurussho": {"bullbar": True},
+    "x5m": {"bar_forward": 0.29, "ram_bar": True},
+    "explorer": {"bar_forward": 0.24, "ram_bar": True},
+    "300c": {"ram_bar": True},
+    "taurussho": {"ram_bar": True},
     "corvettestingray": {"agency": "sfpd"},
     "challengersrt8": {"ram_bar": True},
     "shelbygt500_10": {"ram_bar": True},
     "vipersrt10_03": {"wheel_dark": 0.12},
     "911gt2": {"bar_forward": 0.26, "bar_lift": -0.04},
-    "cayenne": {"bar_forward": 0.30, "bullbar": True, "door_union": True, "door_down": 0.1, "door_up": 0.04},
+    "cayenne": {"bar_forward": 0.30, "ram_bar": True, "door_union": True, "door_down": 0.1, "door_up": 0.04},
     "nsxr": {"door_box": True},
     "s2000": {"door_box": True},
     "gallardo": {"door_union": True},

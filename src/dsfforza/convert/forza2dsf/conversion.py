@@ -82,7 +82,7 @@ class ConvertOptions:
     livery_atlas: tuple[int, int] | None = (1024, 1024)
     # An SFPD police version (police.py): a black body, white doors, a roof lightbar.
     police: str | None = None  # the kind (police.KINDS)
-    sfpd_only: bool = False  # every police car in the SFPD livery (else regular cars CHP, interceptors FBI: police.agency_of)
+    agencies: bool = False  # regular cars CHP, interceptors FBI (police.agency_of); off: every police car is SFPD
     atlas_size: tuple[int, int] | None = None
     swatch_trims: bool = False
     merge_submodels: bool = False
@@ -335,7 +335,7 @@ def convert(
             from dsfforza.convert import police
 
             tw = police.tweaks_for(car.name)
-            body, found = police.apply(car.body, kind=opts.police, tweaks=tw, agency=None if opts.sfpd_only else police.agency_of(opts.police, tw))
+            body, found = police.apply(car.body, kind=opts.police, tweaks=tw, agency=police.agency_of(opts.police, tw) if opts.agencies else None)
             car = dataclasses.replace(car, body=body)
             report["police"] = found
             log(f"police: {found['white_triangles']} white door triangles, lightbar {found['lightbar']}")
