@@ -132,3 +132,19 @@ diff --git a/Common/LuaScripts/gamelogic/felony/felony_getaway.lua b/Common/LuaS
    escapingStartedCooldown = g_NetworkTime
    removeUserUpdateFunction("escapeCountdown")
    feedbackSystem.menusMaster.clearPrimaryTextPrompt()
+@@ -1755,6 +1766,7 @@ function escapingStopped(getawayGameVehicle)
+   searchDelay = false
+ end
+ function bustedStarted(getawayGameVehicle, timer)
++  print("[Scanner] busting started")
+   local bustedTimer = timer
+   local startTime = g_NetworkTime
+   if not isMissionActive() then
+@@ -1790,6 +1802,7 @@ function bustedStarted(getawayGameVehicle, timer)
+ end
+ FelEscapeBust = false
+ function bustedStopped(getawayGameVehicle)
++  print("[Scanner] busting stopped")
+   removeUserUpdateFunction("bustedCountdown")
+   feedbackSystem.menusMaster.clearPrimaryTextPrompt()
+   if goalCallbacks.notBeingBusted then
