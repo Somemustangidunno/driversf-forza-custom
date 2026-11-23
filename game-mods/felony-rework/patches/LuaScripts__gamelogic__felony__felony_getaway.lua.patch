@@ -87,7 +87,15 @@ diff --git a/Common/LuaScripts/gamelogic/felony/felony_getaway.lua b/Common/LuaS
    removeUserUpdateFunction("bustedCountdown")
    removeUserUpdateFunction("escapeCountdown")
    garage.enable(true, true)
-@@ -1529,6 +1534,8 @@ end
+@@ -1222,6 +1227,7 @@ function escaped(getawayGameVehicle)
+   clearAllSearchingCops = true
+ end
+ function finePaid(getawayGameVehicle)
++  print("[Scanner] fine paid")
+   Getaway.StopAll()
+   removeUserUpdateFunction("bustedCountdown")
+   removeUserUpdateFunction("escapeCountdown")
+@@ -1529,6 +1535,8 @@ end
  -- addFelChaserJoined = false
  getawayChasers = {}
  function chaserAdded(getawayGameVehicle, chaserGameVehicle)
@@ -96,7 +104,7 @@ diff --git a/Common/LuaScripts/gamelogic/felony/felony_getaway.lua b/Common/LuaS
    if not felony_rework.FelonyRework_tableContainsValue(getawayChasers, chaserGameVehicle) then
      table.insert(getawayChasers, chaserGameVehicle)
  	print("ADDED VEHICLE: " .. tostring(chaserGameVehicle) .. " TO CHASER TABLE")
-@@ -1647,6 +1654,7 @@ escapingStartedCooldown = 0
+@@ -1647,6 +1655,7 @@ escapingStartedCooldown = 0
  FelChaseEvasion = false
  getawaySearch = false
  function escapingStarted(getawayGameVehicle, timer)
@@ -104,7 +112,7 @@ diff --git a/Common/LuaScripts/gamelogic/felony/felony_getaway.lua b/Common/LuaS
    local losingLastChaserTimer = timer
    local startTime = g_NetworkTime
    local warningPrompt = "ID:231167"
-@@ -1734,6 +1742,7 @@ function escapingStarted(getawayGameVehicle, timer)
+@@ -1734,6 +1743,7 @@ function escapingStarted(getawayGameVehicle, timer)
    end
  end
  function escapingStopped(getawayGameVehicle)
