@@ -1170,7 +1170,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +policeRequested = {}
 +-- The game's own patrol cars rotate too: FelonyRework_policeVanillaCount of them (the list the cops were spooled with,
 +-- minus the SWAT truck, the Corvette and our police cars) are in the pool at a time, dealt again with the others.
-+FelonyRework_policeVanillaCount = 1
++FelonyRework_policeVanillaCount = 4
 +policeVanillaList = nil
 +
 +-- the game's own patrol cars of felony level 1 to 4: the Crown Victoria 271, the ASYM 267, the Charger 269 and the Escalade 280
