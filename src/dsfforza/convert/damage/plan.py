@@ -94,6 +94,10 @@ def _nearest(points: np.ndarray, others: np.ndarray) -> np.ndarray:
     return d
 
 
+# Cars (lower case) whose rear wing really is an active one; the others keep a fixed wing.
+ACTIVE_SPOILER_CARS = {"por_997turbo_07"}
+
+
 class DamagePlan:
     """Everything the damage conversion needs from the host, read before the
     converter replaces the host's geometry."""
@@ -580,9 +584,15 @@ class DamagePlan:
                     pair = self._first(roles)
                 else:
                     kind, roles = "majority", ((4, 37, 38) if roles[0] == "front" else (124, 5, 38))
-            if kind == "majority" and 124 in roles and section.name.lower().startswith(("wing", "spoiler")):
-                # A wing on a host whose spoiler record has a hinge (the R8's active spoiler, which the engine swings with the
-                # car's speed): all of the wing goes on that record, at every LOD, so it is the active spoiler.
+            if (
+                kind == "majority"
+                and 124 in roles
+                and section.name.lower().startswith(("wing", "spoiler"))
+                and self.car.name.lower() in ACTIVE_SPOILER_CARS
+            ):
+                # A wing that is an active spoiler on the real car, on a host whose spoiler record has a hinge (the R8's, which
+                # the engine swings with the car's speed): all of the wing goes on that record, at every LOD. Other cars'
+                # wings are static and stay with the rest of the body.
                 active = [p for p in self.panels_with((124,)) if p.record.hinge >= 0 and p.pair in f.by_pair]
                 if active:
                     kind, roles, pair = "fixed", (124,), active[0].pair

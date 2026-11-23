@@ -4,6 +4,8 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 
 ## Unreleased (patch 6, on upstream v0.3.0)
 
+Active spoiler only on the cars that have one (`ACTIVE_SPOILER_CARS` in `convert/damage/plan.py`, the 997 Turbo for now); the other cars with a wing on the R8-style host (the police R8 GT) keep it fixed once rebuilt. Scanner game lines: collision, escaping, roadblock distance and cutscene flag (`game-mods/felony-rework`).
+
 ## Patch 6
 
 Police door and roof panels on the shared paint (they scratch and dent, vanilla cop grey), resident police cars, one pool by felony level, dismissal of regular cars, roadblock cop drivers
