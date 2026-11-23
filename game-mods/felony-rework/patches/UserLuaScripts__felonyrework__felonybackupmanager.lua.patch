@@ -1,6 +1,7 @@
+diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 --- a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 +++ b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-@@ -4,8 +4,245 @@
+@@ -4,8 +4,294 @@ function FelonyRework_initFelonyBackupManager()
    addUserUpdateFunction("FelonyRework_managingFelonyBackup", FelonyRework_felonyBackupManagerChecks, 120)
  end
  
@@ -199,8 +200,57 @@
 +      nearest = d
 +    end
 +  end
-+  print(string.format("[Scanner] state heat=%s speed=%.1f damage=%.2f chasers=%d nearest=%.0f heading=%.2f",
-+    tostring(FelonyRework_pursuitLevel()), gv.speed or 0, gv.damage or 0, #chasers, nearest, gv.heading or 0))
++  -- the distance to the closest roadblock car (-1 when none) and whether a cutscene is running
++  local rb = -1
++  for _, car in ipairs(FelonyRework_roadblockCars()) do
++    local ok, d = pcall(FelonyRework_getDistanceBetweenGameVehicles, car, gv)
++    if ok and d ~= nil and (rb < 0 or d < rb) then
++      rb = d
++    end
++  end
++  print(string.format("[Scanner] state heat=%s speed=%.1f damage=%.2f chasers=%d nearest=%.0f heading=%.2f rb=%.0f cut=%d",
++    tostring(FelonyRework_pursuitLevel()), gv.speed or 0, gv.damage or 0, #chasers, nearest, gv.heading or 0, rb,
++    localPlayer.inCutsceneOrIcam and 1 or 0))
++end
++
++-- the game vehicles of the roadblock that is up
++function FelonyRework_roadblockCars()
++  local cars = {}
++  for _, car in ipairs({roadblockCarRight1, roadblockCarRight2, roadblockCarLeft1, roadblockCarLeft2}) do
++    if car and car.gameVehicle then
++      cars[#cars + 1] = car.gameVehicle
++    end
++  end
++  return cars
++end
++
++-- "[Scanner] collision with=cop|traffic|roadblock|world resp=player|other force=N": one line per collision of the player's
++-- car in a pursuit (at most one every 0.4 s), called from the game's collision callback of the getaway.
++scannerCollisionAt = nil
++function FelonyRework_scannerCollision(collisionData)
++  if not collisionData or not collisionData.GameVehicle then
++    return
++  end
++  if scannerCollisionAt and g_NetworkTime - scannerCollisionAt < 0.4 and g_NetworkTime >= scannerCollisionAt then
++    return
++  end
++  scannerCollisionAt = g_NetworkTime
++  local other = collisionData.CollidedGameVehicle
++  local with = "world"
++  if other then
++    with = "traffic"
++    if Getaway.IsAChaser(other) then
++      with = "cop"
++    else
++      for _, car in ipairs(FelonyRework_roadblockCars()) do
++        if car == other then
++          with = "roadblock"
++        end
++      end
++    end
++  end
++  local resp = (collisionData.GameVehicleResponsibleForCollision == collisionData.GameVehicle) and "player" or "other"
++  print(string.format("[Scanner] collision with=%s resp=%s force=%.0f", with, resp, collisionData.Force or 0))
 +end
 +
 +function FelonyRework_scannerStep()
@@ -246,7 +296,7 @@
      if localPlayer.primaryFelony.getawayGameVehicle then
  	  if localPlayer.primaryFelony.settings.getawayMode == "Cop" or localPlayer.primaryFelony.settings.chaseMode == "Cop" then
  	    FelonyRework_felonyBackupManager()
-@@ -21,6 +258,21 @@
+@@ -21,6 +307,21 @@ function FelonyRework_felonyBackupManagerChecks()
  	  felonyChaseBackupEnable = false
  	  felonyChaseCurrentVehicleOrEvader = nil
  	  forceUpdateSpooledPoliceVehicles = false
@@ -268,7 +318,7 @@
  	  getawayFastVehicle = false
  	  getawayHeavyVehicle = false
  	  InterceptorBackup = false
-@@ -61,6 +313,7 @@
+@@ -61,6 +362,7 @@ function FelonyRework_felonyBackupManager()
  	  SWATBackupCheckComplete = true
  	end
    end
@@ -276,7 +326,7 @@
    if Chase.IsAChaseActive() then
      if task then
  	  if not felonyChaseBackupMissionCheck then
-@@ -106,102 +359,89 @@
+@@ -106,102 +408,89 @@ end
  
  getawayFastVehicle = false
  interceptorBackupInvalid = false
@@ -452,7 +502,7 @@
    end
  end
  
-@@ -209,82 +449,812 @@
+@@ -209,82 +498,812 @@ getawayHeavyVehicle = false
  SWATBackup = false
  SWATBackupInvalid = false
  function FelonyRework_felonySWATBackup()
@@ -532,7 +582,9 @@
 +      SWATBackup = false
 +      print("We didn't add fake SWAT; something has likely failed")
 +    end
-+  end
+   end
+-  if not getawayHeavyVehicle == true then
+-	SWATBackupCheckComplete = true
 +end
 +
 +-- Corvettes at felony level 5 and 6: every police car that spawns is a Corvette except the SWAT truck (118),
@@ -946,9 +998,7 @@
 +  end
 +  if Getaway.IsAGetawayActive() or Chase.IsAChaseActive() or isMissionActive() or forzaCopModel ~= nil then
 +    return
-   end
--  if not getawayHeavyVehicle == true then
--	SWATBackupCheckComplete = true
++  end
 +  -- not while the game is still loading the world: loading the cars then crashed it (0x74af09, twice); wait a while first
 +  patrolsFrom = patrolsFrom or (g_NetworkTime + FelonyRework_patrolDelaySeconds)
 +  if g_NetworkTime < patrolsFrom then
@@ -1327,7 +1377,7 @@
    if SWATBackupCheckComplete then
      SWATBackupCheckComplete = false
    end
-@@ -394,7 +1364,7 @@
+@@ -394,7 +1413,7 @@ function FelonyRework_felonyChaseBackupManager()
      felonyChaseBackupValid = false
    end
    if validCopModelSet and felonyChaseBackupValid and validCopModelsChecked then
