@@ -1,7 +1,7 @@
 diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 --- a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 +++ b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-@@ -4,8 +4,294 @@ function FelonyRework_initFelonyBackupManager()
+@@ -4,8 +4,357 @@ function FelonyRework_initFelonyBackupManager()
    addUserUpdateFunction("FelonyRework_managingFelonyBackup", FelonyRework_felonyBackupManagerChecks, 120)
  end
  
@@ -213,6 +213,64 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    localPlayer.inCutsceneOrIcam and 1 or 0))
 +end
 +
++-- "[Scanner] unit model=N kind=..." once per car model that chases (kind: corvette, swat, interceptor, regular, base), and
++-- "[Scanner] stunt kind=jump|spin" when the player's car leaves the ground at speed or spins fast.
++scannerUnitsSeen = {}
++scannerHeading = nil
++scannerHeadingAt = nil
++scannerStuntAt = -100
++scannerAir = false
++local function scannerKind(id)
++  if id == 265 then return "corvette" end
++  if id == 118 then return "swat" end
++  local pool = rawget(_G, "dsfcarsPolice")
++  if type(pool) == "table" then
++    for _, k in ipairs({"interceptor", "regular"}) do
++      for _, m in ipairs(pool[k] or {}) do
++        if m == id then return k end
++      end
++    end
++  end
++  return "base"
++end
++
++function FelonyRework_scannerStunts(gv)
++  for _, c in ipairs(felony_getaway.getawayChasers or {}) do
++    local id = c.model_id
++    if id and not scannerUnitsSeen[id] then
++      scannerUnitsSeen[id] = true
++      print(string.format("[Scanner] unit model=%s kind=%s", tostring(id), scannerKind(id)))
++    end
++  end
++  local t = g_NetworkTime
++  local speed = gv.speed or 0
++  local vy = gv.velocity and gv.velocity.y or 0
++  if speed > 12 and vy > 5 then
++    if not scannerAir and t - scannerStuntAt > 6 then
++      scannerStuntAt = t
++      print("[Scanner] stunt kind=jump")
++    end
++    scannerAir = true
++  elseif vy < 1 then
++    scannerAir = false
++  end
++  local h = gv.heading or 0
++  if scannerHeading and scannerHeadingAt and t > scannerHeadingAt then
++    local dt = t - scannerHeadingAt
++    if dt >= 0.2 then
++      local d = math.abs(h - scannerHeading)
++      if d > math.pi then d = 2 * math.pi - d end
++      if d / dt > 3 and speed > 10 and t - scannerStuntAt > 6 then
++        scannerStuntAt = t
++        print("[Scanner] stunt kind=spin")
++      end
++      scannerHeading, scannerHeadingAt = h, t
++    end
++  else
++    scannerHeading, scannerHeadingAt = h, t
++  end
++end
++
 +-- the game vehicles of the roadblock that is up
 +function FelonyRework_roadblockCars()
 +  local cars = {}
@@ -258,6 +316,11 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    scannerStateAt = g_NetworkTime
 +    pcall(scannerState)
 +  end
++  if Getaway.IsAGetawayActive() and localPlayer.primaryFelony.getawayGameVehicle then
++    pcall(FelonyRework_scannerStunts, localPlayer.primaryFelony.getawayGameVehicle)
++  else
++    scannerUnitsSeen, scannerHeading, scannerAir = {}, nil, false
++  end
 +  -- "[Scanner] alive" every 5 s while the player is driving in the world (not in a menu or paused): free-roam talk needs it
 +  if localPlayer.inZap or localPlayer.currentVehicle then
 +    if scannerAliveAt == nil or g_NetworkTime - scannerAliveAt >= 5 or g_NetworkTime < scannerAliveAt then
@@ -296,7 +359,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
      if localPlayer.primaryFelony.getawayGameVehicle then
  	  if localPlayer.primaryFelony.settings.getawayMode == "Cop" or localPlayer.primaryFelony.settings.chaseMode == "Cop" then
  	    FelonyRework_felonyBackupManager()
-@@ -21,6 +307,21 @@ function FelonyRework_felonyBackupManagerChecks()
+@@ -21,6 +370,21 @@ function FelonyRework_felonyBackupManagerChecks()
  	  felonyChaseBackupEnable = false
  	  felonyChaseCurrentVehicleOrEvader = nil
  	  forceUpdateSpooledPoliceVehicles = false
@@ -318,7 +381,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
  	  getawayFastVehicle = false
  	  getawayHeavyVehicle = false
  	  InterceptorBackup = false
-@@ -61,6 +362,7 @@ function FelonyRework_felonyBackupManager()
+@@ -61,6 +425,7 @@ function FelonyRework_felonyBackupManager()
  	  SWATBackupCheckComplete = true
  	end
    end
@@ -326,7 +389,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if Chase.IsAChaseActive() then
      if task then
  	  if not felonyChaseBackupMissionCheck then
-@@ -106,102 +408,89 @@ end
+@@ -106,102 +471,89 @@ end
  
  getawayFastVehicle = false
  interceptorBackupInvalid = false
@@ -502,7 +565,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    end
  end
  
-@@ -209,82 +498,812 @@ getawayHeavyVehicle = false
+@@ -209,82 +561,812 @@ getawayHeavyVehicle = false
  SWATBackup = false
  SWATBackupInvalid = false
  function FelonyRework_felonySWATBackup()
@@ -582,9 +645,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +      SWATBackup = false
 +      print("We didn't add fake SWAT; something has likely failed")
 +    end
-   end
--  if not getawayHeavyVehicle == true then
--	SWATBackupCheckComplete = true
++  end
 +end
 +
 +-- Corvettes at felony level 5 and 6: every police car that spawns is a Corvette except the SWAT truck (118),
@@ -709,7 +770,9 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +function FelonyRework_corvetteReplace(heat)
 +  if not validCopModelSet then
 +    FelonyRework_getSpooledPoliceVehicles()
-+  end
+   end
+-  if not getawayHeavyVehicle == true then
+-	SWATBackupCheckComplete = true
 +  requestCorvette()
 +  FelonyRework_policeRotate(heat)
 +  if corvetteBaseList == nil and validCopModelSet then
@@ -1377,7 +1440,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if SWATBackupCheckComplete then
      SWATBackupCheckComplete = false
    end
-@@ -394,7 +1413,7 @@ function FelonyRework_felonyChaseBackupManager()
+@@ -394,7 +1476,7 @@ function FelonyRework_felonyChaseBackupManager()
      felonyChaseBackupValid = false
    end
    if validCopModelSet and felonyChaseBackupValid and validCopModelsChecked then
