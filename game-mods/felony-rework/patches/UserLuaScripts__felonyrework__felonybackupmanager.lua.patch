@@ -1,7 +1,7 @@
 diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 --- a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 +++ b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-@@ -4,8 +4,386 @@ function FelonyRework_initFelonyBackupManager()
+@@ -4,8 +4,415 @@ function FelonyRework_initFelonyBackupManager()
    addUserUpdateFunction("FelonyRework_managingFelonyBackup", FelonyRework_felonyBackupManagerChecks, 120)
  end
  
@@ -106,6 +106,14 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +FelonyRework_dismissMinDistance = 40       -- metres: nearer cars keep chasing until they are this far
 +FelonyRework_dismissDespawnDistance = 250  -- metres from the player (the game removes its own searching cops at 250)
 +FelonyRework_dismissSeconds = 2
++-- The regular cars leave only once the interceptor class has reached the chase: while no interceptor (or Corvette, SWAT truck) is
++-- within FelonyRework_dismissNearInterceptor metres of the player a regular car stays unless it is FelonyRework_dismissFarDistance or
++-- more away (too far to matter, and its slot is needed for the interceptors to spawn). Else the player gets away in the gap.
++FelonyRework_dismissNeedInterceptor = true
++FelonyRework_dismissNearInterceptor = 150
++FelonyRework_dismissFarDistance = 200
++FelonyRework_dismissGraceSeconds = 25  -- then they leave anyway: the slots may be what keeps the interceptors from spawning
++interceptorSince = nil
 +dismissedCops = {}
 +dismissAt = nil
 +
@@ -128,6 +136,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  end
 +  if not Getaway.IsAGetawayActive() or Chase.IsAChaseActive() or isMissionActive() then
 +    dismissedCops = {}
++    interceptorSince = nil
 +    return
 +  end
 +  if dismissAt ~= nil and g_NetworkTime - dismissAt < FelonyRework_dismissSeconds then
@@ -138,14 +147,34 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  if heat == nil or not localPlayer.primaryFelony.getawayGameVehicle then
 +    return
 +  end
++  if heat < FelonyRework_interceptorLevel() then
++    interceptorSince = nil
++  end
 +  if heat >= FelonyRework_interceptorLevel() then
++    interceptorSince = interceptorSince or g_NetworkTime
 +    local chasers = felony_getaway.getawayChasers or {}
++    local interceptorNear = g_NetworkTime - interceptorSince >= FelonyRework_dismissGraceSeconds
++    for _, vehicle in ipairs(chasers) do
++      local okNear, near = pcall(function()
++        if vehicle.damage < 1 and not isRegularCop(vehicle.model_id) then
++          local d = dismissDistance(vehicle)
++          return d ~= nil and d <= FelonyRework_dismissNearInterceptor
++        end
++        return false
++      end)
++      if okNear and near then
++        interceptorNear = true
++        break
++      end
++    end
 +    for i = #chasers, 1, -1 do
 +      local vehicle = chasers[i]
 +      local ok, err = pcall(function()
 +        if vehicle.damage < 1 and isRegularCop(vehicle.model_id) and not dismissedCops[vehicle] then
 +          local distance = dismissDistance(vehicle)
-+          if distance ~= nil and distance >= FelonyRework_dismissMinDistance then
++          local released = interceptorNear or not FelonyRework_dismissNeedInterceptor or
++            (distance ~= nil and distance >= FelonyRework_dismissFarDistance)
++          if distance ~= nil and distance >= FelonyRework_dismissMinDistance and released then
 +            vehicle.owner = "Script"
 +            ActiveLifeAI.stopActiveLife(vehicle)
 +            ActiveLifeAI.createActiveLife(vehicle, "civ")
@@ -388,7 +417,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
      if localPlayer.primaryFelony.getawayGameVehicle then
  	  if localPlayer.primaryFelony.settings.getawayMode == "Cop" or localPlayer.primaryFelony.settings.chaseMode == "Cop" then
  	    FelonyRework_felonyBackupManager()
-@@ -21,6 +399,21 @@ function FelonyRework_felonyBackupManagerChecks()
+@@ -21,6 +428,21 @@ function FelonyRework_felonyBackupManagerChecks()
  	  felonyChaseBackupEnable = false
  	  felonyChaseCurrentVehicleOrEvader = nil
  	  forceUpdateSpooledPoliceVehicles = false
@@ -410,7 +439,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
  	  getawayFastVehicle = false
  	  getawayHeavyVehicle = false
  	  InterceptorBackup = false
-@@ -61,6 +454,7 @@ function FelonyRework_felonyBackupManager()
+@@ -61,6 +483,7 @@ function FelonyRework_felonyBackupManager()
  	  SWATBackupCheckComplete = true
  	end
    end
@@ -418,7 +447,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if Chase.IsAChaseActive() then
      if task then
  	  if not felonyChaseBackupMissionCheck then
-@@ -106,102 +500,89 @@ end
+@@ -106,102 +529,89 @@ end
  
  getawayFastVehicle = false
  interceptorBackupInvalid = false
@@ -594,7 +623,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    end
  end
  
-@@ -209,82 +590,851 @@ getawayHeavyVehicle = false
+@@ -209,82 +619,851 @@ getawayHeavyVehicle = false
  SWATBackup = false
  SWATBackupInvalid = false
  function FelonyRework_felonySWATBackup()
@@ -1188,9 +1217,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +        table.insert(policeVanillaList, id)
 +      end
 +    end
-   end
--  if not getawayHeavyVehicle == true then
--	SWATBackupCheckComplete = true
++  end
 +  return policeVanillaList or {}
 +end
 +policeRotatedAt = nil
@@ -1364,7 +1391,9 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +        end
 +      end
 +    end
-+  end
+   end
+-  if not getawayHeavyVehicle == true then
+-	SWATBackupCheckComplete = true
 +  -- what the pool holds, in the log when it changes (and every minute)
 +  local summary = "game's own " .. table.concat(policeActive.vanilla, ",") .. "; Forza regular added " ..
 +    table.concat(added, ",") .. "; not loaded yet " .. table.concat(waiting, ",") .. "; heat " .. tostring(heat)
@@ -1508,7 +1537,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if SWATBackupCheckComplete then
      SWATBackupCheckComplete = false
    end
-@@ -394,7 +1544,7 @@ function FelonyRework_felonyChaseBackupManager()
+@@ -394,7 +1573,7 @@ function FelonyRework_felonyChaseBackupManager()
      felonyChaseBackupValid = false
    end
    if validCopModelSet and felonyChaseBackupValid and validCopModelsChecked then
