@@ -216,12 +216,15 @@ def surface_strip(sections, z_from, z_to, y_lo, y_hi, sign):
     return tris
 
 
-def surface_at(sections, z, y, fallback):
-    """{sign: the body's outermost |x| on that side at (z, y)}, the fallback where there is no surface."""
+def surface_at(sections, z, y, fallback, span=0.12):
+    """{sign: the body's outermost |x| on that side along z - span .. z + span at height y}: a flat decal must clear the
+    highest point of the surface it lies over. The fallback where there is no surface."""
+    zs = np.linspace(z - span, z + span, 7)
     out = {}
     for sign in (1, -1):
-        x = side_surface(sections, [z], [y], sign)[0]
-        out[sign] = abs(float(x)) if np.isfinite(x) else fallback[sign]
+        x = side_surface(sections, zs, np.full(len(zs), y), sign)
+        x = x[np.isfinite(x)]
+        out[sign] = float(np.abs(x).max()) if len(x) else fallback[sign]
     return out
 
 
@@ -253,7 +256,7 @@ def fbi_livery(sections, lods, frame, paint_x):
         sec = decals(sections, lods, frame, f"police_word{'p' if sign > 0 else 'm'}", text_layers(word), 0.24, (zw, yc), surface_at(sections, zw, yc, paint_x), sides=(sign,))
         if sec is not None:
             extra.append(sec)
-    sec = decals(sections, lods, frame, "police_unit", text_layers("C790"), 0.18, (door_z + 0.25, sill + 0.14), surface_at(sections, door_z + 0.25, sill + 0.14, paint_x))
+    sec = decals(sections, lods, frame, "police_unit", text_layers("C790"), 0.18, (door_z + 0.10, sill + 0.14), surface_at(sections, door_z + 0.10, sill + 0.14, paint_x, 0.10))
     if sec is not None:
         extra.append(sec)
     return sections, extra, sum(len(v) for v in groups.values())
