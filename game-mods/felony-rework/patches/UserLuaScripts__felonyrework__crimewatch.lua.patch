@@ -9,7 +9,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
    if localPlayer.inZap or localPlayer.currentVehicle then
      if not isMissionActive() and simulation.getSpeed() ~= 0 and not gameStatus.simulationPaused and not localPlayer.inCutsceneOrIcam then
        if localPlayer.currentVehicle and not Getaway.IsAGetawayActive() or localPlayer.currentVehicle and not Chase.IsAChaseActive() then
-@@ -852,4 +853,89 @@ function FelonyRework_startReportedOffenderFelonyChase()
+@@ -852,4 +853,95 @@ function FelonyRework_startReportedOffenderFelonyChase()
    reportTime = 0
  end
  
@@ -68,9 +68,11 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +  FelonyRework_repairPending = false
 +  FelonyRework_repairVehicle = nil
 +  FelonyRework_repairPromptAt = nil
-+  if how == "repaired" then
++  if how == "repaired" or how == "repair ended" then
 +    FelonyRework_clearReportedOffenderGameVehicle()
 +    FelonyRework_clearStoredOffenderGameVehicle()
++  end
++  if how == "repaired" then
 +    repairPrompt("FULLY ESCAPED", 4)
 +    OneShotSound.Play("HUD_Gen_Positive", false)
 +  end
@@ -90,6 +92,10 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +    return
 +  end
 +  FelonyRework_repairSeenIdle = true
++  if isMissionActive() then  -- a mission takes the car: the escape is neither completed nor undone
++    FelonyRework_repairDone("repair ended")
++    return
++  end
 +  if FelonyRework_repairPromptAt and g_NetworkTime >= FelonyRework_repairPromptAt then
 +    FelonyRework_repairPromptAt = nil
 +    repairPrompt("REPAIR YOUR CAR TO FULLY ESCAPE!", 10)
