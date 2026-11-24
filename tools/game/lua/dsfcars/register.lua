@@ -953,7 +953,7 @@ end
 -- crashed it (in free roam and in a pursuit), so a few of them are put in the "All chapters" pot, which the game loads on
 -- the chapter's loading screen, plus the Corvette (265) and the SWAT truck (118). Dealt at random at every start, so
 -- another set is in each session; the felony rework (felonybackupmanager.lua) picks its spawn tables from what is loaded.
-POLICE_POT = { regular = 4, interceptor = 3, extra = { 265, 118 } }  -- 9 of the 35 vehicle slots (13 ran out on a chapter 1 load)
+POLICE_POT = { regular = 7, interceptor = 4, extra = { 265, 118 } }
 local function addPolicePot()
 	local pots = type(spooling) == "table" and spooling.missionSpecificVehiclePots
 	local pool = rawget(_G, "dsfcarsPolice")
