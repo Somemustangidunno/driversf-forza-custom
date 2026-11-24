@@ -1,7 +1,7 @@
 diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 --- a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 +++ b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-@@ -4,8 +4,430 @@ function FelonyRework_initFelonyBackupManager()
+@@ -4,8 +4,463 @@ function FelonyRework_initFelonyBackupManager()
    addUserUpdateFunction("FelonyRework_managingFelonyBackup", FelonyRework_felonyBackupManagerChecks, 120)
  end
  
@@ -249,6 +249,10 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +scannerHeadingAt = nil
 +scannerStuntAt = -100
 +scannerAir = false
++scannerVy, scannerVyAt, scannerFall = 0, nil, 0
++scannerTurns = {}
++scannerTurnPrintAt = nil
++scannerSpinAt = -100
 +local function scannerKind(id)
 +  if id == 265 then return "corvette" end
 +  if id == 118 then return "swat" end
@@ -274,15 +278,29 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  end
 +  local t = g_NetworkTime
 +  local speed = gv.speed or 0
++  -- a jump: the car is in free fall. Its vertical speed (velocity.y) then drops by gravity, about 9.8 m/s per second, for as long
++  -- as it is in the air; on a hill or a bumpy slope the vertical speed is high or changes but does not keep dropping like that
 +  local vy = gv.velocity and gv.velocity.y or 0
-+  if speed > 12 and vy > 5 then
-+    if not scannerAir and t - scannerStuntAt > 6 then
-+      scannerStuntAt = t
-+      print("[Scanner] stunt kind=jump")
++  if scannerVyAt and t > scannerVyAt then
++    local dt = t - scannerVyAt
++    if dt >= 0.1 then
++      local fall = (scannerVy - vy) / dt
++      scannerVy, scannerVyAt = vy, t
++      if fall > 7 and speed > 8 then
++        scannerFall = scannerFall + dt
++      else
++        scannerFall = math.max(0, scannerFall - 2 * dt)
++      end
++      if scannerFall >= 0.3 and not scannerAir and t - scannerStuntAt > 6 then
++        scannerAir = true
++        scannerStuntAt = t
++        print(string.format("[Scanner] stunt kind=jump vy=%.1f", vy))
++      elseif scannerFall == 0 then
++        scannerAir = false
++      end
 +    end
-+    scannerAir = true
-+  elseif vy < 1 then
-+    scannerAir = false
++  else
++    scannerVy, scannerVyAt = vy, t
 +  end
 +  -- a roll: the car's up axis (matrix[1], as matrix[2] is its forward axis elsewhere in the game's scripts) points sideways or down.
 +  -- "[Scanner] tilt up_y=" says what it reads while the car is tilted (once a second), for checking the axis.
@@ -298,17 +316,32 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +      print("[Scanner] stunt kind=roll")
 +    end
 +  end
++  -- a spin: the heading turns fast. Either the rate over a moment is high or the car has turned a good part of a circle within a
++  -- second (a slide that comes round); "[Scanner] turn" says what it reads while the car turns (once a second), for tuning.
 +  local h = gv.heading or 0
-+  if scannerHeading and scannerHeadingAt and t > scannerHeadingAt then
++  if scannerHeading and t > scannerHeadingAt then
 +    local dt = t - scannerHeadingAt
-+    if dt >= 0.2 then
++    if dt >= 0.1 then
 +      local d = math.abs(h - scannerHeading)
 +      if d > math.pi then d = 2 * math.pi - d end
-+      if d / dt > 3 and speed > 10 and t - scannerStuntAt > 6 then
-+        scannerStuntAt = t
++      table.insert(scannerTurns, { t, d })
++      scannerHeading, scannerHeadingAt = h, t
++      local total, first = 0, 1
++      while scannerTurns[first] and t - scannerTurns[first][1] > 1.0 do first = first + 1 end
++      for i = first, #scannerTurns do total = total + scannerTurns[i][2] end
++      if first > 1 then
++        local kept = {}
++        for i = first, #scannerTurns do kept[#kept + 1] = scannerTurns[i] end
++        scannerTurns = kept
++      end
++      if total > 1.0 and (scannerTurnPrintAt == nil or t - scannerTurnPrintAt >= 1 or t < scannerTurnPrintAt) then
++        scannerTurnPrintAt = t
++        print(string.format("[Scanner] turn rad_per_s=%.1f speed=%.0f", total, speed))
++      end
++      if (total >= 2.0 or d / dt >= 2.5) and speed > 7 and t - scannerSpinAt > 5 then
++        scannerSpinAt = t
 +        print("[Scanner] stunt kind=spin")
 +      end
-+      scannerHeading, scannerHeadingAt = h, t
 +    end
 +  else
 +    scannerHeading, scannerHeadingAt = h, t
@@ -432,7 +465,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
      if localPlayer.primaryFelony.getawayGameVehicle then
  	  if localPlayer.primaryFelony.settings.getawayMode == "Cop" or localPlayer.primaryFelony.settings.chaseMode == "Cop" then
  	    FelonyRework_felonyBackupManager()
-@@ -21,6 +443,21 @@ function FelonyRework_felonyBackupManagerChecks()
+@@ -21,6 +476,21 @@ function FelonyRework_felonyBackupManagerChecks()
  	  felonyChaseBackupEnable = false
  	  felonyChaseCurrentVehicleOrEvader = nil
  	  forceUpdateSpooledPoliceVehicles = false
@@ -454,7 +487,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
  	  getawayFastVehicle = false
  	  getawayHeavyVehicle = false
  	  InterceptorBackup = false
-@@ -61,6 +498,7 @@ function FelonyRework_felonyBackupManager()
+@@ -61,6 +531,7 @@ function FelonyRework_felonyBackupManager()
  	  SWATBackupCheckComplete = true
  	end
    end
@@ -462,7 +495,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if Chase.IsAChaseActive() then
      if task then
  	  if not felonyChaseBackupMissionCheck then
-@@ -106,102 +544,89 @@ end
+@@ -106,102 +577,89 @@ end
  
  getawayFastVehicle = false
  interceptorBackupInvalid = false
@@ -638,7 +671,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    end
  end
  
-@@ -209,82 +634,834 @@ getawayHeavyVehicle = false
+@@ -209,82 +667,834 @@ getawayHeavyVehicle = false
  SWATBackup = false
  SWATBackupInvalid = false
  function FelonyRework_felonySWATBackup()
@@ -774,9 +807,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +function FelonyRework_playerIsFast()
 +  if not FelonyRework_fastCarInterceptors then
 +    return false
-   end
--  if not getawayHeavyVehicle == true then
--	SWATBackupCheckComplete = true
++  end
 +  local ok, fast = pcall(function()
 +    local vehicle = localPlayer.primaryFelony.getawayGameVehicle
 +    local mph = vehicle and FelonyRework_topSpeedMph(vehicle.model_id)
@@ -1349,7 +1380,9 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    if id ~= 265 and FelonyRework_tableContainsValue(policeActive.vanilla, id) then
 +      table.insert(list, id)
 +    end
-+  end
+   end
+-  if not getawayHeavyVehicle == true then
+-	SWATBackupCheckComplete = true
 +  if #list == 0 and policeBaseList[1] ~= nil then
 +    table.insert(list, policeBaseList[1])  -- never an empty list
 +  end
@@ -1535,7 +1568,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if SWATBackupCheckComplete then
      SWATBackupCheckComplete = false
    end
-@@ -394,7 +1571,7 @@ function FelonyRework_felonyChaseBackupManager()
+@@ -394,7 +1604,7 @@ function FelonyRework_felonyChaseBackupManager()
      felonyChaseBackupValid = false
    end
    if validCopModelSet and felonyChaseBackupValid and validCopModelsChecked then
