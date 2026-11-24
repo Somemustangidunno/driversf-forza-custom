@@ -1183,7 +1183,7 @@ class Run:
         args = self.args
         dirs = BuildDirs.of(self.police_dir())
         start_staging(dirs, args.no_reuse)
-        sources = reuse_sources(dirs, [], args.no_reuse)
+        sources = reuse_sources(dirs, [], no_reuse=args.no_reuse)
         self.reporter.stage("build", "running", "police cars" + (" (reusing the earlier build)" if sources else ""))
         argv = ["build", "--out", str(dirs.staging), "--dsf", str(self.vanilla_archive), "--gui", "--packages", "--police"]
         argv += ["--agencies"] if args.agencies else []
