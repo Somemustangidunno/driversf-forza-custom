@@ -94,6 +94,15 @@ diff --git a/Common/LuaScripts/gamelogic/felony/felony_getaway.lua b/Common/LuaS
  		  pursuitTerminationScoreSet = true
  	    end
  	  end
+@@ -1164,7 +1171,7 @@ local currentWillpower = ProfileSettings.GetWillpower()
+ function leftGetawayArea(getawayGameVehicle)
+   removeUserUpdateFunction("escapeCountdown")
+   removeUserUpdateFunction("warningCountdown")
+-  garage.enable(true, true)
++  garage.enable(false, true) -- felony rework: no entering a garage while the cops still search (an experiment: the second flag is meant to keep the repair area on)
+   feedbackSystem.menusMaster.clearPrimaryTextPrompt()
+   feedbackSystem.menusMaster.primaryTextPromptParam({
+     prompt = "ID:245234",
 @@ -1178,6 +1185,7 @@ function leftGetawayArea(getawayGameVehicle)
    unregisterAllGoalCallbacks()
  end
@@ -127,6 +136,15 @@ diff --git a/Common/LuaScripts/gamelogic/felony/felony_getaway.lua b/Common/LuaS
    local losingLastChaserTimer = timer
    local startTime = g_NetworkTime
    local warningPrompt = "ID:231167"
+@@ -1662,7 +1674,7 @@ function escapingStarted(getawayGameVehicle, timer)
+       PatrollingVehicleManager.Enable(true)
+ 	end
+   end
+-  garage.enable(true, true)
++  garage.enable(false, true) -- felony rework: no entering a garage while the cops still search (an experiment: the second flag is meant to keep the repair area on)
+   if not isMissionActive() then
+     promptTable.prompt = warningPrompt
+     promptTable.value = losingLastChaserTimer
 @@ -1734,6 +1746,7 @@ function escapingStarted(getawayGameVehicle, timer)
    end
  end
