@@ -1,7 +1,7 @@
 diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 --- a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 +++ b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-@@ -4,8 +4,469 @@ function FelonyRework_initFelonyBackupManager()
+@@ -4,8 +4,473 @@ function FelonyRework_initFelonyBackupManager()
    addUserUpdateFunction("FelonyRework_managingFelonyBackup", FelonyRework_felonyBackupManagerChecks, 120)
  end
  
@@ -154,6 +154,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    interceptorSince = interceptorSince or g_NetworkTime
 +    local chasers = felony_getaway.getawayChasers or {}
 +    local interceptorNear = g_NetworkTime - interceptorSince >= FelonyRework_dismissGraceSeconds
++    local interceptorHere = false  -- an interceptor is really in the chase (near), not just the grace time over
 +    for _, vehicle in ipairs(chasers) do
 +      local okNear, near = pcall(function()
 +        if vehicle.damage < 1 and not isRegularCop(vehicle.model_id) then
@@ -164,6 +165,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +      end)
 +      if okNear and near then
 +        interceptorNear = true
++        interceptorHere = true
 +        break
 +      end
 +    end
@@ -174,7 +176,9 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +          local distance = dismissDistance(vehicle)
 +          local released = interceptorNear or not FelonyRework_dismissNeedInterceptor or
 +            (distance ~= nil and distance >= FelonyRework_dismissFarDistance)
-+          if distance ~= nil and distance >= FelonyRework_dismissMinDistance and released then
++          -- the last chaser stays until an interceptor is there: with no one left the suspect is "lost" and the chase falls apart
++          local leavesNone = (not interceptorHere) and #chasers <= 1
++          if distance ~= nil and distance >= FelonyRework_dismissMinDistance and released and not leavesNone then
 +            vehicle.owner = "Script"
 +            ActiveLifeAI.stopActiveLife(vehicle)
 +            ActiveLifeAI.createActiveLife(vehicle, "civ")
@@ -471,7 +475,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
      if localPlayer.primaryFelony.getawayGameVehicle then
  	  if localPlayer.primaryFelony.settings.getawayMode == "Cop" or localPlayer.primaryFelony.settings.chaseMode == "Cop" then
  	    FelonyRework_felonyBackupManager()
-@@ -21,6 +482,21 @@ function FelonyRework_felonyBackupManagerChecks()
+@@ -21,6 +486,21 @@ function FelonyRework_felonyBackupManagerChecks()
  	  felonyChaseBackupEnable = false
  	  felonyChaseCurrentVehicleOrEvader = nil
  	  forceUpdateSpooledPoliceVehicles = false
@@ -493,7 +497,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
  	  getawayFastVehicle = false
  	  getawayHeavyVehicle = false
  	  InterceptorBackup = false
-@@ -61,6 +537,7 @@ function FelonyRework_felonyBackupManager()
+@@ -61,6 +541,7 @@ function FelonyRework_felonyBackupManager()
  	  SWATBackupCheckComplete = true
  	end
    end
@@ -501,7 +505,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if Chase.IsAChaseActive() then
      if task then
  	  if not felonyChaseBackupMissionCheck then
-@@ -106,102 +583,89 @@ end
+@@ -106,102 +587,89 @@ end
  
  getawayFastVehicle = false
  interceptorBackupInvalid = false
@@ -677,7 +681,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    end
  end
  
-@@ -209,82 +673,834 @@ getawayHeavyVehicle = false
+@@ -209,82 +677,834 @@ getawayHeavyVehicle = false
  SWATBackup = false
  SWATBackupInvalid = false
  function FelonyRework_felonySWATBackup()
@@ -1574,7 +1578,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if SWATBackupCheckComplete then
      SWATBackupCheckComplete = false
    end
-@@ -394,7 +1610,7 @@ function FelonyRework_felonyChaseBackupManager()
+@@ -394,7 +1614,7 @@ function FelonyRework_felonyChaseBackupManager()
      felonyChaseBackupValid = false
    end
    if validCopModelSet and felonyChaseBackupValid and validCopModelsChecked then
