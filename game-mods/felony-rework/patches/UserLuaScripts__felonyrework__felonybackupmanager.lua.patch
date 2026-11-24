@@ -1,7 +1,7 @@
 diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 --- a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 +++ b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-@@ -4,8 +4,507 @@ function FelonyRework_initFelonyBackupManager()
+@@ -4,8 +4,511 @@ function FelonyRework_initFelonyBackupManager()
    addUserUpdateFunction("FelonyRework_managingFelonyBackup", FelonyRework_felonyBackupManagerChecks, 120)
  end
  
@@ -456,6 +456,10 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    GameVehicleResource.applyDamage({ gameVehicle = car, damage = left, overridePlayerOnlyDamage = true })
 +  end
 +  print(string.format("[Scanner] wreck repairs damage %.2f -> %.2f (now %.2f)", before, left, car.damage or -1))
++  -- the HUD's damage bar only follows the collisions: tell it the new value (the engine's own updateDamageBar)
++  pcall(function() localPlayer:setBlockDamageBarUpdate(false) end)
++  local ok, err = pcall(feedbackSystem.menusMaster.updateDamageBar, car.damage or left)
++  print("[Scanner] damage bar refresh: ok=" .. tostring(ok) .. " " .. tostring(err))
 +end
 +
 +function FelonyRework_scannerStep()
@@ -509,7 +513,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
      if localPlayer.primaryFelony.getawayGameVehicle then
  	  if localPlayer.primaryFelony.settings.getawayMode == "Cop" or localPlayer.primaryFelony.settings.chaseMode == "Cop" then
  	    FelonyRework_felonyBackupManager()
-@@ -21,6 +520,21 @@ function FelonyRework_felonyBackupManagerChecks()
+@@ -21,6 +524,21 @@ function FelonyRework_felonyBackupManagerChecks()
  	  felonyChaseBackupEnable = false
  	  felonyChaseCurrentVehicleOrEvader = nil
  	  forceUpdateSpooledPoliceVehicles = false
@@ -531,7 +535,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
  	  getawayFastVehicle = false
  	  getawayHeavyVehicle = false
  	  InterceptorBackup = false
-@@ -61,6 +575,7 @@ function FelonyRework_felonyBackupManager()
+@@ -61,6 +579,7 @@ function FelonyRework_felonyBackupManager()
  	  SWATBackupCheckComplete = true
  	end
    end
@@ -539,7 +543,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if Chase.IsAChaseActive() then
      if task then
  	  if not felonyChaseBackupMissionCheck then
-@@ -106,102 +621,89 @@ end
+@@ -106,102 +625,89 @@ end
  
  getawayFastVehicle = false
  interceptorBackupInvalid = false
@@ -715,7 +719,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    end
  end
  
-@@ -209,82 +711,834 @@ getawayHeavyVehicle = false
+@@ -209,82 +715,834 @@ getawayHeavyVehicle = false
  SWATBackup = false
  SWATBackupInvalid = false
  function FelonyRework_felonySWATBackup()
@@ -1612,7 +1616,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if SWATBackupCheckComplete then
      SWATBackupCheckComplete = false
    end
-@@ -394,7 +1648,7 @@ function FelonyRework_felonyChaseBackupManager()
+@@ -394,7 +1652,7 @@ function FelonyRework_felonyChaseBackupManager()
      felonyChaseBackupValid = false
    end
    if validCopModelSet and felonyChaseBackupValid and validCopModelsChecked then
