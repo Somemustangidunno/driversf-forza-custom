@@ -7,7 +7,7 @@
 Selection (combinable; a list keeps its order, filters keep roster order):
 
     --car NAME[@fh1|@fm4] ...   --list FILE (one car per line, # comments)
-    --game fh1|fm4              only cars taken from that game (FH1 is preferred when on both)
+    --game fh1|fm4              only cars taken from that game (FH1 is preferred when on both, but FM4 where FH1's is a small traffic version)
     --make NIS,BMW,Ford         Forza make code or make name
     --body sedan,hatch,...      host_select body class: sedan coupe convertible hatch supercar
                                 muscle suv pickup race (race cars are left out unless named)

@@ -100,6 +100,9 @@ from dsfforza.formats.xiso import XIso
 from dsfforza.game import game_paths
 
 GAME_PREFERENCE = ("FH1", "FM4", "FH2")
+# FH1's traffic cars (the PT Cruiser, Taurus SHO, Leaf, Prius, Beetle ...) are low-detail versions, a third to a half of the size of the
+# FM4 car that is meant to be driven: where FH1's version of a car is smaller than this share of FM4's, FM4's is built.
+TRAFFIC_SIZE_SHARE = 0.5
 FULL_LADDER = ("4:3,8:4,16:5", "4:4,8:4,16:5", "4:4,8:5,16:5", "4:5,8:5,16:5")
 EXTERIOR_LADDER = (1, 2, 3, 4)
 SHADOW_LOD = 5
@@ -282,6 +285,11 @@ def pick_source(cars: dict, request: CarRequest):
     sources = [s for s in car.sources if s.kind == "car"]
     if request.game:
         sources = [s for s in sources if s.game == request.game]
+    if not request.game:
+        fh1 = [s for s in sources if s.game == "FH1"]
+        fm4 = [s for s in sources if s.game == "FM4"]
+        if fh1 and fm4 and min(s.size for s in fh1) < TRAFFIC_SIZE_SHARE * min(s.size for s in fm4):
+            return car, min(fm4, key=lambda s: (s.dlc, s.size))  # FH1's is a traffic version: the FM4 car, a disc one first
     if len(sources) > 1 and any(s.dlc for s in sources):
         # A DLC car also on a disc: the version by its files (forza_roster.choose_source). Disc
         # cars keep the game order below: by files, NIS_Leaf_11 would move from FH1 to FM4.
