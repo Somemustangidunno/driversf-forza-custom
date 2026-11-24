@@ -4,6 +4,8 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 
 ## Unreleased (patch 6, on upstream v0.3.0)
 
+Felony rework: every escape needs a garage visit to be complete, damaged car or not ("REPAIR" / "REPAINT YOUR CAR TO FULLY ESCAPE!"); the garage repairs the car and the car comes out in another of its colours.
+
 Felony rework: when the feds take over (the first interceptor or SWAT truck joins a chase) the felony level goes up to 4 at least, by raising the felony score to 7000 (`FelonyRework_takeoverScore`).
 
 Cars on both FH1 and FM4 are built from FM4 where FH1's version is a small traffic car (under half the size): the Beetle, Prius, Leaf, Taurus SHO and PT Cruiser. The others still come from FH1 (`TRAFFIC_SIZE_SHARE` in `build/port_car.py`).

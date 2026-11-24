@@ -10,7 +10,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
    if localPlayer.inZap or localPlayer.currentVehicle then
      if not isMissionActive() and simulation.getSpeed() ~= 0 and not gameStatus.simulationPaused and not localPlayer.inCutsceneOrIcam then
        if localPlayer.currentVehicle and not Getaway.IsAGetawayActive() or localPlayer.currentVehicle and not Chase.IsAChaseActive() then
-@@ -852,4 +854,141 @@ function FelonyRework_startReportedOffenderFelonyChase()
+@@ -852,4 +854,164 @@ function FelonyRework_startReportedOffenderFelonyChase()
    reportTime = 0
  end
  
@@ -26,11 +26,18 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +FelonyRework_repairSeenIdle = false
 +FelonyRework_repairPromptAt = nil
 +FelonyRework_repairDamage = 0.05
++FelonyRework_repairWasDamaged = false
++FelonyRework_repairModel = nil
++FelonyRework_repairGarage = false
 +
 +function FelonyRework_escapeNeedsRepair(gameVehicle)
-+  if not gameVehicle or (gameVehicle.damage or 0) < FelonyRework_repairDamage then
++  if not gameVehicle then
 +    return
 +  end
++  -- every escape needs a garage visit (repair, and a new colour): even a car that is not damaged
++  FelonyRework_repairWasDamaged = (gameVehicle.damage or 0) >= FelonyRework_repairDamage
++  FelonyRework_repairModel = gameVehicle.model_id
++  FelonyRework_repairGarage = false
 +  -- what the escape is about to change: the felony score (it decides the level) and the willpower it pays out
 +  FelonyRework_preScore = felony_feedback.felonyHUDTable.value
 +  FelonyRework_preReward = math.floor((felony_feedback.felonyHUDTable.value or 0) * (felony_getaway.heatMultiplier or 0))
@@ -142,10 +149,26 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +  end
 +  if FelonyRework_repairPromptAt and g_NetworkTime >= FelonyRework_repairPromptAt then
 +    FelonyRework_repairPromptAt = nil
-+    repairPrompt("REPAIR YOUR CAR TO FULLY ESCAPE!", 10)
++    repairPrompt(FelonyRework_repairWasDamaged and "REPAIR YOUR CAR TO FULLY ESCAPE!" or "REPAINT YOUR CAR TO FULLY ESCAPE!", 10)
++  end
++  -- a visit to a garage (in, then out): the car is repaired there, and repainted (even a car that was not damaged). The garage's own
++  -- garageExitFinished is false while the player is in or leaving it; "[Scanner] garage in|out" says what it reads.
++  local inGarage = (garage ~= nil and garage.garageExitFinished == false)
++  if inGarage ~= FelonyRework_repairGarage then
++    print("[Scanner] garage " .. (inGarage and "in" or "out"))
++    local left = FelonyRework_repairGarage and not inGarage
++    FelonyRework_repairGarage = inGarage
++    if left then
++      local current = localPlayer.currentVehicle and localPlayer.currentVehicle.gameVehicle
++      if current and current.model_id == FelonyRework_repairModel then
++        pcall(FelonyRework_repaint, current)
++      end
++      FelonyRework_repairDone("repaired")
++      return
++    end
 +  end
 +  local gv = FelonyRework_repairVehicle
-+  local repaired = (not gv) or (gv.damage or 1) < FelonyRework_repairDamage
++  local repaired = FelonyRework_repairWasDamaged and ((not gv) or (gv.damage or 1) < FelonyRework_repairDamage)
 +  local swapped = localPlayer.currentVehicle and localPlayer.currentVehicle.gameVehicle ~= gv
 +  if repaired or swapped then
 +    if repaired and not swapped then
