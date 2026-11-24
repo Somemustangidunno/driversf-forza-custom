@@ -10,7 +10,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
    if localPlayer.inZap or localPlayer.currentVehicle then
      if not isMissionActive() and simulation.getSpeed() ~= 0 and not gameStatus.simulationPaused and not localPlayer.inCutsceneOrIcam then
        if localPlayer.currentVehicle and not Getaway.IsAGetawayActive() or localPlayer.currentVehicle and not Chase.IsAChaseActive() then
-@@ -852,4 +854,164 @@ function FelonyRework_startReportedOffenderFelonyChase()
+@@ -852,4 +854,215 @@ function FelonyRework_startReportedOffenderFelonyChase()
    reportTime = 0
  end
  
@@ -50,6 +50,48 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +  offenderGameVehicleReported = true
 +  FelonyRework_setReportedOffenderGameVehicle()
 +  print(string.format("[Scanner] repair needed damage=%.2f", gameVehicle.damage or 0))
++  pcall(FelonyRework_repairProbe, gameVehicle, true)
++end
++
++-- Diagnostics for the repair wait (what the garage and the colour calls look like in the game): "[Scanner] probe ..." lines.
++local function keyList(t)
++  local names = {}
++  for k, _ in pairs(t) do
++    names[#names + 1] = tostring(k)
++    if #names >= 80 then break end
++  end
++  table.sort(names)
++  return table.concat(names, ",")
++end
++
++function FelonyRework_repairProbe(gv, first)
++  if first then
++    local registry = rawget(_G, "dsfcarsRegister")
++    local car = registry and registry.cars and registry.cars[gv.model_id]
++    local set = GameVehicleResource.getShaderParamSet and GameVehicleResource.getShaderParamSet(gv)
++    local detail = type(set) == "table" and keyList(set) or tostring(set)
++    print(string.format("[Scanner] probe paint model=%s media=%s count=%s colour=%s (%s)", tostring(gv.model_id),
++      tostring(car and car.media), tostring(car and FelonyRework_paintCountByMedia and FelonyRework_paintCountByMedia[car.media]),
++      detail, type(set)))
++    pcall(function() print("[Scanner] probe localPlayer keys: " .. keyList(localPlayer)) end)
++    pcall(function() print("[Scanner] probe garage keys: " .. keyList(garage)) end)
++    FelonyRework_probeSignature = nil
++  end
++  local cv = localPlayer.currentVehicle
++  local signature = table.concat({
++    "garageExit=" .. tostring(garage and garage.garageExitFinished),
++    "zap=" .. tostring(localPlayer.inZap),
++    "cut=" .. tostring(localPlayer.inCutsceneOrIcam),
++    "car=" .. tostring(cv ~= nil),
++    "controlled=" .. tostring(cv and cv.controlled),
++    "paused=" .. tostring(gameStatus and gameStatus.simulationPaused),
++    "model=" .. tostring(cv and cv.model_id),
++    "same=" .. tostring(cv and cv.gameVehicle == FelonyRework_repairVehicle),
++  }, " ")
++  if signature ~= FelonyRework_probeSignature then
++    FelonyRework_probeSignature = signature
++    print("[Scanner] probe " .. signature)
++  end
 +end
 +
 +local function repairPrompt(text, seconds)
@@ -115,6 +157,14 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +  print(string.format("[Scanner] repaint colour %s -> %s of %s", tostring(current), tostring(nextColour), tostring(count)))
 +end
 +
++function FelonyRework_tryRepaint(gv)
++  print("[Scanner] repaint called")
++  local ok, err = pcall(FelonyRework_repaint, gv)
++  if not ok then
++    print("[Scanner] repaint failed: " .. tostring(err))
++  end
++end
++
 +function FelonyRework_repairDone(how)
 +  FelonyRework_repairPending = false
 +  FelonyRework_repairVehicle = nil
@@ -143,6 +193,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +    return
 +  end
 +  FelonyRework_repairSeenIdle = true
++  pcall(FelonyRework_repairProbe, FelonyRework_repairVehicle, false)
 +  if isMissionActive() then  -- a mission takes the car: the escape is neither completed nor undone
 +    FelonyRework_repairDone("repair ended")
 +    return
@@ -161,7 +212,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +    if left then
 +      local current = localPlayer.currentVehicle and localPlayer.currentVehicle.gameVehicle
 +      if current and current.model_id == FelonyRework_repairModel then
-+        pcall(FelonyRework_repaint, current)
++        FelonyRework_tryRepaint(current)
 +      end
 +      FelonyRework_repairDone("repaired")
 +      return
@@ -172,7 +223,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +  local swapped = localPlayer.currentVehicle and localPlayer.currentVehicle.gameVehicle ~= gv
 +  if repaired or swapped then
 +    if repaired and not swapped then
-+      pcall(FelonyRework_repaint, gv)
++      FelonyRework_tryRepaint(gv)
 +    end
 +    FelonyRework_repairDone("repaired")
 +  end
