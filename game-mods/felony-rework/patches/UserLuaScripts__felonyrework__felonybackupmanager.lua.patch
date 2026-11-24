@@ -254,7 +254,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  if id == 118 then return "swat" end
 +  local pool = rawget(_G, "dsfcarsPolice")
 +  if type(pool) == "table" then
-+    for _, k in ipairs({"rhino", "interceptor", "regular"}) do
++    for _, k in ipairs({"interceptor", "regular"}) do
 +      for _, m in ipairs(pool[k] or {}) do
 +        if m == id then return k end
 +      end
@@ -623,7 +623,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    end
  end
  
-@@ -209,82 +619,851 @@ getawayHeavyVehicle = false
+@@ -209,82 +619,834 @@ getawayHeavyVehicle = false
  SWATBackup = false
  SWATBackupInvalid = false
  function FelonyRework_felonySWATBackup()
@@ -833,7 +833,9 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    if SWATBackup then
 +      FelonyVehicleSpawnManager.AddModelType(118, 1, nil)
 +    end
-+  end
+   end
+-  if not getawayHeavyVehicle == true then
+-	SWATBackupCheckComplete = true
 +  corvettePoolTouched = true
 +  corvettePoolAt = g_NetworkTime
 +end
@@ -959,8 +961,8 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +-- it crashed twice, a few seconds after the pool was made (ReplayVehicleManager, a vehicle that was not registered);
 +-- the base game and the Corvette pool never have more than five or six. So at most FelonyRework_policeTypeCap types
 +-- are in the tables at a time; the rotation changes which ones, every FelonyRework_policeRotateSeconds.
-+FelonyRework_policeTypeCap = 8
-+FelonyRework_policeRegularCount = 10
++FelonyRework_policeTypeCap = 6
++FelonyRework_policeRegularCount = 8
 +FelonyRework_policeInterceptorCount = 3
 +FelonyRework_policePoolSeconds = 8
 +-- Loading the Forza police cars (dsfcars): through the game's own spooling system, as the mod menu spawns a car (the
@@ -1010,7 +1012,6 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    return false
 +  end
 +  return FelonyRework_tableContainsValue(pool.regular or {}, modelID) or FelonyRework_tableContainsValue(pool.interceptor or {}, modelID)
-+    or FelonyRework_tableContainsValue(pool.rhino or {}, modelID)
 +end
 +
 +-- The suspects the cop cars are ideal chasers for (the Corvette's table in felonyrework.lua).
@@ -1199,7 +1200,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +policeRequested = {}
 +-- The game's own patrol cars rotate too: FelonyRework_policeVanillaCount of them (the list the cops were spooled with,
 +-- minus the SWAT truck, the Corvette and our police cars) are in the pool at a time, dealt again with the others.
-+FelonyRework_policeVanillaCount = 4
++FelonyRework_policeVanillaCount = 1
 +policeVanillaList = nil
 +
 +-- the game's own patrol cars of felony level 1 to 4: the Crown Victoria 271, the ASYM 267, the Charger 269 and the Escalade 280
@@ -1391,9 +1392,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +        end
 +      end
 +    end
-   end
--  if not getawayHeavyVehicle == true then
--	SWATBackupCheckComplete = true
++  end
 +  -- what the pool holds, in the log when it changes (and every minute)
 +  local summary = "game's own " .. table.concat(policeActive.vanilla, ",") .. "; Forza regular added " ..
 +    table.concat(added, ",") .. "; not loaded yet " .. table.concat(waiting, ",") .. "; heat " .. tostring(heat)
@@ -1409,8 +1408,6 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +-- (and the list the backup and the roadblocks draw from) hold FelonyRework_policeTypeCap models picked at random from
 +-- whatever is loaded, so as many different cars as the tables allow come in a pursuit. false: the level-based pools.
 +FelonyRework_unifiedPool = true
-+FelonyRework_vanillaUntil = 3  -- the game's own patrol cars stop spawning above this felony level
-+FelonyRework_rhinoFrom = 4     -- the rhino (the Raptor) joins from this felony level
 +unifiedPoolAt = nil
 +unifiedPoolLast = nil
 +
@@ -1446,27 +1443,13 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +      consider(118)
 +    end
 +  else
-+    -- level 1 to 4: the Forza regular cars and the game's own patrol cars dealt (policeActive.vanilla; none from level 4,
-+    -- FelonyRework_vanillaUntil) are one list: every car is as likely as any other
++    -- level 1 to 4: the game's own patrol cars and the Forza regular cars
++    for _, id in ipairs(FelonyRework_vanillaPatrol) do consider(id) end
 +    for _, id in ipairs(policeActive.regular) do consider(id) end
-+    if heat <= FelonyRework_vanillaUntil then
-+      for _, id in ipairs(policeActive.vanilla) do consider(id) end
-+    end
 +  end
 +  local chosen = {}
-+  -- the rhino (the Raptor, always resident) rams from level 4 on, with the regular cars below the interceptor level
-+  local rhinos = {}
-+  if heat >= FelonyRework_rhinoFrom then
-+    for _, id in ipairs((rawget(_G, "dsfcarsPolice") or {}).rhino or {}) do
-+      if FelonyRework_policeIsLoaded(id) then table.insert(rhinos, id) end
-+    end
-+  end
-+  for _, id in ipairs(rhinos) do
-+    if #chosen < FelonyRework_policeTypeCap then table.insert(chosen, id) end
-+  end
 +  while #chosen < FelonyRework_policeTypeCap and #candidates > 0 do
-+    local id = table.remove(candidates, math.random(#candidates))
-+    if not FelonyRework_tableContainsValue(chosen, id) then table.insert(chosen, id) end
++    table.insert(chosen, table.remove(candidates, math.random(#candidates)))
 +  end
 +  if #chosen == 0 then
 +    felony_patrollingVehicleManager.setSpawningModels()
@@ -1537,7 +1520,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if SWATBackupCheckComplete then
      SWATBackupCheckComplete = false
    end
-@@ -394,7 +1573,7 @@ function FelonyRework_felonyChaseBackupManager()
+@@ -394,7 +1556,7 @@ function FelonyRework_felonyChaseBackupManager()
      felonyChaseBackupValid = false
    end
    if validCopModelSet and felonyChaseBackupValid and validCopModelsChecked then

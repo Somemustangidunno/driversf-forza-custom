@@ -936,13 +936,10 @@ end
 -- The police versions' IDs, for the felony rework's pursuit pools: dsfcarsPolice.regular (patrol cars, felony 1 to 4) and
 -- .interceptor (the fast cars, from felony 3), each a list of model IDs.
 local function publishPolice()
-	-- rhino: the SUV interceptor (the Raptor) rams from felony level 4 and is always resident
-	local pool = { regular = {}, interceptor = {}, rhino = {} }
+	local pool = { regular = {}, interceptor = {} }
 	for _, id in ipairs(sortedIds()) do
 		local kind = CARS[id].police
-		if kind == "interceptor-suv" then
-			table.insert(pool.rhino, id)
-		elseif kind then
+		if kind then
 			table.insert(string.sub(kind, 1, 11) == "interceptor" and pool.interceptor or pool.regular, id)
 		end
 	end
@@ -956,7 +953,7 @@ end
 -- crashed it (in free roam and in a pursuit), so a few of them are put in the "All chapters" pot, which the game loads on
 -- the chapter's loading screen, plus the Corvette (265) and the SWAT truck (118). Dealt at random at every start, so
 -- another set is in each session; the felony rework (felonybackupmanager.lua) picks its spawn tables from what is loaded.
-POLICE_POT = { regular = 10, interceptor = 4, extra = { 265, 118 } }
+POLICE_POT = { regular = 7, interceptor = 4, extra = { 265, 118 } }
 local function addPolicePot()
 	local pots = type(spooling) == "table" and spooling.missionSpecificVehiclePots
 	local pool = rawget(_G, "dsfcarsPolice")
@@ -979,7 +976,6 @@ local function addPolicePot()
 		end
 	end
 	for _, id in ipairs(POLICE_POT.extra) do add(id) end
-	for _, id in ipairs(pool.rhino or {}) do add(id) end
 	log("police cars resident in the mission pot: " .. table.concat(chosen, ","))
 end
 

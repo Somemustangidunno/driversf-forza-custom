@@ -4,6 +4,8 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 
 ## Unreleased (patch 6, on upstream v0.3.0)
 
+Felony rework: the pursuit pool is the original one again: the game's own patrol cars and the Forza regular cars are one equal list at levels 1 to 4, the interceptor class and the Corvette one at 5 (or from 1 for a car that reaches 190 mph); no rhino: the Raptor is an ordinary interceptor.
+
 Felony rework: felony level 5 starts at 20000 willpower and level 6 at 40000 (`heat5Score`, `heat6Score` in `felony_getaway.lua`; 12500 and 25000 before), the level 6 end score follows; up to 8 cop car types in a pool (6 before) and 10 resident Forza regular cars (7 before).
 
 Felony rework: the regular cars leave a level 5 chase (or a fast car's) only once an interceptor is within 150 m, those over 200 m away at once, all after 25 s (`FelonyRework_dismissNeedInterceptor`): the chase no longer thins out before the interceptors arrive.
