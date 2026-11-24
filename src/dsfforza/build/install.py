@@ -1142,6 +1142,8 @@ class Run:
             argv += ["--iso", str(iso)]
         for source in sources:
             argv += ["--reuse", str(source)]
+        if args.no_reuse:  # a full rebuild: no earlier build and not the car store (every car any build converted) either
+            argv += ["--no-store"]
         argv += ["--jobs", str(args.jobs), "--verify-reuse", str(args.verify_reuse if sources else 0)]
         if args.update_cars is not None:
             if not sources:
@@ -1185,6 +1187,8 @@ class Run:
             argv += ["--iso", str(iso)]
         for source in sources:
             argv += ["--reuse", str(source)]
+        if args.no_reuse:
+            argv += ["--no-store"]
         argv += ["--jobs", str(args.jobs), "--verify-reuse", "0", "--verify-mismatch", "rebuild"]
         build_args = port_batch.build_parser().parse_args(argv)
         build_args.dsf = game_paths.vanilla(build_args.dsf, quiet=True)
