@@ -622,6 +622,10 @@ class DamagePlan:
                     cabin.append((section.name, tris, [s[0] for s in shape]))
                 continue
             allowed = {p.pair for p in self.panels_with(roles)} & set(f.by_pair)
+            if 124 in roles and section.name.lower().startswith(("wing", "spoiler")) and self.car.name.lower() not in ACTIVE_SPOILER_CARS:
+                # A Forza wing stays fixed: it must not take the host's spoiler record where that has a hinge (the engine swings it with
+                # the car's speed: host 240's, the R8's), whichever way the nearest-record vote would go.
+                allowed -= {p.pair for p in self.panels_with((124,)) if p.record.hinge >= 0}
             allowed = allowed or {self.chassis}
             labels = [
                 pair or self.chassis
