@@ -1,17 +1,16 @@
 diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaScripts/felonyrework/crimewatch.lua
 --- a/Common/UserLuaScripts/felonyrework/crimewatch.lua
 +++ b/Common/UserLuaScripts/felonyrework/crimewatch.lua
-@@ -6,6 +6,9 @@ function FelonyRework_initCrimeWatcher()
+@@ -6,6 +6,8 @@ function FelonyRework_initCrimeWatcher()
  end
  
  function FelonyRework_crimeWatchCheck()
-+  pcall(FelonyRework_garageWatch)
 +  pcall(FelonyRework_repairWatch)
 +  pcall(FelonyRework_restoreStep)
    if localPlayer.inZap or localPlayer.currentVehicle then
      if not isMissionActive() and simulation.getSpeed() ~= 0 and not gameStatus.simulationPaused and not localPlayer.inCutsceneOrIcam then
        if localPlayer.currentVehicle and not Getaway.IsAGetawayActive() or localPlayer.currentVehicle and not Chase.IsAChaseActive() then
-@@ -852,4 +855,244 @@ function FelonyRework_startReportedOffenderFelonyChase()
+@@ -852,4 +854,116 @@ function FelonyRework_startReportedOffenderFelonyChase()
    reportTime = 0
  end
  
@@ -21,24 +20,24 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +
 +-- After an escape the car has to be repaired to fully escape. Until then it is the reported vehicle (the crime-report
 +-- machinery above): a patrol cop that sees it starts a getaway again. The scanner is told with "[Scanner] repair needed",
-+-- "[Scanner] repaired" and "[Scanner] repair cancelled" lines. A car that is not damaged has nothing to repair.
++-- "[Scanner] repaired" and "[Scanner] repair cancelled" lines. A car that is not damaged gets 1% damage, so there is always a repair.
 +FelonyRework_repairPending = false
 +FelonyRework_repairVehicle = nil
 +FelonyRework_repairSeenIdle = false
 +FelonyRework_repairPromptAt = nil
-+FelonyRework_repairDamage = 0.05
-+FelonyRework_repairWasDamaged = false
++FelonyRework_repairDamage = 0.01  -- the car counts as repaired below this damage
++FelonyRework_escapeDamage = 0.012 -- an undamaged car gets this much (1%), so there is something to repair
 +FelonyRework_repairModel = nil
-+FelonyRework_repairGarage = false
 +
 +function FelonyRework_escapeNeedsRepair(gameVehicle)
 +  if not gameVehicle then
 +    return
 +  end
-+  -- every escape needs a garage visit (repair, and a new colour): even a car that is not damaged
-+  FelonyRework_repairWasDamaged = (gameVehicle.damage or 0) >= FelonyRework_repairDamage
++  -- every escape needs a repair: a car that is not damaged gets 1% damage first
++  if (gameVehicle.damage or 0) < FelonyRework_repairDamage then
++    pcall(GameVehicleResource.applyDamage, { gameVehicle = gameVehicle, damage = FelonyRework_escapeDamage, overridePlayerOnlyDamage = true })
++  end
 +  FelonyRework_repairModel = gameVehicle.model_id
-+  FelonyRework_repairGarage = false
 +  -- what the escape is about to change: the felony score (it decides the level) and the willpower it pays out
 +  FelonyRework_preScore = felony_feedback.felonyHUDTable.value
 +  FelonyRework_preReward = math.floor((felony_feedback.felonyHUDTable.value or 0) * (felony_getaway.heatMultiplier or 0))
@@ -51,52 +50,6 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +  offenderGameVehicleReported = true
 +  FelonyRework_setReportedOffenderGameVehicle()
 +  print(string.format("[Scanner] repair needed damage=%.2f", gameVehicle.damage or 0))
-+  pcall(FelonyRework_repairProbe, gameVehicle, true)
-+end
-+
-+-- Diagnostics for the repair wait (what the garage and the colour calls look like in the game): "[Scanner] probe ..." lines.
-+local function keyList(t)
-+  local names = {}
-+  for k, _ in pairs(t) do
-+    names[#names + 1] = tostring(k)
-+    if #names >= 80 then break end
-+  end
-+  table.sort(names)
-+  return table.concat(names, ",")
-+end
-+
-+function FelonyRework_repairProbe(gv, first)
-+  if first then
-+    local registry = rawget(_G, "dsfcarsRegister")
-+    local car = registry and registry.cars and registry.cars[gv.model_id]
-+    local set = GameVehicleResource.getShaderParamSet and GameVehicleResource.getShaderParamSet(gv)
-+    local detail = type(set) == "table" and keyList(set) or tostring(set)
-+    print(string.format("[Scanner] probe paint model=%s media=%s count=%s colour=%s (%s)", tostring(gv.model_id),
-+      tostring(car and car.media), tostring(car and FelonyRework_paintCountByMedia and FelonyRework_paintCountByMedia[car.media]),
-+      detail, type(set)))
-+    pcall(function() print("[Scanner] probe localPlayer keys: " .. keyList(localPlayer)) end)
-+    pcall(function() print("[Scanner] probe garage keys: " .. keyList(garage)) end)
-+    FelonyRework_probeSignature = nil
-+  end
-+  local cv = localPlayer.currentVehicle
-+  local signature = table.concat({
-+    "garageExit=" .. tostring(garage and garage.garageExitFinished),
-+    "zap=" .. tostring(localPlayer.inZap),
-+    "cut=" .. tostring(localPlayer.inCutsceneOrIcam),
-+    "car=" .. tostring(cv ~= nil),
-+    "controlled=" .. tostring(cv and cv.controlled),
-+    "paused=" .. tostring(gameStatus and gameStatus.simulationPaused),
-+    "model=" .. tostring(cv and cv.model_id),
-+    "same=" .. tostring(cv and cv.gameVehicle == FelonyRework_repairVehicle),
-+  }, " ")
-+  if signature ~= FelonyRework_probeSignature then
-+    FelonyRework_probeSignature = signature
-+    print("[Scanner] probe " .. signature)
-+  end
-+end
-+
-+local function repairPrompt(text, seconds)
-+  feedbackSystem.menusMaster.primaryTextPromptParam({ prompt = text, priority = 1, overrideTime = seconds, felony = true })
 +end
 +
 +-- Spotted again before the repair: the escape does not count. The willpower the escape paid out is taken back at once; the
@@ -133,48 +86,6 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +  end
 +end
 +
-+-- Repaired to fully escape: the car is repainted in another of its colours, so it is not the car the cops described. The ported cars'
-+-- palettes (the paint colours each has) are in FelonyRework_paintCountByMedia (topspeeds.lua); the engine's setShaderParamSet takes
-+-- the colour's number. "[Scanner] repaint ..." says what happened, for checking (the number's base is a guess: the next colour
-+-- round, which is a valid number either way).
-+function FelonyRework_repaint(gv)
-+  if not gv then
-+    return
-+  end
-+  local registry = rawget(_G, "dsfcarsRegister")
-+  local car = registry and registry.cars and registry.cars[gv.model_id]
-+  local count = car and FelonyRework_paintCountByMedia and FelonyRework_paintCountByMedia[car.media]
-+  if not count or count < 2 then
-+    print("[Scanner] repaint: no other colour for model " .. tostring(gv.model_id))
-+    return
-+  end
-+  -- the read of the colour gives nothing for a car that was never given one, so the colour is chosen here: the next one after the one this
-+  -- script last gave the car, else a random one
-+  local current = GameVehicleResource.getShaderParamSet(gv)
-+  FelonyRework_lastColour = FelonyRework_lastColour or {}
-+  local base = tonumber(current) or FelonyRework_lastColour[gv.model_id]
-+  local nextColour
-+  if base then
-+    nextColour = (base + 1) % count
-+  else
-+    nextColour = math.random(0, count - 1)
-+  end
-+  local ok, result = pcall(GameVehicleResource.setShaderParamSet, gv, nextColour)
-+  print(string.format("[Scanner] repaint colour %s -> %s of %s: ok=%s result=%s", tostring(current), tostring(nextColour), tostring(count),
-+    tostring(ok), tostring(result)))
-+  if ok then
-+    FelonyRework_lastColour[gv.model_id] = nextColour
-+  end
-+end
-+
-+function FelonyRework_tryRepaint(gv)
-+  print("[Scanner] repaint called")
-+  local ok, err = pcall(FelonyRework_repaint, gv)
-+  if not ok then
-+    print("[Scanner] repaint failed: " .. tostring(err))
-+  end
-+end
-+
 +function FelonyRework_repairDone(how)
 +  FelonyRework_repairPending = false
 +  FelonyRework_repairVehicle = nil
@@ -188,43 +99,6 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +    OneShotSound.Play("HUD_Gen_Positive", false)
 +  end
 +  print("[Scanner] " .. how)
-+end
-+
-+-- A visit to a garage (in, then out) repairs the car there and repaints it in another of its colours: in free roam as well as in the
-+-- repair wait after an escape, which a visit completes. The garage's own garageExitFinished is false while the player is in or
-+-- leaving it; "[Scanner] garage in|out" and the "[Scanner] probe ..." lines say what the garage and the player look like.
-+FelonyRework_garageIn = false
-+FelonyRework_probeStarted = false
-+function FelonyRework_garageWatch()
-+  if not FelonyRework_probeStarted then
-+    FelonyRework_probeStarted = true
-+    local first = FelonyRework_repairVehicle or (localPlayer.currentVehicle and localPlayer.currentVehicle.gameVehicle)
-+    if first then
-+      pcall(FelonyRework_repairProbe, first, true)
-+    end
-+  end
-+  pcall(FelonyRework_repairProbe, FelonyRework_repairVehicle, false)
-+  local inGarage = (garage ~= nil and garage.garageExitFinished == false)
-+  if inGarage == FelonyRework_garageIn then
-+    return
-+  end
-+  FelonyRework_garageIn = inGarage
-+  print("[Scanner] garage " .. (inGarage and "in" or "out"))
-+  if inGarage then
-+    return
-+  end
-+  local current = localPlayer.currentVehicle and localPlayer.currentVehicle.gameVehicle
-+  if not current then
-+    return
-+  end
-+  if FelonyRework_repairPending then
-+    if current.model_id == FelonyRework_repairModel then
-+      FelonyRework_tryRepaint(current)
-+    end
-+    FelonyRework_repairDone("repaired")
-+  else
-+    FelonyRework_tryRepaint(current)
-+  end
 +end
 +
 +function FelonyRework_repairWatch()
@@ -246,15 +120,12 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +  end
 +  if FelonyRework_repairPromptAt and g_NetworkTime >= FelonyRework_repairPromptAt then
 +    FelonyRework_repairPromptAt = nil
-+    repairPrompt(FelonyRework_repairWasDamaged and "REPAIR YOUR CAR TO FULLY ESCAPE!" or "REPAINT YOUR CAR TO FULLY ESCAPE!", 10)
++    repairPrompt("REPAIR YOUR CAR TO FULLY ESCAPE!", 10)
 +  end
 +  local gv = FelonyRework_repairVehicle
-+  local repaired = FelonyRework_repairWasDamaged and ((not gv) or (gv.damage or 1) < FelonyRework_repairDamage)
++  local repaired = (not gv) or (gv.damage or 1) < FelonyRework_repairDamage
 +  local swapped = localPlayer.currentVehicle and localPlayer.currentVehicle.gameVehicle ~= gv
 +  if repaired or swapped then
-+    if repaired and not swapped then
-+      FelonyRework_tryRepaint(gv)
-+    end
 +    FelonyRework_repairDone("repaired")
 +  end
 +end

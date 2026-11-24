@@ -1,7 +1,7 @@
 diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 --- a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 +++ b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-@@ -4,8 +4,489 @@ function FelonyRework_initFelonyBackupManager()
+@@ -4,8 +4,507 @@ function FelonyRework_initFelonyBackupManager()
    addUserUpdateFunction("FelonyRework_managingFelonyBackup", FelonyRework_felonyBackupManagerChecks, 120)
  end
  
@@ -441,6 +441,23 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  end
 +end
 +
++-- A cop car wrecked by the suspect repairs 30% of the suspect's car (its damage drops by 0.3): the garages are off during the
++-- pursuit, so this is the way back from heavy damage. The damage is reset and the rest applied again, as there is no setter.
++FelonyRework_wreckRepairAmount = 0.3
++function FelonyRework_wreckRepairs()
++  local car = localPlayer.primaryFelony and localPlayer.primaryFelony.getawayGameVehicle
++  if not car or (car.damage or 0) <= 0 or car.damage >= 1 then
++    return
++  end
++  local before = car.damage
++  local left = math.max(0, before - FelonyRework_wreckRepairAmount)
++  GameVehicleResource.resetDamage({ gameVehicle = car })
++  if left > 0 then
++    GameVehicleResource.applyDamage({ gameVehicle = car, damage = left, overridePlayerOnlyDamage = true })
++  end
++  print(string.format("[Scanner] wreck repairs damage %.2f -> %.2f (now %.2f)", before, left, car.damage or -1))
++end
++
 +function FelonyRework_scannerStep()
 +  pcall(scannerCutsceneStep)
 +  if Getaway.IsAGetawayActive() and (scannerStateAt == nil or g_NetworkTime - scannerStateAt >= 1.5 or g_NetworkTime < scannerStateAt) then
@@ -471,6 +488,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +      if vehicle.damage >= 1 and not wreckedCops[vehicle] then
 +        wreckedCops[vehicle] = true
 +        print("[Scanner] cop_wrecked model=" .. tostring(vehicle.model_id))
++        pcall(FelonyRework_wreckRepairs)
 +      end
 +    end)
 +  end
@@ -491,7 +509,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
      if localPlayer.primaryFelony.getawayGameVehicle then
  	  if localPlayer.primaryFelony.settings.getawayMode == "Cop" or localPlayer.primaryFelony.settings.chaseMode == "Cop" then
  	    FelonyRework_felonyBackupManager()
-@@ -21,6 +502,21 @@ function FelonyRework_felonyBackupManagerChecks()
+@@ -21,6 +520,21 @@ function FelonyRework_felonyBackupManagerChecks()
  	  felonyChaseBackupEnable = false
  	  felonyChaseCurrentVehicleOrEvader = nil
  	  forceUpdateSpooledPoliceVehicles = false
@@ -513,7 +531,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
  	  getawayFastVehicle = false
  	  getawayHeavyVehicle = false
  	  InterceptorBackup = false
-@@ -61,6 +557,7 @@ function FelonyRework_felonyBackupManager()
+@@ -61,6 +575,7 @@ function FelonyRework_felonyBackupManager()
  	  SWATBackupCheckComplete = true
  	end
    end
@@ -521,7 +539,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if Chase.IsAChaseActive() then
      if task then
  	  if not felonyChaseBackupMissionCheck then
-@@ -106,102 +603,89 @@ end
+@@ -106,102 +621,89 @@ end
  
  getawayFastVehicle = false
  interceptorBackupInvalid = false
@@ -697,7 +715,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    end
  end
  
-@@ -209,82 +693,834 @@ getawayHeavyVehicle = false
+@@ -209,82 +711,834 @@ getawayHeavyVehicle = false
  SWATBackup = false
  SWATBackupInvalid = false
  function FelonyRework_felonySWATBackup()
@@ -917,7 +935,9 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    FelonyRework_requestSpecial(265)
 +    corvetteSpoolRequested = true
 +    print("Corvettes: the Corvette was not spooled, has been added")
-+  end
+   end
+-  if not getawayHeavyVehicle == true then
+-	SWATBackupCheckComplete = true
 +end
 +
 +-- Felony level 5 and 6: the Corvette joins the interceptors and the ordinary patrol cars drop out.
@@ -1229,9 +1249,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    for gameVehicle in pairs(known) do
 +      FelonyRework_copDriver(gameVehicle)
 +    end
-   end
--  if not getawayHeavyVehicle == true then
--	SWATBackupCheckComplete = true
++  end
 +end
 +
 +forzaCopFelony = false
@@ -1594,7 +1612,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if SWATBackupCheckComplete then
      SWATBackupCheckComplete = false
    end
-@@ -394,7 +1630,7 @@ function FelonyRework_felonyChaseBackupManager()
+@@ -394,7 +1648,7 @@ function FelonyRework_felonyChaseBackupManager()
      felonyChaseBackupValid = false
    end
    if validCopModelSet and felonyChaseBackupValid and validCopModelsChecked then
