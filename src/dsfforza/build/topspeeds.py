@@ -48,7 +48,23 @@ def forza_speeds(build: Path) -> dict[str, float]:
     return out
 
 
-def render(vanilla: dict[int, float], forza: dict[str, float]) -> str:
+def paint_counts(build: Path) -> dict[str, int]:
+    """{media: how many paint colours its palette holds} of a build's cars: the colours a car can be repainted into."""
+    out = {}
+    for path in sorted((Path(build) / "work").glob("*.json")):
+        if path.name.endswith((".fp.json", ".job.json")):
+            continue
+        try:
+            report = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        n = ((report.get("entry") or {}).get("paint") or {}).get("installed")
+        if report.get("media") and isinstance(n, int):
+            out[report["media"]] = n
+    return out
+
+
+def render(vanilla: dict[int, float], forza: dict[str, float], paints: dict[str, int] | None = None) -> str:
     lines = [
         "module(\"felony_rework\", package.seeall)",
         "-- written by `dsff topspeeds` (src/dsfforza/build/topspeeds.py): the top speed (mph) of every car, for the fast-car rule",
@@ -58,6 +74,8 @@ def render(vanilla: dict[int, float], forza: dict[str, float]) -> str:
     lines += [f"  [{mid}] = {mph}," for mid, mph in sorted(vanilla.items())]
     lines += ["}", "FelonyRework_topSpeedByMedia = {"]
     lines += [f'  ["{media}"] = {mph},' for media, mph in sorted(forza.items())]
+    lines += ["}", "FelonyRework_paintCountByMedia = {"]  # the paint colours a ported car has (the repaint after a repair)
+    lines += [f'  ["{media}"] = {n},' for media, n in sorted((paints or {}).items())]
     lines += ["}", ""]
     return "\n".join(lines)
 
@@ -65,7 +83,7 @@ def render(vanilla: dict[int, float], forza: dict[str, float]) -> str:
 def write(game: Path, build: Path, dsf: Path | None = None) -> Path:
     path = Path(game) / OUT
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(render(vanilla_speeds(dsf), forza_speeds(build)), encoding="utf-8", newline="\r\n")
+    path.write_text(render(vanilla_speeds(dsf), forza_speeds(build), paint_counts(build)), encoding="utf-8", newline="\r\n")
     return path
 
 
