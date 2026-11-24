@@ -99,7 +99,7 @@ diff --git a/Common/LuaScripts/gamelogic/felony/felony_getaway.lua b/Common/LuaS
    removeUserUpdateFunction("escapeCountdown")
    removeUserUpdateFunction("warningCountdown")
 -  garage.enable(true, true)
-+  garage.enable(false, true) -- felony rework: no entering a garage while the cops still search (an experiment: the second flag is meant to keep the repair area on)
++  garage.enable(false, false) -- felony rework: garages stay off while the cops still search (the flags are not entry/repair: (false, true) switched the repair zones off too); escaped() turns them back on for the repair
    feedbackSystem.menusMaster.clearPrimaryTextPrompt()
    feedbackSystem.menusMaster.primaryTextPromptParam({
      prompt = "ID:245234",
@@ -141,7 +141,7 @@ diff --git a/Common/LuaScripts/gamelogic/felony/felony_getaway.lua b/Common/LuaS
  	end
    end
 -  garage.enable(true, true)
-+  garage.enable(false, true) -- felony rework: no entering a garage while the cops still search (an experiment: the second flag is meant to keep the repair area on)
++  garage.enable(false, false) -- felony rework: garages stay off while the cops still search (the flags are not entry/repair: (false, true) switched the repair zones off too); escaped() turns them back on for the repair
    if not isMissionActive() then
      promptTable.prompt = warningPrompt
      promptTable.value = losingLastChaserTimer
