@@ -1,7 +1,7 @@
 diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 --- a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 +++ b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-@@ -4,8 +4,415 @@ function FelonyRework_initFelonyBackupManager()
+@@ -4,8 +4,430 @@ function FelonyRework_initFelonyBackupManager()
    addUserUpdateFunction("FelonyRework_managingFelonyBackup", FelonyRework_felonyBackupManagerChecks, 120)
  end
  
@@ -263,6 +263,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  return "base"
 +end
 +
++scannerTiltAt = nil
 +function FelonyRework_scannerStunts(gv)
 +  for _, c in ipairs(felony_getaway.getawayChasers or {}) do
 +    local id = c.model_id
@@ -282,6 +283,20 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    scannerAir = true
 +  elseif vy < 1 then
 +    scannerAir = false
++  end
++  -- a roll: the car's up axis (matrix[1], as matrix[2] is its forward axis elsewhere in the game's scripts) points sideways or down.
++  -- "[Scanner] tilt up_y=" says what it reads while the car is tilted (once a second), for checking the axis.
++  local cv = localPlayer.currentVehicle
++  if cv and cv.gameVehicle == gv and cv.matrix and cv.matrix[1] and cv.matrix[1].y then
++    local upY = cv.matrix[1].y
++    if upY < 0.6 and (scannerTiltAt == nil or t - scannerTiltAt >= 1 or t < scannerTiltAt) then
++      scannerTiltAt = t
++      print(string.format("[Scanner] tilt up_y=%.2f", upY))
++    end
++    if upY < 0.25 and t - scannerStuntAt > 6 then
++      scannerStuntAt = t
++      print("[Scanner] stunt kind=roll")
++    end
 +  end
 +  local h = gv.heading or 0
 +  if scannerHeading and scannerHeadingAt and t > scannerHeadingAt then
@@ -417,7 +432,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
      if localPlayer.primaryFelony.getawayGameVehicle then
  	  if localPlayer.primaryFelony.settings.getawayMode == "Cop" or localPlayer.primaryFelony.settings.chaseMode == "Cop" then
  	    FelonyRework_felonyBackupManager()
-@@ -21,6 +428,21 @@ function FelonyRework_felonyBackupManagerChecks()
+@@ -21,6 +443,21 @@ function FelonyRework_felonyBackupManagerChecks()
  	  felonyChaseBackupEnable = false
  	  felonyChaseCurrentVehicleOrEvader = nil
  	  forceUpdateSpooledPoliceVehicles = false
@@ -439,7 +454,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
  	  getawayFastVehicle = false
  	  getawayHeavyVehicle = false
  	  InterceptorBackup = false
-@@ -61,6 +483,7 @@ function FelonyRework_felonyBackupManager()
+@@ -61,6 +498,7 @@ function FelonyRework_felonyBackupManager()
  	  SWATBackupCheckComplete = true
  	end
    end
@@ -447,7 +462,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if Chase.IsAChaseActive() then
      if task then
  	  if not felonyChaseBackupMissionCheck then
-@@ -106,102 +529,89 @@ end
+@@ -106,102 +544,89 @@ end
  
  getawayFastVehicle = false
  interceptorBackupInvalid = false
@@ -623,7 +638,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    end
  end
  
-@@ -209,82 +619,834 @@ getawayHeavyVehicle = false
+@@ -209,82 +634,834 @@ getawayHeavyVehicle = false
  SWATBackup = false
  SWATBackupInvalid = false
  function FelonyRework_felonySWATBackup()
@@ -759,7 +774,9 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +function FelonyRework_playerIsFast()
 +  if not FelonyRework_fastCarInterceptors then
 +    return false
-+  end
+   end
+-  if not getawayHeavyVehicle == true then
+-	SWATBackupCheckComplete = true
 +  local ok, fast = pcall(function()
 +    local vehicle = localPlayer.primaryFelony.getawayGameVehicle
 +    local mph = vehicle and FelonyRework_topSpeedMph(vehicle.model_id)
@@ -833,9 +850,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    if SWATBackup then
 +      FelonyVehicleSpawnManager.AddModelType(118, 1, nil)
 +    end
-   end
--  if not getawayHeavyVehicle == true then
--	SWATBackupCheckComplete = true
++  end
 +  corvettePoolTouched = true
 +  corvettePoolAt = g_NetworkTime
 +end
@@ -1520,7 +1535,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if SWATBackupCheckComplete then
      SWATBackupCheckComplete = false
    end
-@@ -394,7 +1556,7 @@ function FelonyRework_felonyChaseBackupManager()
+@@ -394,7 +1571,7 @@ function FelonyRework_felonyChaseBackupManager()
      felonyChaseBackupValid = false
    end
    if validCopModelSet and felonyChaseBackupValid and validCopModelsChecked then
