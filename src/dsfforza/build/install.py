@@ -468,9 +468,15 @@ def reuse_sources(dirs: BuildDirs, extra: list[Path], *, no_reuse: bool, discove
     return sources
 
 
-def start_staging(dirs: BuildDirs) -> str | None:
+def start_staging(dirs: BuildDirs, discard: bool = False) -> str | None:
     """Before a build: an out/build.new left by an interrupted run becomes out/build.partial
-    (reused from, deleted after the next finished build). Returns a note or None."""
+    (reused from, deleted after the next finished build). Returns a note or None.
+    discard (a full rebuild, --no-reuse): the interrupted build and an earlier partial one are deleted, not kept."""
+    if discard:
+        for left in (dirs.staging, dirs.partial):
+            if left.exists():
+                shutil.rmtree(left, ignore_errors=True)
+        return None
     if not dirs.staging.exists():
         return None
     if not (dirs.staging / "work").is_dir():
@@ -1088,7 +1094,7 @@ class Run:
 
         args = self.args
         dirs = BuildDirs.of(args.out)
-        note = start_staging(dirs)
+        note = start_staging(dirs, args.no_reuse)
         if note:
             self.reporter.note(note)
         sources = reuse_sources(dirs, args.reuse or [], no_reuse=args.no_reuse)
@@ -1176,7 +1182,7 @@ class Run:
 
         args = self.args
         dirs = BuildDirs.of(self.police_dir())
-        start_staging(dirs)
+        start_staging(dirs, args.no_reuse)
         sources = reuse_sources(dirs, [], args.no_reuse)
         self.reporter.stage("build", "running", "police cars" + (" (reusing the earlier build)" if sources else ""))
         argv = ["build", "--out", str(dirs.staging), "--dsf", str(self.vanilla_archive), "--gui", "--packages", "--police"]
