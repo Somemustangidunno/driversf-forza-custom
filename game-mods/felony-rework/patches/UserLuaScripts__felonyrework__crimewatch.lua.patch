@@ -11,7 +11,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
    if localPlayer.inZap or localPlayer.currentVehicle then
      if not isMissionActive() and simulation.getSpeed() ~= 0 and not gameStatus.simulationPaused and not localPlayer.inCutsceneOrIcam then
        if localPlayer.currentVehicle and not Getaway.IsAGetawayActive() or localPlayer.currentVehicle and not Chase.IsAChaseActive() then
-@@ -852,4 +855,235 @@ function FelonyRework_startReportedOffenderFelonyChase()
+@@ -852,4 +855,244 @@ function FelonyRework_startReportedOffenderFelonyChase()
    reportTime = 0
  end
  
@@ -148,14 +148,23 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +    print("[Scanner] repaint: no other colour for model " .. tostring(gv.model_id))
 +    return
 +  end
++  -- the read of the colour gives nothing for a car that was never given one, so the colour is chosen here: the next one after the one this
++  -- script last gave the car, else a random one
 +  local current = GameVehicleResource.getShaderParamSet(gv)
-+  if type(current) ~= "number" then
-+    print("[Scanner] repaint: the colour is a " .. type(current))
-+    return
++  FelonyRework_lastColour = FelonyRework_lastColour or {}
++  local base = tonumber(current) or FelonyRework_lastColour[gv.model_id]
++  local nextColour
++  if base then
++    nextColour = (base + 1) % count
++  else
++    nextColour = math.random(0, count - 1)
 +  end
-+  local nextColour = (current + 1) % count
-+  GameVehicleResource.setShaderParamSet(gv, nextColour)
-+  print(string.format("[Scanner] repaint colour %s -> %s of %s", tostring(current), tostring(nextColour), tostring(count)))
++  local ok, result = pcall(GameVehicleResource.setShaderParamSet, gv, nextColour)
++  print(string.format("[Scanner] repaint colour %s -> %s of %s: ok=%s result=%s", tostring(current), tostring(nextColour), tostring(count),
++    tostring(ok), tostring(result)))
++  if ok then
++    FelonyRework_lastColour[gv.model_id] = nextColour
++  end
 +end
 +
 +function FelonyRework_tryRepaint(gv)
