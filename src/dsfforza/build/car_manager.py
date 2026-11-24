@@ -262,6 +262,17 @@ class Manager:
                 return i
         raise SystemExit(f"no free model ID below {MAX_BASE_ID + 1} for {key}")
 
+    def _other_game_keys(self, key: str) -> list[str]:
+        """The installed packages of the same kind (forza / police) and media as `key` but another game: an earlier build's version
+        of the car, which the package replaces (a car whose source game changed: FH1's traffic Beetle, now the FM4 car)."""
+        kind, _, rest = key.partition(".")
+        media = rest.partition(".")[2].casefold()
+        return [
+            other
+            for other in sorted(self.state["cars"])
+            if other != key and other.partition(".")[0] == kind and other.partition(".")[2].partition(".")[2].casefold() == media
+        ]
+
     def _same_car_key(self, key: str) -> str | None:
         """A known key of the same kind (forza / police) and media as `key` but another game, that holds an ID and has no
         installed car."""
@@ -407,6 +418,9 @@ class Manager:
         clash = self.key_clash(key)
         if clash:
             raise SystemExit(f"{key}: {clash} differs only in case and would share its files; not installed")
+        for other in self._other_game_keys(key):  # an earlier build's version from another game: removed, its ID goes to this one
+            self.log(f"{key}: replaces {other}")
+            self.remove(other)
         old = self.state["cars"].get(key)
         if old and old["version"] > manifest["version"] and not force:
             raise SystemExit(f"{key}: version {old['version']} is installed, the package is {manifest['version']}")
