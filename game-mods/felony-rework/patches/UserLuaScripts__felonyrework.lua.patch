@@ -42,7 +42,7 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
  	    felony_getaway.heatTable["Heat5"] = false
  	    felony_getaway.heatTable["Heat6"] = false
 -	    felony_feedback.felonyHUDTable.value = 3000
-+	    felony_feedback.felonyHUDTable.value = 4500
++	    felony_feedback.felonyHUDTable.value = felony_getaway.heat3Score
        elseif heatArg == 4 then
          felony_getaway.heatTable["Heat0"] = false
  	    felony_getaway.heatTable["Heat1"] = false
@@ -51,7 +51,7 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
  	    felony_getaway.heatTable["Heat5"] = false
  	    felony_getaway.heatTable["Heat6"] = false
 -	    felony_feedback.felonyHUDTable.value = 5000
-+	    felony_feedback.felonyHUDTable.value = 7000
++	    felony_feedback.felonyHUDTable.value = felony_getaway.heat4Score
        elseif heatArg == 5 then
          felony_getaway.heatTable["Heat0"] = false
  	    felony_getaway.heatTable["Heat1"] = false
