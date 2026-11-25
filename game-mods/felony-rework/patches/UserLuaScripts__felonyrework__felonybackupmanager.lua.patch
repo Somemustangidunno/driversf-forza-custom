@@ -259,7 +259,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +scannerStateRuleDone = false
 +FelonyRework_stateMph = 170       -- a car that can reach this much (mph) raises the felony level to 3 (no spawn flag changes)
 +FelonyRework_stateScore = 6500    -- (felony_getaway.heat3Score, read when used) the felony score level 3 starts at (felony_getaway.lua)
-+FelonyRework_takeoverScore = 11000  -- (felony_getaway.heat4Score, read when used) the felony score level 4 starts at
++FelonyRework_takeoverScore = 10000  -- (felony_getaway.heat4Score, read when used) the felony score level 4 starts at
 +scannerRolled = false
 +scannerTurns = {}
 +scannerTurnPrintAt = nil
