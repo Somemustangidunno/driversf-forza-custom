@@ -712,7 +712,8 @@ EV_LOOPS = 10
 
 def electric_engine(seed: int = 7) -> dict:
     """A synthetic electric motor, as forza_engine's dict: two emissions (EngineAmbient: the motor's tone, three harmonics and a
-    low hum; EngineIntake: a higher inverter whine with a slight 8 Hz shimmer), EV_LOOPS loops each from idle to 10% over the
+    low-mid hum; EngineIntake: an inverter whine, 1.5 times the tone, with a slight 8 Hz shimmer; tuned by ear and spectrum against a
+    recording of a Tesla Roadster launch: a soft low tone and hum, the whine about 1 kHz), EV_LOOPS loops each from idle to 10% over the
     redline. A loop's pitch is proportional to its recording rpm (the bank pitches loops by rpm ratio), every partial is a whole
     number of cycles in the loop (a multiple of 2 Hz), and the noise is periodic, so the loops repeat without a seam. The
     highest partial, with the pitch the game can add above the top loop, stays below the bank's 16 kHz."""
@@ -722,21 +723,21 @@ def electric_engine(seed: int = 7) -> dict:
     # a hum: band-limited noise (60 to 900 Hz) whose spectrum is periodic over the loop
     spec = np.zeros(n // 2 + 1, dtype=complex)
     k = np.arange(len(spec)) / EV_LOOP_SECONDS
-    band = (k >= 60) & (k <= 900)
+    band = (k >= 100) & (k <= 600)
     spec[band] = np.exp(2j * np.pi * rng.random(band.sum()))
     hum = np.fft.irfft(spec, n)
     hum /= np.abs(hum).max()
     top = EV_REDLINE * 1.1
-    fundamentals = sorted({int(round(f / 4)) * 4 for f in np.geomspace(EV_IDLE / 4, top / 4, EV_LOOPS)})  # Hz, multiples of 4
+    fundamentals = sorted({int(round(f / 4)) * 4 for f in np.geomspace(EV_IDLE / 8, top / 8, EV_LOOPS)})  # Hz, multiples of 4
     ambient, intake = [], []
     for f0 in fundamentals:
-        rpm = f0 * 4  # the motor's tone is a quarter of the rpm in Hz
+        rpm = f0 * 8  # the motor's tone is an eighth of the rpm in Hz
         phase = rng.random(4) * 2 * np.pi
-        tone = sum(a * np.sin(2 * np.pi * h * f0 * t + p) for h, a, p in zip((1, 2, 3, 4), (1.0, 0.45, 0.25, 0.1), phase))
-        tone = tone / 1.8 + 0.12 * hum
-        g0 = 2 * f0  # the inverter whine: twice the motor's tone
-        shimmer = 1 + 0.15 * np.sin(2 * np.pi * 8 * t + rng.random() * 2 * np.pi)
-        whine = shimmer * (np.sin(2 * np.pi * g0 * t + phase[0]) + 0.35 * np.sin(2 * np.pi * 2 * g0 * t + phase[1])) / 1.35
+        tone = sum(a * np.sin(2 * np.pi * h * f0 * t + p) for h, a, p in zip((1, 2, 3, 4), (1.0, 0.4, 0.2, 0.08), phase))
+        tone = tone / 1.7 + 0.3 * hum
+        g0 = 3 * f0 // 2  # the inverter whine: 1.5 times the motor's tone (f0 is a multiple of 4: a whole number of cycles)
+        shimmer = 1 + 0.1 * np.sin(2 * np.pi * 8 * t + rng.random() * 2 * np.pi)
+        whine = shimmer * (np.sin(2 * np.pi * g0 * t + phase[0]) + 0.25 * np.sin(2 * np.pi * 2 * g0 * t + phase[1])) / 1.25
         for out, pcm, name in ((ambient, tone, "ev_motor"), (intake, whine, "ev_whine")):
             pcm = pcm / max(1e-9, np.abs(pcm).max()) * 0.8
             out.append(ForzaLoop(f"{name}_{f0}hz", rpm, rpm, rpm, 1.0, RATE, pcm))
