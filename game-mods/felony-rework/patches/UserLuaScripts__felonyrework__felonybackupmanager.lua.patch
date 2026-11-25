@@ -1,7 +1,7 @@
 diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 --- a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 +++ b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-@@ -4,8 +4,784 @@ function FelonyRework_initFelonyBackupManager()
+@@ -4,8 +4,782 @@ function FelonyRework_initFelonyBackupManager()
    addUserUpdateFunction("FelonyRework_managingFelonyBackup", FelonyRework_felonyBackupManagerChecks, 120)
  end
  
@@ -305,7 +305,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +scannerRollAt = -100
 +scannerTakeoverRaised = false
 +scannerStateRuleDone = false
-+FelonyRework_stateMph = 175       -- a car that can reach this much (mph) raises the felony level to 3 (no spawn flag changes)
++FelonyRework_stateMph = 175       -- against a car that can reach this much (mph) the Forza regular cars come from felony level 1, and the first one in the chase raises the level to 3
 +FelonyRework_stateScore = 6500    -- (felony_getaway.heat3Score, read when used) the felony score level 3 starts at (felony_getaway.lua)
 +FelonyRework_takeoverScore = 10000  -- (felony_getaway.heat4Score, read when used) the felony score level 4 starts at
 +scannerRolled = false
@@ -328,21 +328,6 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +
 +scannerTiltAt = nil
 +function FelonyRework_scannerStunts(gv)
-+  -- a car that can reach FelonyRework_stateMph (175 mph) raises the felony level to 3 once the chase has a felony score
-+  if not scannerStateRuleDone and Getaway.IsAGetawayActive() then
-+    pcall(function()
-+      local score = felony_feedback.felonyHUDTable.value or 0
-+      local mph = FelonyRework_topSpeedMph(gv.model_id)
-+      if score > 0 and mph and mph >= FelonyRework_stateMph then
-+        scannerStateRuleDone = true
-+        local target = felony_getaway.heat3Score or FelonyRework_stateScore
-+        if score < target then
-+          felony_feedback.felonyHUDTable.value = target
-+          print(string.format("[Scanner] state rule raises the felony score %.0f -> %.0f (level 3)", score, target))
-+        end
-+      end
-+    end)
-+  end
 +  for _, c in ipairs(scannerChasers()) do
 +    local id = c.model_id
 +    if id and not scannerCarsSeen[c] then
@@ -355,6 +340,19 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +      -- the feds taking over (the first interceptor or SWAT truck in the chase) raises the felony level to 4 at least: the felony score
 +      -- (it decides the level, and the willpower it pays out) goes up to where level 4 starts
 +      local kind = scannerKind(id)
++      -- the state units: against a car that can reach FelonyRework_stateMph (175 mph) the first Forza regular car in the chase raises the
++      -- felony level to 3, as the first interceptor does for level 4 (the level only rises when a unit of that class has joined)
++      if kind == "regular" and not scannerStateRuleDone and Getaway.IsAGetawayActive() and FelonyRework_playerIsStateFast() then
++        scannerStateRuleDone = true
++        pcall(function()
++          local score = felony_feedback.felonyHUDTable.value or 0
++          local target = felony_getaway.heat3Score or FelonyRework_stateScore
++          if score < target then
++            felony_feedback.felonyHUDTable.value = target
++            print(string.format("[Scanner] state rule raises the felony score %.0f -> %.0f (level 3)", score, target))
++          end
++        end)
++      end
 +      if (kind == "interceptor" or kind == "swat") and not scannerTakeoverRaised and Getaway.IsAGetawayActive() then
 +        scannerTakeoverRaised = true
 +        pcall(function()
@@ -786,7 +784,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
      if localPlayer.primaryFelony.getawayGameVehicle then
  	  if localPlayer.primaryFelony.settings.getawayMode == "Cop" or localPlayer.primaryFelony.settings.chaseMode == "Cop" then
  	    FelonyRework_felonyBackupManager()
-@@ -21,6 +797,21 @@ function FelonyRework_felonyBackupManagerChecks()
+@@ -21,6 +795,21 @@ function FelonyRework_felonyBackupManagerChecks()
  	  felonyChaseBackupEnable = false
  	  felonyChaseCurrentVehicleOrEvader = nil
  	  forceUpdateSpooledPoliceVehicles = false
@@ -808,7 +806,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
  	  getawayFastVehicle = false
  	  getawayHeavyVehicle = false
  	  InterceptorBackup = false
-@@ -61,6 +852,7 @@ function FelonyRework_felonyBackupManager()
+@@ -61,6 +850,7 @@ function FelonyRework_felonyBackupManager()
  	  SWATBackupCheckComplete = true
  	end
    end
@@ -816,7 +814,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if Chase.IsAChaseActive() then
      if task then
  	  if not felonyChaseBackupMissionCheck then
-@@ -106,102 +898,89 @@ end
+@@ -106,102 +896,89 @@ end
  
  getawayFastVehicle = false
  interceptorBackupInvalid = false
@@ -992,7 +990,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    end
  end
  
-@@ -209,82 +988,868 @@ getawayHeavyVehicle = false
+@@ -209,82 +986,890 @@ getawayHeavyVehicle = false
  SWATBackup = false
  SWATBackupInvalid = false
  function FelonyRework_felonySWATBackup()
@@ -1072,7 +1070,9 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +      SWATBackup = false
 +      print("We didn't add fake SWAT; something has likely failed")
 +    end
-+  end
+   end
+-  if not getawayHeavyVehicle == true then
+-	SWATBackupCheckComplete = true
 +end
 +
 +-- Corvettes at felony level 5 and 6: every police car that spawns is a Corvette except the SWAT truck (118),
@@ -1153,6 +1153,28 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    return isFast
 +  end)
 +  return ok and fast == true
++end
++
++-- A car that can reach FelonyRework_stateMph (175 mph) but is not fast enough for the interceptors: the Forza regular cars come from level 1
++-- (even before the chase has a level; the first one in the chase raises the level to 3).
++function FelonyRework_playerIsStateFast()
++  if FelonyRework_playerIsFast() then
++    return false
++  end
++  local ok, fast = pcall(function()
++    local vehicle = localPlayer.primaryFelony.getawayGameVehicle
++    local mph = vehicle and FelonyRework_topSpeedMph(vehicle.model_id)
++    return mph ~= nil and mph >= FelonyRework_stateMph
++  end)
++  return ok and fast == true
++end
++
++-- the felony level the Forza regular cars join from
++function FelonyRework_regularLevel()
++  if FelonyRework_playerIsStateFast() then
++    return 0
++  end
++  return FelonyRework_regularFromLevel
 +end
 +
 +-- the felony level the interceptor class (the Corvette and the Forza interceptors) joins from
@@ -1758,9 +1780,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  end
 +  if SWATBackup then
 +    FelonyVehicleSpawnManager.AddModelType(118, 1, nil)
-   end
--  if not getawayHeavyVehicle == true then
--	SWATBackupCheckComplete = true
++  end
 +  -- the interceptors are the Corvette's class: they join the pool at the Corvette's level (corvetteReplace), not before
 +  local added, waiting = {}, {}
 +  -- the types already in the tables: the game's own cars chosen, the SWAT truck
@@ -1822,7 +1842,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +        consider(id)
 +      end
 +    end
-+    if heat >= FelonyRework_regularFromLevel then
++    if heat >= FelonyRework_regularLevel() then
 +      for _, id in ipairs(policeActive.regular) do consider(id) end
 +    end
 +  end
@@ -1923,7 +1943,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if SWATBackupCheckComplete then
      SWATBackupCheckComplete = false
    end
-@@ -394,7 +1959,7 @@ function FelonyRework_felonyChaseBackupManager()
+@@ -394,7 +1979,7 @@ function FelonyRework_felonyChaseBackupManager()
      felonyChaseBackupValid = false
    end
    if validCopModelSet and felonyChaseBackupValid and validCopModelsChecked then
