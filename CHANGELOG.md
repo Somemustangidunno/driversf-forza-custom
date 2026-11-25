@@ -9,6 +9,7 @@ A Forza wing no longer takes a host's hinged spoiler record (host 240's swung th
 Felony rework: every escape needs a repair to be complete ("REPAIR YOUR CAR TO FULLY ESCAPE!"); a car that escapes undamaged gets 1% damage so there is one; spotted again in the repair wait there is no fine to pay; a cop car wrecked by the suspect repairs 30% of the suspect's car. (The repaint idea was dropped.)
 Felony rework: a car that can reach 170 mph raises the felony level to 3 once the chase has a score (no spawn changes; `[Scanner] state rule raises ...`).
 Felony rework: the Crown Victoria and the ASYM patrol cars stop spawning from felony level 3 (the Charger and the Escalade stay to level 4).
+Felony rework: other Corvettes can spawn while Cross is in the chase (felony level 5 and up).
 Felony rework: the Forza regular police cars join from felony level 3, with the state units; felony levels 1 and 2 are the game's own patrol cars only.
 Felony rework: the felony level thresholds are higher again, as fast cars start at level 3: level 3 at 6500 (4500 before), 4 at 10000 (7000), 5 at 30000 (20000), 6 at 55000 (40000); `heat3Score`/`heat4Score` join `heat5Score`/`heat6Score` in felony_getaway.lua.
 Felony rework: a roadblock is rolled first and announced (`[Scanner] roadblock outlook approved|denied`), then built 8 seconds later with that roll, so dispatch can answer the unit's request by what the game is about to do.

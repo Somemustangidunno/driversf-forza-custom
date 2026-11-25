@@ -850,7 +850,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    end
  end
  
-@@ -209,82 +846,851 @@ getawayHeavyVehicle = false
+@@ -209,82 +846,849 @@ getawayHeavyVehicle = false
  SWATBackup = false
  SWATBackupInvalid = false
  function FelonyRework_felonySWATBackup()
@@ -979,7 +979,9 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    local registry = rawget(_G, "dsfcarsRegister")
 +    local car = registry and registry.cars and registry.cars[modelId]
 +    mph = car and FelonyRework_topSpeedByMedia and FelonyRework_topSpeedByMedia[car.media]
-+  end
+   end
+-  if not getawayHeavyVehicle == true then
+-	SWATBackupCheckComplete = true
 +  return mph
 +end
 +
@@ -1017,9 +1019,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +function FelonyRework_interceptorLevel()
 +  if FelonyRework_playerIsFast() then
 +    return 1
-   end
--  if not getawayHeavyVehicle == true then
--	SWATBackupCheckComplete = true
++  end
 +  return FelonyRework_corvetteFromLevel
 +end
 +FelonyRework_corvettePoolSeconds = 10
@@ -1671,9 +1671,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    -- level 5 and 6 (from level 1 against a car the regular ones cannot keep up with): the interceptor class only (the Forza
 +    -- interceptors, the Corvette and, from level 5, the SWAT truck), each as likely as any other
 +    for _, id in ipairs(policeActive.interceptor) do consider(id) end
-+    if not crossVehicle then  -- (the one 265 in the chase is Cross)
-+      consider(265)
-+    end
++    consider(265)  -- other Corvettes may join while Cross is in the chase (level 5 and up)
 +    if heat >= FelonyRework_corvetteFromLevel then
 +      consider(118)
 +    end
@@ -1764,7 +1762,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if SWATBackupCheckComplete then
      SWATBackupCheckComplete = false
    end
-@@ -394,7 +1800,7 @@ function FelonyRework_felonyChaseBackupManager()
+@@ -394,7 +1798,7 @@ function FelonyRework_felonyChaseBackupManager()
      felonyChaseBackupValid = false
    end
    if validCopModelSet and felonyChaseBackupValid and validCopModelsChecked then
