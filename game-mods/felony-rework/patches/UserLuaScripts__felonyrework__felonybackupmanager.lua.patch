@@ -226,11 +226,11 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    return
 +  end
 +  local chasers = felony_getaway.getawayChasers or {}
-+  local nearest = -1
++  local nearest, nearCar = -1, nil
 +  for i = 1, #chasers do
 +    local ok, d = pcall(FelonyRework_getDistanceBetweenGameVehicles, chasers[i], gv)
 +    if ok and d ~= nil and (nearest < 0 or d < nearest) then
-+      nearest = d
++      nearest, nearCar = d, chasers[i]
 +    end
 +  end
 +  -- the distance to the closest roadblock car (-1 when none) and whether a cutscene is running
@@ -241,9 +241,9 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +      rb = d
 +    end
 +  end
-+  print(string.format("[Scanner] state heat=%s speed=%.1f damage=%.2f chasers=%d nearest=%.0f heading=%.2f rb=%.0f cut=%d",
++  print(string.format("[Scanner] state heat=%s speed=%.1f damage=%.2f chasers=%d nearest=%.0f heading=%.2f rb=%.0f cut=%d near=%s nearmodel=%s",
 +    tostring(FelonyRework_pursuitLevel()), gv.speed or 0, gv.damage or 0, #chasers, nearest, gv.heading or 0, rb,
-+    localPlayer.inCutsceneOrIcam and 1 or 0))
++    localPlayer.inCutsceneOrIcam and 1 or 0, nearCar and scannerCarId(nearCar) or "0", nearCar and tostring(nearCar.model_id) or "0"))
 +end
 +
 +-- "[Scanner] unit model=N kind=..." once per car model that chases (kind: corvette, swat, interceptor, regular, base), and
