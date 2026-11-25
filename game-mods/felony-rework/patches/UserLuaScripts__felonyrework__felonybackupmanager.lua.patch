@@ -737,7 +737,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    end
  end
  
-@@ -209,82 +733,834 @@ getawayHeavyVehicle = false
+@@ -209,82 +733,842 @@ getawayHeavyVehicle = false
  SWATBackup = false
  SWATBackupInvalid = false
  function FelonyRework_felonySWATBackup()
@@ -817,7 +817,9 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +      SWATBackup = false
 +      print("We didn't add fake SWAT; something has likely failed")
 +    end
-+  end
+   end
+-  if not getawayHeavyVehicle == true then
+-	SWATBackupCheckComplete = true
 +end
 +
 +-- Corvettes at felony level 5 and 6: every police car that spawns is a Corvette except the SWAT truck (118),
@@ -866,9 +868,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    local registry = rawget(_G, "dsfcarsRegister")
 +    local car = registry and registry.cars and registry.cars[modelId]
 +    mph = car and FelonyRework_topSpeedByMedia and FelonyRework_topSpeedByMedia[car.media]
-   end
--  if not getawayHeavyVehicle == true then
--	SWATBackupCheckComplete = true
++  end
 +  return mph
 +end
 +
@@ -1319,6 +1319,10 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +
 +-- the game's own patrol cars of felony level 1 to 4: the Crown Victoria 271, the ASYM 267, the Charger 269 and the Escalade 280
 +FelonyRework_vanillaPatrol = { 267, 269, 271, 280 }
++-- the Crown Victoria and the ASYM stop coming from this felony level; the Charger and the Escalade stay to level 4 (cars already
++-- in the chase stay too)
++FelonyRework_patrolLeaveLevel = 3
++FelonyRework_patrolLeaves = { [271] = true, [267] = true }
 +
 +local function policeVanillaModels()
 +  if policeVanillaList == nil and validCopModelSet and not corvetteListTouched then
@@ -1558,7 +1562,11 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    end
 +  else
 +    -- level 1 to 4: the game's own patrol cars and the Forza regular cars
-+    for _, id in ipairs(FelonyRework_vanillaPatrol) do consider(id) end
++    for _, id in ipairs(FelonyRework_vanillaPatrol) do
++      if not (heat >= FelonyRework_patrolLeaveLevel and FelonyRework_patrolLeaves[id]) then
++        consider(id)
++      end
++    end
 +    for _, id in ipairs(policeActive.regular) do consider(id) end
 +  end
 +  local chosen = {}
@@ -1634,7 +1642,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if SWATBackupCheckComplete then
      SWATBackupCheckComplete = false
    end
-@@ -394,7 +1670,7 @@ function FelonyRework_felonyChaseBackupManager()
+@@ -394,7 +1678,7 @@ function FelonyRework_felonyChaseBackupManager()
      felonyChaseBackupValid = false
    end
    if validCopModelSet and felonyChaseBackupValid and validCopModelsChecked then
