@@ -57,3 +57,35 @@ diff --git a/Common/LuaScripts/gamelogic/felony/felony_chase.lua b/Common/LuaScr
    removeUserUpdateFunction("escapeCountdown")
    removeUserUpdateFunction("warningCountdown")
    feedbackSystem.menusMaster.clearPrimaryTextPrompt()
+@@ -890,6 +897,7 @@ end
+ escapingStartedCooldown = 0
+ FelChaseResumed = false
+ function escapingStarted(getawayGameVehicle, timer)
++  if felony_rework.scannerCopMode and felony_rework.scannerCopMode() then print("[Scanner] escaping started") end  -- the scanner: the same lines as the pursuit where you are the suspect
+   local losingString = localPlayer.primaryFelony.settings.losingString or "ID:235433"
+   local losingLastChaserTimer = timer
+   local startTime = g_NetworkTime
+@@ -923,6 +931,7 @@ function escapingStarted(getawayGameVehicle, timer)
+   end
+ end
+ function escapingStopped(getawayGameVehicle)
++  if felony_rework.scannerCopMode and felony_rework.scannerCopMode() then print("[Scanner] escaping stopped") end  -- the scanner: the same lines as the pursuit where you are the suspect
+   removeUserUpdateFunction("escapeCountdown")
+   if localPlayer:getTaskObject() then
+     OneShotSound.Play("HUD_Gen_Positive")
+@@ -946,6 +955,7 @@ function escapingStopped(getawayGameVehicle)
+   end
+ end
+ function bustedStarted(getawayGameVehicle, timer)
++  if felony_rework.scannerCopMode and felony_rework.scannerCopMode() then print("[Scanner] busting started") end  -- the scanner: the same lines as the pursuit where you are the suspect
+   local bustedTimer = timer
+   local startTime = g_NetworkTime
+   promptTable.prompt = "ID:231169"
+@@ -974,6 +984,7 @@ end
+ bustingStartedCooldown = 21
+ FelCopBustAttempt = false
+ function bustedStopped(getawayGameVehicle)
++  if felony_rework.scannerCopMode and felony_rework.scannerCopMode() then print("[Scanner] busting stopped") end  -- the scanner: the same lines as the pursuit where you are the suspect
+   removeUserUpdateFunction("bustedCountdown")
+   feedbackSystem.menusMaster.clearPrimaryTextPrompt()
+   if goalCallbacks.notBeingBusted then
