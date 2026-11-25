@@ -1,0 +1,59 @@
+diff --git a/Common/LuaScripts/gamelogic/felony/felony_chase.lua b/Common/LuaScripts/gamelogic/felony/felony_chase.lua
+--- a/Common/LuaScripts/gamelogic/felony/felony_chase.lua
++++ b/Common/LuaScripts/gamelogic/felony/felony_chase.lua
+@@ -234,6 +234,7 @@ FelStrongValid = false
+ FelSlowedGetawayValid = false
+ timeSinceLastCollision = 0
+ function getawayCollsionCallback2(collisionData)
++  if felony_rework.FelonyRework_scannerCollision then pcall(felony_rework.FelonyRework_scannerCollision, collisionData) end  -- the scanner's collision line: the suspect's car as "the player"
+   if collisionData and collisionData.GameVehicle and collisionData.CollidedGameVehicle and collisionData.GameVehicle.damage < 1 and collisionData.GameVehicle and localPlayer.currentVehicle and localPlayer.currentVehicle.gameVehicle == collisionData.CollidedGameVehicle then
+     local collisionForce = collisionData.Force
+ 	if g_NetworkTime - timeSinceLastCollision > 0.3 and collisionData.Force >= 7500 and collisionData.Force < 12500 then
+@@ -339,6 +340,7 @@ function started(getawayGameVehicle)
+     feedbackSystem.menusMaster.updateFreedriveHintText()
+   end
+   felony_rework.FelonyRework_felonyTime()
++  if felony_rework.FelonyRework_copStart then pcall(felony_rework.FelonyRework_copStart) end
+   Commentary.TriggerEvent("CopJoin", nil, nil, 0, false)
+   if localPlayer.primaryFelony.settings.chaseMode == "Cop" then
+     FelTimeTriggerCount = 0  
+@@ -452,6 +454,7 @@ end
+     -- print("unspooled fake SWAT from memory")
+ -- end
+ function leftChaseArea(getawayGameVehicle)
++  if felony_rework.FelonyRework_copEnd then pcall(felony_rework.FelonyRework_copEnd, "escaped") end
+   removeUserUpdateFunction("escapeCountdown")
+   removeUserUpdateFunction("warningCountdown")
+   feedbackSystem.menusMaster.clearPrimaryTextPrompt()
+@@ -496,6 +499,7 @@ function chaseTimeMultiplierTable()
+ end
+ function busted(getawayGameVehicle)
+   evaderBusted = true
++  if felony_rework.FelonyRework_copEnd then pcall(felony_rework.FelonyRework_copEnd, "busted") end
+   local iCamParams3 = {
+     duration = 7,
+     speed = 1,
+@@ -709,6 +713,7 @@ function busted(getawayGameVehicle)
+   end
+ end
+ function wrecked(getawayGameVehicle)
++  if felony_rework.FelonyRework_copEnd then pcall(felony_rework.FelonyRework_copEnd, "wrecked") end
+   removeUserUpdateFunction("escapeCountdown")
+   removeUserUpdateFunction("warningCountdown")
+   if not localPlayer.primaryFelony.settings.disableGenericFelonyPrompts then
+@@ -756,6 +761,7 @@ function wrecked(getawayGameVehicle)
+ end
+ local workingVector = vec.vector()
+ function escaped(getawayGameVehicle)
++  if felony_rework.FelonyRework_copEnd then pcall(felony_rework.FelonyRework_copEnd, "escaped") end
+   removeUserUpdateFunction("escapeCountdown")
+   removeUserUpdateFunction("warningCountdown")
+   feedbackSystem.menusMaster.clearPrimaryTextPrompt()
+@@ -784,6 +790,7 @@ function escaped(getawayGameVehicle)
+   end
+ end
+ function allChasersWrecked(getawayGameVehicle, lastWreckedGameVehicle)
++  if felony_rework.FelonyRework_copEnd then pcall(felony_rework.FelonyRework_copEnd, "escaped") end
+   removeUserUpdateFunction("escapeCountdown")
+   removeUserUpdateFunction("warningCountdown")
+   feedbackSystem.menusMaster.clearPrimaryTextPrompt()
