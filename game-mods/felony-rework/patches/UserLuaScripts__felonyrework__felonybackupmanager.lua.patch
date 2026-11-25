@@ -1,7 +1,7 @@
 diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 --- a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 +++ b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-@@ -4,8 +4,531 @@ function FelonyRework_initFelonyBackupManager()
+@@ -4,8 +4,642 @@ function FelonyRework_initFelonyBackupManager()
    addUserUpdateFunction("FelonyRework_managingFelonyBackup", FelonyRework_felonyBackupManagerChecks, 120)
  end
  
@@ -481,7 +481,118 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  print("[Scanner] damage bar refresh: ok=" .. tostring(ok) .. " " .. tostring(err))
 +end
 +
++-- Cross: one Corvette ZR1 (the cop Corvette, model 265) joins the chase once at every felony level from 4 up, with a target marker over
++-- his car. He is a normal chaser (no buffs, no traits): the spawn tables hold only his car until it has joined (the game spawns the
++-- next chaser from them), so the game does the rest. "[Scanner] cross model=265" (about to come: the scanner gives that model his voice),
++-- "[Scanner] cross here" (he has joined) and "[Scanner] cross gone" (wrecked, or the chase is over); the 265 is kept out of the pool
++-- while he is in the chase, so there is one Cross.
++FelonyRework_crossModel = 265
++FelonyRework_crossFromLevel = 4
++FelonyRework_crossGiveUpSeconds = 90   -- no one has joined in this time (the chase is full): try again after FelonyRework_crossRetrySeconds
++FelonyRework_crossRetrySeconds = 30
++crossUsed = {}
++crossArmed = false
++crossArmedLevel = nil
++crossArmedAt = nil
++crossRetryAt = nil
++crossVehicle = nil
++crossMarkers = {}
++
++local function crossRemoveMarkers()
++  for _, marker in ipairs(crossMarkers) do
++    pcall(function() Marker:delete(marker) end)
++  end
++  crossMarkers = {}
++end
++
++local function crossAddMarkers(vehicle)
++  crossRemoveMarkers()
++  pcall(function()
++    table.insert(crossMarkers, Marker:create({
++      type = "Target", gadgetID = 5, colour = vec.vector(255, 0, 0, 255), radius = 50, visible = true, twoDMarker = false,
++      twoDMarkerRadius = 0, flashes = false, showDistance = false, proximityFlash = true, targetType = "Standard",
++      zapBackPrompt = false, zapBackPromptAboveCar = false, gameVehicle = vehicle
++    }))
++  end)
++  pcall(function()
++    table.insert(crossMarkers, Marker:create({
++      type = "Minimap", gadgetID = 3, colour = vec.vector(255, 0, 0, 255), radius = 30, visible = true, nofade = true,
++      gameVehicle = vehicle
++    }))
++  end)
++end
++
++local function crossFind()
++  for _, c in ipairs(felony_getaway.getawayChasers or {}) do
++    if c.model_id == FelonyRework_crossModel and (c.damage or 0) < 1 then
++      return c
++    end
++  end
++  return nil
++end
++
++function FelonyRework_crossStep()
++  if not Getaway.IsAGetawayActive() or Chase.IsAChaseActive() or isMissionActive() then
++    if crossVehicle or crossArmed then
++      print("[Scanner] cross gone")
++      unifiedPoolAt = nil
++    end
++    if crossVehicle or crossArmed or next(crossUsed) ~= nil or #crossMarkers > 0 then
++      crossRemoveMarkers()
++      crossVehicle, crossArmed, crossArmedLevel, crossRetryAt = nil, false, nil, nil
++      crossUsed = {}
++    end
++    return
++  end
++  local heat = FelonyRework_pursuitLevel()
++  if heat == nil then
++    return
++  end
++  if crossVehicle then
++    local alive = false
++    for _, c in ipairs(felony_getaway.getawayChasers or {}) do
++      if c == crossVehicle and (c.damage or 0) < 1 then
++        alive = true
++        break
++      end
++    end
++    if not alive then
++      crossRemoveMarkers()
++      crossVehicle = nil
++      unifiedPoolAt = nil
++      print("[Scanner] cross gone")
++    end
++    return
++  end
++  if crossArmed then
++    local vehicle = crossFind()
++    if vehicle then
++      crossVehicle, crossArmed = vehicle, false
++      crossUsed[crossArmedLevel] = true
++      crossAddMarkers(vehicle)
++      unifiedPoolAt = nil
++      print("[Scanner] cross here")
++    elseif g_NetworkTime - crossArmedAt > FelonyRework_crossGiveUpSeconds then
++      crossArmed = false
++      crossRetryAt = g_NetworkTime + FelonyRework_crossRetrySeconds
++      unifiedPoolAt = nil
++      print("[Scanner] cross gone")
++    end
++    return
++  end
++  if heat >= FelonyRework_crossFromLevel and not crossUsed[heat] and (crossRetryAt == nil or g_NetworkTime >= crossRetryAt)
++     and not FelonyRework_isGetawaySearchingActive() then
++    pcall(FelonyRework_requestSpecial, FelonyRework_crossModel)
++    if TrafficSpooler.IsMissionVehicleLoaded(FelonyRework_crossModel) then
++      crossArmed, crossArmedLevel, crossArmedAt = true, heat, g_NetworkTime
++      unifiedPoolAt = nil
++      print("[Scanner] cross model=" .. tostring(FelonyRework_crossModel))
++    end
++  end
++end
++
 +function FelonyRework_scannerStep()
++  pcall(FelonyRework_crossStep)
 +  pcall(scannerCutsceneStep)
 +  if Getaway.IsAGetawayActive() and (scannerStateAt == nil or g_NetworkTime - scannerStateAt >= 1.5 or g_NetworkTime < scannerStateAt) then
 +    scannerStateAt = g_NetworkTime
@@ -533,7 +644,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
      if localPlayer.primaryFelony.getawayGameVehicle then
  	  if localPlayer.primaryFelony.settings.getawayMode == "Cop" or localPlayer.primaryFelony.settings.chaseMode == "Cop" then
  	    FelonyRework_felonyBackupManager()
-@@ -21,6 +544,21 @@ function FelonyRework_felonyBackupManagerChecks()
+@@ -21,6 +655,21 @@ function FelonyRework_felonyBackupManagerChecks()
  	  felonyChaseBackupEnable = false
  	  felonyChaseCurrentVehicleOrEvader = nil
  	  forceUpdateSpooledPoliceVehicles = false
@@ -555,7 +666,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
  	  getawayFastVehicle = false
  	  getawayHeavyVehicle = false
  	  InterceptorBackup = false
-@@ -61,6 +599,7 @@ function FelonyRework_felonyBackupManager()
+@@ -61,6 +710,7 @@ function FelonyRework_felonyBackupManager()
  	  SWATBackupCheckComplete = true
  	end
    end
@@ -563,7 +674,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if Chase.IsAChaseActive() then
      if task then
  	  if not felonyChaseBackupMissionCheck then
-@@ -106,102 +645,89 @@ end
+@@ -106,102 +756,89 @@ end
  
  getawayFastVehicle = false
  interceptorBackupInvalid = false
@@ -739,7 +850,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    end
  end
  
-@@ -209,82 +735,842 @@ getawayHeavyVehicle = false
+@@ -209,82 +846,847 @@ getawayHeavyVehicle = false
  SWATBackup = false
  SWATBackupInvalid = false
  function FelonyRework_felonySWATBackup()
@@ -819,9 +930,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +      SWATBackup = false
 +      print("We didn't add fake SWAT; something has likely failed")
 +    end
-   end
--  if not getawayHeavyVehicle == true then
--	SWATBackupCheckComplete = true
++  end
 +end
 +
 +-- Corvettes at felony level 5 and 6: every police car that spawns is a Corvette except the SWAT truck (118),
@@ -870,7 +979,9 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    local registry = rawget(_G, "dsfcarsRegister")
 +    local car = registry and registry.cars and registry.cars[modelId]
 +    mph = car and FelonyRework_topSpeedByMedia and FelonyRework_topSpeedByMedia[car.media]
-+  end
+   end
+-  if not getawayHeavyVehicle == true then
+-	SWATBackupCheckComplete = true
 +  return mph
 +end
 +
@@ -1558,7 +1669,9 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    -- level 5 and 6 (from level 1 against a car the regular ones cannot keep up with): the interceptor class only (the Forza
 +    -- interceptors, the Corvette and, from level 5, the SWAT truck), each as likely as any other
 +    for _, id in ipairs(policeActive.interceptor) do consider(id) end
-+    consider(265)
++    if not crossVehicle then  -- (the one 265 in the chase is Cross)
++      consider(265)
++    end
 +    if heat >= FelonyRework_corvetteFromLevel then
 +      consider(118)
 +    end
@@ -1572,6 +1685,9 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    for _, id in ipairs(policeActive.regular) do consider(id) end
 +  end
 +  local chosen = {}
++  if crossArmed then
++    candidates = { FelonyRework_crossModel }  -- the next chaser the game spawns is Cross
++  end
 +  while #chosen < FelonyRework_policeTypeCap and #candidates > 0 do
 +    table.insert(chosen, table.remove(candidates, math.random(#candidates)))
 +  end
@@ -1644,7 +1760,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if SWATBackupCheckComplete then
      SWATBackupCheckComplete = false
    end
-@@ -394,7 +1680,7 @@ function FelonyRework_felonyChaseBackupManager()
+@@ -394,7 +1796,7 @@ function FelonyRework_felonyChaseBackupManager()
      felonyChaseBackupValid = false
    end
    if validCopModelSet and felonyChaseBackupValid and validCopModelsChecked then

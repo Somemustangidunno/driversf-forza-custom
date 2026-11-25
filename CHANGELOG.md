@@ -11,6 +11,7 @@ Felony rework: a car that can reach 170 mph raises the felony level to 3 once th
 Felony rework: the Crown Victoria and the ASYM patrol cars stop spawning from felony level 3 (the Charger and the Escalade stay to level 4).
 Felony rework: the felony level thresholds are higher again, as fast cars start at level 3: level 3 at 6500 (4500 before), 4 at 10000 (7000), 5 at 30000 (20000), 6 at 55000 (40000); `heat3Score`/`heat4Score` join `heat5Score`/`heat6Score` in felony_getaway.lua.
 Felony rework: a roadblock is rolled first and announced (`[Scanner] roadblock outlook approved|denied`), then built 8 seconds later with that roll, so dispatch can answer the unit's request by what the game is about to do.
+Felony rework: Cross (a Corvette ZR1, model 265, with a target marker over his car) joins the chase once at every felony level from 4 up, as a normal chaser with no buffs (`[Scanner] cross model=265 | here | gone`).
 
 Felony rework: when the feds take over (the first interceptor or SWAT truck joins a chase) the felony level goes up to 4 at least, by raising the felony score to 7000 (`FelonyRework_takeoverScore`).
 
