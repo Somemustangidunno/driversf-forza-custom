@@ -263,7 +263,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +scannerRollAt = -100
 +scannerTakeoverRaised = false
 +scannerStateRuleDone = false
-+FelonyRework_stateMph = 170       -- a car that can reach this much (mph) raises the felony level to 3 (no spawn flag changes)
++FelonyRework_stateMph = 175       -- a car that can reach this much (mph) raises the felony level to 3 (no spawn flag changes)
 +FelonyRework_stateScore = 6500    -- (felony_getaway.heat3Score, read when used) the felony score level 3 starts at (felony_getaway.lua)
 +FelonyRework_takeoverScore = 10000  -- (felony_getaway.heat4Score, read when used) the felony score level 4 starts at
 +scannerRolled = false
@@ -286,7 +286,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +
 +scannerTiltAt = nil
 +function FelonyRework_scannerStunts(gv)
-+  -- a car that can reach FelonyRework_stateMph (170 mph) raises the felony level to 3 once the chase has a felony score
++  -- a car that can reach FelonyRework_stateMph (175 mph) raises the felony level to 3 once the chase has a felony score
 +  if not scannerStateRuleDone then
 +    pcall(function()
 +      local score = felony_feedback.felonyHUDTable.value or 0
