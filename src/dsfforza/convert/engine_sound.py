@@ -729,7 +729,8 @@ def electric_engine() -> dict:
     }
 
 
-# Transmission whine of the race cars (a Forza race car's straight-cut gearbox whines; the Forza banks carry it apart from the engine's,
+# Transmission whine of the race cars: NOT in the builds (research/ideas.md); only `convert --whine` uses it, for a preview.
+# (a Forza race car's straight-cut gearbox whines; the Forza banks carry it apart from the engine's,
 # in the shared Transmissions bank, and the Driver engine bank has no place for it): a tone that follows the rpm, mixed into the loops
 # of the set A (the engine's emitter): the mesh frequency of a gear of about 18 teeth (rpm / 60 * 18 = 0.3 Hz per rpm), with its octave.
 WHINE = {"sets": ("A",), "hz_per_rpm": 0.3, "octave": 0.4, "level": 0.25}  # level: the tone's rms against the loop's

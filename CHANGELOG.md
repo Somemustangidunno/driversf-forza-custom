@@ -9,7 +9,7 @@ A Forza wing no longer takes a host's hinged spoiler record (host 240's swung th
 Felony rework: every escape needs a repair to be complete ("REPAIR YOUR CAR TO FULLY ESCAPE!"); a car that escapes undamaged gets 1% damage so there is one; spotted again in the repair wait there is no fine to pay; a cop car wrecked by the suspect repairs 30% of the suspect's car. (The repaint idea was dropped.)
 Felony rework: a car that can reach 170 mph raises the felony level to 3 once the chase has a score (no spawn changes; `[Scanner] state rule raises ...`).
 Felony rework: the Crown Victoria and the ASYM patrol cars stop spawning from felony level 3 (the Charger and the Escalade stay to level 4).
-Sound: race cars (the Forza race body families) get a transmission whine (`engine_sound.WHINE`, a tone at 0.3 Hz per rpm and its octave mixed into the engine set A); takes effect when they are built again.
+Sound: `engine_sound convert --whine` previews a transmission whine for race cars (a tone at 0.3 Hz per rpm and its octave in the engine set A); not in the builds, see research/ideas.md.
 Sound: the electric cars (Nissan Leaf, Tesla Roadster S, the police Roadster too) have no engine sound: their engine bank is silent (`engine_sound.electric_engine`, `engine_sound convert --electric`) instead of the host car's petrol engine; takes effect when they are built again.
 Felony rework: top speeds for every Forza car; one whose handling could not be fitted (the Nissan Leaf, the Tesla Roadster) gets its host car's.
 Felony rework: the speed that raises the felony level to 3 at once is now 175 mph (was 170).

@@ -802,14 +802,11 @@ def forza_sound_plan(
         log(f"  forza sound: {media}: {reason}; keeping the host's sound")
         return None, {"ok": False, "reason": reason}
     etype = engine_sound.engine_type(info.engine.cylinders, info.engine.layout)
-    if info.body == "race" and "electric" not in forza.get("et", ""):
-        forza["whine"] = engine_sound.WHINE  # a race car's gearbox whines
     log(
         f"  forza sound: idle {forza['idle']:g}, redline {forza['redline']:g}, "
         + ", ".join(f"{e} {v['bank']} ({len(v['loops'])} loops)" for e, v in forza["emissions"].items())
         + f"; {info.engine.text()} -> engine type {engine_sound.ENGINE_TYPES.get(etype, 'template')}"
         + f"; templates {templates}"
-        + ("; transmission whine" if forza.get("whine") else "")
         + (f"; {forza['et_substitute']}" if forza.get("et_substitute") else "")
     )
     plan = engine_sound.Plan(
