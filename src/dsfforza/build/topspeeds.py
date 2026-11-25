@@ -14,7 +14,7 @@ import argparse
 import json
 from pathlib import Path
 
-FAST_MPH = 190  # the felony rework's rule; the Lua file carries it too
+FAST_MPH = 195  # the felony rework's rule; the Lua file carries it too
 OUT = Path("Common") / "UserLuaScripts" / "felonyrework" / "topspeeds.lua"
 
 

@@ -811,7 +811,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +
 +-- A fast player car outruns the regular police cars: against one the interceptor class (the Forza interceptors and the
 +-- Corvette) takes over from felony level 1, the regular cars leave as they do at level 5 (the SWAT truck still comes with
-+-- level 5). "Fast" is a car that can reach FelonyRework_fastMph (190) or more (topspeeds.lua); a car with no top speed on
++-- level 5). "Fast" is a car that can reach FelonyRework_fastMph (195) or more (topspeeds.lua); a car with no top speed on
 +-- record falls back to its speed stat (vehicleStats[model].speed, 0 to 1) above the fastest regular police car's plus
 +-- FelonyRework_fastMargin.
 +FelonyRework_fastCarInterceptors = true
@@ -861,7 +861,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    local mph = vehicle and FelonyRework_topSpeedMph(vehicle.model_id)
 +    local isFast, how
 +    if mph ~= nil then
-+      isFast = mph >= (FelonyRework_fastMph or 190)
++      isFast = mph >= (FelonyRework_fastMph or 195)
 +      how = string.format("top speed %.0f mph", mph)
 +    else
 +      -- no top speed on record: the speed stat against the fastest regular police car's, as before

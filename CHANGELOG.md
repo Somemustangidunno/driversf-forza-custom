@@ -12,7 +12,7 @@ Felony rework: when the feds take over (the first interceptor or SWAT truck join
 
 Cars on both FH1 and FM4 are built from FM4 where FH1's version is a small traffic car (under half the size): the Beetle, Prius, Leaf, Taurus SHO and PT Cruiser. The others still come from FH1 (`TRAFFIC_SIZE_SHARE` in `build/port_car.py`).
 
-Felony rework: the pursuit pool is the original one again: the game's own patrol cars and the Forza regular cars are one equal list at levels 1 to 4, the interceptor class and the Corvette one at 5 (or from 1 for a car that reaches 190 mph); no rhino: the Raptor is an ordinary interceptor.
+Felony rework: the pursuit pool is the original one again: the game's own patrol cars and the Forza regular cars are one equal list at levels 1 to 4, the interceptor class and the Corvette one at 5 (or from 1 for a car that reaches 195 mph); no rhino: the Raptor is an ordinary interceptor.
 
 Felony rework: felony level 5 starts at 20000 willpower and level 6 at 40000 (`heat5Score`, `heat6Score` in `felony_getaway.lua`; 12500 and 25000 before), the level 6 end score follows; up to 8 cop car types in a pool (6 before) and 10 resident Forza regular cars (7 before).
 
@@ -22,7 +22,7 @@ Felony rework: the game's own patrol cars and the Forza regular cars are one lis
 
 Felony rework: a traffic stop fine is capped at 100000 willpower (`maxTicketCost` in `felony_getaway.lua`).
 
-Felony rework: an escape in a damaged car is complete only after a repair (until then the car is a reported vehicle patrol cops can spot; spotted again, the escape is undone: felony score and willpower back, and the cop has found a wanted suspect); the fast-car rule is a car that reaches 190 mph (`dsff topspeeds` writes the table, the installer too).
+Felony rework: an escape in a damaged car is complete only after a repair (until then the car is a reported vehicle patrol cops can spot; spotted again, the escape is undone: felony score and willpower back, and the cop has found a wanted suspect); the fast-car rule is a car that reaches 195 mph (`dsff topspeeds` writes the table, the installer too).
 
 Rear wings stay fixed on every Forza car (`ACTIVE_SPOILER_CARS` in `convert/damage/plan.py` is empty): the host's spoiler hinge only rotates, the real active wings rise and tilt, and their keyframes (`car_animations_*.gr2`) cannot be read. Rebuild the 997 Turbo, Veyron, LP700-4 and the other cars with wings to apply it. Scanner game lines: collision, escaping, roadblock distance and cutscene flag (`game-mods/felony-rework`).
 

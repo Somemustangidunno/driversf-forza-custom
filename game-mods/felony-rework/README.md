@@ -30,7 +30,7 @@ it). They give it the SFPD fork's pursuit system:
 |---|---|
 | `UserLuaScripts__felonyrework__felonybackupmanager.lua.patch` | the pools, dismissal, fast-car rule, scanner lines |
 | `UserLuaScripts__felonyrework__crimewatch.lua.patch` | after an escape the damaged car is a reported vehicle until it is repaired ("Repair your car to fully escape!") |
-| (`topspeeds.lua`, written by `dsff topspeeds` / the installer) | the top speed of every car: the fast-car rule is a car that reaches 190 mph |
+| (`topspeeds.lua`, written by `dsff topspeeds` / the installer) | the top speed of every car: the fast-car rule is a car that reaches 195 mph |
 | `UserLuaScripts__felonyrework__roadblocks.lua.patch` | cop drivers in roadblock cars |
 | `UserLuaScripts__felonyrework__felonymusic.lua.patch` | the in-game pursuit music rotation |
 | `UserLuaScripts__felonyrework.lua.patch` | the optional dynamic-chatter hook, HUD values |
