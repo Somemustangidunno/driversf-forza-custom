@@ -1,7 +1,7 @@
 diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 --- a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 +++ b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-@@ -4,8 +4,760 @@ function FelonyRework_initFelonyBackupManager()
+@@ -4,8 +4,783 @@ function FelonyRework_initFelonyBackupManager()
    addUserUpdateFunction("FelonyRework_managingFelonyBackup", FelonyRework_felonyBackupManagerChecks, 120)
  end
  
@@ -735,6 +735,29 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    if i > 3 then break end
 +    table.insert(cars, c)
 +  end
++  -- once per car model: the panel records (what each panel is: its place on the car), "[Scanner] panelrec model=<id> <n> <count> <18 numbers>"
++  local rec = GameVehicleResource.getPanelRecord
++  if rec then
++    panelRecordsDone = panelRecordsDone or {}
++    for _, car in ipairs(cars) do
++      pcall(function()
++        if not panelRecordsDone[car.model_id] and car.model_id then
++          local first = { rec(car) }
++          if first[1] ~= nil and first[1] >= 0 and first[2] and first[2] > 0 then
++            panelRecordsDone[car.model_id] = true
++            local count = first[2]
++            local function show(t)
++              local parts = {}
++              for i = 1, #t do parts[i] = tostring(t[i]) end
++              print(string.format("[Scanner] panelrec model=%s %s", tostring(car.model_id), table.concat(parts, ",")))
++            end
++            show(first)
++            for _ = 2, count do show({ rec(car) }) end
++          end
++        end
++      end)
++    end
++  end
 +  for _, car in ipairs(cars) do
 +    pcall(function()
 +      local line = string.format("pv=%s sv=%s w=%s", panelProbeText(get, car), sim and panelProbeText(sim, car) or "-", wheels and panelProbeText(wheels, car) or "-")
@@ -762,7 +785,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
      if localPlayer.primaryFelony.getawayGameVehicle then
  	  if localPlayer.primaryFelony.settings.getawayMode == "Cop" or localPlayer.primaryFelony.settings.chaseMode == "Cop" then
  	    FelonyRework_felonyBackupManager()
-@@ -21,6 +773,21 @@ function FelonyRework_felonyBackupManagerChecks()
+@@ -21,6 +796,21 @@ function FelonyRework_felonyBackupManagerChecks()
  	  felonyChaseBackupEnable = false
  	  felonyChaseCurrentVehicleOrEvader = nil
  	  forceUpdateSpooledPoliceVehicles = false
@@ -784,7 +807,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
  	  getawayFastVehicle = false
  	  getawayHeavyVehicle = false
  	  InterceptorBackup = false
-@@ -61,6 +828,7 @@ function FelonyRework_felonyBackupManager()
+@@ -61,6 +851,7 @@ function FelonyRework_felonyBackupManager()
  	  SWATBackupCheckComplete = true
  	end
    end
@@ -792,7 +815,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if Chase.IsAChaseActive() then
      if task then
  	  if not felonyChaseBackupMissionCheck then
-@@ -106,102 +874,89 @@ end
+@@ -106,102 +897,89 @@ end
  
  getawayFastVehicle = false
  interceptorBackupInvalid = false
@@ -968,7 +991,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    end
  end
  
-@@ -209,82 +964,868 @@ getawayHeavyVehicle = false
+@@ -209,82 +987,868 @@ getawayHeavyVehicle = false
  SWATBackup = false
  SWATBackupInvalid = false
  function FelonyRework_felonySWATBackup()
@@ -1513,9 +1536,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    for gameVehicle in pairs(known) do
 +      FelonyRework_copDriver(gameVehicle)
 +    end
-   end
--  if not getawayHeavyVehicle == true then
--	SWATBackupCheckComplete = true
++  end
 +end
 +
 +forzaCopFelony = false
@@ -1736,7 +1757,9 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  end
 +  if SWATBackup then
 +    FelonyVehicleSpawnManager.AddModelType(118, 1, nil)
-+  end
+   end
+-  if not getawayHeavyVehicle == true then
+-	SWATBackupCheckComplete = true
 +  -- the interceptors are the Corvette's class: they join the pool at the Corvette's level (corvetteReplace), not before
 +  local added, waiting = {}, {}
 +  -- the types already in the tables: the game's own cars chosen, the SWAT truck
@@ -1899,7 +1922,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if SWATBackupCheckComplete then
      SWATBackupCheckComplete = false
    end
-@@ -394,7 +1935,7 @@ function FelonyRework_felonyChaseBackupManager()
+@@ -394,7 +1958,7 @@ function FelonyRework_felonyChaseBackupManager()
      felonyChaseBackupValid = false
    end
    if validCopModelSet and felonyChaseBackupValid and validCopModelsChecked then

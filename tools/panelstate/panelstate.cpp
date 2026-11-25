@@ -75,6 +75,29 @@ extern "C" int __cdecl h_wheel_state(void* L) {
     return 9;
 }
 
+// getPanelRecord(gameVehicle): one panel record of the vehicle's simulation object per call, the next one each time (the count of the panels is
+// [sim+0xAE0], their indices [sim+0xAD4], the records 80 bytes each from [sim+0xAAC]; the Lua panel ID is the word at +0x0A, the bit of the masks the
+// word at +0x2A). Returns the number of the record, the count, then the first 18 dwords of the record as the 32-bit floats of their bits (a whole number
+// is a tiny denormal: bits = value / 1.4012985e-45; a position is itself). To find out what a panel is (a position tells front, rear, side).
+static U32 record_cursor;
+extern "C" int __cdecl h_panel_record(void* L) {
+    U8* v = vehicle(L);
+    U8* sim = v ? sim_of(v) : 0;
+    if (!sim) { pushnum(L, -1); return 1; }
+    U32 count = *(U32*)(sim + 0xAE0);
+    U32* list = *(U32**)(sim + 0xAD4);
+    U8* table = *(U8**)(sim + 0xAAC);
+    if (!count || count > 200 || !ok(list, count * 4) || !ok(table, 80)) { pushnum(L, -1); return 1; }
+    if (record_cursor >= count) record_cursor = 0;
+    U32 k = record_cursor++;
+    U8* rec = table + list[k] * 80;
+    if (!ok(rec, 80)) { pushnum(L, -1); return 1; }
+    pushnum(L, (float)k);
+    pushnum(L, (float)count);
+    for (int i = 0; i < 18; i++) pushnum(L, ((float*)rec)[i]);
+    return 20;
+}
+
 static char logbuf[160];
 static void log(const char* s, U32 a) {
     int n = 0; for (; s[n] && n < 120; n++) logbuf[n] = s[n];
@@ -108,6 +131,8 @@ extern "C" int __stdcall DllMain(H, U32 reason, void*) {
                    "Returns 1 and the state masks of the panels of the vehicle's simulation object (as getPanelState), or 0", (U32)h_panel_state_sim);
     n += take_over(0xDFDDA8, "setBurntOut", 0x653260, "getWheelState",
                    "Returns the vehicle's LOD state and its detached-wheel flags (4 of the vehicle, 4 of its simulation object), or 0", (U32)h_wheel_state);
+    n += take_over(0xDFDD98, "getGunTarget", 0x653200, "getPanelRecord",
+                   "Returns the number and count of the next panel record of the vehicle's simulation object and its first 18 dwords, as floats of their bits", (U32)h_panel_record);
     log("functions installed:", (U32)n);
     return 1;
 }
