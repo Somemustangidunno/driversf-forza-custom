@@ -455,8 +455,8 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +      end
 +    end)
 +  end
-+  print(string.format("[Scanner] collision with=%s resp=%s force=%.0f model=%s dir=%s", with, resp, collisionData.Force or 0,
-+    other and tostring(other.model_id) or "0", dir))
++  print(string.format("[Scanner] collision with=%s resp=%s force=%.0f model=%s dir=%s id=%s", with, resp, collisionData.Force or 0,
++    other and tostring(other.model_id) or "0", dir, other and scannerCarId(other) or "0"))
 +end
 +
 +-- "[Scanner] cutscene on|off" the moment a cutscene (the spotted sequence of a patrol cop, a camera scene) starts or ends: the
