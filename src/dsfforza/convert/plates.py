@@ -1319,7 +1319,7 @@ NO_FRONT_PLATE = frozenset(
         'bmw_m1design_81', 'bmw_m5_09', 'bmw_m5_12', 'bmw_m5_95', 'bmw_m5design_12',
         'bmw_m635csi_84', 'bmw_m6_13', 'bug_veyron_09', 'bug_veyronss_11', 'cad_ctsv_09',
         'cad_ctsvcoupe_11', 'che_camaro35thanniversary_02', 'che_camaroz28_70',
-        'che_corvair_69', 'che_corvettestingray_14', 'che_corvettestingray_67',
+        'che_corvair_69', 'che_corvettestingray_14', 'che_corvettegrandsport_96', 'che_corvettestingray_67',
         'che_corvettez06_06', 'che_corvettezr1_09', 'chr_300_12', 'det_pantera_71',
         'dev_gtx_10', 'dod_challenger392_12', 'dod_chargerdaytona_69', 'dod_durango_99',
         'dod_rampagechallenger_11', 'dod_vipersrt10acr_08', 'eae_speedster_12', 'fer_250gt_60',

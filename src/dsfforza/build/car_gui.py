@@ -11,7 +11,8 @@ never written. What a car gets is what gui_assets.build gives a ported car with
 - a maker DSF has (gui_assets.vanilla_codes on the vanilla vehicleStats): its vanilla badge
   (Manufacturer, ManufacturerName); else a 16-bit badge glyph from badge.png
   (ManufacturerGlyph, one per maker group) and a ManufacturerName string;
-- a model DSF has under that maker: its vanilla plate (Model, ModelName); else a 16-bit
+- a model DSF has under that maker, by its exact name (no family fallback: every Corvette had the one
+  "Corvette" plate): its vanilla plate (Model, ModelName); else a 16-bit
   plate glyph from plate.png (ModelGlyph, one per text) and a ModelName string;
 - the garage picture from picture.dds (Picture1 "dsfforza_<media>", the name register.lua
   checks a hud entry against);
@@ -143,8 +144,7 @@ def plan(cars: list[dict], strings: dict[int, str], used_codes: set[int], used_s
                 glyphs[badge_codes[group]] = _image((folder / "badge.png").read_bytes(), "badge")
             if group in badge_codes:
                 entry["ManufacturerGlyph"] = badge_codes[group]
-        family = (n.get("family") or "").upper()
-        vanilla = next((models[(group, t)] for t in (model, family) if t and (group, t) in models), None)
+        vanilla = next((models[(group, t)] for t in (model,) if t and (group, t) in models), None)
         if vanilla:
             entry["Model"], entry["ModelName"] = vanilla
         else:
