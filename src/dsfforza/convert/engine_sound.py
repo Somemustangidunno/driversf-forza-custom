@@ -729,6 +729,20 @@ def electric_engine() -> dict:
     }
 
 
+# Transmission whine of the race cars (a Forza race car's straight-cut gearbox whines; the Forza banks carry it apart from the engine's,
+# in the shared Transmissions bank, and the Driver engine bank has no place for it): a tone that follows the rpm, mixed into the loops
+# of the set A (the engine's emitter): the mesh frequency of a gear of about 18 teeth (rpm / 60 * 18 = 0.3 Hz per rpm), with its octave.
+WHINE = {"sets": ("A",), "hz_per_rpm": 0.3, "octave": 0.4, "level": 0.25}  # level: the tone's rms against the loop's
+
+
+def whine_tone(n: int, rpm: float, whine: dict, rate: int = RATE) -> np.ndarray:
+    """The whine for a loop of n samples recorded at rpm: a whole number of cycles in the loop, so it repeats without a seam."""
+    k = max(1, round(whine["hz_per_rpm"] * rpm * n / rate))
+    t = np.arange(n) / n
+    tone = np.sin(2 * np.pi * k * t) + whine["octave"] * np.sin(2 * np.pi * 2 * k * t + 1.3)
+    return tone / (rms(tone) or 1.0)
+
+
 def pick_emissions(forza: dict, wanted: dict[str, str] | None = None) -> dict[str, str]:
     """Set -> emission: the wanted one, else the first of SET_EMISSIONS the car has;
     the two sets get different emissions when the car has two."""
@@ -1329,6 +1343,9 @@ def build_sound(
         host_level = max(rms(host_wavs[s.media]) for s in slots)
         cut = [seamless(l.pcm, l.rate, max_seconds) for l in chosen]
         resampled = [to_bank_rate(c, l.rate) for c, l in zip(cut, chosen)]
+        whine = forza.get("whine")
+        if whine and name in whine["sets"]:  # a race car's transmission: the tone at its share of each loop's level
+            resampled = [r + whine["level"] * rms(r) * whine_tone(len(r), l.rpm, whine) for r, l in zip(resampled, chosen)]
         levels = [rms(r) * l.volume for r, l in zip(resampled, chosen)]
         gain = host_level / max(levels) * forza.get("level", 1.0) if max(levels) else 1.0
         scaled = [r * l.volume * gain for r, l in zip(resampled, chosen)]
@@ -1842,6 +1859,7 @@ def main(argv: list[str] | None = None) -> None:
         choices=sorted(EMISSION_GROUP),
         help="emission for set B (VSVH+0C, emitter B at the exhaust marker; default Exhaust)",
     )
+    c.add_argument("--whine", action="store_true", help="a race car: transmission whine mixed into the loops (WHINE)")
     c.add_argument("--electric", action="store_true", help="the synthetic electric motor instead of the car's Forza recording")
     c.add_argument("--max-seconds", type=float, default=MAX_SECONDS[0], help="longest loop kept (NONR budget)")
     c.add_argument("--engine-type", type=int, help="VSVH+4C value (default: the template's)")
@@ -1867,6 +1885,8 @@ def main(argv: list[str] | None = None) -> None:
         sbak, vsvh = vanilla_sound(args.dsf, args.host)
         isos = args.iso or default_images()
         forza = electric_engine() if args.electric else forza_engine(args.car, args.game, isos, args.cache, package=args.package)
+        if args.whine:
+            forza["whine"] = WHINE
         reserved = vanilla_index(args.dsf)["reserved"]
         sound = build_sound(
             sbak,
