@@ -787,7 +787,11 @@ def forza_sound_plan(
         templates = engine_sound.template_order(
             index, [r.id for r in ranking], [sound] if isinstance(sound, int) else []
         )
-        forza = engine_sound.forza_engine(media, game, isos, args.cache / "sound", package=package or None)
+        forza = (
+            engine_sound.electric_engine()
+            if media in engine_sound.ELECTRIC_MEDIA
+            else engine_sound.forza_engine(media, game, isos, args.cache / "sound", package=package or None)
+        )
         engine_sound.pick_emissions(forza)
     except (LookupError, ValueError, OSError, RuntimeError, sqlite3.Error, SystemExit) as error:
         reason = (

@@ -701,6 +701,58 @@ def forza_engine(
             s.close()
 
 
+# Electric cars have no engine recording in Forza's data (their ET names the bank NA.fsb): their sound is synthesized here, in the
+# shape forza_engine returns, and goes through the same build as a recorded one.
+ELECTRIC_MEDIA = frozenset({"NIS_Leaf_11", "TES_RoadsterS_11"})
+EV_LOOP_SECONDS = 0.5  # shorter than every MAX_SECONDS: seamless() keeps the loop whole
+EV_IDLE, EV_REDLINE = 800.0, 9000.0
+EV_LEVEL = 0.55  # against the template set's loudness: a pure tone at an engine's level is harsh
+EV_LOOPS = 10
+
+
+def electric_engine(seed: int = 7) -> dict:
+    """A synthetic electric motor, as forza_engine's dict: two emissions (EngineAmbient: the motor's tone, three harmonics and a
+    low hum; EngineIntake: a higher inverter whine with a slight 8 Hz shimmer), EV_LOOPS loops each from idle to 10% over the
+    redline. A loop's pitch is proportional to its recording rpm (the bank pitches loops by rpm ratio), every partial is a whole
+    number of cycles in the loop (a multiple of 2 Hz), and the noise is periodic, so the loops repeat without a seam. The
+    highest partial, with the pitch the game can add above the top loop, stays below the bank's 16 kHz."""
+    rng = np.random.default_rng(seed)
+    n = int(EV_LOOP_SECONDS * RATE)
+    t = np.arange(n) / RATE
+    # a hum: band-limited noise (60 to 900 Hz) whose spectrum is periodic over the loop
+    spec = np.zeros(n // 2 + 1, dtype=complex)
+    k = np.arange(len(spec)) / EV_LOOP_SECONDS
+    band = (k >= 60) & (k <= 900)
+    spec[band] = np.exp(2j * np.pi * rng.random(band.sum()))
+    hum = np.fft.irfft(spec, n)
+    hum /= np.abs(hum).max()
+    top = EV_REDLINE * 1.1
+    fundamentals = sorted({int(round(f / 4)) * 4 for f in np.geomspace(EV_IDLE / 4, top / 4, EV_LOOPS)})  # Hz, multiples of 4
+    ambient, intake = [], []
+    for f0 in fundamentals:
+        rpm = f0 * 4  # the motor's tone is a quarter of the rpm in Hz
+        phase = rng.random(4) * 2 * np.pi
+        tone = sum(a * np.sin(2 * np.pi * h * f0 * t + p) for h, a, p in zip((1, 2, 3, 4), (1.0, 0.45, 0.25, 0.1), phase))
+        tone = tone / 1.8 + 0.12 * hum
+        g0 = 2 * f0  # the inverter whine: twice the motor's tone
+        shimmer = 1 + 0.15 * np.sin(2 * np.pi * 8 * t + rng.random() * 2 * np.pi)
+        whine = shimmer * (np.sin(2 * np.pi * g0 * t + phase[0]) + 0.35 * np.sin(2 * np.pi * 2 * g0 * t + phase[1])) / 1.35
+        for out, pcm, name in ((ambient, tone, "ev_motor"), (intake, whine, "ev_whine")):
+            pcm = pcm / max(1e-9, np.abs(pcm).max()) * 0.8
+            out.append(ForzaLoop(f"{name}_{f0}hz", rpm, rpm, rpm, 1.0, RATE, pcm))
+    return {
+        "idle": EV_IDLE,
+        "redline": EV_REDLINE,
+        "et": "synthetic electric motor",
+        "level": EV_LEVEL,
+        "emissions": {
+            "EngineAmbient": {"ht": "synthetic", "bank": "synthetic electric motor", "loops": ambient},
+            "EngineIntake": {"ht": "synthetic", "bank": "synthetic inverter whine", "loops": intake},
+        },
+        "missing": {},
+    }
+
+
 def pick_emissions(forza: dict, wanted: dict[str, str] | None = None) -> dict[str, str]:
     """Set -> emission: the wanted one, else the first of SET_EMISSIONS the car has;
     the two sets get different emissions when the car has two."""
@@ -1302,7 +1354,7 @@ def build_sound(
         cut = [seamless(l.pcm, l.rate, max_seconds) for l in chosen]
         resampled = [to_bank_rate(c, l.rate) for c, l in zip(cut, chosen)]
         levels = [rms(r) * l.volume for r, l in zip(resampled, chosen)]
-        gain = host_level / max(levels) if max(levels) else 1.0
+        gain = host_level / max(levels) * forza.get("level", 1.0) if max(levels) else 1.0
         scaled = [r * l.volume * gain for r, l in zip(resampled, chosen)]
         peak = max(np.abs(s).max() for s in scaled)
         if peak > 0.97:
@@ -1814,6 +1866,7 @@ def main(argv: list[str] | None = None) -> None:
         choices=sorted(EMISSION_GROUP),
         help="emission for set B (VSVH+0C, emitter B at the exhaust marker; default Exhaust)",
     )
+    c.add_argument("--electric", action="store_true", help="the synthetic electric motor instead of the car's Forza recording")
     c.add_argument("--max-seconds", type=float, default=MAX_SECONDS[0], help="longest loop kept (NONR budget)")
     c.add_argument("--engine-type", type=int, help="VSVH+4C value (default: the template's)")
     a = sub.add_parser("apply")
@@ -1837,7 +1890,7 @@ def main(argv: list[str] | None = None) -> None:
 
         sbak, vsvh = vanilla_sound(args.dsf, args.host)
         isos = args.iso or default_images()
-        forza = forza_engine(args.car, args.game, isos, args.cache, package=args.package)
+        forza = electric_engine() if args.electric else forza_engine(args.car, args.game, isos, args.cache, package=args.package)
         reserved = vanilla_index(args.dsf)["reserved"]
         sound = build_sound(
             sbak,
