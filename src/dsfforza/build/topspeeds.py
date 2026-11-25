@@ -31,8 +31,9 @@ def vanilla_speeds(dsf: Path | None = None) -> dict[int, float]:
     return out
 
 
-def forza_speeds(build: Path) -> dict[str, float]:
-    """{media: top speed in mph} of the cars of a build (work/*.json), where its handling was fitted to one."""
+def forza_speeds(build: Path, vanilla: dict[int, float] | None = None) -> dict[str, float]:
+    """{media: top speed in mph} of the cars of a build (work/*.json), where its handling was fitted to one. A car whose handling
+    could not be fitted (an electric car with no engine row) drives with its host car's handling: it gets the host's speed."""
     out = {}
     for path in sorted((Path(build) / "work").glob("*.json")):
         if path.name.endswith((".fp.json", ".job.json")):
@@ -45,6 +46,8 @@ def forza_speeds(build: Path) -> dict[str, float]:
         target = (((report.get("entry") or {}).get("handling") or {}).get("top_speed") or {}).get("target")
         if media and target:
             out[media] = round(float(target), 1)
+        elif media and vanilla and report.get("ok") and report.get("host") in vanilla:
+            out[media] = vanilla[report["host"]]
     return out
 
 
@@ -65,7 +68,8 @@ def render(vanilla: dict[int, float], forza: dict[str, float]) -> str:
 def write(game: Path, build: Path, dsf: Path | None = None) -> Path:
     path = Path(game) / OUT
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(render(vanilla_speeds(dsf), forza_speeds(build)), encoding="utf-8", newline="\r\n")
+    vanilla = vanilla_speeds(dsf)
+    path.write_text(render(vanilla, forza_speeds(build, vanilla)), encoding="utf-8", newline="\r\n")
     return path
 
 
