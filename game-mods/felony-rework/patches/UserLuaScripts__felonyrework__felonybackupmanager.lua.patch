@@ -1,7 +1,7 @@
 diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 --- a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 +++ b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-@@ -4,8 +4,642 @@ function FelonyRework_initFelonyBackupManager()
+@@ -4,8 +4,648 @@ function FelonyRework_initFelonyBackupManager()
    addUserUpdateFunction("FelonyRework_managingFelonyBackup", FelonyRework_felonyBackupManagerChecks, 120)
  end
  
@@ -496,6 +496,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +crossArmedAt = nil
 +crossRetryAt = nil
 +crossVehicle = nil
++crossOthers = 0
 +crossMarkers = {}
 +
 +local function crossRemoveMarkers()
@@ -539,7 +540,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    end
 +    if crossVehicle or crossArmed or next(crossUsed) ~= nil or #crossMarkers > 0 then
 +      crossRemoveMarkers()
-+      crossVehicle, crossArmed, crossArmedLevel, crossRetryAt = nil, false, nil, nil
++      crossVehicle, crossArmed, crossArmedLevel, crossRetryAt, crossOthers = nil, false, nil, nil, 0
 +      crossUsed = {}
 +    end
 +    return
@@ -549,16 +550,21 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    return
 +  end
 +  if crossVehicle then
-+    local alive = false
++    local alive, others = false, 0
 +    for _, c in ipairs(felony_getaway.getawayChasers or {}) do
 +      if c == crossVehicle and (c.damage or 0) < 1 then
 +        alive = true
-+        break
++      elseif c.model_id == FelonyRework_crossModel and (c.damage or 0) < 1 then
++        others = others + 1
 +      end
++    end
++    if alive and others ~= crossOthers then
++      crossOthers = others
++      print("[Scanner] cross others=" .. tostring(others))  -- other Corvettes in the chase: the scanner shares his voice by the odds
 +    end
 +    if not alive then
 +      crossRemoveMarkers()
-+      crossVehicle = nil
++      crossVehicle, crossOthers = nil, 0
 +      unifiedPoolAt = nil
 +      print("[Scanner] cross gone")
 +    end
@@ -644,7 +650,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
      if localPlayer.primaryFelony.getawayGameVehicle then
  	  if localPlayer.primaryFelony.settings.getawayMode == "Cop" or localPlayer.primaryFelony.settings.chaseMode == "Cop" then
  	    FelonyRework_felonyBackupManager()
-@@ -21,6 +655,21 @@ function FelonyRework_felonyBackupManagerChecks()
+@@ -21,6 +661,21 @@ function FelonyRework_felonyBackupManagerChecks()
  	  felonyChaseBackupEnable = false
  	  felonyChaseCurrentVehicleOrEvader = nil
  	  forceUpdateSpooledPoliceVehicles = false
@@ -666,7 +672,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
  	  getawayFastVehicle = false
  	  getawayHeavyVehicle = false
  	  InterceptorBackup = false
-@@ -61,6 +710,7 @@ function FelonyRework_felonyBackupManager()
+@@ -61,6 +716,7 @@ function FelonyRework_felonyBackupManager()
  	  SWATBackupCheckComplete = true
  	end
    end
@@ -674,7 +680,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if Chase.IsAChaseActive() then
      if task then
  	  if not felonyChaseBackupMissionCheck then
-@@ -106,102 +756,89 @@ end
+@@ -106,102 +762,89 @@ end
  
  getawayFastVehicle = false
  interceptorBackupInvalid = false
@@ -850,7 +856,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    end
  end
  
-@@ -209,82 +846,849 @@ getawayHeavyVehicle = false
+@@ -209,82 +852,849 @@ getawayHeavyVehicle = false
  SWATBackup = false
  SWATBackupInvalid = false
  function FelonyRework_felonySWATBackup()
@@ -979,9 +985,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    local registry = rawget(_G, "dsfcarsRegister")
 +    local car = registry and registry.cars and registry.cars[modelId]
 +    mph = car and FelonyRework_topSpeedByMedia and FelonyRework_topSpeedByMedia[car.media]
-   end
--  if not getawayHeavyVehicle == true then
--	SWATBackupCheckComplete = true
++  end
 +  return mph
 +end
 +
@@ -1019,7 +1023,9 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +function FelonyRework_interceptorLevel()
 +  if FelonyRework_playerIsFast() then
 +    return 1
-+  end
+   end
+-  if not getawayHeavyVehicle == true then
+-	SWATBackupCheckComplete = true
 +  return FelonyRework_corvetteFromLevel
 +end
 +FelonyRework_corvettePoolSeconds = 10
@@ -1762,7 +1768,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if SWATBackupCheckComplete then
      SWATBackupCheckComplete = false
    end
-@@ -394,7 +1798,7 @@ function FelonyRework_felonyChaseBackupManager()
+@@ -394,7 +1804,7 @@ function FelonyRework_felonyChaseBackupManager()
      felonyChaseBackupValid = false
    end
    if validCopModelSet and felonyChaseBackupValid and validCopModelsChecked then
