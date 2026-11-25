@@ -1,7 +1,7 @@
 diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 --- a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 +++ b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-@@ -4,8 +4,783 @@ function FelonyRework_initFelonyBackupManager()
+@@ -4,8 +4,784 @@ function FelonyRework_initFelonyBackupManager()
    addUserUpdateFunction("FelonyRework_managingFelonyBackup", FelonyRework_felonyBackupManagerChecks, 120)
  end
  
@@ -696,7 +696,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +
 +-- A probe of the panel state (the plugin dsf_panelstate.asi, tools/panelstate): while a pursuit runs, every 2 s the suspect's car and up to
 +-- three chasers are read, and a line is printed when what they report changed:
-+--   [Scanner] panels id=<car> model=<id> damage=<0..1> pv=<13 numbers> sv=<13 numbers> w=<9 numbers>
++--   [Scanner] panels id=<car> model=<id> who=<S suspect|C chaser> damage=<0..1> pv=<13 numbers> sv=<13 numbers> w=<9 numbers>
 +-- pv: getPanelState (1, then the three masks as 16-bit chunks), sv: getPanelStateSim (the same from the simulation object), w: getWheelState.
 +-- Without the plugin the functions do not exist and nothing is printed. Set FelonyRework_panelProbe = false to stop it.
 +FelonyRework_panelProbe = true
@@ -728,8 +728,9 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    return
 +  end
 +  local cars = {}
-+  if localPlayer.primaryFelony.getawayGameVehicle then
-+    table.insert(cars, localPlayer.primaryFelony.getawayGameVehicle)
++  local suspect = localPlayer.primaryFelony.getawayGameVehicle
++  if suspect then
++    table.insert(cars, suspect)
 +  end
 +  for i, c in ipairs(scannerChasers()) do
 +    if i > 3 then break end
@@ -763,7 +764,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +      local line = string.format("pv=%s sv=%s w=%s", panelProbeText(get, car), sim and panelProbeText(sim, car) or "-", wheels and panelProbeText(wheels, car) or "-")
 +      if panelProbeLast[car] ~= line then
 +        panelProbeLast[car] = line
-+        print(string.format("[Scanner] panels id=%s model=%s damage=%.2f %s", scannerCarId(car), tostring(car.model_id), car.damage or 0, line))
++        print(string.format("[Scanner] panels id=%s model=%s who=%s damage=%.2f %s", scannerCarId(car), tostring(car.model_id), car == suspect and "S" or "C", car.damage or 0, line))
 +      end
 +    end)
 +  end
@@ -785,7 +786,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
      if localPlayer.primaryFelony.getawayGameVehicle then
  	  if localPlayer.primaryFelony.settings.getawayMode == "Cop" or localPlayer.primaryFelony.settings.chaseMode == "Cop" then
  	    FelonyRework_felonyBackupManager()
-@@ -21,6 +796,21 @@ function FelonyRework_felonyBackupManagerChecks()
+@@ -21,6 +797,21 @@ function FelonyRework_felonyBackupManagerChecks()
  	  felonyChaseBackupEnable = false
  	  felonyChaseCurrentVehicleOrEvader = nil
  	  forceUpdateSpooledPoliceVehicles = false
@@ -807,7 +808,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
  	  getawayFastVehicle = false
  	  getawayHeavyVehicle = false
  	  InterceptorBackup = false
-@@ -61,6 +851,7 @@ function FelonyRework_felonyBackupManager()
+@@ -61,6 +852,7 @@ function FelonyRework_felonyBackupManager()
  	  SWATBackupCheckComplete = true
  	end
    end
@@ -815,7 +816,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if Chase.IsAChaseActive() then
      if task then
  	  if not felonyChaseBackupMissionCheck then
-@@ -106,102 +897,89 @@ end
+@@ -106,102 +898,89 @@ end
  
  getawayFastVehicle = false
  interceptorBackupInvalid = false
@@ -991,7 +992,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    end
  end
  
-@@ -209,82 +987,868 @@ getawayHeavyVehicle = false
+@@ -209,82 +988,868 @@ getawayHeavyVehicle = false
  SWATBackup = false
  SWATBackupInvalid = false
  function FelonyRework_felonySWATBackup()
@@ -1922,7 +1923,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if SWATBackupCheckComplete then
      SWATBackupCheckComplete = false
    end
-@@ -394,7 +1958,7 @@ function FelonyRework_felonyChaseBackupManager()
+@@ -394,7 +1959,7 @@ function FelonyRework_felonyChaseBackupManager()
      felonyChaseBackupValid = false
    end
    if validCopModelSet and felonyChaseBackupValid and validCopModelsChecked then

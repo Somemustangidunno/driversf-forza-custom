@@ -35,3 +35,14 @@ vehicle's memory. Addresses are Driver.exe's (image base 0x400000, no ASLR); rea
 3. A test in the game, with a car at low health: which modes appear, and that 3 is "hanging" and 4 "gone".
 
 Not done: the plugin, the names, the test.
+
+## First findings from the game (probe, 2026-11-25)
+
+- The plugin works: `getPanelState` and `getPanelStateSim` return the same masks for a fully simulated car; a car far away returns nothing.
+- **A panel goes mode 2, then mode 3, then is removed.** Seen on the player's car (26 panels) as its damage rose: mode 2 from damage 0.19, mode 3 from 0.50,
+  the first panels removed between 0.54 and 0.80 (3 gone at 0.80, 5 at 0.98). Mode 3 is the state before a panel falls ("hanging").
+- **A panel's role is the word at +0x0A of its record**, the same numbers as `convert/damage/core.py`'s ROLES (38 chassis, 37 front structure, 35 / 36 front /
+  rear bumper, 33 / 34 front wings, 4 bonnet, 5 boot, 124 hatch, 31 / 32 front doors, 54 / 55 rear doors, 40 / 41 mirrors, 50 / 51 headlights, 8 glass). The bit
+  of the masks is the word at +0x2A. `getPanelRecord` gives both; the scanner builds bit -> role per car model from the probe's `[Scanner] panelrec` lines.
+  Check: both 269 cops had bits 15, 16, 17, 19 in mode 2 after a front hit: front wings, front bumper, bonnet.
+- The wheel flags (`getWheelState`) read 1 for one wheel of an undamaged car: not what I took them for; unused.
