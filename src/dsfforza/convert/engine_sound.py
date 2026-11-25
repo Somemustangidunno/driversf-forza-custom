@@ -701,45 +701,29 @@ def forza_engine(
             s.close()
 
 
-# Electric cars have no engine recording in Forza's data (their ET names the bank NA.fsb): their sound is synthesized here, in the
-# shape forza_engine returns, and goes through the same build as a recorded one.
-ELECTRIC_MEDIA = frozenset({"NIS_Leaf_11", "TES_RoadsterS_11"})
-EV_LOOP_SECONDS = 0.5  # shorter than every MAX_SECONDS: seamless() keeps the loop whole
-EV_IDLE, EV_REDLINE = 3000.0, 9000.0  # the bank's rpm range: a clean whine from the first second, no low drone at idle
-EV_HZ_PER_RPM = 1 / 6  # the whine's pitch at a loop's recording rpm: 500 Hz at idle, 1.5 kHz at the redline
-EV_LEVEL = 0.5  # against the template set's loudness: a pure tone at an engine's level is harsh
+# Electric cars have no engine recording in Forza's data (their ET names the bank NA.fsb), and an engine has no place in them:
+# their engine sound is silence, built into the template bank in the shape forza_engine returns (the synthetic electric whine
+# of an earlier version is in the git history, commit f9d43ca).
+ELECTRIC_MEDIA = frozenset({"NIS_Leaf_11", "TES_RoadsterS_11"})  # (the police Tesla Roadster has the same media name)
+EV_IDLE, EV_REDLINE = 800.0, 9000.0
 EV_LOOPS = 10
 
 
-def electric_engine(seed: int = 7) -> dict:
-    """A synthetic electric motor, as forza_engine's dict: a clean whine (tuned against a recording of a Tesla Roadster launch,
-    whose whine sits about 1 kHz): EngineAmbient the whine with a faint octave above it, EngineIntake the octave above with a
-    faint fifth over that, so the two sets are not one tone. EV_LOOPS loops each from idle to 10% over the redline. A loop's
-    pitch is proportional to its recording rpm (the bank pitches loops by rpm ratio) and every partial is a whole number of
-    cycles in the loop (a multiple of 2 Hz), so the loops repeat without a seam. The highest partial, with the pitch the game
-    can add above the top loop, stays far below the bank's 16 kHz."""
-    rng = np.random.default_rng(seed)
-    n = int(EV_LOOP_SECONDS * RATE)
-    t = np.arange(n) / RATE
-    top = EV_REDLINE * 1.1
-    # whole Hz that are multiples of 4: the octave and the fifth above stay whole numbers of cycles
-    fundamentals = sorted({int(round(f / 4)) * 4 for f in np.geomspace(EV_IDLE * EV_HZ_PER_RPM, top * EV_HZ_PER_RPM, EV_LOOPS)})
-    ambient, intake = [], []
-    for f0 in fundamentals:
-        rpm = int(round(f0 / EV_HZ_PER_RPM))
-        ph = rng.random(3) * 2 * np.pi
-        whine = (np.sin(2 * np.pi * f0 * t + ph[0]) + 0.18 * np.sin(2 * np.pi * 2 * f0 * t + ph[1])) / 1.18
-        upper = (np.sin(2 * np.pi * 2 * f0 * t + ph[1]) + 0.2 * np.sin(2 * np.pi * 3 * f0 * t + ph[2])) / 1.2
-        for out, pcm, name in ((ambient, whine, "ev_whine"), (intake, upper, "ev_overtone")):
-            out.append(ForzaLoop(f"{name}_{f0}hz", rpm, rpm, rpm, 1.0, RATE, pcm * 0.8))
+def electric_engine() -> dict:
+    """forza_engine's dict for a car with no engine: EV_LOOPS silent loops per set, from idle to 10% over the redline. The bank
+    keeps the template's structure (events, switches, layers, curves), so the game treats it as any engine sound; it plays
+    nothing."""
+    loops = [
+        ForzaLoop(f"silence_{rpm}", rpm, rpm, rpm, 1.0, RATE, np.zeros(RATE // 2))
+        for rpm in (int(round(r)) for r in np.geomspace(EV_IDLE, EV_REDLINE * 1.1, EV_LOOPS))
+    ]
     return {
         "idle": EV_IDLE,
         "redline": EV_REDLINE,
-        "et": "synthetic electric motor",
-        "level": EV_LEVEL,
+        "et": "silent electric motor",
         "emissions": {
-            "EngineAmbient": {"ht": "synthetic", "bank": "synthetic electric whine", "loops": ambient},
-            "EngineIntake": {"ht": "synthetic", "bank": "synthetic electric overtone", "loops": intake},
+            "EngineAmbient": {"ht": "silence", "bank": "silence", "loops": loops},
+            "EngineIntake": {"ht": "silence", "bank": "silence", "loops": loops},
         },
         "missing": {},
     }
