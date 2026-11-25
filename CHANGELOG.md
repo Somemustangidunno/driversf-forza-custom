@@ -6,7 +6,7 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 
 A Forza wing no longer takes a host's hinged spoiler record (host 240's swung the 997 Turbo's and 911 GT2 RS's wing with the speed): every wing is fixed.
 
-Felony rework: every escape needs a repair to be complete ("REPAIR YOUR CAR TO FULLY ESCAPE!"); a car that escapes undamaged gets 1% damage so there is one; garages are off during the cooldown search, and a cop car wrecked by the suspect repairs 30% of the suspect's car. (The repaint idea was dropped.)
+Felony rework: every escape needs a repair to be complete ("REPAIR YOUR CAR TO FULLY ESCAPE!"); a car that escapes undamaged gets 1% damage so there is one; spotted again in the repair wait there is no fine to pay; a cop car wrecked by the suspect repairs 30% of the suspect's car. (The repaint idea was dropped.)
 
 Felony rework: when the feds take over (the first interceptor or SWAT truck joins a chase) the felony level goes up to 4 at least, by raising the felony score to 7000 (`FelonyRework_takeoverScore`).
 

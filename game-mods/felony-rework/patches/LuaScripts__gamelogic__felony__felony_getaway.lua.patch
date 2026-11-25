@@ -11,19 +11,22 @@ diff --git a/Common/LuaScripts/gamelogic/felony/felony_getaway.lua b/Common/LuaS
  local promptTable = {
    counter = true,
    priority = 3,
-@@ -243,9 +248,10 @@ function getawayCrimeCheckList()
+@@ -243,9 +248,13 @@ function getawayCrimeCheckList()
    end
  end
  offenseAmount = 6
 +maxTicketCost = 100000  -- the most a traffic stop fine can be (willpower)
  function felonyTicket()
++  if felony_rework.FelonyRework_noFine then  -- spotted again before the repair was done: no fine to pay
++    return
++  end
    -- ticketCost = ProfileSettings.GetWillpower() / 10.00
 -    ticketCost = offenseAmount + ProfileSettings.GetWillpower() / 5.00
 +    ticketCost = math.min(offenseAmount + ProfileSettings.GetWillpower() / 5.00, maxTicketCost)  -- a traffic stop fine is capped
    feedbackSystem.menusMaster.blockHintButton(true)
    local primaryFineParams = {
      prompt = tostring(math.ceil(ticketCost)) .. tostring("%S"),
-@@ -650,7 +656,7 @@ function heatSystem()
+@@ -650,7 +659,7 @@ function heatSystem()
      end
    end
    if resistedArrest or skipTrafficStop then
@@ -32,7 +35,7 @@ diff --git a/Common/LuaScripts/gamelogic/felony/felony_getaway.lua b/Common/LuaS
  	  heatTable["Heat0"] = false
        heatTable["Heat1"] = true
  	  heatTable["Heat2"] = false
-@@ -663,7 +669,7 @@ function heatSystem()
+@@ -663,7 +672,7 @@ function heatSystem()
  	  moodSystem.addMoodFlash("Awesome", "Awesome", 0.35, 2)
  	  Getaway.SetSettings(localPlayer.primaryFelony.getawayGameVehicle, Heat[1])
        print("getawaysettings changed to Heat1")
@@ -41,7 +44,7 @@ diff --git a/Common/LuaScripts/gamelogic/felony/felony_getaway.lua b/Common/LuaS
  	  heatTable["Heat0"] = false
  	  heatTable["Heat1"] = false
        heatTable["Heat2"] = true
-@@ -676,7 +682,7 @@ function heatSystem()
+@@ -676,7 +685,7 @@ function heatSystem()
  	  moodSystem.addMoodFlash("Awesome", "Awesome", 0.35, 2.5)
  	  Getaway.SetSettings(localPlayer.primaryFelony.getawayGameVehicle, Heat[2])
        print("getawaysettings changed to Heat2")
@@ -50,7 +53,7 @@ diff --git a/Common/LuaScripts/gamelogic/felony/felony_getaway.lua b/Common/LuaS
  	  heatTable["Heat0"] = false
  	  heatTable["Heat1"] = false
  	  heatTable["Heat2"] = false
-@@ -689,7 +695,7 @@ function heatSystem()
+@@ -689,7 +698,7 @@ function heatSystem()
  	  heatMultiplier = 4
  	  Getaway.SetSettings(localPlayer.primaryFelony.getawayGameVehicle, Heat[3])
        print("getawaysettings changed to Heat3")
@@ -59,7 +62,7 @@ diff --git a/Common/LuaScripts/gamelogic/felony/felony_getaway.lua b/Common/LuaS
  	  heatTable["Heat0"] = false
  	  heatTable["Heat1"] = false
  	  heatTable["Heat2"] = false
-@@ -702,7 +708,7 @@ function heatSystem()
+@@ -702,7 +711,7 @@ function heatSystem()
  	  moodSystem.addMoodFlash("Awesome", "Awesome", 0.35, 3.5)
  	  Getaway.SetSettings(localPlayer.primaryFelony.getawayGameVehicle, Heat[4])
        print("getawaysettings changed to Heat4")
@@ -68,7 +71,7 @@ diff --git a/Common/LuaScripts/gamelogic/felony/felony_getaway.lua b/Common/LuaS
  	  heatTable["Heat0"] = false
  	  heatTable["Heat1"] = false
  	  heatTable["Heat2"] = false
-@@ -716,7 +722,7 @@ function heatSystem()
+@@ -716,7 +725,7 @@ function heatSystem()
  	  Getaway.SetSettings(localPlayer.primaryFelony.getawayGameVehicle, Heat[5])
  	  Sound.OverrideAmbience("WakingNightmare")
        print("getawaysettings changed to Heat5")
@@ -77,7 +80,7 @@ diff --git a/Common/LuaScripts/gamelogic/felony/felony_getaway.lua b/Common/LuaS
  	  heatTable["Heat0"] = false
  	  heatTable["Heat1"] = false
  	  heatTable["Heat2"] = false
-@@ -914,6 +920,7 @@ function getawayCollsionCallback(collisionData)
+@@ -914,6 +923,7 @@ function getawayCollsionCallback(collisionData)
  end
  FelHitAndRunValid = false
  function getawayCollsionCallback2(collisionData)
@@ -85,7 +88,7 @@ diff --git a/Common/LuaScripts/gamelogic/felony/felony_getaway.lua b/Common/LuaS
    if collisionData and collisionData.GameVehicle and collisionData.CollidedGameVehicle and localPlayer.currentVehicle and localPlayer.currentVehicle.gameVehicle == collisionData.GameVehicle and not Getaway.IsAChaser(collisionData.CollidedGameVehicle) and collisionData.Force >= 4000 then
      if g_NetworkTime - timeSinceLastCollision > 1 then
        FelHitAndRunValid = true
-@@ -1004,7 +1011,7 @@ function started(getawayGameVehicle)
+@@ -1004,7 +1014,7 @@ function started(getawayGameVehicle)
  	  end
  	  if FelonyReworkConfig_PursuitTermination == true then
  	    if not pursuitTerminationScoreSet then
@@ -94,16 +97,7 @@ diff --git a/Common/LuaScripts/gamelogic/felony/felony_getaway.lua b/Common/LuaS
  		  pursuitTerminationScoreSet = true
  	    end
  	  end
-@@ -1164,7 +1171,7 @@ local currentWillpower = ProfileSettings.GetWillpower()
- function leftGetawayArea(getawayGameVehicle)
-   removeUserUpdateFunction("escapeCountdown")
-   removeUserUpdateFunction("warningCountdown")
--  garage.enable(true, true)
-+  garage.enable(false, false) -- felony rework: garages stay off while the cops still search (the flags are not entry/repair: (false, true) switched the repair zones off too); escaped() turns them back on for the repair
-   feedbackSystem.menusMaster.clearPrimaryTextPrompt()
-   feedbackSystem.menusMaster.primaryTextPromptParam({
-     prompt = "ID:245234",
-@@ -1178,6 +1185,7 @@ function leftGetawayArea(getawayGameVehicle)
+@@ -1178,6 +1188,7 @@ function leftGetawayArea(getawayGameVehicle)
    unregisterAllGoalCallbacks()
  end
  function escaped(getawayGameVehicle)
@@ -111,7 +105,7 @@ diff --git a/Common/LuaScripts/gamelogic/felony/felony_getaway.lua b/Common/LuaS
    removeUserUpdateFunction("bustedCountdown")
    removeUserUpdateFunction("escapeCountdown")
    garage.enable(true, true)
-@@ -1222,6 +1230,7 @@ function escaped(getawayGameVehicle)
+@@ -1222,6 +1233,7 @@ function escaped(getawayGameVehicle)
    clearAllSearchingCops = true
  end
  function finePaid(getawayGameVehicle)
@@ -119,7 +113,7 @@ diff --git a/Common/LuaScripts/gamelogic/felony/felony_getaway.lua b/Common/LuaS
    Getaway.StopAll()
    removeUserUpdateFunction("bustedCountdown")
    removeUserUpdateFunction("escapeCountdown")
-@@ -1529,6 +1538,8 @@ end
+@@ -1529,6 +1541,8 @@ end
  -- addFelChaserJoined = false
  getawayChasers = {}
  function chaserAdded(getawayGameVehicle, chaserGameVehicle)
@@ -128,7 +122,7 @@ diff --git a/Common/LuaScripts/gamelogic/felony/felony_getaway.lua b/Common/LuaS
    if not felony_rework.FelonyRework_tableContainsValue(getawayChasers, chaserGameVehicle) then
      table.insert(getawayChasers, chaserGameVehicle)
  	print("ADDED VEHICLE: " .. tostring(chaserGameVehicle) .. " TO CHASER TABLE")
-@@ -1647,6 +1658,7 @@ escapingStartedCooldown = 0
+@@ -1647,6 +1661,7 @@ escapingStartedCooldown = 0
  FelChaseEvasion = false
  getawaySearch = false
  function escapingStarted(getawayGameVehicle, timer)
@@ -136,16 +130,7 @@ diff --git a/Common/LuaScripts/gamelogic/felony/felony_getaway.lua b/Common/LuaS
    local losingLastChaserTimer = timer
    local startTime = g_NetworkTime
    local warningPrompt = "ID:231167"
-@@ -1662,7 +1674,7 @@ function escapingStarted(getawayGameVehicle, timer)
-       PatrollingVehicleManager.Enable(true)
- 	end
-   end
--  garage.enable(true, true)
-+  garage.enable(false, false) -- felony rework: garages stay off while the cops still search (the flags are not entry/repair: (false, true) switched the repair zones off too); escaped() turns them back on for the repair
-   if not isMissionActive() then
-     promptTable.prompt = warningPrompt
-     promptTable.value = losingLastChaserTimer
-@@ -1734,6 +1746,7 @@ function escapingStarted(getawayGameVehicle, timer)
+@@ -1734,6 +1749,7 @@ function escapingStarted(getawayGameVehicle, timer)
    end
  end
  function escapingStopped(getawayGameVehicle)
@@ -153,7 +138,7 @@ diff --git a/Common/LuaScripts/gamelogic/felony/felony_getaway.lua b/Common/LuaS
    escapingStartedCooldown = g_NetworkTime
    removeUserUpdateFunction("escapeCountdown")
    feedbackSystem.menusMaster.clearPrimaryTextPrompt()
-@@ -1755,6 +1768,7 @@ function escapingStopped(getawayGameVehicle)
+@@ -1755,6 +1771,7 @@ function escapingStopped(getawayGameVehicle)
    searchDelay = false
  end
  function bustedStarted(getawayGameVehicle, timer)
@@ -161,7 +146,7 @@ diff --git a/Common/LuaScripts/gamelogic/felony/felony_getaway.lua b/Common/LuaS
    local bustedTimer = timer
    local startTime = g_NetworkTime
    if not isMissionActive() then
-@@ -1790,6 +1804,7 @@ function bustedStarted(getawayGameVehicle, timer)
+@@ -1790,6 +1807,7 @@ function bustedStarted(getawayGameVehicle, timer)
  end
  FelEscapeBust = false
  function bustedStopped(getawayGameVehicle)

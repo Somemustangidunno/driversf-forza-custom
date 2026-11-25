@@ -1,16 +1,17 @@
 diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaScripts/felonyrework/crimewatch.lua
 --- a/Common/UserLuaScripts/felonyrework/crimewatch.lua
 +++ b/Common/UserLuaScripts/felonyrework/crimewatch.lua
-@@ -6,6 +6,8 @@ function FelonyRework_initCrimeWatcher()
+@@ -6,6 +6,9 @@ function FelonyRework_initCrimeWatcher()
  end
  
  function FelonyRework_crimeWatchCheck()
++  pcall(FelonyRework_garageWatch)
 +  pcall(FelonyRework_repairWatch)
 +  pcall(FelonyRework_restoreStep)
    if localPlayer.inZap or localPlayer.currentVehicle then
      if not isMissionActive() and simulation.getSpeed() ~= 0 and not gameStatus.simulationPaused and not localPlayer.inCutsceneOrIcam then
        if localPlayer.currentVehicle and not Getaway.IsAGetawayActive() or localPlayer.currentVehicle and not Chase.IsAChaseActive() then
-@@ -852,4 +854,116 @@ function FelonyRework_startReportedOffenderFelonyChase()
+@@ -852,4 +855,133 @@ function FelonyRework_startReportedOffenderFelonyChase()
    reportTime = 0
  end
  
@@ -101,13 +102,30 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +  print("[Scanner] " .. how)
 +end
 +
++-- "[Scanner] garage in|out" for the scanner (the garage's own garageExitFinished is false while the player is in or leaving it)
++FelonyRework_garageIn = false
++function FelonyRework_garageWatch()
++  local inGarage = (garage ~= nil and garage.garageExitFinished == false)
++  if inGarage ~= FelonyRework_garageIn then
++    FelonyRework_garageIn = inGarage
++    print("[Scanner] garage " .. (inGarage and "in" or "out"))
++  end
++end
++
++-- Spotted again in the repair wait: the traffic stop that follows has no fine to pay (felony_getaway's felonyTicket looks at
++-- FelonyRework_noFine); it ends with the getaway.
++FelonyRework_noFine = false
 +function FelonyRework_repairWatch()
++  if FelonyRework_noFine and not Getaway.IsAGetawayActive() and not Chase.IsAChaseActive() then
++    FelonyRework_noFine = false
++  end
 +  if not FelonyRework_repairPending then
 +    return
 +  end
 +  if Getaway.IsAGetawayActive() or Chase.IsAChaseActive() then
 +    -- the escape itself is still ending; a chase that starts after that is a new one (the car was spotted)
 +    if FelonyRework_repairSeenIdle then
++      FelonyRework_noFine = true
 +      FelonyRework_restoreEscape()
 +      FelonyRework_repairDone("repair cancelled")
 +    end
