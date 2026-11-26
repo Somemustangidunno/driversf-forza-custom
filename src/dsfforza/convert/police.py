@@ -38,7 +38,10 @@ CHARGER_SPOOL = 269  # the Dodge Charger SRT8 cop: its push bar is the ram bar t
 RAMBAR_FILE = "ram_bar.json"
 SIREN_LAMPS = (15, 16, 17, 18, 19, 20)  # its roof siren lamps (the lightbar's modules)
 BADGE_BOX = (860, 748, 1024, 900)  # the badge in the shared livery texture (x0, y0, x1, y1)
-STAR_SIZE = 0.55  # m, the star's width on the door (0.40 before v0.2.3)
+STAR_SIZE = 0.55  # m, the star's width when the door's size is not known
+STAR_SHARE_W, STAR_SHARE_H = 0.49, 0.70  # the vanilla badge's width and height as shares of the door's (measured on the Charger cop: the star is
+#   about half the door's width and 70 % of its height); a door too small for that gets a smaller star, in the same proportions
+STAR_SIZE_RANGE = (0.15, 0.80)  # m, the limits of the star's width
 STAR_LOD_MAX = 3  # the star's many triangles only on the finer LODs
 CACHE = REPO / "out" / "cache" / "police"
 
@@ -622,7 +625,9 @@ def door_lods(sections, frame, seed_zs):
     centre = None
     if found and min(found) in pieces:
         c = np.vstack(pieces[min(found)])
-        centre = (float((c[:, 2].min() + c[:, 2].max()) / 2), float((c[:, 1].min() + c[:, 1].max()) / 2))
+        # the door's middle and its size (the triangles' centres fall a little short of its edges)
+        centre = (float((c[:, 2].min() + c[:, 2].max()) / 2), float((c[:, 1].min() + c[:, 1].max()) / 2),
+                  1.1 * float(c[:, 2].max() - c[:, 2].min()), 1.1 * float(c[:, 1].max() - c[:, 1].min()))
     return found, outlines, centre
 
 
@@ -1074,11 +1079,17 @@ def star_decals(sections, lods, frame, assets, paint_x):
     from dsfforza.convert import cutout
 
     black_mask, white_mask, navy = _star_masks(assets)
-    h, w = black_mask.shape
-    per_px = STAR_SIZE / max(1, w)
+    ys, xs = np.nonzero(black_mask)  # the star itself (the picture around it is empty): its size and middle
+    sw, sh = int(xs.max() - xs.min() + 1), int(ys.max() - ys.min() + 1)
+    cx, cy = (int(xs.max()) + int(xs.min())) / 2 + 0.5, (int(ys.max()) + int(ys.min())) / 2 + 0.5
     z0, z1, y0, y1 = frame["door"]
-    # the middle of the first door's outline (door_pick), else of its window
-    zc, yc = frame.get("door_centre") or (frame["door_seeds"][0], (y0 + y1) / 2 + 0.03)
+    # the middle and size of the first door's outline (door_pick), else of its window
+    zc, yc, dz, dy = frame.get("door_centre") or (frame["door_seeds"][0], (y0 + y1) / 2 + 0.03, z1 - z0, y1 - y0)
+    size = STAR_SIZE
+    if dz > 0.05 and dy > 0.05:  # the badge's share of the door, or less when the door is small
+        size = min(STAR_SHARE_W * dz, STAR_SHARE_H * dy * sw / sh)
+    size = min(max(size, STAR_SIZE_RANGE[0]), STAR_SIZE_RANGE[1])
+    per_px = size / max(1, sw)
     groups: dict = {}
     for layer, (mask, rgb, lift) in enumerate(((black_mask, navy, 0.006), (white_mask, WHITE, 0.0085))):
         tris, _ = cutout.mask_triangles(mask.tolist(), 0.0, 0.0, 0.8 * STAR_UP)
@@ -1087,8 +1098,8 @@ def star_decals(sections, lods, frame, assets, paint_x):
             for tri in tris:
                 pts = []
                 for (px, py) in tri:
-                    z = zc + (-sign) * (px - w / 2) * per_px
-                    y = yc - (py - h / 2) * per_px
+                    z = zc + (-sign) * (px - cx) * per_px
+                    y = yc - (py - cy) * per_px
                     pts.append((x_out, y, z))
                 normal = (float(sign), 0.0, 0.0)
                 a, b, c = np.array(pts)

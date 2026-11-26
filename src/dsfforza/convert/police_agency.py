@@ -142,7 +142,7 @@ def text_layers(text, px=64):
 
 
 def chp_badge(sections, lods, frame, paint_x):
-    zc, yc = frame.get("door_centre") or (frame["door_seeds"][0], (frame["door"][2] + frame["door"][3]) / 2 + 0.03)
+    zc, yc = (frame.get("door_centre") or (frame["door_seeds"][0], (frame["door"][2] + frame["door"][3]) / 2 + 0.03))[:2]
     return decals(sections, lods, frame, "police_star", chp_layers(), CHP_WIDTH, (zc, yc), paint_x)
 
 
