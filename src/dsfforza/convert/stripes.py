@@ -12,7 +12,7 @@ sibling subsection `dsf_stripe~RRGGBB`. The cut-out step trims the sibling to th
 lifts it cutout.STRIPE_LIFT off the paint; Texturing draws it as one flat colour cell.
 
 DSF has one palette per car and no stripe channel, so one stripe colour serves every paint:
-the colour most of the car's factory paints use for their stripe (`stripe_colour`).
+the colour most of the car's factory paints use for their stripe (`stripe_colour`), white when a quarter of them do.
 """
 
 from __future__ import annotations
@@ -70,6 +70,10 @@ def stripe_colour(gamedb, media: str) -> tuple[int, int, int] | None:
         votes[value] = votes.get(value, 0) + 1
     if not votes:
         return None
+    # White when a fair share of the paints (a quarter) have a white stripe: the stripe is one colour for every paint here, white shows on
+    # most of them, and it is the colour the car is known by (the Corvette Grand Sport: grey on six paints, white on five, red, silver)
+    if votes.get(0xFFFFFF, 0) * 4 >= sum(votes.values()):
+        return 255, 255, 255
     best = max(votes.items(), key=lambda kv: kv[1])[0]  # max keeps the first of equal counts
     return (best >> 16) & 255, (best >> 8) & 255, best & 255
 

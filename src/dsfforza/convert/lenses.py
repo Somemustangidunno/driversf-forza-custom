@@ -92,6 +92,9 @@ SWATCH_SHARE = 0.5  # a coarse lens with more of its texel samples scrambled kee
 # Such a swatch lens is left out and its tint laid over the Lights surfaces behind it
 # (_tint_behind) when this share of its rays meets one; else it keeps its flat tint.
 SWATCH_TINT = 0.5
+# A front swatch lens looks into a deep housing: fewer of its rays meet the lamp (the C6.R's lexan covers: 34%), and kept as
+# they were they were solid plates over the lamps in the game; it goes with this share of its rays on a lamp.
+SWATCH_TINT_FRONT = 0.25
 RAY_CHUNK = 256
 # A lens whose points face out of the car's end at least this much on average (the z component of
 # their normals: the Panoz Esperante's laid-back head lamp lens 0.59, the Maserati MC12's tails 0.57)
@@ -1299,11 +1302,12 @@ def bake(
         lens = is_lens_technique(sub.material)
         if swatch:
             on_lamp = solid[np.isin(solid, lamp_tris)]
+            entry["on_lamp"] = f"{len(on_lamp)}/{len(first)}"
             # A clear one over a lamp goes whatever else lies behind it: kept, it was an opaque
             # grey plate over the lamp, which glowed white by day (the Hennessey Venom GT's lexan
             # head lamp covers over the projectors and their housing, #250).
             clear = lights.texel_class(tuple(lens_rgba.mean(0))) == "white"
-            if len(on_lamp) >= SWATCH_TINT * len(first) or (clear and len(on_lamp)):
+            if len(on_lamp) >= (SWATCH_TINT_FRONT if front else SWATCH_TINT) * len(first) or (clear and len(on_lamp)):
                 tints.append((np.unique(on_lamp), np.sqrt(lens_filter(sub.material, lens_rgba.mean(0), settings))))
                 dropped.add((section.name, sub.material))
                 entry["dropped"] = True
