@@ -17,6 +17,7 @@ Sound: `engine_sound convert --whine` previews a transmission whine for race car
 Sound: the electric cars (Nissan Leaf, Tesla Roadster S, the police Roadster too) have no engine sound: their engine bank is silent (`engine_sound.electric_engine`, `engine_sound convert --electric`) instead of the host car's petrol engine; takes effect when they are built again.
 Felony rework: top speeds for every Forza car; one whose handling could not be fitted (the Nissan Leaf, the Tesla Roadster) gets its host car's.
 Felony rework: against a car that can reach 175 mph (and is not fast enough for the interceptors) the Forza regular cars come from felony level 1, and the first one in the chase raises the level to 3 (before, the level rose at once); the same way the first interceptor raises it to 4. While it has not joined, the next chaser the game spawns is a regular car (the cop pool holds only regular cars); with none loaded the level rises at once as before.
+Police cars: the star on the doors is bigger (0.55 m wide, was 0.40); takes effect when the police cars are built again.
 Felony rework: the state line names the nearest cop (near=, nearmodel=), so the close-to-the-suspect lines come from that cop.
 Felony rework: the collision line names the car it hit (id=), so the rammed cop is the one who reports it.
 Felony rework: prints "[Scanner] car joined id=X model=N" for every chaser and the id in the dismissed / wrecked / cross-here lines, so the scanner gives each car its own voice.

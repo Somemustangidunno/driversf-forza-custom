@@ -38,7 +38,7 @@ CHARGER_SPOOL = 269  # the Dodge Charger SRT8 cop: its push bar is the ram bar t
 RAMBAR_FILE = "ram_bar.json"
 SIREN_LAMPS = (15, 16, 17, 18, 19, 20)  # its roof siren lamps (the lightbar's modules)
 BADGE_BOX = (860, 748, 1024, 900)  # the badge in the shared livery texture (x0, y0, x1, y1)
-STAR_SIZE = 0.40  # m, the star's width on the door
+STAR_SIZE = 0.55  # m, the star's width on the door (0.40 before v0.2.3)
 STAR_LOD_MAX = 3  # the star's many triangles only on the finer LODs
 CACHE = REPO / "out" / "cache" / "police"
 
