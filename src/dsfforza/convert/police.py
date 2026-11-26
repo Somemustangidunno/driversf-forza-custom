@@ -1085,6 +1085,7 @@ def star_decals(sections, lods, frame, assets, paint_x):
     z0, z1, y0, y1 = frame["door"]
     # the middle and size of the first door's outline (door_pick), else of its window
     zc, yc, dz, dy = frame.get("door_centre") or (frame["door_seeds"][0], (y0 + y1) / 2 + 0.03, z1 - z0, y1 - y0)
+    surface = door_surface(sections, frame, paint_x)
     size = STAR_SIZE
     if dz > 0.05 and dy > 0.05:  # the badge's share of the door, or less when the door is small
         size = min(STAR_SHARE_W * dz, STAR_SHARE_H * dy * sw / sh)
@@ -1094,19 +1095,68 @@ def star_decals(sections, lods, frame, assets, paint_x):
     for layer, (mask, rgb, lift) in enumerate(((black_mask, navy, 0.006), (white_mask, WHITE, 0.0085))):
         tris, _ = cutout.mask_triangles(mask.tolist(), 0.0, 0.0, 0.8 * STAR_UP)
         for sign in (1, -1):  # +x side: image right is -z (front); -x side: +z
-            x_out = sign * (paint_x[sign] + lift)
             for tri in tris:
                 pts = []
                 for (px, py) in tri:
                     z = zc + (-sign) * (px - cx) * per_px
                     y = yc - (py - cy) * per_px
-                    pts.append((x_out, y, z))
+                    pts.append((sign * (surface(sign, z, y) + lift), y, z))  # on the door's own surface there, not on a flat plane
                 normal = (float(sign), 0.0, 0.0)
                 a, b, c = np.array(pts)
                 if np.dot(np.cross(b - a, c - a), normal) < 0:
                     pts = [pts[0], pts[2], pts[1]]
                 groups.setdefault(rgb, []).append((tuple(pts), normal))
     return _grouped_section("police_star", groups, lods, sections, lambda lod: lod <= STAR_LOD_MAX)
+
+
+def door_surface(sections, frame, paint_x):
+    """A function (sign, z, y) -> the body's outermost |x| at that point on the door, from the finest LOD's side-facing triangles
+    around the door (a curved door, the Veyron's, is not a plane); the flat door_surface_x where no triangle covers the point."""
+    z0, z1, y0, y1 = frame["door"]
+    tris = {1: [], -1: []}
+    for s in sections:
+        name = s.name.lower()
+        if "glass" in name or name.startswith(("wheel", "tire", "mirror", "police")):
+            continue
+        for sub in s.subsections:
+            if sub.lod != 1:
+                continue
+            pool = s.vertices_for(sub)
+            for t in sub.triangles():
+                p = np.array([pool[i].position for i in t], dtype=np.float64)
+                if not (z0 - 0.2 <= p[:, 2].mean() <= z1 + 0.2 and y0 - 0.2 <= p[:, 1].mean() <= y1 + 0.2):
+                    continue
+                n = np.cross(p[1] - p[0], p[2] - p[0])
+                size = float(np.linalg.norm(n))
+                for sign in (1, -1):
+                    # on that side of the car and facing out (not a seat, an inner panel, a handle's edge)
+                    if (p[:, 0] * sign > 0.4).all() and size > 1e-12 and abs(n[0]) / size >= 0.5:
+                        tris[sign].append(p)
+    arrays = {sign: np.array(v) if v else np.zeros((0, 3, 3)) for sign, v in tris.items()}
+    cache: dict = {}
+
+    def at(sign, z, y):
+        key = (sign, round(z, 3), round(y, 3))
+        if key not in cache:
+            a = arrays[sign]
+            best = paint_x[sign]
+            if len(a):
+                # barycentric coordinates of (z, y) in each triangle's (z, y) projection
+                z_, y_ = a[:, :, 2], a[:, :, 1]
+                d = (y_[:, 1] - y_[:, 2]) * (z_[:, 0] - z_[:, 2]) + (z_[:, 2] - z_[:, 1]) * (y_[:, 0] - y_[:, 2])
+                ok = np.abs(d) > 1e-12
+                d = np.where(ok, d, 1.0)
+                l1 = ((y_[:, 1] - y_[:, 2]) * (z - z_[:, 2]) + (z_[:, 2] - z_[:, 1]) * (y - y_[:, 2])) / d
+                l2 = ((y_[:, 2] - y_[:, 0]) * (z - z_[:, 2]) + (z_[:, 0] - z_[:, 2]) * (y - y_[:, 2])) / d
+                l3 = 1 - l1 - l2
+                inside = ok & (l1 >= -1e-6) & (l2 >= -1e-6) & (l3 >= -1e-6)
+                if inside.any():
+                    x = l1 * a[:, 0, 0] + l2 * a[:, 1, 0] + l3 * a[:, 2, 0]
+                    best = float(np.max(sign * x[inside]))
+            cache[key] = best
+        return cache[key]
+
+    return at
 
 
 def door_surface_x(sections, frame):
