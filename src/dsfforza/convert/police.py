@@ -1199,6 +1199,8 @@ def ram_bar_asset(archive=None) -> list:
     return out
 
 
+RAMBAR_GROW = 1.3  # the ram bar is this much bigger than the Charger cop's scaled to the car (it looked small in the garage pictures)
+RAMBAR_BUMPER_SHARE = 0.95  # of the front bumper's width: the widest the bar may be
 BULLBAR_COLOUR = (14, 14, 16)  # flat dark, like the police black
 BULLBAR_TUBE = 0.022  # m: half a tube's thickness
 BULLBAR_GAP = 0.05  # m: the bar's front stands this far ahead of the bumper's
@@ -1282,7 +1284,9 @@ def ram_bar(sections, lods, frame, asset):
         return None
     vp = np.array([t[0] for t in asset]).reshape(-1, 3)
     v_lo, v_hi = vp.min(0), vp.max(0)
-    scale = min(1.2, max(0.8, float(frame["half"]) / 1.03))
+    scale = min(1.2, max(0.8, float(frame["half"]) / 1.03)) * RAMBAR_GROW
+    # (the bar's width stays inside the bumper's: a wide bar on a narrow bumper would stick out past the corners)
+    scale = min(scale, RAMBAR_BUMPER_SHARE * float(hi[0] - lo[0]) / max(1e-3, float(v_hi[0] - v_lo[0])))
     y_centre = float(lo[1]) + 0.55 * height
     z_front = float(lo[2]) - 0.02
     yc_v = float((v_lo[1] + v_hi[1]) / 2)
