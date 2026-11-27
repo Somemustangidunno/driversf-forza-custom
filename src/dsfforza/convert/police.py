@@ -907,6 +907,7 @@ BAR_LENGTH_SHARE = 0.55  # of the roof's length (windscreen top to rear glass to
 LENS_MIN = 70  # brightest channel of a lightbar colour that is a lens
 # Per-car corrections, keyed by a lowercase part of the car's folder name (what a review of the car in game asked for).
 # bar_forward replaces BAR_FORWARD for that car; bar_lift raises the bar by that many metres.
+# ram_size multiplies the ram bar's size for that car, ram_lift raises it (metres).
 # door_cut (a, b): the door's white is cut to the part of the front window's span between a and b (0 the window's
 #   front edge low down, 1 its rear edge; a door runs past both).
 # fill [{"z": (a, b), "y": (a, b)}]: more white, on the body paint inside this box of both sides, cut to its edges (z as
@@ -915,7 +916,7 @@ LENS_MIN = 70  # brightest channel of a lightbar colour that is a lens
 #   metres the door box reaches higher / lower than the window's find of it. door_box: the door is the door box cut to its edges, not found by its shut line (a
 #   car whose shut line leads round the wrong panel).
 CAR_TWEAKS = {
-    "x5m": {"bar_forward": 0.29, "ram_bar": True},
+    "x5m": {"bar_forward": 0.29, "ram_bar": True, "ram_size": 1.3, "ram_lift": 0.08},
     "explorer": {"bar_forward": 0.24, "ram_bar": True},
     "300c": {"ram_bar": True},
     "taurussho": {"ram_bar": True},
@@ -924,7 +925,7 @@ CAR_TWEAKS = {
     "shelbygt500_10": {"ram_bar": True},
     "vipersrt10_03": {"wheel_dark": 0.12},
     "911gt2": {"bar_forward": 0.26, "bar_lift": -0.04},
-    "cayenne": {"bar_forward": 0.30, "ram_bar": True, "door_union": True, "door_down": 0.1, "door_up": 0.04},
+    "cayenne": {"bar_forward": 0.30, "ram_bar": True, "ram_size": 1.3, "ram_lift": 0.08, "door_union": True, "door_down": 0.1, "door_up": 0.04},
     "nsxr": {"door_box": True},
     "s2000": {"door_box": True},
     "gallardo": {"door_union": True},
@@ -1264,7 +1265,7 @@ def bullbar(sections, lods):
     return section
 
 
-def ram_bar(sections, lods, frame, asset):
+def ram_bar(sections, lods, frame, asset, size=1.0, lift=0.0):
     """The Charger cop's push bar on the front bumper, scaled to the car's width and set at the bumper's height, flat dark, as
     a section named like a front bumper part (it follows the bumper's panel); or None. Forza space: the front at -z."""
     pts = [
@@ -1284,10 +1285,10 @@ def ram_bar(sections, lods, frame, asset):
         return None
     vp = np.array([t[0] for t in asset]).reshape(-1, 3)
     v_lo, v_hi = vp.min(0), vp.max(0)
-    scale = min(1.2, max(0.8, float(frame["half"]) / 1.03)) * RAMBAR_GROW
+    scale = min(1.2, max(0.8, float(frame["half"]) / 1.03)) * RAMBAR_GROW * size  # (size: a car's own correction, CAR_TWEAKS ram_size)
     # (the bar's width stays inside the bumper's: a wide bar on a narrow bumper would stick out past the corners)
     scale = min(scale, RAMBAR_BUMPER_SHARE * float(hi[0] - lo[0]) / max(1e-3, float(v_hi[0] - v_lo[0])))
-    y_centre = float(lo[1]) + 0.55 * height
+    y_centre = float(lo[1]) + 0.55 * height + lift  # (lift: CAR_TWEAKS ram_lift, metres)
     z_front = float(lo[2]) - 0.02
     yc_v = float((v_lo[1] + v_hi[1]) / 2)
     tris = []
@@ -1342,7 +1343,7 @@ def apply(sections, archive=None, kind="regular", tweaks=None, agency=None):
         extra.append(star)
     guard = bullbar(sections, lods) if (tweaks or {}).get("bullbar") else None
     if (tweaks or {}).get("ram_bar"):
-        guard = ram_bar(sections, lods, frame, ram_bar_asset(archive))
+        guard = ram_bar(sections, lods, frame, ram_bar_asset(archive), (tweaks or {}).get("ram_size", 1.0), (tweaks or {}).get("ram_lift", 0.0))
     if guard is not None:
         extra.append(guard)
     return [*sections, *extra], {
