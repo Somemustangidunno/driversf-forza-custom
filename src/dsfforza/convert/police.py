@@ -916,8 +916,8 @@ LENS_MIN = 70  # brightest channel of a lightbar colour that is a lens
 #   metres the door box reaches higher / lower than the window's find of it. door_box: the door is the door box cut to its edges, not found by its shut line (a
 #   car whose shut line leads round the wrong panel).
 CAR_TWEAKS = {
-    "x5m": {"bar_forward": 0.29, "ram_bar": True, "ram_size": 1.3, "ram_lift": 0.08},
-    "explorer": {"bar_forward": 0.24, "ram_bar": True},
+    "x5m": {"bar_forward": 0.29, "ram_bar": "escalade", "ram_lift": 0.05},
+    "explorer": {"bar_forward": 0.24, "ram_bar": "escalade", "ram_lift": 0.05},
     "300c": {"ram_bar": True},
     "taurussho": {"ram_bar": True},
     "corvettestingray": {"agency": "sfpd"},
@@ -925,7 +925,7 @@ CAR_TWEAKS = {
     "shelbygt500_10": {"ram_bar": True},
     "vipersrt10_03": {"wheel_dark": 0.12},
     "911gt2": {"bar_forward": 0.26, "bar_lift": -0.04},
-    "cayenne": {"bar_forward": 0.30, "ram_bar": True, "ram_size": 1.3, "ram_lift": 0.08, "door_union": True, "door_down": 0.1, "door_up": 0.04},
+    "cayenne": {"bar_forward": 0.30, "ram_bar": "escalade", "ram_lift": 0.05, "door_union": True, "door_down": 0.1, "door_up": 0.04},
     "nsxr": {"door_box": True},
     "s2000": {"door_box": True},
     "gallardo": {"door_union": True},
@@ -1179,6 +1179,31 @@ def door_surface_x(sections, frame):
     return best
 
 
+ESCALADE_SPOOL = 280  # the Cadillac Escalade cop ("Cop Car 03"): its push bar is the SUVs' ram bar (CAR_TWEAKS "ram_bar": "escalade")
+ESCALADE_BAR_FILE = "ram_bar_escalade.json"
+ESCALADE_SHARE = 0.62  # of the front bumper's width: how wide the Escalade's bar is on an SUV (0.94 m wide and 0.69 m high on the Escalade itself)
+
+
+def escalade_bar_asset(archive=None) -> list:
+    """The vanilla Escalade cop's push bar, as ram_bar_asset gives the Charger's: the frame in front of its grille (the cop's own dark
+    texture, x within 0.52 m of the middle, from 2.39 m forward: two uprights and the rails between them, 0.94 m wide and 0.69 m high)."""
+    path = CACHE / ESCALADE_BAR_FILE
+    if path.exists():
+        return json.loads(path.read_text())
+    from dsfforza.game import car_render as cr
+    from dsfforza.game import game_paths
+
+    archive = game_paths.vanilla(archive, quiet=True)
+    scene = cr.load_scene(archive, ESCALADE_SPOOL, interior=False, entry="full", physical=True)
+    centre = scene.pos.mean(1)
+    own = [i for i, m in enumerate(scene.materials) if m.kind == "textured" and "Escalade_2007_cop_Chassis" in str(getattr(m, "name", "")) and "LOD1" not in str(getattr(m, "name", ""))]
+    sel = np.isin(scene.mat, own) & (centre[:, 2] > 2.39) & (np.abs(centre[:, 0]) < 0.52)
+    out = [[scene.pos[t].tolist(), scene.nrm[t].tolist()] for t in np.flatnonzero(sel)]
+    CACHE.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(out))
+    return out
+
+
 def ram_bar_asset(archive=None) -> list:
     """The vanilla Charger cop's push bar: its triangles [[(x, y, z) x3, (nx, ny, nz) x3]...] (+z forward, +x left, the
     car's units), read from the game once, then from the cache. The bar is the dark (GLOBAL_Chassis_Simple) geometry in
@@ -1265,7 +1290,7 @@ def bullbar(sections, lods):
     return section
 
 
-def ram_bar(sections, lods, frame, asset, size=1.0, lift=0.0):
+def ram_bar(sections, lods, frame, asset, size=1.0, lift=0.0, share=None):
     """The Charger cop's push bar on the front bumper, scaled to the car's width and set at the bumper's height, flat dark, as
     a section named like a front bumper part (it follows the bumper's panel); or None. Forza space: the front at -z."""
     pts = [
@@ -1286,9 +1311,13 @@ def ram_bar(sections, lods, frame, asset, size=1.0, lift=0.0):
     vp = np.array([t[0] for t in asset]).reshape(-1, 3)
     v_lo, v_hi = vp.min(0), vp.max(0)
     scale = min(1.2, max(0.8, float(frame["half"]) / 1.03)) * RAMBAR_GROW * size  # (size: a car's own correction, CAR_TWEAKS ram_size)
+    if share:  # a bar of another size (the Escalade's): its width is a share of the bumper's
+        scale = share * float(hi[0] - lo[0]) / max(1e-3, float(v_hi[0] - v_lo[0])) * size
     # (the bar's width stays inside the bumper's: a wide bar on a narrow bumper would stick out past the corners)
     scale = min(scale, RAMBAR_BUMPER_SHARE * float(hi[0] - lo[0]) / max(1e-3, float(v_hi[0] - v_lo[0])))
     y_centre = float(lo[1]) + 0.55 * height + lift  # (lift: CAR_TWEAKS ram_lift, metres)
+    if share:  # (a big bar stands on the bumper's bottom, not in the road)
+        y_centre = max(y_centre, float(lo[1]) + 0.08 + scale * float(v_hi[1] - v_lo[1]) / 2)
     z_front = float(lo[2]) - 0.02
     yc_v = float((v_lo[1] + v_hi[1]) / 2)
     tris = []
@@ -1343,7 +1372,10 @@ def apply(sections, archive=None, kind="regular", tweaks=None, agency=None):
         extra.append(star)
     guard = bullbar(sections, lods) if (tweaks or {}).get("bullbar") else None
     if (tweaks or {}).get("ram_bar"):
-        guard = ram_bar(sections, lods, frame, ram_bar_asset(archive), (tweaks or {}).get("ram_size", 1.0), (tweaks or {}).get("ram_lift", 0.0))
+        if tweaks.get("ram_bar") == "escalade":  # the SUVs: the Escalade cop's push bar
+            guard = ram_bar(sections, lods, frame, escalade_bar_asset(archive), tweaks.get("ram_size", 1.0), tweaks.get("ram_lift", 0.0), ESCALADE_SHARE)
+        else:
+            guard = ram_bar(sections, lods, frame, ram_bar_asset(archive), tweaks.get("ram_size", 1.0), tweaks.get("ram_lift", 0.0))
     if guard is not None:
         extra.append(guard)
     return [*sections, *extra], {
