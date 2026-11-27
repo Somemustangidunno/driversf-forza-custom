@@ -11,7 +11,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
    if localPlayer.inZap or localPlayer.currentVehicle then
      if not isMissionActive() and simulation.getSpeed() ~= 0 and not gameStatus.simulationPaused and not localPlayer.inCutsceneOrIcam then
        if localPlayer.currentVehicle and not Getaway.IsAGetawayActive() or localPlayer.currentVehicle and not Chase.IsAChaseActive() then
-@@ -852,4 +855,144 @@ function FelonyRework_startReportedOffenderFelonyChase()
+@@ -852,4 +855,147 @@ function FelonyRework_startReportedOffenderFelonyChase()
    reportTime = 0
  end
  
@@ -138,6 +138,9 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +    end
 +    return
 +  end
++  if not FelonyRework_repairSeenIdle then
++    print(string.format("[Scanner] repair idle seen (prompt due in %.1f s)", (FelonyRework_repairPromptAt or g_NetworkTime) - g_NetworkTime))
++  end
 +  FelonyRework_repairSeenIdle = true
 +  if isMissionActive() then  -- a mission takes the car: the escape is neither completed nor undone
 +    FelonyRework_repairDone("repair ended")
@@ -148,8 +151,8 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +    -- shown again a while later (up to FelonyRework_repairPromptMax times): near a garage the game's own "enter garage" prompt can
 +    -- take the place of this one, and a prompt that was shown once and missed is not shown again
 +    FelonyRework_repairPromptAt = FelonyRework_repairPrompts < FelonyRework_repairPromptMax and g_NetworkTime + FelonyRework_repairPromptRepeat or nil
-+    repairPrompt("REPAIR YOUR CAR TO FULLY ESCAPE!", 10)
-+    print("[Scanner] repair prompt " .. tostring(FelonyRework_repairPrompts))
++    local ok, err = pcall(repairPrompt, "REPAIR YOUR CAR TO FULLY ESCAPE!", 10)  -- (an error here would be swallowed: it is printed)
++    print("[Scanner] repair prompt " .. tostring(FelonyRework_repairPrompts) .. (ok and "" or (" failed: " .. tostring(err))))
 +  end
 +  local gv = FelonyRework_repairVehicle
 +  local repaired = (not gv) or (gv.damage or 1) < FelonyRework_repairDamage
