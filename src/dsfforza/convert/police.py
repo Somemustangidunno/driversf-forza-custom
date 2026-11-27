@@ -753,6 +753,9 @@ def paint_doors_roof(sections, frame, kind, tweaks=None):
     outlined, outlines, centre = (frozenset(), None, None) if tweaks.get("door_box") else door_lods(sections, frame, seeds)
     if centre:
         frame["door_centre"] = centre  # where the badge goes
+    elif tweaks.get("star_centre_box"):  # the door is the door box: the badge goes in the middle of it (not at the window's seed)
+        bz0, bz1, by0, by1 = frame["door"]
+        frame["door_centre"] = ((bz0 + bz1) / 2, (by0 + by1) / 2 + 0.03, bz1 - bz0, by1 - by0)
     pick = door_pick(frame, seeds, outlined, outlines, islands=not tweaks.get("door_box"))
     if "door_cut" in tweaks:
         a, b = tweaks["door_cut"]
@@ -907,6 +910,7 @@ BAR_LENGTH_SHARE = 0.55  # of the roof's length (windscreen top to rear glass to
 LENS_MIN = 70  # brightest channel of a lightbar colour that is a lens
 # Per-car corrections, keyed by a lowercase part of the car's folder name (what a review of the car in game asked for).
 # bar_forward replaces BAR_FORWARD for that car; bar_lift raises the bar by that many metres.
+# star_centre_box: with door_box, the star is centred on the door box, not on the window's seed.
 # ram_size multiplies the ram bar's size for that car, ram_lift raises it (metres).
 # door_cut (a, b): the door's white is cut to the part of the front window's span between a and b (0 the window's
 #   front edge low down, 1 its rear edge; a door runs past both).
@@ -923,7 +927,7 @@ CAR_TWEAKS = {
     "corvettestingray": {"agency": "sfpd"},
     "challengersrt8": {"ram_bar": True},
     "shelbygt500_10": {"ram_bar": True},
-    "vipersrt10_03": {"wheel_dark": 0.12},
+    "vipersrt10_03": {"wheel_dark": 0.12, "door_box": True, "star_centre_box": True},
     "911gt2": {"bar_forward": 0.26, "bar_lift": -0.04},
     "cayenne": {"bar_forward": 0.30, "ram_bar": "escalade", "ram_lift": 0.05, "door_union": True, "door_down": 0.1, "door_up": 0.04},
     "nsxr": {"door_box": True},

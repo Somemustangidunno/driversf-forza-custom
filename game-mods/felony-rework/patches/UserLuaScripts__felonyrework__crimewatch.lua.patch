@@ -11,7 +11,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
    if localPlayer.inZap or localPlayer.currentVehicle then
      if not isMissionActive() and simulation.getSpeed() ~= 0 and not gameStatus.simulationPaused and not localPlayer.inCutsceneOrIcam then
        if localPlayer.currentVehicle and not Getaway.IsAGetawayActive() or localPlayer.currentVehicle and not Chase.IsAChaseActive() then
-@@ -852,4 +855,147 @@ function FelonyRework_startReportedOffenderFelonyChase()
+@@ -852,4 +855,159 @@ function FelonyRework_startReportedOffenderFelonyChase()
    reportTime = 0
  end
  
@@ -22,6 +22,18 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +-- After an escape the car has to be repaired to fully escape. Until then it is the reported vehicle (the crime-report
 +-- machinery above): a patrol cop that sees it starts a getaway again. The scanner is told with "[Scanner] repair needed",
 +-- "[Scanner] repaired" and "[Scanner] repair cancelled" lines. A car that is not damaged gets 1% damage, so there is always a repair.
++-- The text prompt of the repair wait ("REPAIR YOUR CAR TO FULLY ESCAPE!", "FULLY ESCAPED"): the game's primary text prompt, as the crime
++-- report's. (repairPrompt was called without being defined anywhere: the call failed, the prompt never showed, and "[Scanner] repaired" was
++-- never printed.)
++function repairPrompt(text, seconds)
++  feedbackSystem.menusMaster.primaryTextPromptParam({
++    prompt = tostring(text),
++    priority = 1,
++    overrideTime = seconds or 10,
++    felony = true,
++  })
++end
++
 +FelonyRework_repairPending = false
 +FelonyRework_repairVehicle = nil
 +FelonyRework_repairSeenIdle = false
