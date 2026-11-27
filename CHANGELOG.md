@@ -25,6 +25,7 @@ Police cars: the ram bar is 30% bigger than before (the Charger cop's bar scaled
 dsfcars: the police cars resident in the mission pot are 12 regular and 7 interceptors (7 and 4 before), plus the Corvette and the SWAT truck: with the Unlimiter there are slots for them; if the loading screen hangs or the game crashes, put POLICE_POT back to 7 and 4 (tools/game/lua/dsfcars/register.lua).
 Felony rework: a cop car wrecked by the suspect repairs 10% of the suspect's car (was 30%).
 Felony rework: a cop car wrecked by the suspect no longer repairs the suspect's car for now (`FelonyRework_wreckRepairAmount = 0`).
+Felony rework: the state units' level 3 (against a 175 mph car) takes effect 15-20 s after the first regular car joins, not at once (`FelonyRework_stateDelay`).
 Felony rework: the regular cars no longer leave the chase all at once at felony 5 (at most 2 a step, and 3 stay until two interceptor-class cars, Cross's Corvette included, are in it): the suspect was left alone for the seconds the interceptors take to spawn.
 Felony rework: the hit zone of a cop that the suspect rams (front, rear, side) is read from the cop's heading (its facing, calibrated by the cars that are moving) instead of its velocity, which the hit has already changed: a T-bone was often called a rear hit.
 Felony rework: the "repair your car to fully escape" prompt is shown again every 25 s (four times at most) while the repair is pending, since the game's "enter garage" prompt near a garage can take its place; it prints "[Scanner] repair prompt N".
