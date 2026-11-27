@@ -11,7 +11,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
    if localPlayer.inZap or localPlayer.currentVehicle then
      if not isMissionActive() and simulation.getSpeed() ~= 0 and not gameStatus.simulationPaused and not localPlayer.inCutsceneOrIcam then
        if localPlayer.currentVehicle and not Getaway.IsAGetawayActive() or localPlayer.currentVehicle and not Chase.IsAChaseActive() then
-@@ -852,4 +855,136 @@ function FelonyRework_startReportedOffenderFelonyChase()
+@@ -852,4 +855,144 @@ function FelonyRework_startReportedOffenderFelonyChase()
    reportTime = 0
  end
  
@@ -26,6 +26,9 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +FelonyRework_repairVehicle = nil
 +FelonyRework_repairSeenIdle = false
 +FelonyRework_repairPromptAt = nil
++FelonyRework_repairPrompts = 0       -- how many times the "repair your car" prompt has been shown for this escape
++FelonyRework_repairPromptRepeat = 25 -- s until the prompt is shown again (another prompt, like the garage's "enter garage", can hold the place)
++FelonyRework_repairPromptMax = 4
 +FelonyRework_repairDamage = 0.01  -- the car counts as repaired below this damage
 +FelonyRework_escapeDamage = 0.012 -- an undamaged car gets this much (1%), so there is something to repair
 +FelonyRework_repairModel = nil
@@ -46,6 +49,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +  FelonyRework_repairVehicle = gameVehicle
 +  FelonyRework_repairSeenIdle = false
 +  FelonyRework_repairPromptAt = g_NetworkTime + 4
++  FelonyRework_repairPrompts = 0
 +  storedOffenderGameVehicle = gameVehicle
 +  storedOffenderGameVehicleSet = true
 +  offenderGameVehicleReported = true
@@ -140,8 +144,12 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +    return
 +  end
 +  if FelonyRework_repairPromptAt and g_NetworkTime >= FelonyRework_repairPromptAt then
-+    FelonyRework_repairPromptAt = nil
++    FelonyRework_repairPrompts = FelonyRework_repairPrompts + 1
++    -- shown again a while later (up to FelonyRework_repairPromptMax times): near a garage the game's own "enter garage" prompt can
++    -- take the place of this one, and a prompt that was shown once and missed is not shown again
++    FelonyRework_repairPromptAt = FelonyRework_repairPrompts < FelonyRework_repairPromptMax and g_NetworkTime + FelonyRework_repairPromptRepeat or nil
 +    repairPrompt("REPAIR YOUR CAR TO FULLY ESCAPE!", 10)
++    print("[Scanner] repair prompt " .. tostring(FelonyRework_repairPrompts))
 +  end
 +  local gv = FelonyRework_repairVehicle
 +  local repaired = (not gv) or (gv.damage or 1) < FelonyRework_repairDamage
