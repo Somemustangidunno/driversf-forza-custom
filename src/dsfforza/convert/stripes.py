@@ -12,7 +12,7 @@ sibling subsection `dsf_stripe~RRGGBB`. The cut-out step trims the sibling to th
 lifts it cutout.STRIPE_LIFT off the paint; Texturing draws it as one flat colour cell.
 
 DSF has one palette per car and no stripe channel, so one stripe colour serves every paint:
-the colour most of the car's factory paints use for their stripe (`stripe_colour`; white for the Grand Sport whatever they say).
+the colour most of the car's factory paints use for their stripe (`stripe_colour`; see STRIPE_COLOUR_CARS for the cars that have one whatever they say).
 """
 
 from __future__ import annotations
@@ -39,17 +39,22 @@ def colour_of(name: str) -> tuple[int, int, int, int]:
     return int(hexed[0:2], 16), int(hexed[2:4], 16), int(hexed[4:6], 16), 255
 
 
-# Cars whose stripe is white whatever the game database lists for most of their paints (the Corvette Grand Sport: grey on six paints, white on
-# five, red, silver; the car is known by its white stripes and hash marks)
-WHITE_STRIPE_CARS = {"che_corvettegs_10", "che_corvettegsc_10"}
+# Cars whose stripe has one colour whatever the game database lists for most of their paints: the Corvette Grand Sport is known by its white
+# stripes and hash marks (grey on six paints, white on five, red, silver); the Audi R8's side blades are black like the other Audis' (the
+# database says silver, and the blade and the wing came out white)
+STRIPE_COLOUR_CARS = {
+    "che_corvettegs_10": (255, 255, 255),
+    "che_corvettegsc_10": (255, 255, 255),
+    "aud_r8_08": (0, 0, 0),
+}
 
 
 def stripe_colour(gamedb, media: str) -> tuple[int, int, int] | None:
     """The stripe colour most of the car's factory paints use, or None when the game
     database gives the car no stripe. `ColorStripe` is an integer 0xRRGGBB (16777215 = white),
     read as `Combo_Colors.RGB` is (paint.forza_colours); ties go to the first paint."""
-    if media.lower() in WHITE_STRIPE_CARS:
-        return 255, 255, 255
+    if media.lower() in STRIPE_COLOUR_CARS:
+        return STRIPE_COLOUR_CARS[media.lower()]
     try:
         db = sqlite3.connect(f"file:{gamedb}?mode=ro", uri=True)
         try:
