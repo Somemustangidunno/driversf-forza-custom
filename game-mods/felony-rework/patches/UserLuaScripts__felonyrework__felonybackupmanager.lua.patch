@@ -596,9 +596,9 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  end
 +end
 +
-+-- A cop car wrecked by the suspect repairs 30% of the suspect's car (its damage drops by 0.3): the garages are off during the
++-- A cop car wrecked by the suspect repairs 10% of the suspect's car (its damage drops by 0.3): the garages are off during the
 +-- pursuit, so this is the way back from heavy damage. The damage is reset and the rest applied again, as there is no setter.
-+FelonyRework_wreckRepairAmount = 0.3
++FelonyRework_wreckRepairAmount = 0.1
 +function FelonyRework_wreckRepairs()
 +  local car = localPlayer.primaryFelony and localPlayer.primaryFelony.getawayGameVehicle
 +  if not car or (car.damage or 0) <= 0 or car.damage >= 1 then
