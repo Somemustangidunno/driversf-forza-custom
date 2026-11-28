@@ -14,6 +14,12 @@ it). They give it the SFPD fork's pursuit system:
 
 ## Apply
 
+**With the installer:** `install.cmd --police --felony-patches`. It applies the patches to your Felony Rework (no git
+needed), after copying each file to `dsfcars-backupelony-patches\`; `install.cmd --uninstall` puts them back. It
+stops, changing nothing, if Felony Rework is missing or a file is not the original release.
+The original mods are **required** and are not part of this repository: Driver: San Francisco 1.04, an ASI loader,
+DriverNGHook (the installer fetches or takes `--hook-archive`) and the Felony Rework release. By hand:
+
 1. Install Driver: San Francisco 1.04, DriverNGHook and the Felony Rework release (its own readme), then this
    fork's cars (`install.cmd --police`).
 2. Back up the five files below.

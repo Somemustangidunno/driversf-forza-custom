@@ -4,6 +4,8 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 
 ## Unreleased (patch 6, on upstream v0.3.0)
 
+Installer: new `--felony-patches` (needs `--police`) applies the Felony Rework patches to the original mod, with backups that `--uninstall` restores (`src/dsfforza/build/felonypatch.py`). `--agencies` (CHP/FBI liveries) is disabled for now: every police car is SFPD.
+
 A Forza wing no longer takes a host's hinged spoiler record (host 240's swung the 997 Turbo's and 911 GT2 RS's wing with the speed): every wing is fixed.
 
 Felony rework: every escape needs a repair to be complete ("REPAIR YOUR CAR TO FULLY ESCAPE!"); a car that escapes undamaged gets 1% damage so there is one; spotted again in the repair wait there is no fine to pay; a cop car wrecked by the suspect repairs 30% of the suspect's car. (The repaint idea was dropped.)

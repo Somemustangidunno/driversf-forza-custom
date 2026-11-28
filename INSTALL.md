@@ -34,6 +34,8 @@ built. Everything the tools print goes to `out\logs\install-<date-time>.log`.
 | `--no-fm4-dlc` | leave out the FM4 DLC packs under `assets` ([below](#forza-motorsport-4-dlc-packages)) |
 | `--jobs N` | cars built at a time (default: half the CPU threads, at most 8) |
 | `--build-only`, `--install-only` | only build, or only install the last build |
+| `--police` | also builds and installs the SFPD police cars (every one SFPD: the CHP/FBI liveries, `--agencies`, are switched off for now) |
+| `--felony-patches` | with `--police`: patches your Felony Rework with the SFPD pursuit system ([game-mods/felony-rework](game-mods/felony-rework/README.md)). It needs the original mods installed first (below); `--uninstall` puts the files back |
 | `--no-write-profile` | don't mark the new garage cars owned in the save (below) |
 | `--status` | what is installed |
 | `--migrate` | move an install from before the rename to dsfcars to the new names ([above](#installs-from-before-the-rename-to-dsfcars)) |

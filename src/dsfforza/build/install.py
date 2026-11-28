@@ -65,7 +65,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from dsfforza import REPO
-from dsfforza.build import gentle, patchlog
+from dsfforza.build import felonypatch, gentle, patchlog
 from dsfforza.build.install_display import (
     GIB,
     MIB,
@@ -805,6 +805,8 @@ class Run:
             info += notes
         if self.installing:
             problems += self.install_checks()
+            if self.args.felony_patches:
+                problems += felonypatch.problems(game)
         found, notes = self.check_space(cars if cars is not None else len(self.installed_cars()))
         problems += found
         info += notes
@@ -1186,7 +1188,6 @@ class Run:
         sources = reuse_sources(dirs, [], no_reuse=args.no_reuse)
         self.reporter.stage("build", "running", "police cars" + (" (reusing the earlier build)" if sources else ""))
         argv = ["build", "--out", str(dirs.staging), "--dsf", str(self.vanilla_archive), "--gui", "--packages", "--police"]
-        argv += ["--agencies"] if args.agencies else []
         argv += ["--id-policy", "asi", "--root-limit", str(ASI_ROOT_LIMIT), "--wide-glyphs"]
         argv += ["--list", str(port_batch.POLICE_LIST)]  # the DLC packs are read for the cars it names (the Porsche pack's 911 GT2, 997 Turbo and Cayenne are in them)
         for iso in self.isos:
@@ -1406,6 +1407,11 @@ class Run:
             self.reporter.stage("install", "running", "the police cars, through the car manager")
             car_manager.main(["install", str(police / "packages"), "--game", str(game)])
             extra = f" and {len(list((police / 'packages').glob('*.dsfcar')))} police cars"
+        if args.felony_patches:
+            self.reporter.stage("install", "running", "the Felony Rework patches")
+            changed = felonypatch.apply(game)
+            log(f"install: Felony Rework patched: {', '.join(changed) or 'already applied'}")
+            extra += f" and {len(changed)} Felony Rework files patched" if changed else " (Felony Rework already patched)"
         return f"{len(record.get('cars') or [])} cars{extra} into {game}"
 
 
@@ -1647,7 +1653,14 @@ def build_parser() -> argparse.ArgumentParser:
     build.add_argument(
         "--agencies",
         action="store_true",
-        help="with --police: the regular cars in the CHP livery, the interceptors FBI with slicktop lights (default: every police car SFPD; the agency liveries are not finished)",
+        help=argparse.SUPPRESS,  # disabled for now: the CHP/FBI liveries are not finished (every police car is SFPD)
+    )
+    build.add_argument(
+        "--felony-patches",
+        action="store_true",
+        help="with --police: patch the game's Felony Rework with this fork's pursuit system (unified pools, resident "
+        "police cars, scanner lines; game-mods/felony-rework). Needs the original Felony Rework installed; "
+        "--uninstall puts its files back",
     )
     build.add_argument(
         "--check-cars",
@@ -1678,6 +1691,8 @@ def passthrough(args) -> int:
             if args.asi:
                 command += ["-AsiPath", str(args.asi)]
         else:
+            if restored := felonypatch.restore(Path(game)):
+                print(f"Felony Rework: {len(restored)} files put back.")
             command.append("-Uninstall")
             if args.keep_backup:
                 command.append("-KeepBackup")
@@ -1702,7 +1717,7 @@ MENU_FLAGS = (
     ("--no-write-profile", "don't mark garage cars owned in the save"),
     ("--no-download", "download nothing (vgmstream, DriverNGHook, the ASI loader)"),
     ("--police", f"also build and install the SFPD police cars ({_police_count()} cars; pursuit pools of the felony rework)"),
-    ("--agencies", "with --police: CHP regular cars and FBI interceptors (unfinished; default: all SFPD)"),
+    ("--felony-patches", "with --police: patch the original Felony Rework with the SFPD pursuit system (needs it installed)"),
     ("--traffic-mix", "spread the Forza cars through the interesting-vehicle lists, dealt again every 10 minutes"),
     ("--skip-hook", "don't install DriverNGHook or an ASI loader"),
     ("--rebuild-plugin", "build dsfcars.asi here (needs Visual Studio Build Tools)"),
@@ -1796,6 +1811,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.menu or (not given and sys.stdin.isatty() and sys.stdout.isatty()):
         given = choose_options(parser) + (["--plain"] if args.plain else [])
         args = parser.parse_args(given)
+    if args.agencies:
+        parser.error("--agencies is disabled for now: every police car is SFPD")
+    if args.felony_patches and not args.police:
+        parser.error("--felony-patches needs --police (the patches deal the police cars it installs)")
     if args.status or args.uninstall or args.migrate:
         return passthrough(args)
     if args.report:
