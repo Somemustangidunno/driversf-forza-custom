@@ -1,8 +1,7 @@
 diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-index bdac0d4..5102ff4 100644
 --- a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 +++ b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-@@ -4,8 +4,896 @@ function FelonyRework_initFelonyBackupManager()
+@@ -4,8 +4,896 @@
    addUserUpdateFunction("FelonyRework_managingFelonyBackup", FelonyRework_felonyBackupManagerChecks, 120)
  end
  
@@ -899,7 +898,7 @@ index bdac0d4..5102ff4 100644
      if localPlayer.primaryFelony.getawayGameVehicle then
  	  if localPlayer.primaryFelony.settings.getawayMode == "Cop" or localPlayer.primaryFelony.settings.chaseMode == "Cop" then
  	    FelonyRework_felonyBackupManager()
-@@ -21,6 +909,21 @@ function FelonyRework_felonyBackupManagerChecks()
+@@ -21,6 +909,21 @@
  	  felonyChaseBackupEnable = false
  	  felonyChaseCurrentVehicleOrEvader = nil
  	  forceUpdateSpooledPoliceVehicles = false
@@ -921,7 +920,7 @@ index bdac0d4..5102ff4 100644
  	  getawayFastVehicle = false
  	  getawayHeavyVehicle = false
  	  InterceptorBackup = false
-@@ -61,6 +964,7 @@ function FelonyRework_felonyBackupManager()
+@@ -61,6 +964,7 @@
  	  SWATBackupCheckComplete = true
  	end
    end
@@ -929,7 +928,7 @@ index bdac0d4..5102ff4 100644
    if Chase.IsAChaseActive() then
      if task then
  	  if not felonyChaseBackupMissionCheck then
-@@ -106,102 +1010,89 @@ end
+@@ -106,102 +1010,89 @@
  
  getawayFastVehicle = false
  interceptorBackupInvalid = false
@@ -1072,11 +1071,12 @@ index bdac0d4..5102ff4 100644
 -        end
 -	  end
 -	end
+-  end
+-  if interceptorBackupValid and not InterceptorBackup then
 +  })
 +  if allowed == nil then
 +    allowed = Chase.IsAChaseActive() or Getaway.IsAGetawayActive()
-   end
--  if interceptorBackupValid and not InterceptorBackup then
++  end
 +  interceptorBackupValid = allowed
 +  -- the Corvette (the interceptor) is in the pursuit from felony level 5 on
 +  local interceptorHeat = FelonyRework_pursuitLevel and FelonyRework_pursuitLevel() or 0
@@ -1105,7 +1105,7 @@ index bdac0d4..5102ff4 100644
    end
  end
  
-@@ -209,82 +1100,895 @@ getawayHeavyVehicle = false
+@@ -209,82 +1100,895 @@
  SWATBackup = false
  SWATBackupInvalid = false
  function FelonyRework_felonySWATBackup()
@@ -1143,45 +1143,21 @@ index bdac0d4..5102ff4 100644
 -			break
 -		  else
 -			SWATBackupValid = false
--          end
--	    end
--	  else
--	    if Getaway.IsAGetawayActive() and not felony_getaway.getCurrentHeatLevel() == nil then
--		  if felony_getaway.getCurrentHeatLevel >= 4 then
--		    SWATBackupValid = true
--		  end
--		end  
--		if Chase.IsAChaseActive() then
--		  SWATBackupValid = true
--		end
--	  end
--	end
 +  })
 +  if allowed == nil then
 +    -- free roam: the SWAT truck comes with felony level 5, with the Corvette
 +    local heat = FelonyRework_pursuitLevel and FelonyRework_pursuitLevel() or 0
 +    allowed = (Chase.IsAChaseActive() or Getaway.IsAGetawayActive()) and heat >= FelonyRework_corvetteFromLevel
-   end
++  end
 +  SWATBackupValid = allowed
-   if SWATBackupValid and not SWATBackup then
--    if not TrafficSpooler.IsMissionVehicleLoaded(118) then 
--	  TrafficSpooler.SetAsPlayerVehicle(118)
--	  FelonyVehicleSpawnManager.AddModelType(118, 1, nil)
--	  SWATBackup = true
--	  print("Fake SWAT were not spooled but have been added")
--	elseif TrafficSpooler.IsMissionVehicleLoaded(118) then
++  if SWATBackupValid and not SWATBackup then
 +    if not TrafficSpooler.IsMissionVehicleLoaded(118) then
 +      FelonyRework_requestSpecial(118)
 +    elseif TrafficSpooler.IsMissionVehicleLoaded(118) then
-       FelonyVehicleSpawnManager.AddModelType(118, 1, nil)
--	  SWATBackup = true
--	  print("Fake SWAT have been added")
++      FelonyVehicleSpawnManager.AddModelType(118, 1, nil)
 +      SWATBackup = true
 +      print("Fake SWAT have been added")
-     else
--	  SWATBackup = false
--	  print("We didn't add fake SWAT; something has likely failed")
--	end
++    else
 +      SWATBackup = false
 +      print("We didn't add fake SWAT; something has likely failed")
 +    end
@@ -1273,9 +1249,7 @@ index bdac0d4..5102ff4 100644
 +function FelonyRework_playerIsStateFast()
 +  if FelonyRework_playerIsFast() then
 +    return false
-   end
--  if not getawayHeavyVehicle == true then
--	SWATBackupCheckComplete = true
++  end
 +  local ok, fast = pcall(function()
 +    local vehicle = localPlayer.primaryFelony.getawayGameVehicle
 +    local mph = vehicle and FelonyRework_topSpeedMph(vehicle.model_id)
@@ -1473,15 +1447,15 @@ index bdac0d4..5102ff4 100644
 +-- the same way from level 4 and join the pool only from level 5, with the Corvette (the regular cars drop out then).
 +-- Levels 1 to 4 mix FelonyRework_policeVanillaCount of the game's own patrol cars with FelonyRework_policeRegularCount of ours.
 +-- A model is requested like the Corvette is (spooled), and joins the pool once loaded.
-+FelonyRework_policeRotateSeconds = 8
++FelonyRework_policeRotateSeconds = 3
 +-- The game's spawn manager holds only a few model types: with nine (the game's four cop cars and five Forza ones)
 +-- it crashed twice, a few seconds after the pool was made (ReplayVehicleManager, a vehicle that was not registered);
 +-- the base game and the Corvette pool never have more than five or six. So at most FelonyRework_policeTypeCap types
 +-- are in the tables at a time; the rotation changes which ones, every FelonyRework_policeRotateSeconds.
 +FelonyRework_policeTypeCap = 6
-+FelonyRework_policeRegularCount = 8
-+FelonyRework_policeInterceptorCount = 3
-+FelonyRework_policePoolSeconds = 8
++FelonyRework_policeRegularCount = 99  -- every loaded one is a candidate: all are resident
++FelonyRework_policeInterceptorCount = 99
++FelonyRework_policePoolSeconds = 3  -- the spawn tables are dealt again this often (was 8)
 +-- Loading the Forza police cars (dsfcars): through the game's own spooling system, as the mod menu spawns a car (the
 +-- spooler calls back when the model is in), else as a mission vehicle. policeLoaded holds what has come in.
 +policeLoaded = {}
@@ -1907,7 +1881,30 @@ index bdac0d4..5102ff4 100644
 +          if #added < room then
 +            FelonyVehicleSpawnManager.AddModelType(id, 1, nil)
 +            table.insert(added, id)
-+          end
+           end
+-	    end
+-	  else
+-	    if Getaway.IsAGetawayActive() and not felony_getaway.getCurrentHeatLevel() == nil then
+-		  if felony_getaway.getCurrentHeatLevel >= 4 then
+-		    SWATBackupValid = true
+-		  end
+-		end  
+-		if Chase.IsAChaseActive() then
+-		  SWATBackupValid = true
+-		end
+-	  end
+-	end
+-  end
+-  if SWATBackupValid and not SWATBackup then
+-    if not TrafficSpooler.IsMissionVehicleLoaded(118) then 
+-	  TrafficSpooler.SetAsPlayerVehicle(118)
+-	  FelonyVehicleSpawnManager.AddModelType(118, 1, nil)
+-	  SWATBackup = true
+-	  print("Fake SWAT were not spooled but have been added")
+-	elseif TrafficSpooler.IsMissionVehicleLoaded(118) then
+-      FelonyVehicleSpawnManager.AddModelType(118, 1, nil)
+-	  SWATBackup = true
+-	  print("Fake SWAT have been added")
 +        else
 +          table.insert(waiting, id)
 +        end
@@ -2030,7 +2027,13 @@ index bdac0d4..5102ff4 100644
 +  else
 +    if heat >= FelonyRework_policeReplaceFrom and heat <= FelonyRework_policeReplaceTo then
 +      FelonyRework_policeReplace(heat)
-+    else
+     else
+-	  SWATBackup = false
+-	  print("We didn't add fake SWAT; something has likely failed")
+-	end
+-  end
+-  if not getawayHeavyVehicle == true then
+-	SWATBackupCheckComplete = true
 +      FelonyRework_policeRevert()
 +    end
 +    if corvetteHeatTierApplied ~= 0 or corvettePoolTouched or corvetteListTouched then
@@ -2063,7 +2066,7 @@ index bdac0d4..5102ff4 100644
    if SWATBackupCheckComplete then
      SWATBackupCheckComplete = false
    end
-@@ -394,7 +2098,7 @@ function FelonyRework_felonyChaseBackupManager()
+@@ -394,7 +2098,7 @@
      felonyChaseBackupValid = false
    end
    if validCopModelSet and felonyChaseBackupValid and validCopModelsChecked then

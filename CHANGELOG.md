@@ -4,6 +4,10 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 
 ## Unreleased (patch 6, on upstream v0.3.0)
 
+Police cars: a coarse LOD whose body paint is a tiling material (the SL 65 AMG Black Series' LOD 3: 4 white triangles of 809) now gets its white doors from the door box, so the car is no longer black from a distance (Shift view, other cars); the log has "police white triangles per LOD". Needs the police cars rebuilt.
+
+Felony rework: the unified pool and the police rotation are dealt every 3 s (was 8), and every loaded police car is a candidate (all 51 are resident), so the pursuit shows far more variety.
+
 Felony rework: the time out of sight needed to escape is 20 s (was 30) when you are the suspect and 15 s (was 25) for the AI suspects when you are the cop (`felonygetawaydata.lua` `outsideRadiusTime`, `felonychasedata.lua` `escapeTime`; the per-chapter 10 s values stay).
 
 Installer: new `--felony-patches` (needs `--police`) applies the Felony Rework patches to the original mod, with backups that `--uninstall` restores (`src/dsfforza/build/felonypatch.py`). `--agencies` (CHP/FBI liveries) is disabled for now: every police car is SFPD.

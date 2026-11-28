@@ -320,11 +320,11 @@ def _flood(section, sub, ok, seeds):
     return picked, centres
 
 
-def whiten(sections, pick, rgb=WHITE, exclude=(), within=None, technique="dsf_paintpanel"):
+def whiten(sections, pick, rgb=WHITE, exclude=(), within=None, technique="dsf_paintpanel", lods=None, kinds=("textured",)):
     """`sections` with the body-paint triangles that `pick(section, sub, pool, triangles)` selects moved to a flat
     `rgb` subsection: it returns (triangle indices, planes to cut them to or ()), or None to leave the
     subsection. Cut pieces keep the paint's vertices where whole. `within` (convex regions, see _regions): the white is
-    cut to them; `exclude`: regions it is cut out of (what is inside stays paint). Returns (sections, triangles moved)."""
+    cut to them; `exclude`: regions it is cut out of (what is inside stays paint); `lods`: only those LODs; `kinds`: the paint materials taken (a coarse LOD may tile it). Returns (sections, triangles moved)."""
     name = technique if technique == "dsf_paintpanel" else panel_name(rgb, technique)  # paint-material grey (forza2dsf.PANEL_UV)
     moved = 0
     out = []
@@ -333,7 +333,7 @@ def whiten(sections, pick, rgb=WHITE, exclude=(), within=None, technique="dsf_pa
         subs, extra = [], []
         for sub in section.subsections:
             m = fm.resolve(section, sub)
-            if m.role != fm.PAINT or m.family != fm.NODAMAGE or m.kind != "textured":
+            if m.role != fm.PAINT or m.family != fm.NODAMAGE or m.kind not in kinds or (lods is not None and sub.lod not in lods):
                 subs.append(sub)
                 continue
             pool = pools[sub.lod == 0]
@@ -744,6 +744,24 @@ def roof_pick(frame):
     return pick
 
 
+THIN_WHITE = 0.04  # a coarse LOD with a smaller share of its body paint white than this has lost its doors
+
+
+def _thin_lods(sections):
+    """The coarse LODs (2 and up) with next to no white door: {lod}, from the white panels' share of each LOD's paint and white."""
+    white: dict = {}
+    paint: dict = {}
+    for s_ in sections:
+        for sub in s_.subsections:
+            if sub.material == "dsf_paintpanel":
+                white[sub.lod] = white.get(sub.lod, 0) + len(sub.indices) // 3
+            else:
+                m_ = fm.resolve(s_, sub)
+                if m_.role == fm.PAINT and m_.family == fm.NODAMAGE and m_.kind in ("textured", "tiling"):
+                    paint[sub.lod] = paint.get(sub.lod, 0) + len(sub.indices) // 3
+    return {lod for lod, n in paint.items() if lod > 1 and n >= 300 and white.get(lod, 0) < THIN_WHITE * (n + white.get(lod, 0))}
+
+
 def paint_doors_roof(sections, frame, kind, tweaks=None):
     seeds = frame["door_seeds"] if "suv" in kind else frame["door_seeds"][:1]  # the first door only, but an SUV's both
     tweaks = tweaks or {}
@@ -764,6 +782,11 @@ def paint_doors_roof(sections, frame, kind, tweaks=None):
         pick = lambda section, sub, pool, tris: _with_planes(inner(section, sub, pool, tris), cut)  # noqa: E731
     clear = [r for b in tweaks.get("clear", ()) for r in _regions(frame, b)]
     sections, doors = whiten(sections, pick, exclude=clear)
+    if not tweaks.get("door_box") and (thin := _thin_lods(sections)):
+        # a coarse LOD whose mesh has no door outline the door finder follows gets next to no white (the car is black from a distance:
+        # the Shift view, other cars): the door box takes it there
+        sections, more = whiten(sections, door_pick(frame, seeds, frozenset(), None, islands=False), exclude=clear, lods=thin, kinds=("textured", "tiling"))
+        doors += more
     if tweaks.get("door_union"):  # then what the door box takes of the paint that is left (a door found only in part)
         sections, more = whiten(sections, door_pick(frame, seeds, frozenset(), None, islands=False), exclude=clear)
         doors += more
@@ -1350,11 +1373,22 @@ def apply(sections, archive=None, kind="regular", tweaks=None, agency=None):
         return sections, {"kind": kind, "agency": agency, "white_triangles": 0, "lightbar": False, "star": False}
     assets = vanilla_assets(archive)
     extra = []
+    paint_by_lod: dict = {}  # the body paint triangles on each LOD (before the white takes some): what the white is a share of
+    for s_ in sections:
+        for sub in s_.subsections:
+            m_ = fm.resolve(s_, sub)
+            if m_.role == fm.PAINT and m_.family == fm.NODAMAGE and m_.kind == "textured":
+                paint_by_lod[sub.lod] = paint_by_lod.get(sub.lod, 0) + len(sub.indices) // 3
     if agency == "fbi":  # a black car: no white doors or roof
         doors = roof = 0
     else:
         sections, doors, roof = paint_doors_roof(sections, frame, kind, tweaks)
     lods = {sub.lod for s in sections for sub in s.subsections}
+    white_by_lod = {}  # the white panel triangles on each LOD (a LOD with none shows a black car at a distance)
+    for s_ in sections:
+        for sub in s_.subsections:
+            if sub.material == "dsf_paintpanel":
+                white_by_lod[sub.lod] = white_by_lod.get(sub.lod, 0) + len(sub.indices) // 3
     if agency == "fbi":
         bar = police_agency.slicktop(sections, lods, frame)
     else:
@@ -1387,6 +1421,8 @@ def apply(sections, archive=None, kind="regular", tweaks=None, agency=None):
         "kind": kind,
         "agency": agency,
         "white_triangles": doors + roof,
+        "white_by_lod": white_by_lod,
+        "paint_by_lod": paint_by_lod,
         "doors": doors,
         "roof": roof,
         "lightbar": bar is not None,

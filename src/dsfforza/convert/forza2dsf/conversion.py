@@ -339,6 +339,8 @@ def convert(
             car = dataclasses.replace(car, body=body)
             report["police"] = found
             log(f"police: {found['white_triangles']} white door triangles, lightbar {found['lightbar']}")
+            log("police white triangles per LOD: " + ", ".join(f"LOD {k} {v}" for k, v in sorted(found.get("white_by_lod", {}).items())))
+            log("police paint triangles per LOD (before the white): " + ", ".join(f"LOD {k} {v}" for k, v in sorted(found.get("paint_by_lod", {}).items())))
             log("police frame: " + json.dumps({**found.get("frame", {}), "dy": round(place.dy, 4), "dz": round(place.dz, 4)}))
         livery_db = paint.find_gamedb(car.folder)
         livery_colour = None
