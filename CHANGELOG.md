@@ -4,6 +4,8 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 
 ## Unreleased (patch 6, on upstream v0.3.0)
 
+Felony rework: the time out of sight needed to escape is 20 s (was 30) when you are the suspect and 15 s (was 25) for the AI suspects when you are the cop (`felonygetawaydata.lua` `outsideRadiusTime`, `felonychasedata.lua` `escapeTime`; the per-chapter 10 s values stay).
+
 Installer: new `--felony-patches` (needs `--police`) applies the Felony Rework patches to the original mod, with backups that `--uninstall` restores (`src/dsfforza/build/felonypatch.py`). `--agencies` (CHP/FBI liveries) is disabled for now: every police car is SFPD.
 
 A Forza wing no longer takes a host's hinged spoiler record (host 240's swung the 997 Turbo's and 911 GT2 RS's wing with the speed): every wing is fixed.

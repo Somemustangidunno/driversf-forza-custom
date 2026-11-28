@@ -40,6 +40,8 @@ DriverNGHook (the installer fetches or takes `--hook-archive`) and the Felony Re
 | `UserLuaScripts__felonyrework__roadblocks.lua.patch` | cop drivers in roadblock cars |
 | `UserLuaScripts__felonyrework__felonymusic.lua.patch` | the in-game pursuit music rotation |
 | `UserLuaScripts__felonyrework.lua.patch` | the optional dynamic-chatter hook, HUD values |
+| `LuaScripts__gamelogic__felony__data__felonygetawaydata.lua.patch` | out of sight for 20 s (was 30) to escape when you are the suspect |
+| `LuaScripts__gamelogic__felony__data__felonychasedata.lua.patch` | out of sight for 15 s (was 25) for the AI suspects when you are the cop |
 | `LuaScripts__gamelogic__felony__felony_getaway.lua.patch` | extra log lines (the game's own script, patched) |
 
 Settings are the `FelonyRework_*` variables at the top of `felonybackupmanager.lua` (the pool sizes, the dismissal
