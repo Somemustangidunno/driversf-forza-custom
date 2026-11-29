@@ -285,6 +285,31 @@ def dlc_only(cars: dict) -> list[tuple[str, str | None]]:
     return [request for _, request in sorted(out)]
 
 
+# Cars that are the same model as another car: left out of a list's build while that car can be built from the discs
+# at hand (the other is not on the discs of everyone who has the Horizon DLC: without FM4 these are built). The Horizon
+# Challenge/Showcase versions `<name>_HZN_<year>` of an FM4 car have it by their name.
+SUPERSEDED = {"vw_iecorrado_95": "VW_Corrado_95", "for_fiesta_player_09": "FOR_Fiesta_09"}
+# Cars that are the same model in several games: the source to build, in this order (not GAME_PREFERENCE's)
+SAME_MODEL_ORDER = ("FM4", "FH1", "FH2")
+SAME_MODEL_CARS = {"vw_corrado_95", "for_fiesta_09"}
+
+
+def superseded(cars: dict, media: str) -> bool:
+    """Whether `media`'s counterpart (SUPERSEDED, or the name without `_HZN`) is a car the discs at hand can build."""
+    other = SUPERSEDED.get(media.lower()) or (media.replace("_HZN_", "_") if "_HZN_" in media else None)
+    car = cars.get(other.lower()) if other else None
+    return car is not None and any(s.kind == "car" for s in car.sources)
+
+
+def _preferred_source(cars: dict, media: str, game: str | None) -> tuple[str, str | None]:
+    """(media, game): a same-model car (SAME_MODEL_CARS) asked for without a game takes the first of SAME_MODEL_ORDER it has."""
+    car = cars.get(media.lower())
+    if game or car is None or media.lower() not in SAME_MODEL_CARS:
+        return media, game
+    have = {s.game for s in car.sources if s.kind == "car"}
+    return media, next((g for g in SAME_MODEL_ORDER if g in have), None)
+
+
 def dlc_requests(cars: dict, path: Path = DLC_LIST) -> list[tuple[str, str | None]]:
     """--fm4-dlc-cars: the cars only a DLC pack found has. First those of `path`
     (tools/batches/fm4-dlc.txt) in the list's order, so the FM4 packs' cars keep their IDs;
@@ -465,10 +490,12 @@ def selection_requests(args, cars: dict) -> tuple[list[tuple[str, str | None]], 
     """(the (media, game or None) requests of a selection, whether they were named): --car,
     --list and --fm4-dlc-cars in that order, else every roster car (of --game) by name."""
     named = [(m, g.upper() or None) for m, _, g in (c.partition("@") for c in args.car or [])]
+    listed = []
     for path in args.list or []:
-        named += read_list(path)
+        listed += read_list(path)
     if getattr(args, "fm4_dlc_cars", False):
-        named += dlc_requests(cars)
+        listed += dlc_requests(cars)
+    named += [_preferred_source(cars, m, g) for m, g in listed if not superseded(cars, m)]
     if named:
         return named, True
     game = args.game.upper() if args.game else None

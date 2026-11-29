@@ -4,6 +4,8 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 
 ## Unreleased (patch 6, on upstream v0.3.0)
 
+Car list: the Horizon `_HZN_` versions of FM4 cars (Ferrari 360 Challenge Stradale, 512 TR, Mercedes CLK GTR, Nissan R390) and the two same-model copies (VW IE Corrado, Ford Fiesta PLAYER) are no longer built while their counterpart can be built from the discs at hand (port_batch.superseded); without FM4 the Horizon ones are built. The FH1 showcase Mini Cooper S, Abarth 500 and Peugeot 205 T16 are gone. The VW Corrado (1995) and Ford Fiesta (2009), the same model in several games, are built from FM4 first, then FH1, then FH2. Police: Maserati GranTurismo S interceptor; the Ford Shelby GT500 (2010) is a regular car, the 2007 GT500 and the Porsche Cayenne Turbo are interceptors.
+
 Racing stripes: a stripe triangle is kept whole only when the mask hides under 2% of it (was 20%): a coarse LOD's triangle is large, and the other fifth drew lobes of stripe beyond the mask (the Ford GTX1's hood and the 2010 GT500's side). The stripe geometry now follows the mask to 0.95-0.98 (was 0.91-0.94) on every LOD, at about 20% more stripe triangles; a car's full entry grows by about 2%. The Ford GTX1's stripes stay the database's grey (Forza's own photos show a silver-blue stripe, not white).
 
 Handling: the race-car grip raise is reverted (race cars shook while moving); they keep the fitted handling of every other car.
