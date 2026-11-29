@@ -4,10 +4,12 @@ Two cars built on the FM4 Ford Shelby GT500 (2010, `FOR_ShelbyGT500_10`), each w
 full: free them first, see the car manager's `ids`). The build has no mechanism for a derived car yet.
 
 ## Shelby GT500 Super Snake
-The 2010 GT500 with a side stripe change ("GT 500 Super Snake" lettering, built like the Z28's side lettering) and 750 hp.
+The 2010 GT500 with a side stripe change ("GT 500 Super Snake" lettering, built like the Z28's side lettering) and 750 hp
+(the base car's 550 hp: torque x1.36, then the handling fit's top speed check; not measured yet).
 
 ## Jack Rourke's GT500 Super Snake (NFS)
-White body, dark-grey stripes over roof, hood and boot, side text (reference: `jackgt500 8.png`), black front panel.
+Faster and a little grippier than the Super Snake: 800 to 850 hp (825), tyre grip a little above the Super Snake's (the
+grip is for a driving test to set). White body, dark-grey stripes over roof, hood and boot, side text (reference: `jackgt500 8.png`), black front panel.
 Parts, from the GT500's own model file (the converter drops these variants, `forza2dsf.vanilla_sections`):
 
 | Part | Variant | Section | Note |
