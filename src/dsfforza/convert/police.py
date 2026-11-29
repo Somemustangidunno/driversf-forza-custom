@@ -950,6 +950,8 @@ CAR_TWEAKS = {
     "x5m": {"bar_forward": 0.29, "ram_bar": True},
     "explorer": {"bar_forward": 0.24, "ram_bar": True},
     "300c": {"ram_bar": True},
+    "q7": {"ram_bar": True},
+    "tsx": {"ram_bar": True},
     "taurussho": {"ram_bar": True},
     "corvettestingray": {"agency": "sfpd"},
     "challengersrt8": {"ram_bar": True},
