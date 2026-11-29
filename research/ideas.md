@@ -11,3 +11,10 @@ Things that are not done, kept so they are not lost. Nothing here is in the buil
   handling could not be fitted), so their rpm, and anything that follows it, drops at every upshift.
 - **An electric motor sound.** The synthetic whine of commit f9d43ca (a clean tone from about 500 Hz at idle to 1.5 kHz) is in the git
   history; the electric cars are silent for now.
+
+## Tone-on-tone stripes (parked, not tested)
+A stripe that is a lighter or darker shade of the body colour, for cars whose Forza stripes are tone-on-tone. The shared
+paint material draws red x lerp(1, palette, blue): a texel with blue = 255 and a red above or below the body's own grey
+would give a shade of the palette colour that follows the garage colour. Needs an in-game test (does the game recolour
+the stripe texel like the body, how the light and dark shades read) before any car uses it. Neutral stripes (white,
+black, greys) and coloured ones (flat swatch) are what is built now (stripes.STRIPE_GREYS).

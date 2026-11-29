@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import math
 import re
 
 import numpy as np
@@ -42,6 +43,9 @@ STAR_SIZE = 0.55  # m, the star's width when the door's size is not known
 STAR_SHARE_W, STAR_SHARE_H = 0.49, 0.70  # the vanilla badge's width and height as shares of the door's (measured on the Charger cop: the star is
 #   about half the door's width and 70 % of its height); a door too small for that gets a smaller star, in the same proportions
 STAR_SIZE_RANGE = (0.15, 0.80)  # m, the limits of the star's width
+STAR_SURFACE_LODS = (1, 2, 3)  # the door's outermost surface over these LODs: the coarse in-world models carry the badge as well
+STAR_MAX_EDGE = 0.03  # m: the badge's triangles are split to this size, each corner set on the door's surface (a long chord across a curved door
+#   sank into it)
 STAR_LOD_MAX = 3  # the star's many triangles only on the finer LODs
 CACHE = REPO / "out" / "cache" / "police"
 
@@ -934,7 +938,7 @@ LENS_MIN = 70  # brightest channel of a lightbar colour that is a lens
 # Per-car corrections, keyed by a lowercase part of the car's folder name (what a review of the car in game asked for).
 # bar_forward replaces BAR_FORWARD for that car; bar_lift raises the bar by that many metres.
 # star_centre_box: with door_box, the star is centred on the door box, not on the window's seed.
-# ram_size multiplies the ram bar's size for that car, ram_lift raises it (metres).
+# ram_bar: the Charger cop's push bar on the front bumper.
 # door_cut (a, b): the door's white is cut to the part of the front window's span between a and b (0 the window's
 #   front edge low down, 1 its rear edge; a door runs past both).
 # fill [{"z": (a, b), "y": (a, b)}]: more white, on the body paint inside this box of both sides, cut to its edges (z as
@@ -943,8 +947,8 @@ LENS_MIN = 70  # brightest channel of a lightbar colour that is a lens
 #   metres the door box reaches higher / lower than the window's find of it. door_box: the door is the door box cut to its edges, not found by its shut line (a
 #   car whose shut line leads round the wrong panel).
 CAR_TWEAKS = {
-    "x5m": {"bar_forward": 0.29, "ram_bar": "escalade", "ram_lift": 0.05},
-    "explorer": {"bar_forward": 0.24, "ram_bar": "escalade", "ram_lift": 0.05},
+    "x5m": {"bar_forward": 0.29, "ram_bar": True},
+    "explorer": {"bar_forward": 0.24, "ram_bar": True},
     "300c": {"ram_bar": True},
     "taurussho": {"ram_bar": True},
     "corvettestingray": {"agency": "sfpd"},
@@ -952,7 +956,7 @@ CAR_TWEAKS = {
     "shelbygt500_10": {"ram_bar": True},
     "vipersrt10_03": {"wheel_dark": 0.12, "door_box": True, "star_centre_box": True},
     "911gt2": {"bar_forward": 0.26, "bar_lift": -0.04},
-    "cayenne": {"bar_forward": 0.30, "ram_bar": "escalade", "ram_lift": 0.05, "door_union": True, "door_down": 0.1, "door_up": 0.04},
+    "cayenne": {"bar_forward": 0.30, "ram_bar": True, "door_union": True, "door_down": 0.1, "door_up": 0.04},
     "nsxr": {"door_box": True},
     "s2000": {"door_box": True},
     "gallardo": {"door_union": True},
@@ -1102,6 +1106,19 @@ def _star_masks(assets):
     return pad(alpha), pad(bright), colour
 
 
+def _split_small(tri, longest):
+    """A triangle of (x, y) points as itself, or in four (midpoints), again, until its edges are no longer than `longest`."""
+    (ax, ay), (bx, by), (cx, cy) = tri
+    if max(math.hypot(bx - ax, by - ay), math.hypot(cx - bx, cy - by), math.hypot(ax - cx, ay - cy)) <= longest:
+        return [tri]
+    ab, bc, ca = ((ax + bx) / 2, (ay + by) / 2), ((bx + cx) / 2, (by + cy) / 2), ((cx + ax) / 2, (cy + ay) / 2)
+    return [
+        piece
+        for part in (((ax, ay), ab, ca), (ab, (bx, by), bc), (ca, bc, (cx, cy)), (ab, bc, ca))
+        for piece in _split_small(part, longest)
+    ]
+
+
 def star_decals(sections, lods, frame, assets, paint_x):
     """The badge on both doors: a dark star and its white outline and lettering, as flat geometry."""
     from dsfforza.convert import cutout
@@ -1122,6 +1139,7 @@ def star_decals(sections, lods, frame, assets, paint_x):
     groups: dict = {}
     for layer, (mask, rgb, lift) in enumerate(((black_mask, navy, 0.006), (white_mask, WHITE, 0.0085))):
         tris, _ = cutout.mask_triangles(mask.tolist(), 0.0, 0.0, 0.8 * STAR_UP)
+        tris = [piece for tri in tris for piece in _split_small(tri, STAR_MAX_EDGE / per_px)]
         for sign in (1, -1):  # +x side: image right is -z (front); -x side: +z
             for tri in tris:
                 pts = []
@@ -1147,7 +1165,7 @@ def door_surface(sections, frame, paint_x):
         if "glass" in name or name.startswith(("wheel", "tire", "mirror", "police")):
             continue
         for sub in s.subsections:
-            if sub.lod != 1:
+            if sub.lod not in STAR_SURFACE_LODS:
                 continue
             pool = s.vertices_for(sub)
             for t in sub.triangles():
@@ -1206,31 +1224,6 @@ def door_surface_x(sections, frame):
     return best
 
 
-ESCALADE_SPOOL = 280  # the Cadillac Escalade cop ("Cop Car 03"): its push bar is the SUVs' ram bar (CAR_TWEAKS "ram_bar": "escalade")
-ESCALADE_BAR_FILE = "ram_bar_escalade.json"
-ESCALADE_SHARE = 0.62  # of the front bumper's width: how wide the Escalade's bar is on an SUV (0.94 m wide and 0.69 m high on the Escalade itself)
-
-
-def escalade_bar_asset(archive=None) -> list:
-    """The vanilla Escalade cop's push bar, as ram_bar_asset gives the Charger's: the frame in front of its grille (the cop's own dark
-    texture, x within 0.52 m of the middle, from 2.39 m forward: two uprights and the rails between them, 0.94 m wide and 0.69 m high)."""
-    path = CACHE / ESCALADE_BAR_FILE
-    if path.exists():
-        return json.loads(path.read_text())
-    from dsfforza.game import car_render as cr
-    from dsfforza.game import game_paths
-
-    archive = game_paths.vanilla(archive, quiet=True)
-    scene = cr.load_scene(archive, ESCALADE_SPOOL, interior=False, entry="full", physical=True)
-    centre = scene.pos.mean(1)
-    own = [i for i, m in enumerate(scene.materials) if m.kind == "textured" and "Escalade_2007_cop_Chassis" in str(getattr(m, "name", "")) and "LOD1" not in str(getattr(m, "name", ""))]
-    sel = np.isin(scene.mat, own) & (centre[:, 2] > 2.39) & (np.abs(centre[:, 0]) < 0.52)
-    out = [[scene.pos[t].tolist(), scene.nrm[t].tolist()] for t in np.flatnonzero(sel)]
-    CACHE.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(out))
-    return out
-
-
 def ram_bar_asset(archive=None) -> list:
     """The vanilla Charger cop's push bar: its triangles [[(x, y, z) x3, (nx, ny, nz) x3]...] (+z forward, +x left, the
     car's units), read from the game once, then from the cache. The bar is the dark (GLOBAL_Chassis_Simple) geometry in
@@ -1252,8 +1245,12 @@ def ram_bar_asset(archive=None) -> list:
     return out
 
 
-RAMBAR_GROW = 1.3  # the ram bar is this much bigger than the Charger cop's scaled to the car (it looked small in the garage pictures)
-RAMBAR_BUMPER_SHARE = 0.95  # of the front bumper's width: the widest the bar may be
+RAMBAR_WIDTH_SHARE = 0.62  # of the front bumper's width: how wide the Charger cop's push bar is made on a car (it was 40% on the cop itself and looked small)
+RAMBAR_HEIGHT_RATIO = 0.9  # the bar's height scale against its width scale (a wide bar need not be as tall)
+RAMBAR_MAX_HEIGHT = 0.62  # m: the tallest the bar gets
+RAMBAR_MAX_DEPTH_SCALE = 1.3  # its depth (the feet that go back to the bumper) grows no more than this
+RAMBAR_STANDOFF = 0.12  # m: the bar's front stands this far ahead of the bumper's nose at its height (the Charger cop's is 7 cm; the NFS cops' 15 or more)
+RAMBAR_FOOT = 0.05  # m: the bar stands this far above the bumper's lowest point
 BULLBAR_COLOUR = (14, 14, 16)  # flat dark, like the police black
 BULLBAR_TUBE = 0.022  # m: half a tube's thickness
 BULLBAR_GAP = 0.05  # m: the bar's front stands this far ahead of the bumper's
@@ -1317,9 +1314,11 @@ def bullbar(sections, lods):
     return section
 
 
-def ram_bar(sections, lods, frame, asset, size=1.0, lift=0.0, share=None):
-    """The Charger cop's push bar on the front bumper, scaled to the car's width and set at the bumper's height, flat dark, as
-    a section named like a front bumper part (it follows the bumper's panel); or None. Forza space: the front at -z."""
+def ram_bar(sections, lods, frame, asset):
+    """The Charger cop's push bar on the front bumper (the DSF Charger's is the only one used, whatever the car), as wide as a
+    share of the bumper, standing its feet above the bumper's base and its front a hand ahead of the bumper's nose where it
+    is, flat dark, as a section named like a front bumper part (it follows the bumper's panel); or None. Forza space: the
+    front at -z."""
     pts = [
         _positions(s, sub)
         for s in sections
@@ -1332,24 +1331,22 @@ def ram_bar(sections, lods, frame, asset, size=1.0, lift=0.0, share=None):
         return None
     flat = np.concatenate(pts)
     lo, hi = flat.min(0), flat.max(0)
-    height = float(hi[1] - lo[1])
-    if height < 0.15:
+    if float(hi[1] - lo[1]) < 0.15:
         return None
     vp = np.array([t[0] for t in asset]).reshape(-1, 3)
     v_lo, v_hi = vp.min(0), vp.max(0)
-    scale = min(1.2, max(0.8, float(frame["half"]) / 1.03)) * RAMBAR_GROW * size  # (size: a car's own correction, CAR_TWEAKS ram_size)
-    if share:  # a bar of another size (the Escalade's): its width is a share of the bumper's
-        scale = share * float(hi[0] - lo[0]) / max(1e-3, float(v_hi[0] - v_lo[0])) * size
-    # (the bar's width stays inside the bumper's: a wide bar on a narrow bumper would stick out past the corners)
-    scale = min(scale, RAMBAR_BUMPER_SHARE * float(hi[0] - lo[0]) / max(1e-3, float(v_hi[0] - v_lo[0])))
-    y_centre = float(lo[1]) + 0.55 * height + lift  # (lift: CAR_TWEAKS ram_lift, metres)
-    if share:  # (a big bar stands on the bumper's bottom, not in the road)
-        y_centre = max(y_centre, float(lo[1]) + 0.08 + scale * float(v_hi[1] - v_lo[1]) / 2)
-    z_front = float(lo[2]) - 0.02
-    yc_v = float((v_lo[1] + v_hi[1]) / 2)
+    sx = RAMBAR_WIDTH_SHARE * float(hi[0] - lo[0]) / max(1e-3, float(v_hi[0] - v_lo[0]))
+    sy = min(sx * RAMBAR_HEIGHT_RATIO, RAMBAR_MAX_HEIGHT / max(1e-3, float(v_hi[1] - v_lo[1])))
+    sz = min(sx, RAMBAR_MAX_DEPTH_SCALE)
+    y_bottom = float(lo[1]) + RAMBAR_FOOT
+    y_top = y_bottom + sy * float(v_hi[1] - v_lo[1])
+    # the bumper's nose where the bar stands (not a splitter's lip at the edge of the bar's x and y span)
+    band = flat[(np.abs(flat[:, 0]) <= 0.5 * sx * float(v_hi[0] - v_lo[0])) & (flat[:, 1] >= y_bottom) & (flat[:, 1] <= y_top)]
+    nose = float(band[:, 2].min()) if len(band) else float(lo[2])
+    z_front = nose - RAMBAR_STANDOFF
     tris = []
     for p, nrm in asset:
-        tri = tuple((-scale * q[0], y_centre + scale * (q[1] - yc_v), z_front + scale * (float(v_hi[2]) - q[2])) for q in p)
+        tri = tuple((-sx * q[0], y_bottom + sy * (q[1] - float(v_lo[1])), z_front + sz * (float(v_hi[2]) - q[2])) for q in p)
         nm = np.mean(nrm, axis=0)
         tris.append((tri, np.array([-nm[0], nm[1], -nm[2]])))
     return _grouped_section(BULLBAR_SECTION, {BULLBAR_COLOUR: tris}, lods, sections, lambda lod: lod <= BULLBAR_LOD_MAX)
@@ -1410,10 +1407,7 @@ def apply(sections, archive=None, kind="regular", tweaks=None, agency=None):
         extra.append(star)
     guard = bullbar(sections, lods) if (tweaks or {}).get("bullbar") else None
     if (tweaks or {}).get("ram_bar"):
-        if tweaks.get("ram_bar") == "escalade":  # the SUVs: the Escalade cop's push bar
-            guard = ram_bar(sections, lods, frame, escalade_bar_asset(archive), tweaks.get("ram_size", 1.0), tweaks.get("ram_lift", 0.0), ESCALADE_SHARE)
-        else:
-            guard = ram_bar(sections, lods, frame, ram_bar_asset(archive), tweaks.get("ram_size", 1.0), tweaks.get("ram_lift", 0.0))
+        guard = ram_bar(sections, lods, frame, ram_bar_asset(archive))
     if guard is not None:
         extra.append(guard)
     return [*sections, *extra], {

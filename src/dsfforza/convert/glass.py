@@ -1527,6 +1527,7 @@ if __name__ == "__main__":
     main()
 
 
+BANNER_SECTION = "bannerF"  # a body part, not glass, to the damage plan
 BANNER_COLOUR = "dsf_panel~0E0E10"  # a flat, opaque dark cell (the police black): the sun banner is a solid colour
 BANNER_SHARES = {"f430gt": 0.38, "f1gtr": 0.3}  # car folder (lower case) contains -> the top share of the windscreen that is the banner
 
@@ -1561,7 +1562,7 @@ def windscreen_banner(sections, share: float = 0.3):
         ys = [fine_pool[i].position[1] for tri in finest.triangles() for i in tri]
         cut = min(ys) + (1 - share) * (max(ys) - min(ys))
         pools = {False: list(section.lod_vertices), True: list(section.lod0_vertices)}
-        subs = []
+        subs, banner = [], []
         for sub in section.subsections:
             if sub.material != "window" or not sub.triangles():
                 subs.append(sub)
@@ -1579,6 +1580,9 @@ def windscreen_banner(sections, share: float = 0.3):
                         base.append(len(pool) - 1)
                     target.extend((base[0], base[j], base[j + 1]) for j in range(1, len(poly) - 1))
             subs.append(dataclasses.replace(sub, index_type=4, indices=[i for t in low for i in t]))
-            subs.append(dataclasses.replace(sub, material=BANNER_COLOUR, index_type=4, indices=[i for t in top for i in t]))
+            banner.append(dataclasses.replace(sub, material=BANNER_COLOUR, index_type=4, indices=[i for t in top for i in t]))
         out.append(dataclasses.replace(section, lod_vertices=pools[False], lod0_vertices=pools[True], subsections=subs))
+        # The banner is a section of its own (damage.host.section_rule: a body panel, not the windscreen's glass record): on
+        # the glass record the game drew it as glass up close (the garage and the driven car; the shift view was right).
+        out.append(dataclasses.replace(section, name=BANNER_SECTION, lod_vertices=pools[False], lod0_vertices=pools[True], subsections=banner))
     return out

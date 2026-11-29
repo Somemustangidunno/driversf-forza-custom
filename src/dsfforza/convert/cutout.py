@@ -550,7 +550,19 @@ def cut_alpha_tested(sections, atlases: fm.AtlasCache, lods=None, classifier=fm.
                 f"{section.name}/{sub.material}", {"cut": 0, "made": 0, "fallback": 0, "area": 0.0}
             )
             lift_by = STRIPE_LIFT * (1 + 0.5 * max(0, sub.lod - 1))
-            whole = set()  # stripe triangles wholly on the mask: they replace the paint's own
+            lifted = {}  # source vertex index -> its lifted copy, for the stripe triangles kept whole
+
+            def emit(tri):
+                """A stripe triangle on the mask whole, on lifted copies of its corners: lifted like the cut pieces, so the two
+                meet on their shared edge, and over the paint, which stays whole under the stripe (a whole triangle that left
+                the paint and sat unlifted beside lifted pieces left a slit to the inside, the hairlines of the garage shots)."""
+                out = []
+                for i in tri:
+                    if i not in lifted:
+                        lifted[i] = len(pool)
+                        pool.append(lift(source[i]))
+                    out.append(lifted[i])
+                return out
 
             def lift(vertex, amount=lift_by):
                 """A stripe vertex off the paint it lies on (stripes.py), further at coarser LODs."""
@@ -574,8 +586,7 @@ def cut_alpha_tested(sections, atlases: fm.AtlasCache, lods=None, classifier=fm.
                         for x, y in [*pts, (cx, cy)]
                     )
                     if on:
-                        indices += list(tri)
-                        whole.add(tuple(tri))
+                        indices += emit(tri)
                     continue
                 mask, x0, y0, inside, passed, window = found
                 whole_below = STRIPE_MIN_HIDDEN if stripe else CUT_MIN_HIDDEN
@@ -591,11 +602,9 @@ def cut_alpha_tested(sections, atlases: fm.AtlasCache, lods=None, classifier=fm.
                                 for x, y in [*pts, (cx, cy)]
                             )
                             if on >= 3:
-                                indices += list(tri)
-                                whole.add(tuple(tri))
+                                indices += emit(tri)
                         elif passed:
-                            indices += list(tri)
-                            whole.add(tuple(tri))
+                            indices += emit(tri)
                         continue
                     indices += list(tri)  # all passes (or too small to judge), or Texturing drops it
                     continue
@@ -638,12 +647,6 @@ def cut_alpha_tested(sections, atlases: fm.AtlasCache, lods=None, classifier=fm.
                         indices.append(made[key])
             if stripe:  # rebuilt whole from the mask; gone where no triangle reaches it
                 changed = True
-                # The triangles that are stripe whole are not drawn twice: the paint sibling
-                # (the subsection this one was copied from: the same index list) loses them.
-                for k, other in enumerate(subs):
-                    if other.indices is sub.indices and not other.material.startswith("dsf_stripe"):
-                        kept = [t for t in other.triangles() if tuple(t) not in whole]
-                        subs[k] = dataclasses.replace(other, index_type=4, indices=[i for t in kept for i in t])
                 if indices:
                     subs.append(dataclasses.replace(sub, index_type=4, indices=indices))
                 else:

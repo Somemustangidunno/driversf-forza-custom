@@ -4,7 +4,7 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 
 ## Unreleased (patch 6, on upstream v0.3.0)
 
-Racing stripes: a stripe triangle is kept whole only when the mask hides under 2% of it (was 20%): a coarse LOD's triangle is large, and the other fifth drew lobes of stripe beyond the mask (the Ford GTX1's hood and the 2010 GT500's side). The stripe geometry now follows the mask to 0.95-0.98 (was 0.91-0.94) on every LOD, at about 20% more stripe triangles; a car's full entry grows by about 2%. The Ford GTX1's stripes are white (Forza's picture), not the database's grey.
+Racing stripes: a stripe triangle is kept whole only when the mask hides under 2% of it (was 20%): a coarse LOD's triangle is large, and the other fifth drew lobes of stripe beyond the mask (the Ford GTX1's hood and the 2010 GT500's side). The stripe geometry now follows the mask to 0.95-0.98 (was 0.91-0.94) on every LOD, at about 20% more stripe triangles; a car's full entry grows by about 2%. The Ford GTX1's stripes stay the database's grey (Forza's own photos show a silver-blue stripe, not white).
 
 Handling: the race-car grip raise is reverted (race cars shook while moving); they keep the fitted handling of every other car.
 
