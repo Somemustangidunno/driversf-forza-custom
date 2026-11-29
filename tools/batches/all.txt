@@ -101,7 +101,6 @@ AUD_SportQuattro_83
 AUD_TT_04
 AUD_TT_07
 AUS_MiniCooperS_65
-AUS_ShowCaseMiniCooperS_65
 BEN_7_Speed8_03
 BEN_Continental_04
 BEN_CONTINENTALGT_11
@@ -235,7 +234,6 @@ FER_GTO_84
 FIA_131AbarthStradale_80
 FIA_595_68
 FIA_PuntoEvoSport_10
-FIA_ShowCase500AbarthSS_10
 FOR_17_FGFalcon_11
 FOR_19_FGFalcon_11
 FOR_1_Fusion_11
