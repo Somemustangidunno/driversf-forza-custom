@@ -47,7 +47,7 @@ VW_SciroccoS_81
 
 # January Jalopnik Pack
 ALF_Montreal_70
-AUD_RS5_11
+AUD_RS5_11@fm4
 CHE_ImpalaSS_96
 DOD_ShelbyOmniGLHS_86
 FIA_Coupe_00
@@ -153,7 +153,7 @@ DOD_Challenger392_12
 AMC_Gremlin_73
 AST_VantageV600_98
 HUD_Hornet_52
-JAG_XK120_54
+JAG_XK120_54@fm4
 LOT_Eleven_56
 MCL_59_MP412C_11
 MER_SLK55AMG_12
