@@ -321,6 +321,12 @@ def dlc_requests(cars: dict, path: Path = DLC_LIST) -> list[tuple[str, str | Non
         if car is not None and any(s.dlc and s.kind == "car" for s in car.sources):
             out.append((car.name, game))
             seen.add(car.name.lower())
+        elif car is not None and game and not any(s.game == game and s.kind == "car" for s in car.sources) and any(
+            s.kind == "car" for s in car.sources
+        ):
+            # the list asks for this pack's version (`NAME@fm4`) and the pack is not there, but a disc has the car: that one
+            out.append((car.name, None))
+            seen.add(car.name.lower())
     out += [(name, game) for name, game in dlc_only(cars) if name.lower() not in seen]
     return out
 
