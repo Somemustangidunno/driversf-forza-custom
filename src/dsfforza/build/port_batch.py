@@ -103,6 +103,11 @@ WORKER_TIMEOUT = 45 * 60
 # highest measured peak private bytes (the kernel's PeakPagefileUsage over the job's process tree),
 # rounded up to 100 MiB (research/batch.md, "Job pool", "RAM measured", 2026-11-14).
 WORKER_RAM = 3300 << 20  # a conversion worker: 3264 MiB VIP_Viper_13, 3.0 GiB AST_V12Zagato_12; most cars 0.9-1.1
+WORKER_RAM_TYPICAL = 1400 << 20  # a car never measured, with --full-speed (the PC does nothing else): most cars peak at 0.9-1.4 GB, so the
+#   pool does not hold a slot's worth of the 3.3 GB worst case for each of 14 workers (research/batch.md; upstream issue #617)
+WORKER_RAM_MIN = 700 << 20  # the least a measured car reserves
+PEAK_MARGIN = 1.2  # a measured car reserves its last peak times this (the last sample before the process ends is a little under the peak)
+PEAKS_CACHE = REPO / "out" / "cache" / "car-peaks.json"  # {car key: peak private bytes of its worker in the last build that measured it}
 RENDER_RAM = 1700 << 20  # a garage-picture render process: 1650 MiB over the 573-car archive
 LINT_RAM = 3100 << 20  # an upvh lint-many process: 3036 MiB merging the 721-car roster's plan in memory
 DIFF_RAM = 2900 << 20  # a render_compare diff process, one car each: 2805 MiB over 80 cars (one drawing 20: 3381)
@@ -922,6 +927,9 @@ def run_workers(jobs: list[dict], work: Path, parallel: int, log=print, progress
     running: dict[str, tuple[subprocess.Popen, float, object]] = {}
     slots: dict[str, jobpool.Slot] = {}  # each running worker's slot of the machine's job pool
     results: dict[str, dict] = {}
+    peaks = read_cache(PEAKS_CACHE)  # each car's measured peak: its slot reserves that, not the worst case of the kind
+    seen: dict[str, int] = {}  # the highest peak private bytes seen of each running worker (its process tree)
+    held_back = False
     flags = gentle.creation_flags(NORMAL if FULL_SPEED else BELOW_NORMAL if os.name == "nt" else 0)
     waiting = False
     try:
@@ -929,10 +937,16 @@ def run_workers(jobs: list[dict], work: Path, parallel: int, log=print, progress
             while pending and len(running) < parallel:
                 # A slot of the job pool all builds and surveys share (jobpool.py), reserving
                 # WORKER_RAM for the worker process started next (attach).
-                slot = jobpool.try_acquire(pending[0]["media"], WORKER_RAM, child=True)
+                slot = jobpool.try_acquire(pending[0]["media"], worker_ram(pending[0], peaks), child=True)
                 if slot is None:
                     if not running and not waiting:
                         log("  job pool: every slot is busy; waiting (uv run dsff jobpool status)")
+                    elif running and len(running) < parallel and not held_back:
+                        held_back = True
+                        log(
+                            f"  job pool: {len(running)} of {parallel} workers: the RAM budget has no room for the next one yet"
+                            " (uv run dsff jobpool status; DSFFORZA_POOL_SPARE lowers what it keeps for your programs)"
+                        )
                     waiting = True
                     break
                 waiting = False
@@ -958,6 +972,7 @@ def run_workers(jobs: list[dict], work: Path, parallel: int, log=print, progress
                     verify=bool(job.get("verify")),
                 )
             time.sleep(1.0)
+            sample_peaks(running, seen)
             for media, (proc, started, log_file) in list(running.items()):
                 code = proc.poll()
                 if code is None and time.time() - started < WORKER_TIMEOUT:
@@ -978,6 +993,8 @@ def run_workers(jobs: list[dict], work: Path, parallel: int, log=print, progress
                     emit(progress, "car_retry", media=media, why=retry["fallback"], cause=report.get("cause"))
                     continue
                 results[media] = report
+                if report.get("ok") and seen.get(media):
+                    peaks[_car_key(job)] = seen[media]
                 state = "ok" if report.get("ok") else f"FAILED ({report.get('cause')}: {report.get('error', '')[:160]})"
                 log(
                     f"  done  {media} in {report['seconds']:.0f} s: {state}"
@@ -987,7 +1004,32 @@ def run_workers(jobs: list[dict], work: Path, parallel: int, log=print, progress
     finally:
         stop_workers(running, slots)  # only when leaving early: none run on otherwise
         jobpool.leave_queue()
+        write_cache(PEAKS_CACHE, peaks)
     return results
+
+
+def worker_ram(job: dict, peaks: dict) -> int:
+    """The RAM a job's pool slot reserves: its car's measured peak with a margin (PEAKS_CACHE), else the kind's worst case
+    (WORKER_RAM), or with --full-speed a typical car's (WORKER_RAM_TYPICAL)."""
+    measured = peaks.get(_car_key(job))
+    if isinstance(measured, int | float) and measured > 0:
+        return min(WORKER_RAM, max(WORKER_RAM_MIN, int(measured * PEAK_MARGIN)))
+    return WORKER_RAM_TYPICAL if FULL_SPEED else WORKER_RAM
+
+
+def sample_peaks(running: dict, seen: dict) -> None:
+    """Note the peak private bytes of each running worker's process tree (the kernel keeps the peak, so a sample a second
+    before the process ends is within a spike of it)."""
+    from dsfforza.build import jobpool
+
+    try:
+        table = jobpool.processes()
+    except Exception:  # a measurement only: the build goes on without it
+        return
+    for media, (proc, _, _) in running.items():
+        members = jobpool.tree(table, proc.pid)
+        if members:
+            seen[media] = max(seen.get(media, 0), sum(p.peak_private for p in members))
 
 
 def stop_workers(running: dict, slots: dict) -> None:
