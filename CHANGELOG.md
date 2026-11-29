@@ -4,7 +4,7 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 
 ## Unreleased (patch 6, on upstream v0.3.0)
 
-Felony rework (felonybackupmanager.lua): the state units take effect 8 to 12 s (was 15 to 20) after the first Forza regular car joins the chase, and the feds take over 10 s (was 25) after the first interceptor or SWAT truck.
+Felony rework (felonybackupmanager.lua): the state units and the federal takeover now count from the right car being near the suspect, not from its joining the chase: 5 s after the first Forza regular car (state, level 3) or the first interceptor or SWAT truck (feds, level 4) comes within FelonyRework_takeoverNear (150 m) of the suspect; before, 15 to 20 s and 25 s from joining.
 
 Car list: the Horizon `_HZN_` versions of FM4 cars (Ferrari 360 Challenge Stradale, 512 TR, Mercedes CLK GTR, Nissan R390) and the two same-model copies (VW IE Corrado, Ford Fiesta PLAYER) are no longer built while their counterpart can be built from the discs at hand (port_batch.superseded); without FM4 the Horizon ones are built. The FH1 showcase Mini Cooper S, Abarth 500 and Peugeot 205 T16 are gone. The VW Corrado (1995) and Ford Fiesta (2009), the same model in several games, are built from FM4 first, then FH1, then FH2; the Audi RS 5 and Jaguar XK120 (FM4 DLC cars, more detailed than FH2's copies) are built from FM4. Police: Maserati GranTurismo S interceptor; the Ford Shelby GT500 (2010) is a regular car, the 2007 GT500 and the Porsche Cayenne Turbo are interceptors.
 
