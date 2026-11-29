@@ -46,6 +46,7 @@ STRIPE_COLOUR_CARS = {
     "che_corvettegs_10": (255, 255, 255),
     "che_corvettegsc_10": (255, 255, 255),
     "aud_r8_08": (0, 0, 0),
+    "for_gtx1_06": (255, 255, 255),  # white stripes (Forza's picture; the database's most common paint colour is a grey)
 }
 
 

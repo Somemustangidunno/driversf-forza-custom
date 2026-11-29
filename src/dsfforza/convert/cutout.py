@@ -43,6 +43,8 @@ CUT_MIN_TEXELS = 8
 # which is most of what keeps a sponsor-covered car's full entry at its LOD (research/forza-materials.md).
 LIVERY_TOLERANCE = 2.5
 STRIPE_LIFT = 0.004  # m: a racing stripe (stripes.py) lies this far off the paint at LOD 1, more at coarser LODs
+STRIPE_MIN_HIDDEN = 0.02  # a stripe triangle is kept whole only when the mask hides under this share of it (a coarse LOD's triangle is
+# large: the 20% of CUT_MIN_HIDDEN drew lobes of stripe beyond the mask)
 STRIPE_HOLE = 12  # texels: a hole in a stripe's mask this small is filled (pinholes; the lettering stays)
 STRIPE_SPECK = 24  # texels: a piece of a stripe's mask this small is dropped
 CUT_TOLERANCE = 0.75  # texels (source atlas): outline simplification at LOD 0 to 2,
@@ -576,7 +578,8 @@ def cut_alpha_tested(sections, atlases: fm.AtlasCache, lods=None, classifier=fm.
                         whole.add(tuple(tri))
                     continue
                 mask, x0, y0, inside, passed, window = found
-                if inside < CUT_MIN_TEXELS or passed == 0 or inside - passed < CUT_MIN_HIDDEN * inside:
+                whole_below = STRIPE_MIN_HIDDEN if stripe else CUT_MIN_HIDDEN
+                if inside < CUT_MIN_TEXELS or passed == 0 or inside - passed < whole_below * inside:
                     if stripe:  # off the mask: gone; on it (the larger part, if tiny): stripe whole
                         if inside < CUT_MIN_TEXELS:
                             # a triangle whose UVs cover almost no texel centre (a squeezed patch of the atlas: the
@@ -590,7 +593,7 @@ def cut_alpha_tested(sections, atlases: fm.AtlasCache, lods=None, classifier=fm.
                             if on >= 3:
                                 indices += list(tri)
                                 whole.add(tuple(tri))
-                        elif passed and (inside - passed < CUT_MIN_HIDDEN * inside or 2 * passed >= inside):
+                        elif passed:
                             indices += list(tri)
                             whole.add(tuple(tri))
                         continue
