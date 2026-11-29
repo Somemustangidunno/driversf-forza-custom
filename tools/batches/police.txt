@@ -41,6 +41,7 @@ vw_golfgti_06  regular  # Volkswagen Golf GTI (2006)
 bmw_850csi_96  regular  # BMW 850CSi (1995)
 bui_gsx_70  regular  # Buick GSX (1970)
 por_boxsters_10  noroof  # Porsche Boxster S (2010)
+she_gt500kr_68  regular  # Shelby GT-500KR (1968)  [stands in for the 1967 Mustang Shelby GT500: not on the discs or packs]
 
 [interceptor]
 alf_8c_08  interceptor  # Alfa Romeo 8C Competizione (2007)
