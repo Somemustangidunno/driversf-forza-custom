@@ -315,10 +315,10 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +scannerRollAt = -100
 +scannerTakeoverRaised = false
 +scannerInterceptorAt = nil        -- when the first interceptor or SWAT truck joined this chase
-+FelonyRework_takeoverDelay = 25   -- s from then until the feds take over (level 4): the chase opens as any other, and the interceptors a fast car draws from level 1 do not end it in a second
++FelonyRework_takeoverDelay = 10   -- s from then until the feds take over (level 4): the chase opens as any other, and the interceptors a fast car draws from level 1 do not end it in a second
 +scannerStateRuleDone = false
 +scannerStateDue = nil              -- when the state units take effect (the felony score goes up to level 3)
-+FelonyRework_stateDelay = {15, 20} -- s (from, to) between the trigger (the first regular car joins) and the level rising
++FelonyRework_stateDelay = {8, 12} -- s (from, to) between the trigger (the first regular car joins) and the level rising
 +FelonyRework_stateMph = 175       -- against a car that can reach this much (mph) the Forza regular cars come from felony level 1, and the first one in the chase raises the level to 3
 +FelonyRework_stateScore = 6500    -- (felony_getaway.heat3Score, read when used) the felony score level 3 starts at (felony_getaway.lua)
 +FelonyRework_takeoverScore = 10000  -- (felony_getaway.heat4Score, read when used) the felony score level 4 starts at
