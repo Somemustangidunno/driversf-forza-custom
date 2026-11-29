@@ -1540,30 +1540,45 @@ def banner_share(folder_name: str) -> float:
 def windscreen_banner(sections, share: float = 0.3):
     """The race cars' windscreen: Forza draws a black sun banner over its top and clear glass below (lexanF's `window` is
     all of it; the trim layers don't draw as a banner here: classed as shared trim they came out missing or pale). The
-    `window` triangles in the top `share` of its height become a solid dark swatch (BANNER_COLOUR, opaque like the police
-    cars' black); the rest stays glass."""
+    `window` above one height becomes a solid dark swatch (BANNER_COLOUR, opaque like the police cars' black); the rest
+    stays glass. The height is the top `share` of the finest LOD's window, the same on every LOD, and the triangles are
+    cut at it (the coarse LODs' few, windscreen-tall triangles, whole, drew a jagged edge)."""
     import dataclasses
+
+    from dsfforza.convert import police
 
     out = []
     for section in sections:
         if section.name.lower() != "lexanf":
             out.append(section)
             continue
+        windows = [sub for sub in section.subsections if sub.material == "window" and sub.triangles()]
+        if not windows:
+            out.append(section)
+            continue
+        finest = min(windows, key=lambda sub: sub.lod if sub.lod > 0 else 99)
+        fine_pool = section.vertices_for(finest)
+        ys = [fine_pool[i].position[1] for tri in finest.triangles() for i in tri]
+        cut = min(ys) + (1 - share) * (max(ys) - min(ys))
+        pools = {False: list(section.lod_vertices), True: list(section.lod0_vertices)}
         subs = []
         for sub in section.subsections:
-            if sub.material != "window":
+            if sub.material != "window" or not sub.triangles():
                 subs.append(sub)
                 continue
-            pool = section.vertices_for(sub)
-            tris = sub.triangles()
-            ys = [sum(pool[i].position[1] for i in tri) / 3 for tri in tris]
-            if not ys:
-                subs.append(sub)
-                continue
-            cut = min(ys) + (1 - share) * (max(ys) - min(ys))
-            top = [t for t, y in zip(tris, ys) if y >= cut]
-            low = [t for t, y in zip(tris, ys) if y < cut]
+            pool = pools[sub.lod == 0]
+            low, top = [], []
+            for tri in sub.triangles():
+                above, below = police._split([pool[i] for i in tri], 1, cut, True)
+                for poly, target in ((below, low), (above, top)):
+                    if not poly:
+                        continue
+                    base = []
+                    for v in poly:
+                        pool.append(v)
+                        base.append(len(pool) - 1)
+                    target.extend((base[0], base[j], base[j + 1]) for j in range(1, len(poly) - 1))
             subs.append(dataclasses.replace(sub, index_type=4, indices=[i for t in low for i in t]))
             subs.append(dataclasses.replace(sub, material=BANNER_COLOUR, index_type=4, indices=[i for t in top for i in t]))
-        out.append(dataclasses.replace(section, subsections=subs))
+        out.append(dataclasses.replace(section, lod_vertices=pools[False], lod0_vertices=pools[True], subsections=subs))
     return out

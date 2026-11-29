@@ -436,34 +436,6 @@ def drift_index(params: dict[int, float]) -> float:
     return a * value(params, 16) / m + b * value(params, 369) / m + c * value(params, 368) / m
 
 
-# Race cars (host_select body class "race") are grippy: the handbrake-rotation index (drift_index, fitted on the vanilla
-# fleet: 5% -71, median -47, 95% -21; more negative = grips more) is brought down to RACE_DRIFT_TARGET by raising the tyre
-# grip limit (p368, which the index falls with) and the longitudinal stiffness (p367) by the same factor, at most
-# RACE_GRIP_CAP; the lateral stiffness (p369) the index rises with is left as it is. The Forza race cars the ports
-# came with sat at the 51st to 86th percentile and slid out.
-RACE_DRIFT_TARGET = -62.0
-RACE_GRIP_CAP = 1.5
-
-
-def race_grip(params: dict[int, float]) -> tuple[dict[int, float], dict]:
-    """`params` with the grip of a race car raised until drift_index reaches RACE_DRIFT_TARGET (see above)."""
-    p = dict(params)
-    before = drift_index(p)
-    report = {"drift index before": round(before, 1)}
-    if before <= RACE_DRIFT_TARGET:
-        return p, report
-    m = value(p, 0)
-    c = DRIFT_FIT[2]  # per p368 / mass (negative)
-    need = (RACE_DRIFT_TARGET - before) / c  # the rise of p368 / mass
-    base = value(p, 368) / m
-    factor = min(RACE_GRIP_CAP, (base + need) / base) if base > 0 else 1.0
-    for pid in (367, 368):
-        if pid in p:
-            p[pid] = p[pid] * factor
-    report.update({"grip x": round(factor, 3), "drift index after": round(drift_index(p), 1)})
-    return p, report
-
-
 TOP_RATIO = (1.0, 1.07)  # gearing rule GX (the leave-one-out check only; ports use GF)
 
 

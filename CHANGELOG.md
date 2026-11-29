@@ -4,6 +4,12 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 
 ## Unreleased (patch 6, on upstream v0.3.0)
 
+Handling: the race-car grip raise is reverted (race cars shook while moving); they keep the fitted handling of every other car.
+
+Windscreen sun banner (F430 GT, F1 GTR): the windscreen is cut at one height on every LOD, triangle by triangle, instead of picking whole triangles (the coarse LODs' few windscreen-tall triangles drew a jagged black edge that reached into the glass).
+
+McLaren F1: the rear plate stands 4.5 cm out of the grille (was 2); the police car's right side no longer has more white than the left on the distant LOD.
+
 Police cars: a coarse LOD whose body paint is a tiling material (the SL 65 AMG Black Series' LOD 3: 4 white triangles of 809) now gets its white doors from the door box, so the car is no longer black from a distance (Shift view, other cars); the log has "police white triangles per LOD". Needs the police cars rebuilt.
 
 Felony rework: the unified pool and the police rotation are dealt every 3 s (was 8), and every loaded police car is a candidate (all 51 are resident), so the pursuit shows far more variety.

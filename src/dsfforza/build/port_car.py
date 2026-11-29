@@ -952,14 +952,8 @@ def build_car(
             opts.damage, opts.damage_opts = True, damage.DamageOptions(hull=args.damage == "hull")
         report = forza2dsf.convert(stream, clones[0], clones[2], car, dims, opts, log=log, interior=clones[1])
         if not args.no_handling:
-            try:  # the body class (host_select): race cars get more grip
-                from dsfforza.build import host_select
-
-                body = host_select.forza_info(car.name, {car.game: gamedb} if gamedb else None, car.game).body
-            except Exception:  # unknown car or database: no class
-                body = None
             report["handling"] = apply_handling(
-                stream, clones[0], spool_id, car.name, gamedb, log, host=host, mode=args.handling, body=body
+                stream, clones[0], spool_id, car.name, gamedb, log, host=host, mode=args.handling
             )
         if getattr(args, "police", None):
             report["police_boost"] = police_boost(
@@ -1101,7 +1095,6 @@ def apply_handling(
     log,
     host: int | None = None,
     mode: str = "dsf",
-    body: str | None = None,
 ) -> dict:
     """Replace the clone's VO3D. mode "dsf" (default, src/dsfforza/build/handling_dsf.py): the host's
     VO3D changed only where Reflections' own fleet rules say the car's specs require
@@ -1130,9 +1123,6 @@ def apply_handling(
 
             params, report["top_speed"] = handling_sim.fit_top_speed(params, forza.top_speed_mph)
             log(f"  handling: top speed {report['top_speed']}")
-        if body == "race":  # a race car grips (handling_dsf.race_grip)
-            params, report["race_grip"] = handling_dsf.race_grip(params)
-            log(f"  handling: race car {report['race_grip']}")
         vo3d_entry.payload = handling.VO3D(base.spool_id, params, base.version).build()
         return report
     host = handling.Host(
