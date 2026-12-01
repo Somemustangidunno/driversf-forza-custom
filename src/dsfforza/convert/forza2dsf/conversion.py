@@ -389,7 +389,7 @@ def convert(
         from dsfforza.convert import police as _police
 
         # light rims darkened for the cars that have a "wheel_dark" setting (the Viper's white plates between the spokes)
-        dsf_materials.WHEEL_LIGHT_DARKEN = _police.tweaks_for(car.name).get("wheel_dark")
+        dsf_materials.WHEEL_LIGHT_DARKEN = _police.base_tweaks(car.name).get("wheel_dark")
         tex_full, tex_ext = dsf_materials.prepare(
             stream,
             full,

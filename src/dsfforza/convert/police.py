@@ -1141,6 +1141,13 @@ CAR_TWEAKS = {
 LIVERY_FILE = REPO / "tools" / "batches" / "police-livery.json"
 
 
+def base_tweaks(name):
+    """The car's CAR_TWEAKS entry alone (not the livery file's): what a conversion that is not a police car's reads (the file is an input of every car
+    that reads it: an edit of it would convert the whole fleet again)."""
+    name = name.lower()
+    return next((v for k, v in CAR_TWEAKS.items() if k in name), {})
+
+
 def tweaks_for(name):
     name = name.lower()
     try:
