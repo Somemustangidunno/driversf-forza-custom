@@ -72,14 +72,21 @@ def editable(tweaks: dict) -> dict:
         "door": tweaks.get("door_poly"),
         "fill": [b["poly"] for b in tweaks.get("fill", ()) if "poly" in b],
         "clear": [b["poly"] for b in tweaks.get("clear", ()) if "poly" in b],
+        "runs": {k: list(tweaks.get("cells", {}).get(k, ())) for k in ("fill", "clear")},  # the brush's cells (police.cell_boxes)
     }
 
 
 def merged(name: str, shapes: dict) -> dict:
     """The car's tweaks with the page's shapes in place of its polygon ones (boxes in door fractions are kept)."""
     tw = json.loads(json.dumps(police.tweaks_for(name)))
+    runs = shapes.get("runs") or {}
     for key in ("fill", "clear"):
-        tw[key] = [b for b in tw.get(key, ()) if "poly" not in b] + [{"poly": p} for p in shapes.get(key, ()) if len(p) >= 3]
+        tw[key] = (
+            [b for b in tw.get(key, ()) if "poly" not in b and not b.get("cell")]
+            + [{"poly": p} for p in shapes.get(key, ()) if len(p) >= 3]
+            + police.cell_boxes(runs.get(key, ()))
+        )
+    tw["cells"] = {k: list(runs.get(k, ())) for k in ("fill", "clear")}
     if shapes.get("door") and len(shapes["door"]) >= 3:
         tw["door_poly"] = shapes["door"]
     else:
@@ -153,7 +160,8 @@ def save(name: str, shapes: dict) -> None:
     entry = data.setdefault(name.lower(), {})
     tw = merged(name, shapes)
     for key in ("fill", "clear"):
-        entry[key] = tw.get(key, [])
+        entry[key] = [b for b in tw.get(key, []) if not b.get("cell")]
+    entry["cells"] = tw.get("cells", {"fill": [], "clear": []})
     if "door_poly" in tw:
         entry["door_poly"] = [[round(z, 3), round(y, 3)] for z, y in tw["door_poly"]]
     else:
@@ -231,6 +239,10 @@ kbd{background:#444;border-radius:3px;padding:0 4px}
   <button class="tool" data-t="door">Draw door outline<small>the door's exact shape</small></button>
   <button class="tool" data-t="fill">Draw ADD white<small>paint this area white</small></button>
   <button class="tool" data-t="clear">Draw REMOVE white<small>cut white out of this area</small></button>
+  <button class="tool" data-t="brushA">Brush: paint WHITE<small>pixel-by-pixel, drag over the car</small></button>
+  <button class="tool" data-t="brushC">Brush: cut white OUT<small>pixel-by-pixel</small></button>
+  <button class="tool" data-t="erase">Brush: erase<small>undo brush marks under the cursor</small></button>
+  <label>brush size <input type="range" id="bs" min="1" max="25" value="4"> <span id="bsv">4</span> cm</label>
   <h4>Shapes</h4><div id="list"></div>
   <h4>Keys</h4>
   <div style="font-size:12px;line-height:1.7"><kbd>Ctrl+Z</kbd> undo &nbsp; <kbd>Ctrl+Y</kbd> redo<br><kbd>Enter</kbd> / dbl-click close shape<br><kbd>Backspace</kbd> remove last point<br><kbd>Esc</kbd> cancel shape<br><kbd>Del</kbd> delete selected shape<br>wheel = zoom, <kbd>Space</kbd>+drag or middle-drag = pan<br>right-click a point = delete it<br>double-click an edge = add a point</div>
@@ -245,18 +257,26 @@ const COL={door:'#3af',fill:'#f4f',clear:'#f44'}, NAME={door:'Door',fill:'Add wh
 const HELP={edit:'Click a shape to select it. Drag its points to move them. Double-click an edge to add a point.',
  door:'Click along the door\'s edge, point by point. Click the first point again (or press Enter) to finish.',
  fill:'Click around the area that should be WHITE. Click the first point (or Enter) to finish.',
- clear:'Click around the area that should NOT be white. Click the first point (or Enter) to finish.'};
-let img=new Image(), info=null, shapes={door:null,fill:[],clear:[]}, tool='edit', cur=[], sel=null, drag=null, dirty=false;
+ clear:'Click around the area that should NOT be white. Click the first point (or Enter) to finish.',
+ brushA:'Hold the mouse button and paint over what should be WHITE (1 cm cells). Size: the slider.',brushC:'Hold the mouse button and paint over what should NOT be white.',erase:'Paint over brush marks to take them away.'};
+let img=new Image(), info=null, shapes={door:null,fill:[],clear:[],cells:{}}, stroke=null, tool='edit', cur=[], sel=null, drag=null, dirty=false;
 let hist=[], hp=-1, busy=false, again=false, view={s:1,tx:0,ty:0}, pan=null, space=false, mouse=null;
 for(const [n,k] of CARS){const o=document.createElement('option');o.value=n;o.textContent=n+'  ('+k+')';$('car').appendChild(o)}
 const clone=o=>JSON.parse(JSON.stringify(o));
+const CELL=0.01;
+function toRuns(cells){const out={fill:[],clear:[]};const rows={1:{},2:{}};
+ for(const k in cells){const [i,j]=k.split(',').map(Number);(rows[cells[k]][j]=rows[cells[k]][j]||[]).push(i)}
+ for(const t of [1,2]){const name=t==1?'fill':'clear';for(const j in rows[t]){const a=rows[t][j].sort((x,y)=>x-y);let s=a[0],p=a[0];
+  for(let n=1;n<=a.length;n++){if(n<a.length&&a[n]==p+1){p=a[n];continue}out[name].push([+j,s,p]);s=a[n];p=a[n]}}}return out}
+function fromRuns(runs){const c={};for(const [name,t] of [['fill',1],['clear',2]])for(const [j,i0,i1] of (runs&&runs[name])||[])for(let i=i0;i<=i1;i++)c[i+','+j]=t;return c}
+function payload(){return {door:shapes.door,fill:shapes.fill,clear:shapes.clear,runs:toRuns(shapes.cells)}}
 function snap(){hist=hist.slice(0,hp+1);hist.push(JSON.stringify(shapes));hp=hist.length-1;btns()}
 function btns(){$('undo').disabled=!(cur.length||hp>0);$('redo').disabled=hp>=hist.length-1}
 function commit(){dirty=true;snap();sel=sel;render();listUI()}
 function undo(){if(cur.length){cur.pop();paint();btns();return}if(hp>0){hp--;shapes=JSON.parse(hist[hp]);sel=null;dirty=true;render();listUI();btns()}}
 function redo(){if(hp<hist.length-1){hp++;shapes=JSON.parse(hist[hp]);sel=null;dirty=true;render();listUI();btns()}}
 $('undo').onclick=undo;$('redo').onclick=redo;
-function setTool(t){tool=t;cur=[];document.querySelectorAll('.tool').forEach(b=>b.classList.toggle('on',b.dataset.t==t));$('help').textContent=HELP[t];cv.style.cursor=t=='edit'?'default':'crosshair';paint()}
+function setTool(t){tool=t;cur=[];document.querySelectorAll('.tool').forEach(b=>b.classList.toggle('on',b.dataset.t==t));$('help').textContent=HELP[t];cv.style.cursor=t=='edit'?'default':'crosshair';stroke=null;paint()}
 document.querySelectorAll('.tool').forEach(b=>b.onclick=()=>setTool(b.dataset.t));
 function shapeList(){const a=[];if(shapes.door)a.push({k:'door',i:null,s:shapes.door});shapes.fill.forEach((s,i)=>a.push({k:'fill',i,s}));shapes.clear.forEach((s,i)=>a.push({k:'clear',i,s}));return a}
 function getS(h){return h.k=='door'?shapes.door:shapes[h.k][h.i]}
@@ -276,35 +296,44 @@ function paint(){const r=cv.getBoundingClientRect();if(cv.width!=r.width||cv.hei
  ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#1c1f24';ctx.fillRect(0,0,cv.width,cv.height);if(!info||!img.complete)return;
  ctx.imageSmoothingEnabled=view.s<2;ctx.drawImage(img,view.tx,view.ty,img.width*view.s,img.height*view.s);
  if(!$('show').checked)return;
+ const cs=CELL*info.ppm*view.s;for(const k in shapes.cells){const [i,j]=k.split(',').map(Number);const [x,y]=scr(i*CELL,(j+1)*CELL);ctx.fillStyle=shapes.cells[k]==1?'#f4f6':'#f446';ctx.fillRect(x,y,cs+.5,cs+.5)}
  shapeList().forEach(h=>{const on=same(h,sel);ctx.beginPath();trace(h.s,true);ctx.fillStyle=COL[h.k]+(on?'44':'22');ctx.fill();ctx.strokeStyle=COL[h.k];ctx.lineWidth=on?3:1.5;ctx.stroke();
   h.s.forEach(p=>{const [x,y]=scr(p[0],p[1]);ctx.fillStyle=on?'#fff':COL[h.k];ctx.fillRect(x-(on?4:2.5),y-(on?4:2.5),on?8:5,on?8:5)})});
+ if(mouse&&(tool.startsWith('brush')||tool=='erase')){ctx.beginPath();ctx.arc(mouse[0],mouse[1],+$('bs').value/100*info.ppm*view.s,0,7);ctx.strokeStyle='#fff';ctx.lineWidth=1;ctx.stroke()}
  if(cur.length){ctx.beginPath();trace(cur,false);if(mouse){ctx.lineTo(mouse[0],mouse[1])}ctx.strokeStyle=COL[tool];ctx.lineWidth=2;ctx.setLineDash([6,4]);ctx.stroke();ctx.setLineDash([]);
   cur.forEach((p,i)=>{const [x,y]=scr(p[0],p[1]);ctx.fillStyle=i?COL[tool]:'#fff';ctx.beginPath();ctx.arc(x,y,i?4:7,0,7);ctx.fill()})}}
 function fit(){const r=cv.getBoundingClientRect();if(!info)return;view.s=Math.min(r.width/img.width,r.height/img.height);view.tx=(r.width-img.width*view.s)/2;view.ty=(r.height-img.height*view.s)/2}
 async function post(url,body){const r=await fetch(url,{method:'POST',body:JSON.stringify(body)});return r.json()}
 async function render(first){if(busy){again=true;return}busy=true;$('st').textContent='converting the car again…';const t=performance.now();
- const r=await post('/render',{car:$('car').value,lod:+$('lod').value,shapes:first?null:shapes});busy=false;
+ const r=await post('/render',{car:$('car').value,lod:+$('lod').value,shapes:first?null:payload()});busy=false;
  if(r.error){$('st').textContent='error: '+r.error;return}
- const firstLoad=!info||first;info=r;if(first){shapes=r.shapes;hist=[JSON.stringify(shapes)];hp=0;sel=null;listUI();btns()}
+ const firstLoad=!info||first;info=r;if(first){shapes=r.shapes;shapes.cells=fromRuns(r.shapes.runs);delete shapes.runs;hist=[JSON.stringify(shapes)];hp=0;sel=null;listUI();btns()}
  img.onload=()=>{if(firstLoad)fit();paint();$('st').textContent=r.white+' white triangles  |  '+((performance.now()-t)/1000).toFixed(1)+' s  |  '+(dirty?'UNSAVED changes':'saved')};
  img.src='data:image/png;base64,'+r.png;if(again){again=false;render()}}
 function pos(e){const b=cv.getBoundingClientRect();return [e.clientX-b.left,e.clientY-b.top]}
 function vertexAt(x,y){for(const h of shapeList()){for(let j=0;j<h.s.length;j++){const [px,py]=scr(h.s[j][0],h.s[j][1]);if(Math.hypot(px-x,py-y)<9)return {...h,j}}}return null}
 function inside(poly,x,y){let c=false;const P=poly.map(p=>scr(p[0],p[1]));for(let i=0,j=P.length-1;i<P.length;j=i++){if((P[i][1]>y)!=(P[j][1]>y)&&x<(P[j][0]-P[i][0])*(y-P[i][1])/(P[j][1]-P[i][1])+P[i][0])c=!c}return c}
 function edgeAt(x,y){for(const h of shapeList()){const n=h.s.length;for(let i=0;i<n;i++){const a=scr(...h.s[i]),b=scr(...h.s[(i+1)%n]);const dx=b[0]-a[0],dy=b[1]-a[1];const l=dx*dx+dy*dy||1;let t=((x-a[0])*dx+(y-a[1])*dy)/l;t=Math.max(0,Math.min(1,t));if(Math.hypot(a[0]+t*dx-x,a[1]+t*dy-y)<7)return {...h,j:i+1}}}return null}
+function dab(x,y){const [z,yy]=unscr(x,y);const r=+$('bs').value/100;const n=Math.ceil(r/CELL);const ci=Math.floor(z/CELL),cj=Math.floor(yy/CELL);let ch=false;
+ for(let i=ci-n;i<=ci+n;i++)for(let j=cj-n;j<=cj+n;j++){if(Math.hypot((i+.5)*CELL-z,(j+.5)*CELL-yy)>r)continue;const k=i+','+j;
+  if(tool=='erase'){if(shapes.cells[k]){delete shapes.cells[k];ch=true}}else{const v=tool=='brushA'?1:2;if(shapes.cells[k]!=v){shapes.cells[k]=v;ch=true}}}
+ if(ch&&stroke)stroke.changed=true;paint()}
+$('bs').oninput=()=>{$('bsv').textContent=$('bs').value;paint()};
 cv.onmousedown=e=>{const [x,y]=pos(e);if(e.button==1||(e.button==0&&space)){pan={x,y,tx:view.tx,ty:view.ty};return}
  if(!info)return;
+ if(e.button==0&&tool.startsWith('brush')||tool=='erase'&&e.button==0){stroke={changed:false};dab(x,y);return}
  if(e.button==2){const v=vertexAt(x,y);if(v){const s=getS(v);if(s.length>3){s.splice(v.j,1);commit()}else delShape(v)}return}
  if(e.button!=0)return;
  if(tool=='edit'){const v=vertexAt(x,y);if(v){sel={k:v.k,i:v.i};drag={...v,moved:false};listUI();paint();return}
   const hit=shapeList().reverse().find(h=>inside(h.s,x,y));sel=hit?{k:hit.k,i:hit.i}:null;listUI();paint();return}
  if(cur.length>=3){const [fx,fy]=scr(cur[0][0],cur[0][1]);if(Math.hypot(fx-x,fy-y)<10){closeShape();return}}
  cur.push(unscr(x,y));btns();paint()};
-cv.onmousemove=e=>{const [x,y]=pos(e);mouse=[x,y];
+cv.onmousemove=e=>{const [x,y]=pos(e);mouse=[x,y];if(!stroke&&!pan&&!drag&&(tool.startsWith('brush')||tool=='erase'))paint();
  if(pan){view.tx=pan.tx+x-pan.x;view.ty=pan.ty+y-pan.y;paint();return}
+ if(stroke){dab(x,y);return}
  if(drag){getS(drag)[drag.j]=unscr(x,y);drag.moved=true;paint();return}
  if(cur.length)paint()};
-window.onmouseup=()=>{pan=null;if(drag){const m=drag.moved;drag=null;if(m)commit()}};
+window.onmouseup=()=>{pan=null;if(stroke){const c=stroke.changed;stroke=null;if(c)commit()}if(drag){const m=drag.moved;drag=null;if(m)commit()}};
 cv.oncontextmenu=e=>e.preventDefault();
 cv.ondblclick=e=>{const [x,y]=pos(e);if(tool=='edit'){const h=edgeAt(x,y);if(h){getS(h).splice(h.j,0,unscr(x,y));sel={k:h.k,i:h.i};commit()}return}
  cur.pop();closeShape()};
@@ -324,7 +353,7 @@ document.onkeydown=e=>{if(e.target.tagName=='SELECT')return;
 document.onkeyup=e=>{if(e.code=='Space')space=false};
 $('show').onchange=paint;
 $('reset').onclick=()=>{if(dirty&&!confirm('Throw away your unsaved changes?'))return;dirty=false;cur=[];render(true)};
-$('save').onclick=async()=>{const r=await post('/save',{car:$('car').value,shapes});dirty=false;$('st').textContent=r.error?'save failed: '+r.error:'SAVED to police-livery.json (the next police build uses it)'};
+$('save').onclick=async()=>{const r=await post('/save',{car:$('car').value,shapes:payload()});dirty=false;$('st').textContent=r.error?'save failed: '+r.error:'SAVED to police-livery.json (the next police build uses it)'};
 $('car').onchange=()=>{if(dirty&&!confirm('Unsaved changes on this car will be lost. Continue?')){$('car').value=window._car;return}window._car=$('car').value;dirty=false;cur=[];info=null;render(true)};
 $('lod').onchange=()=>render();
 window.onresize=()=>{paint()};window.onbeforeunload=()=>dirty?'unsaved':undefined;

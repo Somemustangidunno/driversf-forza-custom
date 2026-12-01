@@ -1150,7 +1150,36 @@ def base_tweaks(name):
     return next((v for k, v in CAR_TWEAKS.items() if k in name), {})
 
 
+CELL = 0.01  # m: the livery editor's brush cells (z, y)
+
+
+def cell_boxes(runs):
+    """Boxes (metres, the editor's brush cells) for runs [[j, i0, i1], ...] (row j, cells i0..i1 inclusive): equal runs on neighbouring rows are one box."""
+    boxes, open_ = [], {}  # (i0, i1) -> [first row, last row]
+    for j, i0, i1 in sorted(runs):
+        cur = open_.get((i0, i1))
+        if cur and cur[1] == j - 1:
+            cur[1] = j
+            continue
+        if cur:
+            boxes.append(((i0, i1), cur))
+        open_[(i0, i1)] = [j, j]
+    boxes += list(open_.items())
+    return [{"zm": [i0 * CELL, (i1 + 1) * CELL], "ym": [j0 * CELL, (j1 + 1) * CELL], "cell": True} for (i0, i1), (j0, j1) in boxes]
+
+
 def tweaks_for(name):
+    tw = _tweaks_for(name)
+    cells = tw.get("cells")
+    if not cells:
+        return tw
+    tw = dict(tw)
+    for key in ("fill", "clear"):
+        tw[key] = [*tw.get(key, ()), *cell_boxes(cells.get(key, ()))]
+    return tw
+
+
+def _tweaks_for(name):
     name = name.lower()
     try:
         edited = json.loads(LIVERY_FILE.read_text(encoding="utf-8")) if LIVERY_FILE.exists() else {}
