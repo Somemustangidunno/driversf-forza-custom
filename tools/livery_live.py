@@ -31,7 +31,7 @@ from dsfforza.convert import forza_materials as fm
 from dsfforza.convert import police
 from dsfforza.convert.forza2dsf.car import load_car
 
-PPM = round(1 / police.CELL)  # picture pixels per metre: one picture pixel is exactly one brush cell (police.CELL), so a cell never covers two colours
+PPM = 4 * round(1 / police.CELL)  # picture pixels per metre: four per brush cell (police.CELL) in each direction, so cells sit on the pixel grid and thin door lines keep their detail
 MARGIN = 20
 CACHE_DIR = REPO / "out" / "cache"
 CARS: dict = {}  # media -> (ForzaCar, extent)
