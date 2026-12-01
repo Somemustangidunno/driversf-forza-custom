@@ -45,7 +45,7 @@ def colour_of(name: str) -> tuple[int, int, int, int]:
 STRIPE_COLOUR_CARS = {
     "che_corvettegs_10": (255, 255, 255),
     "che_corvettegsc_10": (255, 255, 255),
-    "aud_r8_08": (0, 0, 0),
+    "aud_r8_08": (14, 14, 15),
     "she_gt500_07": (240, 240, 240),  # its stripes are white in the car's texture and in the game's pictures (the database lists grey, #646464)
 }
 

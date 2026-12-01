@@ -139,6 +139,7 @@ STRIPE_GREYS = {
     201: (735.5 / 1024, 363.5 / 512),  # (201, 200, 0)
     255: (519.5 / 1024, 123.5 / 512),  # (255, 255, 0): white
 }
+FLAT_STRIPES = {"0E0E0F"}  # a neutral stripe colour that still stays a flat cell (no paint reflection): the Audi R8's side blades, as black as its other black parts
 STRIPE_NEUTRAL = 28  # a stripe whose colour channels differ by more than this is coloured: it keeps its own cell
 
 
@@ -151,7 +152,7 @@ def stripe_uv(technique: str) -> tuple[float, float] | None:
         r, g, b = int(hexed[0:2], 16), int(hexed[2:4], 16), int(hexed[4:6], 16)
     except ValueError:
         return None
-    if max(r, g, b) - min(r, g, b) > STRIPE_NEUTRAL:
+    if hexed[:6].upper() in FLAT_STRIPES or max(r, g, b) - min(r, g, b) > STRIPE_NEUTRAL:
         return None
     grey = 0.299 * r + 0.587 * g + 0.114 * b
     return STRIPE_GREYS[min(STRIPE_GREYS, key=lambda k: abs(k - grey))]
