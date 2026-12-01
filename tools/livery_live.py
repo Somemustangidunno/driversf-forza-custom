@@ -17,6 +17,7 @@ import argparse
 import base64
 import io
 import json
+import math
 import re
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -30,7 +31,7 @@ from dsfforza.convert import forza_materials as fm
 from dsfforza.convert import police
 from dsfforza.convert.forza2dsf.car import load_car
 
-PPM = 420  # picture pixels per metre
+PPM = round(1 / police.CELL)  # picture pixels per metre: one picture pixel is exactly one brush cell (police.CELL), so a cell never covers two colours
 MARGIN = 20
 CACHE_DIR = REPO / "out" / "cache"
 CARS: dict = {}  # media -> (ForzaCar, extent)
@@ -62,7 +63,8 @@ def car_of(name: str):
                 if sub.lod == 1:
                     pts.append(police._positions(s, sub))
         p = np.concatenate([q for q in pts if len(q)])
-        CARS[name] = (car, (float(p[:, 2].min()), float(p[:, 2].max()), float(p[:, 1].min()), float(p[:, 1].max())))
+        c = police.CELL  # the picture's edges on the cell grid, so its pixels are the cells
+        CARS[name] = (car, (math.floor(p[:, 2].min() / c) * c, math.ceil(p[:, 2].max() / c) * c, math.floor(p[:, 1].min() / c) * c, math.ceil(p[:, 1].max() / c) * c))
     return CARS[name]
 
 
