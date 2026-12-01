@@ -1150,7 +1150,7 @@ def base_tweaks(name):
     return next((v for k, v in CAR_TWEAKS.items() if k in name), {})
 
 
-CELL = 0.01  # m: the livery editor's brush cells (z, y)
+CELL = 0.0025  # m: the livery editor's brush cells (z, y)
 
 
 def cell_boxes(runs):
