@@ -54,7 +54,8 @@ STAR_LAYERS = {  # the badge's parts on each LOD: the navy star, its white outli
     4: ("navy", "ring"),
     5: ("navy",),
 }
-STAR_LIFT = {1: (0.006, 0.0085), 2: (0.006, 0.0085), 3: (0.008, 0.011), 4: (0.012, 0.016), 5: (0.02, 0.025)}  # m: the navy, then the white, off the LOD's own door surface
+STAR_MAX_RAISE = 0.03  # m: the most a badge triangle that is still sunk after its splits is raised
+STAR_LIFT = {1: (0.010, 0.014), 2: (0.012, 0.017), 3: (0.015, 0.020), 4: (0.020, 0.026), 5: (0.030, 0.036)}  # m: the navy, then the white, off the LOD's own door surface
 STAR_SPLIT = {1: (0.003, 3), 2: (0.004, 2), 3: (0.005, 1), 4: (0.008, 1), 5: (0.03, 0)}  # per LOD: (tolerance in m, most splits): a badge triangle is
 #   split in four while the door's surface at its edges' middles or its middle is further than the tolerance from the triangle's plane (a flat door keeps
 #   the badge's own few triangles, a curved one gets more; the coarse LODs, whose door is a few flat triangles, next to none)
@@ -1123,6 +1124,7 @@ CAR_TWEAKS = {
     "reventon": {"door_union": True},
     "rx8": {"door_box": True, "star_dz": -0.13},  # (the badge forward: at the middle of the door, not of the window)
     "zondacinque": {"star_scale": 0.85},
+    "one77": {"star_scale": 0.7},
     "q7": {"black_trim": ("misc", 0.9)},
     "sal_s7": {"door_box": True},
     "mcl_f1": {"door_box": True},
@@ -1317,7 +1319,7 @@ def _fit_surface(flat, surface, sign, tol, depth, lift):
             if not bad[k]:
                 out.append((todo[k], cx[k]))
             elif level == depth:
-                out.append((todo[k], cx[k] + max(0.0, float(dev[k].max()) - lift + 0.002)))
+                out.append((todo[k], cx[k] + min(STAR_MAX_RAISE, max(0.0, float(dev[k].max()) - lift + 0.002))))  # (a few mm, not the crease's whole height: a star floating a few cm off the door crumbles at an angle)
         pieces = []
         for k in np.flatnonzero(bad) if level < depth else ():
             a, b, c = todo[k]
