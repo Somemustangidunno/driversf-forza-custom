@@ -248,14 +248,17 @@ def _split_edge(poly, p, q):
 def _carve(poly, regions):
     """(the parts of the polygon inside the union of convex `regions` (z, y points, counter-clockwise, with their
     bounds), the parts outside)."""
-    zs = [v.position[2] for v in poly]
-    ys = [v.position[1] for v in poly]
-    rest, inside = [poly], []
+    def bounds(piece):
+        zs, ys = [v.position[2] for v in piece], [v.position[1] for v in piece]
+        return min(zs), max(zs), min(ys), max(ys)
+
+    rest, inside = [(poly, bounds(poly))], []  # (the pieces not yet inside a region, their bounds)
     for region, (rz0, rz1, ry0, ry1) in regions:
-        if rz1 < min(zs) or rz0 > max(zs) or ry1 < min(ys) or ry0 > max(ys):
-            continue
         left = []
-        for piece in rest:
+        for piece, (pz0, pz1, py0, py1) in rest:
+            if rz1 < pz0 or rz0 > pz1 or ry1 < py0 or ry0 > py1:  # (this piece is clear of the region: nothing to cut)
+                left.append((piece, (pz0, pz1, py0, py1)))
+                continue
             cur, outs = piece, []
             for i, a in enumerate(region):
                 if not cur:
@@ -265,9 +268,9 @@ def _carve(poly, regions):
                     outs.append(out)
             if cur:
                 inside.append(cur)
-            left.extend(outs)
+            left.extend((o, bounds(o)) for o in outs)
         rest = left
-    return inside, rest
+    return inside, [piece for piece, _ in rest]
 
 
 def _all_in(regions, poly):
@@ -905,9 +908,8 @@ def paint_doors_roof(sections, frame, kind, tweaks=None):
         frame["door_centre"] = ((min(zs) + max(zs)) / 2, (min(ys) + max(ys)) / 2, max(zs) - min(zs), max(ys) - min(ys))
         clear = [r for b in tweaks.get("clear", ()) for r in _regions(frame, b)]
         sections, doors = whiten(sections, fill_pick(frame, shape), exclude=clear, within=_regions(frame, shape))
-        for box in tweaks.get("fill", ()):
-            sections, more = whiten(sections, fill_pick(frame, box), exclude=clear, within=None if box.get("snap") else _regions(frame, box))
-            doors += more
+        sections, more = _fill_white(sections, frame, tweaks.get("fill", ()), clear)
+        doors += more
         roof = 0
         if kind == "regular" and not tweaks.get("no_roof"):
             sections, roof = whiten(sections, roof_pick(frame), exclude=clear)
@@ -934,9 +936,8 @@ def paint_doors_roof(sections, frame, kind, tweaks=None):
     if tweaks.get("door_union"):  # then what the door box takes of the paint that is left (a door found only in part)
         sections, more = whiten(sections, door_pick(frame, seeds, frozenset(), None, islands=False), exclude=clear)
         doors += more
-    for box in tweaks.get("fill", ()):
-        sections, more = whiten(sections, fill_pick(frame, box), exclude=clear, within=None if box.get("snap") else _regions(frame, box))
-        doors += more
+    sections, more = _fill_white(sections, frame, tweaks.get("fill", ()), clear)
+    doors += more
     roof = 0
     if kind == "regular" and not tweaks.get("no_roof"):  # the roof stays black on an interceptor, and on an SUV
         sections, roof = whiten(sections, roof_pick(frame), exclude=clear)
@@ -972,10 +973,24 @@ def _with_planes(chosen, planes):
     return (chosen[0], (*chosen[1], *planes)) if chosen and chosen[0] else chosen
 
 
+def _fill_white(sections, frame, boxes, clear):
+    """The fill boxes' white: the ones cut to their shape are one pass (a livery with hundreds of brush shapes takes one walk over the car,
+    not one each), a snap box takes whole triangles in its own."""
+    cut = [b for b in boxes if not b.get("snap")]
+    moved = 0
+    if cut:
+        sections, moved = whiten(sections, fill_pick(frame, cut), exclude=clear, within=[r for b in cut for r in _regions(frame, b)])
+    for box in boxes:
+        if box.get("snap"):
+            sections, more = whiten(sections, fill_pick(frame, box), exclude=clear)
+            moved += more
+    return sections, moved
+
+
 def fill_pick(frame, box, facing=SIDE_FACING):
     """The body paint on both sides that touches the box or shape (see CAR_TWEAKS, LIVERY_FILE): its triangles; the
     cutting to the shape is whiten's `within`."""
-    regions = _regions(frame, box)
+    regions = [r for b in box for r in _regions(frame, b)] if isinstance(box, list) else _regions(frame, box)
     if not regions:
         return lambda section, sub, pool, tris: None
     z0, z1 = min(b[0] for _, b in regions), max(b[1] for _, b in regions)
