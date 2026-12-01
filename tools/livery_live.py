@@ -96,7 +96,7 @@ def merged(name: str, shapes: dict) -> dict:
     return tw
 
 
-def draw(body, lod: int, extent) -> Image.Image:
+def draw(body, lod: int, extent, paint=(60, 60, 66)) -> Image.Image:
     navy = police._star_masks(police.vanilla_assets())[2]
     z0, z1, y0, y1 = extent
     W, H = int((z1 - z0) * PPM) + 2 * MARGIN, int((y1 - y0) * PPM) + 2 * MARGIN
@@ -117,7 +117,7 @@ def draw(body, lod: int, extent) -> Image.Image:
                 if "glass" in n or "lexan" in n:
                     base = (70, 90, 110)
                 elif m.role == fm.PAINT:
-                    base = (60, 60, 66)
+                    base = paint
                 else:
                     base = (110, 90, 70) if n.startswith("mirror") else (95, 95, 95)
             for t in sub.triangles():
@@ -136,13 +136,14 @@ def draw(body, lod: int, extent) -> Image.Image:
     return img
 
 
-def render(name: str, lod: int, shapes: dict | None) -> dict:
+def render(name: str, lod: int, shapes: dict | None, paint: str = "") -> dict:
     car, extent = car_of(name)
     kind = dict(police_list()).get(name.lower(), "regular")
     base = police.tweaks_for(name)
     tw = merged(name, shapes) if shapes is not None else base
     body, rep = police.apply(car.body, kind=kind, tweaks=tw)
-    img = draw(body, lod, extent)
+    rgb = tuple(int(paint[i : i + 2], 16) for i in (1, 3, 5)) if re.fullmatch(r"#[0-9a-fA-F]{6}", paint or "") else (60, 60, 66)
+    img = draw(body, lod, extent, rgb)
     buf = io.BytesIO()
     img.save(buf, "PNG")
     return {
@@ -259,7 +260,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
             if self.path == "/render":
-                out = render(req["car"], int(req.get("lod", 1)), req.get("shapes"))
+                out = render(req["car"], int(req.get("lod", 1)), req.get("shapes"), req.get("paint", ""))
             elif self.path == "/outline":
                 out = {"poly": white_outline(req["car"], int(req.get("lod", 1)), req.get("shapes"))}
             elif self.path == "/save":
@@ -302,6 +303,7 @@ kbd{background:#444;border-radius:3px;padding:0 4px}
  <button id="undo" title="Ctrl+Z">&#8630; Undo</button><button id="redo" title="Ctrl+Y">&#8631; Redo</button>
  <button id="reset">Reload saved</button><button id="save" style="background:#2a7a3a">Save</button>
  <label><input type="checkbox" id="show"> show all shapes (H)</label>
+ <label>car colour <select id="paint"><option value="#2ec4b6">cyan</option><option value="#e8a317">orange</option><option value="#7bd23a">green</option><option value="#d94f9a">magenta</option><option value="#3c3c42">dark (as in game)</option></select></label>
 </div>
 <div id="main">
  <div id="side">
@@ -379,7 +381,7 @@ function paint(){const r=cv.getBoundingClientRect();if(cv.width!=r.width||cv.hei
 function fit(){const r=cv.getBoundingClientRect();if(!info)return;view.s=Math.min(r.width/img.width,r.height/img.height);view.tx=(r.width-img.width*view.s)/2;view.ty=(r.height-img.height*view.s)/2}
 async function post(url,body){const r=await fetch(url,{method:'POST',body:JSON.stringify(body)});return r.json()}
 async function render(first){if(busy){again=true;return}busy=true;$('st').textContent='converting the car again…';const t=performance.now();
- const r=await post('/render',{car:$('car').value,lod:+$('lod').value,shapes:first?null:payload()});busy=false;
+ const r=await post('/render',{car:$('car').value,lod:+$('lod').value,shapes:first?null:payload(),paint:$('paint').value});busy=false;
  if(r.error){$('st').textContent='error: '+r.error;return}
  const firstLoad=!info||first;info=r;if(first){shapes=r.shapes;shapes.cells=fromRuns(r.shapes.runs);delete shapes.runs;hist=[JSON.stringify(shapes)];hp=0;sel=null;listUI();btns()}
  img.onload=()=>{if(firstLoad)fit();paint();$('st').textContent=r.white+' white triangles  |  '+((performance.now()-t)/1000).toFixed(1)+' s  |  '+(dirty?'UNSAVED changes':'saved')};
@@ -431,7 +433,7 @@ $('show').onchange=paint;
 $('reset').onclick=()=>{if(dirty&&!confirm('Throw away your unsaved changes?'))return;dirty=false;cur=[];render(true)};
 $('save').onclick=async()=>{const r=await post('/save',{car:$('car').value,shapes:payload()});dirty=false;$('st').textContent=r.error?'save failed: '+r.error:'SAVED to police-livery.json (the next police build uses it)'};
 $('car').onchange=()=>{if(dirty&&!confirm('Unsaved changes on this car will be lost. Continue?')){$('car').value=window._car;return}window._car=$('car').value;dirty=false;cur=[];info=null;render(true)};
-$('lod').onchange=()=>render();
+$('lod').onchange=()=>render();$('paint').onchange=()=>render();
 window.onresize=()=>{paint()};window.onbeforeunload=()=>dirty?'unsaved':undefined;
 window._car=$('car').value;setTool('edit');render(true);
 </script>
