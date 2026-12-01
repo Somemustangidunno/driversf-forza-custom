@@ -143,8 +143,11 @@ def draw(body, lod: int, extent, paint=(60, 60, 66)) -> tuple[Image.Image, Image
     kinds = Image.new("L", (W, H), 0)
     d, dk = ImageDraw.Draw(img), ImageDraw.Draw(kinds)
     tris.sort(key=lambda r: (r[0], r[1]))
-    for _, _, p, col, cls in tris:
+    for layer, _, p, col, cls in tris:
         xy = [((z - z0) * PPM + MARGIN, (y1 - y) * PPM + MARGIN) for z, y in zip(p[:, 2], p[:, 1])]
+        if layer == 2:  # the white is drawn 0.7 px wide all round: two cut triangles that meet on one line round their corners differently and left one-pixel dots of the paint under
+            c = np.mean(xy, axis=0)
+            xy = [tuple(c + (np.array(v) - c) * (1 + 0.7 / max(np.linalg.norm(np.array(v) - c), 0.7))) for v in xy]
         d.polygon(xy, fill=col)
         dk.polygon(xy, fill=cls)
     return img, kinds

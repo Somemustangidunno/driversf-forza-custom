@@ -1188,8 +1188,10 @@ def cell_boxes(runs):
     mask = np.zeros((j1 - j0 + 1, i1 - i0 + 1), bool)  # (padded by an empty cell all round) rows from the top (the highest j)
     for j, a, b in runs:
         mask[j1 - j, a - i0 : b - i0 + 1] = True
-    tris, _ = cutout.mask_triangles(mask.tolist(), 0.0, 0.0, CELL_TOLERANCE)
-    return [{"poly": [[(i0 + x) * CELL, (j1 + 1 - y) * CELL] for x, y in t], "cell": True} for t in tris]
+    # (each cell is 2 x 2 samples: the outline runs half-way between samples, so one sample per cell would cut a single cell or a one-cell line to a
+    # diamond, half its size)
+    tris, _ = cutout.mask_triangles(np.kron(mask, np.ones((2, 2), bool)).tolist(), 0.0, 0.0, 2 * CELL_TOLERANCE)
+    return [{"poly": [[(i0 + x / 2) * CELL, (j1 + 1 - y / 2) * CELL] for x, y in t], "cell": True} for t in tris]
 
 
 def tweaks_for(name):
