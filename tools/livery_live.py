@@ -72,10 +72,14 @@ def editable(tweaks: dict) -> dict:
     """The shapes of a tweaks dict as the page edits them: {"door": [[z, y]...] | None, "fill": [...], "clear": [...]}."""
     return {
         "door": tweaks.get("door_poly"),
-        "fill": [b["poly"] for b in tweaks.get("fill", ()) if "poly" in b],
-        "clear": [b["poly"] for b in tweaks.get("clear", ()) if "poly" in b],
+        "fill": [b["poly"] for b in tweaks.get("fill", ()) if "poly" in b and not b.get("cell")],  # (the brush's own triangles are not shapes)
+        "clear": [b["poly"] for b in tweaks.get("clear", ()) if "poly" in b and not b.get("cell")],
         "runs": {k: list(tweaks.get("cells", {}).get(k, ())) for k in ("fill", "clear")},  # the brush's cells (police.cell_boxes)
     }
+
+
+def _corners(poly) -> tuple:
+    return tuple(sorted((round(z, 3), round(y, 3)) for z, y in poly))
 
 
 def merged(name: str, shapes: dict) -> dict:
@@ -83,10 +87,12 @@ def merged(name: str, shapes: dict) -> dict:
     tw = json.loads(json.dumps(police.tweaks_for(name)))
     runs = shapes.get("runs") or {}
     for key in ("fill", "clear"):
+        cells = police.cell_boxes(runs.get(key, ()))
+        own = {_corners(b["poly"]) for b in cells}  # a shape that is one of the brush's triangles came from an earlier page that listed them as shapes
         tw[key] = (
             [b for b in tw.get(key, ()) if "poly" not in b and not b.get("cell")]
-            + [{"poly": p} for p in shapes.get(key, ()) if len(p) >= 3]
-            + police.cell_boxes(runs.get(key, ()))
+            + [{"poly": p} for p in shapes.get(key, ()) if len(p) >= 3 and _corners(p) not in own]
+            + cells
         )
     tw["cells"] = {k: list(runs.get(k, ())) for k in ("fill", "clear")}
     if shapes.get("door") and len(shapes["door"]) >= 3:
