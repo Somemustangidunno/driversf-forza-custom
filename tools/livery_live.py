@@ -175,6 +175,9 @@ def draw(body, lod: int, extent, paint=(60, 60, 66)) -> tuple[Image.Image, Image
             xy = [tuple(c + (np.array(v) - c) * (1 + 0.7 / max(np.linalg.norm(np.array(v) - c), 0.7))) for v in xy]
         d.polygon(xy, fill=col)
         dk.polygon(xy, fill=cls)
+        if layer == 2:  # (a sliver of a triangle that the polygon fill loses pixels of)
+            d.line([*xy, xy[0]], fill=col, width=2)
+            dk.line([*xy, xy[0]], fill=cls, width=2)
     return img, kinds
 
 
