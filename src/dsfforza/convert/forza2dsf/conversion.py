@@ -308,8 +308,13 @@ def convert(
         from dsfforza.convert import glass as _glass
 
         banner = _glass.banner_share(car.folder.name)
-        if banner:  # a sun banner over the windscreen's top (glass.windscreen_banner)
-            car = dataclasses.replace(car, body=_glass.windscreen_banner(car.body, banner))
+        if banner:  # a sun banner over the windscreen's top, in the colour of the car's own (glass.windscreen_banner)
+            car = dataclasses.replace(car, body=_glass.windscreen_banner(car.body, banner, _glass.banner_colour(car.body, fm.AtlasCache(car.folder))))
+        if not opts.police:  # a layer of the paint that stays one colour (livery.FIXED_LAYERS)
+            body, fixed = livery.fixed_layers(car.body, car.name)
+            if fixed:
+                car = dataclasses.replace(car, body=body)
+                log(f"fixed-colour paint layers: {fixed} subsections")
         if opts.decals and not opts.police:  # a police version has only the police decals (police.py)
             # Race-livery decals that point at real artwork (the `liveryBadge` slots,
             # livery.py), and racing stripes (the Ford GT's: the paint's stripe mask as a

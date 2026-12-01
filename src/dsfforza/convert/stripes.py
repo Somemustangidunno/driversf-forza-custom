@@ -46,6 +46,7 @@ STRIPE_COLOUR_CARS = {
     "che_corvettegs_10": (255, 255, 255),
     "che_corvettegsc_10": (255, 255, 255),
     "aud_r8_08": (0, 0, 0),
+    "she_gt500_07": (240, 240, 240),  # its stripes are white in the car's texture and in the game's pictures (the database lists grey, #646464)
 }
 
 
@@ -86,6 +87,20 @@ def stripe_colour(gamedb, media: str) -> tuple[int, int, int] | None:
     return (best >> 16) & 255, (best >> 8) & 255, best & 255
 
 
+def _texture_colour(section, sub, m: fm.SubMaterial, rgba: bytes, width: int, height: int):
+    """The mean colour of the masked texels in the box of the paint triangles' UV0 (None where there are none): what a part whose UV lies on
+    fixed-colour texels, not on a stripe, really is."""
+    pool = section.vertices_for(sub)
+    uvs = np.array([m.uv(pool[i].uv0) for tri in sub.triangles() for i in tri], dtype=float)
+    if not len(uvs):
+        return None
+    x0, y0 = (max(0, int(np.floor(v))) for v in (uvs[:, 0].min() * width, uvs[:, 1].min() * height))
+    x1, y1 = (min(n, int(np.ceil(v)) + 1) for v, n in ((uvs[:, 0].max() * width, width), (uvs[:, 1].max() * height, height)))
+    crop = np.frombuffer(rgba, dtype=np.uint8).reshape(height, width, 4)[y0:y1, x0:x1]
+    on = crop[..., 3] >= 128
+    return tuple(int(v) for v in crop[on][:, :3].mean(0)) if on.any() else None
+
+
 def _reaches_mask(section, sub, m: fm.SubMaterial, alpha: np.ndarray) -> bool:
     """Whether the paint triangles' UV0 lands on at least MIN_TEXELS of stripe mask."""
     height, width = alpha.shape
@@ -120,7 +135,9 @@ def add_stripes(sections, atlases: fm.AtlasCache, rgb: tuple[int, int, int], lod
             if m.role != fm.PAINT or m.family != fm.NODAMAGE or m.kind != "textured":
                 continue
             if _reaches_mask(section, sub, m, alpha):
-                extra.append(dataclasses.replace(sub, material=name))
+                # a mirror's UV is a cap, not a stripe: it takes the colour of the texture under it (the GT500's mirrors are black, in the stripe's grey they were not)
+                own = _texture_colour(section, sub, m, rgba, width, height) if section.name.lower().startswith("mirror") else None
+                extra.append(dataclasses.replace(sub, material=stripe_name(own) if own else name))
                 report[section.name] = report.get(section.name, 0) + 1
         out.append(dataclasses.replace(section, subsections=[*section.subsections, *extra]) if extra else section)
     return out, report

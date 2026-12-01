@@ -804,7 +804,8 @@ def _forza_body(
 ) -> str:
     """Body class from the media name, gamedb FamilyBodyID and the body's size (Data_Car
     CurbWeight, Data_CarBody pristine bounding box)."""
-    if make_code in HEAVY_MAKES or (mass and mass >= 4500) or (length and length >= 7.0):
+    # (a length from the pristine bounding box alone is no truck: FH2's boxes are bigger than their cars, the BRZ's 7.1 m with 1250 kg)
+    if make_code in HEAVY_MAKES or (mass and mass >= 4500) or (length and length >= 7.0 and (not mass or mass >= 2500)):
         return "bus" if make_code == "BUS" or "bus" in model else "truck"
     if (
         model.startswith(VAN_PREFIXES)

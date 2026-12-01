@@ -203,4 +203,50 @@ def vanilla_sections(sections: list[carbin.Section]) -> list[carbin.Section]:
         if m and m.group(1) and (m.group(1) + "a" in names or m.group(1) + "b" in names) and m.group(2) != "a":
             continue
         keep.append(s)
-    return keep
+    box = _car_box(keep)
+    return [_without_stray_lods(s, box) for s in keep] if box is not None else keep
+
+
+STRAY_REACH = 0.5  # m: a LOD whose box lies this far outside the car's (its finest LOD's) is stray geometry
+
+
+def _car_box(sections):
+    """(lo, hi) of every section's LOD 1 vertices, or None without any."""
+    import numpy as np
+
+    pts = []
+    for section in sections:
+        for sub in section.subsections:
+            if sub.lod == 1:
+                pool = section.vertices_for(sub)
+                used = {i for tri in sub.triangles() for i in tri}
+                if used:
+                    pts.append(np.array([pool[i].position for i in used], dtype=float))
+    if not pts:
+        return None
+    pts = np.concatenate(pts)
+    return pts.min(0), pts.max(0)
+
+
+def _without_stray_lods(section: carbin.Section, box) -> carbin.Section:
+    """The section without the LODs whose geometry lies outside the car by STRAY_REACH: some FH2 parts have a coarse LOD placed metres off the
+    car (the BRZ's skirtRe and skirtRg at LOD 5, 2.4 m to the side and 4 m behind), which stretched the car's box: its garage picture came
+    out small on a huge floor shadow."""
+    import dataclasses
+
+    import numpy as np
+
+    lo, hi = box
+    stray = set()
+    for sub in section.subsections:
+        if sub.lod in stray:
+            continue
+        pool = section.vertices_for(sub)
+        used = {i for tri in sub.triangles() for i in tri}
+        if used:
+            pts = np.array([pool[i].position for i in used], dtype=float)
+            if ((pts.min(0) > hi + STRAY_REACH) | (pts.max(0) < lo - STRAY_REACH)).any():
+                stray.add(sub.lod)
+    if not stray:
+        return section
+    return dataclasses.replace(section, subsections=[sub for sub in section.subsections if sub.lod not in stray])

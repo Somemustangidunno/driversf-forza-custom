@@ -43,10 +43,21 @@ STAR_SIZE = 0.55  # m, the star's width when the door's size is not known
 STAR_SHARE_W, STAR_SHARE_H = 0.49, 0.70  # the vanilla badge's width and height as shares of the door's (measured on the Charger cop: the star is
 #   about half the door's width and 70 % of its height); a door too small for that gets a smaller star, in the same proportions
 STAR_SIZE_RANGE = (0.15, 0.80)  # m, the limits of the star's width
-STAR_SURFACE_LODS = (1, 2, 3)  # the door's outermost surface over these LODs: the coarse in-world models carry the badge as well
-STAR_MAX_EDGE = 0.03  # m: the badge's triangles are split to this size, each corner set on the door's surface (a long chord across a curved door
-#   sank into it)
-STAR_LOD_MAX = 3  # the star's many triangles only on the finer LODs
+STAR_LOD_MAX = 3  # the CHP and FBI badges (police_agency) keep their many triangles on the finer LODs
+STAR_MAX_TRIANGLES = {1: 1800, 2: 1100, 3: 800, 4: 260, 5: 60}  # per LOD, both doors
+BELT_RISE = 0.12  # m: how far above its lowest point the window's lower edge is followed by the door's top
+SURFACE_FACING = 0.2  # |normal.x| of the door surface's triangles the badge rides on: a character line's steep flanks count (below this a handle's edge)
+STAR_LAYERS = {  # the badge's parts on each LOD: the navy star, its white outline, the lettering. The coarse LODs are what the Shift view and other
+    1: ("navy", "ring", "letters"),  # cars show (the full entry's masks 4, 8, 16 are LODs 3 or 4, 4 and 5), so they carry the star too, lighter
+    2: ("navy", "ring", "letters"),
+    3: ("navy", "ring", "letters"),
+    4: ("navy", "ring"),
+    5: ("navy",),
+}
+STAR_LIFT = {1: (0.006, 0.0085), 2: (0.006, 0.0085), 3: (0.008, 0.011), 4: (0.012, 0.016), 5: (0.02, 0.025)}  # m: the navy, then the white, off the LOD's own door surface
+STAR_SPLIT = {1: (0.003, 3), 2: (0.004, 2), 3: (0.005, 1), 4: (0.008, 1), 5: (0.03, 0)}  # per LOD: (tolerance in m, most splits): a badge triangle is
+#   split in four while the door's surface at its edges' middles or its middle is further than the tolerance from the triangle's plane (a flat door keeps
+#   the badge's own few triangles, a curved one gets more; the coarse LODs, whose door is a few flat triangles, next to none)
 CACHE = REPO / "out" / "cache" / "police"
 
 
@@ -122,6 +133,7 @@ def car_frame(sections):
     low = np.inf
     side = {"F": [], "M": [], "R": []}
     left_glass = []
+    left_tris: dict = {}  # id(points) -> the piece's triangles (n, 3, 3): its outline is what the door's top follows
     ws = rg = None
     for s in sections:
         for sub in s.subsections:
@@ -135,11 +147,13 @@ def car_frame(sections):
                 side[s.name[-1].upper()].append(p)
                 if s.name[5].upper() == "L":
                     left_glass.append((s.name, p))
+                    pool = s.vertices_for(sub)
+                    left_tris[id(p)] = np.array([[pool[i].position for i in t] for t in sub.triangles()], dtype=np.float64).reshape(-1, 3, 3)
             elif s.name.lower() == "glassf":
                 ws = p
             elif s.name.lower() == "glassr":
                 rg = p
-    if not side["F"] or ws is None or not np.isfinite(low):
+    if not left_glass or ws is None or not np.isfinite(low):  # (the One-77's windows are glassLM, the F50's glassLR: no F)
         return None
     # the side glass of one side, front to back: the first piece is the front door's window; a second one wide
     # enough is the rear door's (a quarter window behind it is not a door)
@@ -164,7 +178,29 @@ def car_frame(sections):
     z_rg = float(rg[rg[:, 1] >= rg[:, 1].max() - 0.02][:, 2].mean()) if rg is not None and len(rg) else z_ws + 1.2
     roof_y = max(float(ws[:, 1].max()), float(rg[:, 1].max()) if rg is not None and len(rg) else 0.0)
     half = float(np.abs(ws[:, 0]).max())
-    return {"door": door, "door_seeds": seeds, "door_spans": spans, "z_ws": z_ws, "z_rg": z_rg, "roof_y": roof_y, "half": half}
+    # the windows' lower edge along the door: the door's top is the window's sill, which is not level (the glass of a coupe rises or falls
+    # towards the rear), so the door's top is cut by it at each z and not by one height. The lowest of the triangles' edges at each z (a sill is one
+    # long edge: its vertices are at its ends only), of the door's own window or windows (a quarter window behind the door sits higher)
+    samples = []
+    for g in [front] + ([rear_door] if rear_door is not None else []):
+        for tri in left_tris.get(id(g), ()):
+            for k in range(3):
+                a, b = tri[k], tri[(k + 1) % 3]
+                steps = max(2, int(np.linalg.norm(b - a) / 0.01))
+                samples.append(a + (b - a) * np.linspace(0, 1, steps)[:, None])
+    pts = np.concatenate(samples) if samples else front
+    bins = np.arange(np.floor(pts[:, 2].min() / 0.02), np.ceil(pts[:, 2].max() / 0.02) + 1) * 0.02
+    edge = [(float(z), float(pts[np.abs(pts[:, 2] - z) < 0.011][:, 1].min())) for z in bins if (np.abs(pts[:, 2] - z) < 0.011).any()]
+    ymin = min(e[1] for e in edge)
+    edge = [e for e in edge if e[1] <= ymin + BELT_RISE]  # (the sill, not the window's slanted ends up the pillars: beyond them the door's top stays level)
+    belt = ([e[0] for e in edge], [e[1] - 0.02 for e in edge])
+    return {"door": door, "door_seeds": seeds, "door_spans": spans, "z_ws": z_ws, "z_rg": z_rg, "roof_y": roof_y, "half": half, "belt": belt}
+
+
+def belt_y(frame, zs):
+    """The door's top at each z of `zs`: the windows' lower edge less 2 cm (what the door box's y1 is at its lowest), by z; level beyond the glass."""
+    zb, yb = frame["belt"]
+    return np.interp(np.asarray(zs, dtype=float), zb, yb) + frame.get("belt_up", 0.0)
 
 
 def _lerp_vertex(a, b, t):
@@ -231,6 +267,11 @@ def _carve(poly, regions):
             left.extend(outs)
         rest = left
     return inside, rest
+
+
+def _all_in(regions, poly):
+    """Whether every corner of the polygon is in the union of the convex `regions` (see _carve)."""
+    return all(_centroid_in(regions, [v]) for v in poly)
 
 
 def _centroid_in(regions, poly):
@@ -324,6 +365,39 @@ def _flood(section, sub, ok, seeds):
     return picked, centres
 
 
+CUT_GROWTH = 1.5  # the most pieces a coarse LOD's cut may make, as a share of its triangles (+ 40)
+CUT_LOD_MIN = 4  # the LODs from this one are cut to a shape: their triangles are few and big, whole ones drew wedges across the door
+NO_WHITE = ("mirror", "wing", "spoiler", "trunk", "hood", "bumper")  # sections the white never goes on
+
+
+BLACK_TRIM = "dsf_panel~0E0E10"  # a flat dark cell: the police black
+
+
+def black_trim(sections, material: str, y_min: float):
+    """The triangles of the body's `material` trim whose middle is above y_min (a roof rail: the Q7's are chrome-grey `misc`; the mirrors keep theirs)
+    as the police black, on every LOD; returns (sections, triangles changed)."""
+    out, changed = [], 0
+    for section in sections:
+        pool_of = section.vertices_for
+        subs, extra = [], []
+        for sub in section.subsections:
+            if section.name.lower() != "body" or sub.material != material or not sub.triangles():
+                subs.append(sub)
+                continue
+            pool = pool_of(sub)
+            keep, take = [], []
+            for tri in sub.triangles():
+                (take if sum(pool[i].position[1] for i in tri) / 3 >= y_min else keep).append(tri)
+            if take:
+                changed += len(take)
+                subs.append(dataclasses.replace(sub, index_type=4, indices=[i for t in keep for i in t]))
+                extra.append(dataclasses.replace(sub, material=BLACK_TRIM, index_type=4, indices=[i for t in take for i in t]))
+            else:
+                subs.append(sub)
+        out.append(dataclasses.replace(section, subsections=[*subs, *extra]) if extra else section)
+    return out, changed
+
+
 def whiten(sections, pick, rgb=WHITE, exclude=(), within=None, technique="dsf_paintpanel", lods=None, kinds=("textured",)):
     """`sections` with the body-paint triangles that `pick(section, sub, pool, triangles)` selects moved to a flat
     `rgb` subsection: it returns (triangle indices, planes to cut them to or ()), or None to leave the
@@ -333,6 +407,9 @@ def whiten(sections, pick, rgb=WHITE, exclude=(), within=None, technique="dsf_pa
     moved = 0
     out = []
     for section in sections:
+        if section.name.lower().startswith(NO_WHITE):  # the mirrors, the spoiler (a wing is body-coloured paint too), the lids and the bumpers keep their paint
+            out.append(section)
+            continue
         pools = {False: list(section.lod_vertices), True: list(section.lod0_vertices)}
         subs, extra = [], []
         for sub in section.subsections:
@@ -347,48 +424,58 @@ def whiten(sections, pick, rgb=WHITE, exclude=(), within=None, technique="dsf_pa
                 subs.append(sub)
                 continue
             picked, planes = chosen
-            keep, take = [], []
-            for k, tri in enumerate(tris):
-                if k not in picked:
-                    keep.append(tri)
-                    continue
-                poly, rest = [pool[i] for i in tri], []
-                if sub.lod > 1 and not planes and (within is not None or exclude):
-                    # the coarser LODs take whole triangles (cutting them would grow the car past its size limits)
-                    inside = (within is None or _centroid_in(within, poly)) and not (exclude and _centroid_in(exclude, poly))
-                    (take if inside else keep).append(tri)
-                    continue
-                for axis, bound, high in planes:
-                    if not poly:
-                        break
-                    poly, outside = _split(poly, axis, bound, high)
-                    if outside:
-                        rest.append(outside)
-                whites = [poly] if poly else []
-                if within is not None:
-                    inside = []
-                    for piece in whites:
-                        ins, outs = _carve(piece, within)
-                        inside.extend(ins)
-                        rest.extend(outs)
-                    whites = inside
-                if exclude:  # the regions are cut out of the white: what falls inside them is paint again
-                    kept = []
-                    for piece in whites:
-                        ins, outs = _carve(piece, exclude)
-                        rest.extend(ins)
-                        kept.extend(outs)
-                    whites = kept
-                if not planes and not exclude and within is None:
-                    take.append(tri)
-                    continue
-                for piece, target in [(p, keep) for p in rest] + [(p, take) for p in whites]:
-                    base = []
-                    for v in piece:
-                        pool.append(v)
-                        base.append(len(pool) - 1)
-                    for j in range(1, len(base) - 1):
-                        target.append((base[0], base[j], base[j + 1]))
+            # the LODs between the finest and CUT_LOD_MIN take whole triangles (cutting them would grow the car past its size limits); the coarsest
+            # are cut to the shape, unless that breaks their triangles into more than CUT_GROWTH times as many (a shape of many convex pieces)
+            attempts = (True,) if 1 < sub.lod < CUT_LOD_MIN else ((False, True) if sub.lod >= CUT_LOD_MIN else (False,))
+            for whole in attempts:
+                work = list(pool)  # (this attempt's vertices: kept only when it is the one taken)
+                keep, take = [], []
+                for k, tri in enumerate(tris):
+                    if k not in picked:
+                        keep.append(tri)
+                        continue
+                    poly, rest = [work[i] for i in tri], []
+                    if whole and not planes and (within is not None or exclude):
+                        inside = (within is None or _centroid_in(within, poly)) and not (exclude and _centroid_in(exclude, poly))
+                        (take if inside else keep).append(tri)
+                        continue
+                    if not whole and sub.lod >= CUT_LOD_MIN and not planes and not exclude and within is not None and _all_in(within, poly):
+                        take.append(tri)  # (wholly inside the shape: no cut)
+                        continue
+                    for axis, bound, high in planes:
+                        if not poly:
+                            break
+                        poly, outside = _split(poly, axis, bound, high)
+                        if outside:
+                            rest.append(outside)
+                    whites = [poly] if poly else []
+                    if within is not None:
+                        inside = []
+                        for piece in whites:
+                            ins, outs = _carve(piece, within)
+                            inside.extend(ins)
+                            rest.extend(outs)
+                        whites = inside
+                    if exclude:  # the regions are cut out of the white: what falls inside them is paint again
+                        kept = []
+                        for piece in whites:
+                            ins, outs = _carve(piece, exclude)
+                            rest.extend(ins)
+                            kept.extend(outs)
+                        whites = kept
+                    if not planes and not exclude and within is None:
+                        take.append(tri)
+                        continue
+                    for piece, target in [(p, keep) for p in rest] + [(p, take) for p in whites]:
+                        base = []
+                        for v in piece:
+                            work.append(v)
+                            base.append(len(work) - 1)
+                        for j in range(1, len(base) - 1):
+                            target.append((base[0], base[j], base[j + 1]))
+                if whole or sub.lod < CUT_LOD_MIN or len(keep) + len(take) <= CUT_GROWTH * len(tris) + 40:  # (else too many pieces: this LOD takes whole triangles)
+                    pool[:] = work
+                    break
             if take:
                 moved += len(take)
                 subs.append(dataclasses.replace(sub, index_type=4, indices=[i for t in keep for i in t]))
@@ -472,7 +559,8 @@ def door_island(frame, seed_z, sign, data, tris, normals):
     z0, z1, y0, y1 = frame["door"]
     pos, centres, height, near = data
     on_side = centres[:, 0] * sign > 0.4
-    ok = (height >= GROOVE) & on_side & (centres[:, 1] <= y1 + 0.03)
+    belt = belt_y(frame, centres[:, 2])  # the door's top at each triangle's z
+    ok = (height >= GROOVE) & on_side & (centres[:, 1] <= belt)  # (the flood stays under the sill: over the end of the shut line it would run on behind the door)
     # the door lies beside its window: seeds across the window's span, at three heights; the island that spans most of
     # the window (a fender or a skirt next to the seed point is not the door) and, of those, the biggest
     span = next((s for z, s in zip(frame["door_seeds"], frame.get("door_spans", [])) if z == seed_z), (seed_z - 0.2, seed_z + 0.2))
@@ -543,7 +631,7 @@ def door_island(frame, seed_z, sign, data, tris, normals):
         if (
             q not in island
             and on_side[q]
-            and top - 0.06 <= centres[q, 1] <= y1 + 0.03
+            and top - 0.06 <= centres[q, 1] <= belt[q] + 0.03
             and zl - 0.02 <= centres[q, 2] <= zr + 0.02
             and abs(abs(centres[q, 0]) - skin) <= 0.07
             and abs(normals[q, 0]) >= 0.2
@@ -561,7 +649,7 @@ def door_island(frame, seed_z, sign, data, tris, normals):
         for q in np.flatnonzero(inside & on_side):
             if (
                 q not in island
-                and centres[q, 1] <= y1 + 0.03
+                and centres[q, 1] <= belt[q] + 0.03
                 and abs(abs(centres[q, 0]) - skin) <= 0.15
             ):
                 island.add(int(q))
@@ -635,6 +723,40 @@ def door_lods(sections, frame, seed_zs):
     return found, outlines, centre
 
 
+SKIN_DEPTH = 0.035  # m: a picked triangle this far inside another picked one over it (in the side view) is the door's inner shell, not its skin
+
+
+def _skin_only(pool, tris, chosen):
+    """`chosen` (triangle indices of `tris`) without what lies more than SKIN_DEPTH behind another chosen triangle at its (z, y), by side:
+    a door modelled as a closed shell has its inner face joined to its skin, and seen through the window it came out white (the Ferrari 360)."""
+    if len(chosen) < 2:
+        return chosen
+    idx = np.array(sorted(chosen))
+    pos = np.array([[pool[i].position for i in tris[k]] for k in idx], dtype=np.float64).reshape(-1, 3, 3)
+    centre = pos.mean(1)
+    keep = np.ones(len(idx), bool)
+    z_, y_ = pos[:, :, 2], pos[:, :, 1]
+    d = (y_[:, 1] - y_[:, 2]) * (z_[:, 0] - z_[:, 2]) + (z_[:, 2] - z_[:, 1]) * (y_[:, 0] - y_[:, 2])
+    ok = np.abs(d) > 1e-12
+    d = np.where(ok, d, 1.0)
+    for sign in (1, -1):
+        rows = np.flatnonzero(centre[:, 0] * sign > 0)
+        if len(rows) < 2:
+            continue
+        cols = rows  # the triangles of that side over which the rows are looked at
+        for k in range(0, len(rows), 256):
+            r = rows[k : k + 256]
+            pz, py = centre[r, 2][:, None], centre[r, 1][:, None]
+            l1 = ((y_[cols, 1] - y_[cols, 2]) * (pz - z_[cols, 2]) + (z_[cols, 2] - z_[cols, 1]) * (py - y_[cols, 2])) / d[cols]
+            l2 = ((y_[cols, 2] - y_[cols, 0]) * (pz - z_[cols, 2]) + (z_[cols, 0] - z_[cols, 2]) * (py - y_[cols, 2])) / d[cols]
+            l3 = 1 - l1 - l2
+            inside = ok[cols] & (l1 >= -1e-6) & (l2 >= -1e-6) & (l3 >= -1e-6)
+            x = sign * (l1 * pos[cols, 0, 0] + l2 * pos[cols, 1, 0] + l3 * pos[cols, 2, 0])
+            outer = np.where(inside, x, -np.inf).max(1)
+            keep[r] = sign * centre[r, 0] >= outer - SKIN_DEPTH
+    return {int(k) for k in idx[keep]}
+
+
 def door_pick(frame, seed_zs, outlined=frozenset(), outlines=None, islands=True):
     """The doors: each door by its own shut line (door_island); a LOD whose mesh has no such line gets, from each
     door's seed, the triangles that face sideways up to the mesh's own seams, and where that runs past the door box
@@ -649,6 +771,8 @@ def door_pick(frame, seed_zs, outlined=frozenset(), outlines=None, islands=True)
         n = _normals(pool, tris)
         found: set = set()
         data = _triangle_data(pool, tris)
+        outward = n[:, 0] * np.sign(data[1][:, 0]) > -0.1  # not an inner face of the door's shell
+        outer_only = lambda picked: _skin_only(pool, tris, {k for k in picked if outward[k]})  # noqa: E731
         per_side: dict = {1: set(), -1: set()}
         for z in seed_zs if islands and section.name.lower() == "body" else ():
             for sign in (1, -1):
@@ -658,10 +782,10 @@ def door_pick(frame, seed_zs, outlined=frozenset(), outlines=None, islands=True)
         for sign in (1, -1):  # a door whose shut line was not found on one side: the other side's outline, mirrored
             if not per_side[sign] and per_side[-sign]:
                 inside = _inside(_outline(data[0], per_side[-sign]), data[1][:, 2], data[1][:, 1])
-                per_side[sign] = set(np.flatnonzero(inside & (data[1][:, 0] * sign > 0.4) & (np.abs(n[:, 0]) >= 0.2)).tolist())
+                per_side[sign] = set(np.flatnonzero(inside & (data[1][:, 0] * sign > 0.4) & (n[:, 0] * sign >= 0.2)).tolist())
         found = per_side[1] | per_side[-1]
         if found:
-            return found, ()
+            return outer_only(found), ()
         if sub.lod in outlined:
             return None  # this LOD has its doors outlined (the skirt and the quarter are not the door)
         if outlines and any(outlines.values()):
@@ -670,9 +794,9 @@ def door_pick(frame, seed_zs, outlined=frozenset(), outlines=None, islands=True)
             pickedc = set()
             for sign, segments in outlines.items():
                 if segments:
-                    hit = _inside(segments, centres[:, 2], centres[:, 1]) & (centres[:, 0] * sign > 0.4) & (np.abs(n[:, 0]) >= 0.2)
+                    hit = _inside(segments, centres[:, 2], centres[:, 1]) & (centres[:, 0] * sign > 0.4) & (n[:, 0] * sign >= 0.2)
                     pickedc |= set(np.flatnonzero(hit).tolist())
-            return (pickedc, ()) if pickedc else None
+            return (outer_only(pickedc), ()) if pickedc else None
         if section.name.lower() != "body":
             return None  # no outline anywhere: only the body panel gets the door box
         centres = np.array([np.mean([pool[i].position for i in tri], axis=0) for tri in tris])
@@ -683,10 +807,10 @@ def door_pick(frame, seed_zs, outlined=frozenset(), outlines=None, islands=True)
             & (centres[:, 1] > y0 - 0.5)
             & (centres[:, 1] < y1 + 0.5)
         )
-        side = np.abs(n[:, 0]) >= SIDE_FACING
+        side = n[:, 0] * np.sign(centres[:, 0]) >= SIDE_FACING
         if not (inside & side).any():
             return None
-        ok = side & (np.abs(centres[:, 0]) > 0.4) & (centres[:, 1] <= y1 + 0.12)
+        ok = side & (np.abs(centres[:, 0]) > 0.4) & (centres[:, 1] <= belt_y(frame, centres[:, 2]) + 0.12)
         seeds = [(z, yc, s) for z in seed_zs for s in (1, -1)]
         picked, c = _flood(section, sub, ok, seeds)
         if not picked:
@@ -708,8 +832,8 @@ def door_pick(frame, seed_zs, outlined=frozenset(), outlines=None, islands=True)
             picked, c = trimmed, c2
         in_box = lambda k: z0 - 0.6 <= c[k, 2] <= z1 + 0.9 and y0 - 0.2 <= c[k, 1] <= y1 + 0.2  # noqa: E731  (a coupe's door runs ahead of its window)
         if picked and all(in_box(k) for k in picked):
-            return picked, ((2, z1 + 0.04, False),)  # an SUV's rear door joins its quarter panel: cut at the door's end
-        return {k for k in range(len(tris)) if inside[k] and side[k]}, box
+            return outer_only(picked), ((2, z1 + 0.04, False),)  # an SUV's rear door joins its quarter panel: cut at the door's end
+        return outer_only({k for k in range(len(tris)) if inside[k] and side[k]}), box
 
     return pick
 
@@ -772,6 +896,21 @@ def paint_doors_roof(sections, frame, kind, tweaks=None):
     if "door_up" in tweaks or "door_down" in tweaks:  # the door box is taller than the window's find of it
         z0, z1, y0, y1 = frame["door"]
         frame["door"] = (z0, z1, y0 - tweaks.get("door_down", 0.0), y1 + tweaks.get("door_up", 0.0))
+        frame["belt_up"] = tweaks.get("door_up", 0.0)
+    if tweaks.get("door_poly"):
+        # the door is the shape the livery file draws (a door outline marked on the car): no door finder, and the badge in its middle
+        shape = {"poly": tweaks["door_poly"]}
+        zs, ys = [p[0] for p in shape["poly"]], [p[1] for p in shape["poly"]]
+        frame["door_centre"] = ((min(zs) + max(zs)) / 2, (min(ys) + max(ys)) / 2, max(zs) - min(zs), max(ys) - min(ys))
+        clear = [r for b in tweaks.get("clear", ()) for r in _regions(frame, b)]
+        sections, doors = whiten(sections, fill_pick(frame, shape), exclude=clear, within=_regions(frame, shape))
+        for box in tweaks.get("fill", ()):
+            sections, more = whiten(sections, fill_pick(frame, box), exclude=clear, within=None if box.get("snap") else _regions(frame, box))
+            doors += more
+        roof = 0
+        if kind == "regular" and not tweaks.get("no_roof"):
+            sections, roof = whiten(sections, roof_pick(frame), exclude=clear)
+        return sections, doors, roof
     outlined, outlines, centre = (frozenset(), None, None) if tweaks.get("door_box") else door_lods(sections, frame, seeds)
     if centre:
         frame["door_centre"] = centre  # where the badge goes
@@ -847,9 +986,9 @@ def fill_pick(frame, box, facing=SIDE_FACING):
         pts = np.array([[pool[i].position for i in tri] for tri in tris])  # (triangles, 3 corners, xyz)
         n = _normals(pool, tris)
         lo, hi = pts.min(1), pts.max(1)  # a triangle that reaches into the shape is cut to it, whatever its middle
-        hit = (np.abs(pts[:, :, 0]).mean(1) > 0.4) & (np.abs(n[:, 0]) >= facing)
+        hit = (np.abs(pts[:, :, 0]).mean(1) > 0.4) & (n[:, 0] * np.sign(pts[:, :, 0].mean(1)) >= facing)
         hit &= (hi[:, 2] > z0) & (lo[:, 2] < z1) & (hi[:, 1] > y0) & (lo[:, 1] < y1)
-        return (set(np.flatnonzero(hit).tolist()), ()) if hit.any() else None
+        return (_skin_only(pool, tris, set(np.flatnonzero(hit).tolist())), ()) if hit.any() else None
 
     return pick
 
@@ -873,6 +1012,29 @@ def _grouped_section(name, groups, lods, sections, lod_filter=None):
         for key, idx in parts.items():
             technique = panel_name(key[1], SIREN_TECHNIQUE) if isinstance(key[0], str) else panel_name(key)
             subs.append(carbin.SubSection(technique, lod, 4, (0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0), list(idx)))
+    if not subs or not verts:
+        return None
+    lo = tuple(min(v.position[k] for v in verts) for k in range(3))
+    hi = tuple(max(v.position[k] for v in verts) for k in range(3))
+    version = sections[0].version if sections else 0
+    return carbin.Section(name, (0.0, 0.0, 0.0), lo, hi, list(verts), list(verts), subs, version)
+
+
+def _grouped_by_lod(name, per_lod, sections):
+    """A section of flat-colour pieces with its own groups on each LOD: per_lod {lod: {rgb: [triangle ((x, y, z) x3), normal]}}."""
+    verts: list[carbin.Vertex] = []
+    subs = []
+    for lod, groups in sorted(per_lod.items()):
+        for key, tris in groups.items():
+            idx = []
+            for (a, b, c), normal in tris:
+                base = len(verts)
+                for p in (a, b, c):
+                    verts.append(carbin.Vertex(tuple(float(v) for v in p), (0.5, 0.5), (0.5, 0.5), tuple(float(v) for v in normal)))
+                idx += [base, base + 1, base + 2]
+            if idx:
+                technique = panel_name(key[1], SIREN_TECHNIQUE) if isinstance(key[0], str) else panel_name(key)
+                subs.append(carbin.SubSection(technique, lod, 4, (0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0), idx))
     if not subs or not verts:
         return None
     lo = tuple(min(v.position[k] for v in verts) for k in range(3))
@@ -947,25 +1109,21 @@ LENS_MIN = 70  # brightest channel of a lightbar colour that is a lens
 #   metres the door box reaches higher / lower than the window's find of it. door_box: the door is the door box cut to its edges, not found by its shut line (a
 #   car whose shut line leads round the wrong panel).
 CAR_TWEAKS = {
-    "x5m": {"bar_forward": 0.29, "ram_bar": True},
-    "explorer": {"bar_forward": 0.24, "ram_bar": True},
-    "300c": {"ram_bar": True},
-    "q7": {"ram_bar": True},
-    "tsx": {"ram_bar": True},
-    "taurussho": {"ram_bar": True},
+    "x5m": {"bar_forward": 0.29},
+    "explorer": {"bar_forward": 0.24},
     "corvettestingray": {"agency": "sfpd"},
-    "challengersrt8": {"ram_bar": True},
-    "shelbygt500_10": {"ram_bar": True},
     "vipersrt10_03": {"wheel_dark": 0.12, "door_box": True, "star_centre_box": True},
     "911gt2": {"bar_forward": 0.26, "bar_lift": -0.04},
-    "cayenne": {"bar_forward": 0.30, "ram_bar": True, "door_union": True, "door_down": 0.1, "door_up": 0.04},
+    "cayenne": {"bar_forward": 0.30, "door_union": True, "door_down": 0.1, "door_up": 0.04},
     "nsxr": {"door_box": True},
     "s2000": {"door_box": True},
     "gallardo": {"door_union": True},
     "lp7004": {"door_box": True},
     "murcielago": {"door_union": True},
     "reventon": {"door_union": True},
-    "rx8": {"door_box": True},
+    "rx8": {"door_box": True, "star_dz": -0.13},  # (the badge forward: at the middle of the door, not of the window)
+    "zondacinque": {"star_scale": 0.85},
+    "q7": {"black_trim": ("misc", 0.9)},
     "sal_s7": {"door_box": True},
     "mcl_f1": {"door_box": True},
     "f430scuderia": {"door_box": True},
@@ -1108,101 +1266,188 @@ def _star_masks(assets):
     return pad(alpha), pad(bright), colour
 
 
-def _split_small(tri, longest):
-    """A triangle of (x, y) points as itself, or in four (midpoints), again, until its edges are no longer than `longest`."""
-    (ax, ay), (bx, by), (cx, cy) = tri
-    if max(math.hypot(bx - ax, by - ay), math.hypot(cx - bx, cy - by), math.hypot(ax - cx, ay - cy)) <= longest:
-        return [tri]
-    ab, bc, ca = ((ax + bx) / 2, (ay + by) / 2), ((bx + cx) / 2, (by + cy) / 2), ((cx + ax) / 2, (cy + ay) / 2)
-    return [
-        piece
-        for part in (((ax, ay), ab, ca), (ab, (bx, by), bc), (ca, bc, (cx, cy)), (ab, bc, ca))
-        for piece in _split_small(part, longest)
-    ]
+def _components(mask):
+    """The 4-connected pieces of `mask`, largest first (boolean arrays)."""
+    h, w = mask.shape
+    seen = np.zeros_like(mask)
+    pieces = []
+    for y0, x0 in zip(*np.nonzero(mask)):
+        if seen[y0, x0]:
+            continue
+        piece = np.zeros_like(mask)
+        stack = [(int(y0), int(x0))]
+        seen[y0, x0] = piece[y0, x0] = True
+        while stack:
+            y, x = stack.pop()
+            for ny, nx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
+                if 0 <= ny < h and 0 <= nx < w and mask[ny, nx] and not seen[ny, nx]:
+                    seen[ny, nx] = piece[ny, nx] = True
+                    stack.append((ny, nx))
+        pieces.append(piece)
+    return sorted(pieces, key=lambda m: -int(m.sum()))
+
+
+BARY = np.array([(i, j, 4 - i - j) for i in range(5) for j in range(5 - i)], dtype=float) / 4  # the 15 points of a triangle the door's surface is tried at
+
+
+def _fit_surface(flat, surface, sign, tol, depth, lift):
+    """The badge's triangles `flat` ((z, y) x3 each) fitted to the door's surface: [(corners' (z, y) (3, 2), corners' x (3,))]. A triangle
+    is split in four (up to `depth` times) while the surface at any of its 15 sample points is further than `tol` from its plane
+    (a character line is a ridge a few cm wide: the corners and edge middles step over it); one that is still sunk at the end is raised
+    to stand 2 mm clear (the badge is `lift` above its corners' x)."""
+    out = []
+    todo = np.array(flat, dtype=float).reshape(-1, 3, 2)
+    for level in range(depth + 1):
+        if not len(todo):
+            break
+        n = len(todo)
+        cx = surface(sign, todo[:, :, 0].ravel(), todo[:, :, 1].ravel()).reshape(n, 3)
+        pts = np.einsum("sk,nkc->nsc", BARY, todo)
+        sx = surface(sign, pts[:, :, 0].ravel(), pts[:, :, 1].ravel()).reshape(n, -1)
+        dev = sx - cx @ BARY.T
+        bad = np.abs(dev).max(1) > tol
+        for k in range(n):
+            if not bad[k]:
+                out.append((todo[k], cx[k]))
+            elif level == depth:
+                out.append((todo[k], cx[k] + max(0.0, float(dev[k].max()) - lift + 0.002)))
+        pieces = []
+        for k in np.flatnonzero(bad) if level < depth else ():
+            a, b, c = todo[k]
+            ab, bc, ca = (a + b) / 2, (b + c) / 2, (c + a) / 2
+            pieces += [(a, ab, ca), (ab, b, bc), (ca, bc, c), (ab, bc, ca)]
+        todo = np.array(pieces, dtype=float).reshape(-1, 3, 2)
+    return out
+
+
+def _on_pieces(base, pieces):
+    """`pieces` (corners (3, 2), x (3,)) with each corner's x taken from the `base` pieces' planes where the corner lies over one (barycentric): the
+    outline and lettering stand on the navy star, whatever the fit raised it to. A corner over none keeps its own x."""
+    if not base:
+        return pieces
+    tri = np.array([c for c, _ in base])  # (n, 3, 2)
+    xs = np.array([x for _, x in base])  # (n, 3)
+    z_, y_ = tri[:, :, 0], tri[:, :, 1]
+    d = (y_[:, 1] - y_[:, 2]) * (z_[:, 0] - z_[:, 2]) + (z_[:, 2] - z_[:, 1]) * (y_[:, 0] - y_[:, 2])
+    ok = np.abs(d) > 1e-12
+    d = np.where(ok, d, 1.0)
+    out = []
+    for corners, own in pieces:
+        x = np.array(own, dtype=float)
+        for k in range(3):
+            pz, py = corners[k]
+            l1 = ((y_[:, 1] - y_[:, 2]) * (pz - z_[:, 2]) + (z_[:, 2] - z_[:, 1]) * (py - y_[:, 2])) / d
+            l2 = ((y_[:, 2] - y_[:, 0]) * (pz - z_[:, 2]) + (z_[:, 0] - z_[:, 2]) * (py - y_[:, 2])) / d
+            l3 = 1 - l1 - l2
+            inside = ok & (l1 >= -1e-6) & (l2 >= -1e-6) & (l3 >= -1e-6)
+            if inside.any():
+                j = int(np.argmax(inside))
+                x[k] = l1[j] * xs[j, 0] + l2[j] * xs[j, 1] + l3[j] * xs[j, 2]
+        out.append((corners, x))
+    return out
 
 
 def star_decals(sections, lods, frame, assets, paint_x):
-    """The badge on both doors: a dark star and its white outline and lettering, as flat geometry."""
+    """The badge on both doors: a dark star and its white outline and lettering, as flat geometry. Every LOD has its own, set on
+    that LOD's own door surface (STAR_LAYERS: the lettering only on the finer ones)."""
     from dsfforza.convert import cutout
 
     black_mask, white_mask, navy = _star_masks(assets)
+    ring_mask = _components(white_mask)[0]
+    masks = {"navy": (black_mask, navy), "ring": (ring_mask, WHITE), "letters": (white_mask & ~ring_mask, WHITE)}
     ys, xs = np.nonzero(black_mask)  # the star itself (the picture around it is empty): its size and middle
     sw, sh = int(xs.max() - xs.min() + 1), int(ys.max() - ys.min() + 1)
     cx, cy = (int(xs.max()) + int(xs.min())) / 2 + 0.5, (int(ys.max()) + int(ys.min())) / 2 + 0.5
     z0, z1, y0, y1 = frame["door"]
     # the middle and size of the first door's outline (door_pick), else of its window
     zc, yc, dz, dy = frame.get("door_centre") or (frame["door_seeds"][0], (y0 + y1) / 2 + 0.03, z1 - z0, y1 - y0)
-    surface = door_surface(sections, frame, paint_x)
     size = STAR_SIZE
     if dz > 0.05 and dy > 0.05:  # the badge's share of the door, or less when the door is small
         size = min(STAR_SHARE_W * dz, STAR_SHARE_H * dy * sw / sh)
-    size = min(max(size, STAR_SIZE_RANGE[0]), STAR_SIZE_RANGE[1])
+    size = min(max(size, STAR_SIZE_RANGE[0]), STAR_SIZE_RANGE[1]) * frame.get("star_scale", 1.0)
+    zc += frame.get("star_dz", 0.0)
     per_px = size / max(1, sw)
-    groups: dict = {}
-    for layer, (mask, rgb, lift) in enumerate(((black_mask, navy, 0.006), (white_mask, WHITE, 0.0085))):
-        tris, _ = cutout.mask_triangles(mask.tolist(), 0.0, 0.0, 0.8 * STAR_UP)
-        tris = [piece for tri in tris for piece in _split_small(tri, STAR_MAX_EDGE / per_px)]
-        for sign in (1, -1):  # +x side: image right is -z (front); -x side: +z
-            for tri in tris:
-                pts = []
-                for (px, py) in tri:
-                    z = zc + (-sign) * (px - cx) * per_px
-                    y = yc - (py - cy) * per_px
-                    pts.append((sign * (surface(sign, z, y) + lift), y, z))  # on the door's own surface there, not on a flat plane
-                normal = (float(sign), 0.0, 0.0)
-                a, b, c = np.array(pts)
-                if np.dot(np.cross(b - a, c - a), normal) < 0:
-                    pts = [pts[0], pts[2], pts[1]]
-                groups.setdefault(rgb, []).append((tuple(pts), normal))
-    return _grouped_section("police_star", groups, lods, sections, lambda lod: lod <= STAR_LOD_MAX)
+    reach = 0.7 * size + 0.05  # m: the door's surface is read this far from the badge's middle
+    shapes = {layer: cutout.mask_triangles(masks[layer][0].tolist(), 0.0, 0.0, 0.8 * STAR_UP)[0] for layer in masks}
+    per_lod: dict = {}
+    for lod in sorted(lods):
+        layers = STAR_LAYERS.get(max(lod, 1), STAR_LAYERS[5])
+        lifts = STAR_LIFT.get(max(lod, 1), STAR_LIFT[5])
+        tol, depth = STAR_SPLIT.get(max(lod, 1), STAR_SPLIT[5])
+        surface = door_surface(sections, frame, paint_x, lods=(max(lod, 1),), region=(zc - reach, zc + reach, yc - reach, yc + reach))
+        for attempt in range(5):  # a door that is all creases: the tolerance is eased until the badge is within its LOD's share, at last not split at all
+            groups: dict = {}
+            for sign in (1, -1):  # +x side: image right is -z (front); -x side: +z
+                navy_pieces: list = []
+                for layer in ("navy", "ring", "letters"):
+                    if layer not in layers:
+                        continue
+                    rgb, lift = masks[layer][1], lifts[0] if layer == "navy" else lifts[1]
+                    flat = [[(zc + (-sign) * (px - cx) * per_px, yc - (py - cy) * per_px) for (px, py) in tri] for tri in shapes[layer]]
+                    pieces = _fit_surface(flat, surface, sign, tol, 0 if attempt == 4 else depth, lift)
+                    if layer == "navy":
+                        navy_pieces = pieces
+                    else:  # the outline and the lettering stand on the navy star, wherever it was raised to clear the door
+                        pieces = _on_pieces(navy_pieces, pieces)
+                    for corners, xs in pieces:
+                        pts = [(sign * (float(x) + lift), float(y), float(z)) for (z, y), x in zip(corners, xs)]  # on the door's own surface there
+                        normal = (float(sign), 0.0, 0.0)
+                        a, b, c = np.array(pts)
+                        if np.dot(np.cross(b - a, c - a), normal) < 0:
+                            pts = [pts[0], pts[2], pts[1]]
+                        groups.setdefault(rgb, []).append((tuple(pts), normal))
+            if sum(len(t) for t in groups.values()) <= STAR_MAX_TRIANGLES.get(max(lod, 1), STAR_MAX_TRIANGLES[5]):
+                break
+            tol *= 1.6
+        per_lod[lod] = groups
+    return _grouped_by_lod("police_star", per_lod, sections)
 
 
-def door_surface(sections, frame, paint_x):
-    """A function (sign, z, y) -> the body's outermost |x| at that point on the door, from the finest LOD's side-facing triangles
+def door_surface(sections, frame, paint_x, lods=(1,), region=None):
+    """A function (sign, z, y) -> the body's outermost |x| at those points (arrays) on the door, from the side-facing triangles of `lods`
     around the door (a curved door, the Veyron's, is not a plane); the flat door_surface_x where no triangle covers the point."""
-    z0, z1, y0, y1 = frame["door"]
+    z0, z1, y0, y1 = region or tuple(frame["door"])  # (the badge's own area: the door box can be one window of the car's)
     tris = {1: [], -1: []}
     for s in sections:
         name = s.name.lower()
         if "glass" in name or name.startswith(("wheel", "tire", "mirror", "police")):
             continue
         for sub in s.subsections:
-            if sub.lod not in STAR_SURFACE_LODS:
+            if sub.lod not in lods:
                 continue
             pool = s.vertices_for(sub)
             for t in sub.triangles():
                 p = np.array([pool[i].position for i in t], dtype=np.float64)
-                if not (z0 - 0.2 <= p[:, 2].mean() <= z1 + 0.2 and y0 - 0.2 <= p[:, 1].mean() <= y1 + 0.2):
-                    continue
+                if p[:, 2].max() < z0 - 0.2 or p[:, 2].min() > z1 + 0.2 or p[:, 1].max() < y0 - 0.2 or p[:, 1].min() > y1 + 0.2:
+                    continue  # (a big panel that runs past the door counts: its middle may be outside)
                 n = np.cross(p[1] - p[0], p[2] - p[0])
                 size = float(np.linalg.norm(n))
                 for sign in (1, -1):
                     # on that side of the car and facing out (not a seat, an inner panel, a handle's edge)
-                    if (p[:, 0] * sign > 0.4).all() and size > 1e-12 and abs(n[0]) / size >= 0.5:
+                    if (p[:, 0] * sign > 0.4).all() and size > 1e-12 and sign * n[0] / size >= SURFACE_FACING:
                         tris[sign].append(p)
     arrays = {sign: np.array(v) if v else np.zeros((0, 3, 3)) for sign, v in tris.items()}
-    cache: dict = {}
 
     def at(sign, z, y):
-        key = (sign, round(z, 3), round(y, 3))
-        if key not in cache:
-            a = arrays[sign]
-            best = paint_x[sign]
-            if len(a):
-                # barycentric coordinates of (z, y) in each triangle's (z, y) projection
-                z_, y_ = a[:, :, 2], a[:, :, 1]
-                d = (y_[:, 1] - y_[:, 2]) * (z_[:, 0] - z_[:, 2]) + (z_[:, 2] - z_[:, 1]) * (y_[:, 0] - y_[:, 2])
-                ok = np.abs(d) > 1e-12
-                d = np.where(ok, d, 1.0)
-                l1 = ((y_[:, 1] - y_[:, 2]) * (z - z_[:, 2]) + (z_[:, 2] - z_[:, 1]) * (y - y_[:, 2])) / d
-                l2 = ((y_[:, 2] - y_[:, 0]) * (z - z_[:, 2]) + (z_[:, 0] - z_[:, 2]) * (y - y_[:, 2])) / d
+        """The surface's |x| at the points (z, y): arrays (or numbers) of one length."""
+        zs, ys = np.atleast_1d(np.asarray(z, dtype=float)), np.atleast_1d(np.asarray(y, dtype=float))
+        out = np.full(len(zs), float(paint_x[sign]))
+        a = arrays[sign]
+        if len(a):
+            z_, y_ = a[:, :, 2], a[:, :, 1]
+            d = (y_[:, 1] - y_[:, 2]) * (z_[:, 0] - z_[:, 2]) + (z_[:, 2] - z_[:, 1]) * (y_[:, 0] - y_[:, 2])
+            ok = np.abs(d) > 1e-12
+            d = np.where(ok, d, 1.0)
+            for k in range(0, len(zs), 256):
+                pz, py = zs[k : k + 256, None], ys[k : k + 256, None]
+                # barycentric coordinates of each point in each triangle's (z, y) projection
+                l1 = ((y_[:, 1] - y_[:, 2]) * (pz - z_[:, 2]) + (z_[:, 2] - z_[:, 1]) * (py - y_[:, 2])) / d
+                l2 = ((y_[:, 2] - y_[:, 0]) * (pz - z_[:, 2]) + (z_[:, 0] - z_[:, 2]) * (py - y_[:, 2])) / d
                 l3 = 1 - l1 - l2
                 inside = ok & (l1 >= -1e-6) & (l2 >= -1e-6) & (l3 >= -1e-6)
-                if inside.any():
-                    x = l1 * a[:, 0, 0] + l2 * a[:, 1, 0] + l3 * a[:, 2, 0]
-                    best = float(np.max(sign * x[inside]))
-            cache[key] = best
-        return cache[key]
+                x = np.where(inside, sign * (l1 * a[:, 0, 0] + l2 * a[:, 1, 0] + l3 * a[:, 2, 0]), -np.inf).max(1)
+                out[k : k + 256] = np.where(np.isfinite(x), x, out[k : k + 256])
+        return out
 
     return at
 
@@ -1382,6 +1627,8 @@ def apply(sections, archive=None, kind="regular", tweaks=None, agency=None):
         doors = roof = 0
     else:
         sections, doors, roof = paint_doors_roof(sections, frame, kind, tweaks)
+    if (tweaks or {}).get("black_trim"):  # (a trim that is not the paint and stays dark on a police car: the Q7's roof rails)
+        sections, _ = black_trim(sections, *tweaks["black_trim"])
     lods = {sub.lod for s in sections for sub in s.subsections}
     white_by_lod = {}  # the white panel triangles on each LOD (a LOD with none shows a black car at a distance)
     for s_ in sections:
@@ -1396,6 +1643,8 @@ def apply(sections, archive=None, kind="regular", tweaks=None, agency=None):
     if bar is not None:
         extra.extend(bar[0])
     paint_x = door_surface_x(sections, frame)
+    frame["star_scale"] = (tweaks or {}).get("star_scale", 1.0)  # (tweaks: a smaller badge on a small door, the badge moved along the door)
+    frame["star_dz"] = (tweaks or {}).get("star_dz", 0.0)
     if agency == "fbi":
         sections, more, moved = police_agency.fbi_livery(sections, lods, frame, paint_x)
         extra.extend(more)

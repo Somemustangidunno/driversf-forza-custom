@@ -180,3 +180,23 @@ def bake_paint(sections, atlases: fm.AtlasCache, lods=None, min_ink: float = BAK
             subs.append(sub)
         out.append(dataclasses.replace(section, subsections=subs) if subs != section.subsections else section)
     return out, count
+
+
+# A paint layer of a road car that is one fixed colour on the car, not the garage's paint: the colour as a flat `dsf_panel~RRGGBB` cell.
+# The smart fortwo's safety cell (`body_3`) is white in the car's data; the user wants it black, like the police version.
+FIXED_LAYERS = {"sma_fortwo_12": {"body_3": "dsf_panel~0E0E10"}}
+
+
+def fixed_layers(sections, media: str):
+    """`sections` with the subsections of the car's FIXED_LAYERS on their flat colour; returns (sections, subsections changed)."""
+    layers = FIXED_LAYERS.get(media.lower())
+    if not layers:
+        return sections, 0
+    out, changed = [], 0
+    for section in sections:
+        subs = [dataclasses.replace(sub, material=layers[sub.material]) if sub.material in layers else sub for sub in section.subsections]
+        n = sum(1 for a, b in zip(section.subsections, subs) if a is not b)
+        changed += n
+        out.append(dataclasses.replace(section, subsections=subs) if n else section)
+    return out, changed
+
