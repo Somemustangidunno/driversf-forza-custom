@@ -1150,22 +1150,27 @@ def base_tweaks(name):
     return next((v for k, v in CAR_TWEAKS.items() if k in name), {})
 
 
-CELL = 0.0025  # m: the livery editor's brush cells (z, y)
+CELL = 0.000625  # m: the livery editor's brush cell (z, y): one pixel of its picture
+CELL_TOLERANCE = 1.0  # cells: how far the painted shape's outline may be simplified (a long fan of slivers would cut every white triangle into many pieces)
 
 
 def cell_boxes(runs):
-    """Boxes (metres, the editor's brush cells) for runs [[j, i0, i1], ...] (row j, cells i0..i1 inclusive): equal runs on neighbouring rows are one box."""
-    boxes, open_ = [], {}  # (i0, i1) -> [first row, last row]
-    for j, i0, i1 in sorted(runs):
-        cur = open_.get((i0, i1))
-        if cur and cur[1] == j - 1:
-            cur[1] = j
-            continue
-        if cur:
-            boxes.append(((i0, i1), cur))
-        open_[(i0, i1)] = [j, j]
-    boxes += list(open_.items())
-    return [{"zm": [i0 * CELL, (i1 + 1) * CELL], "ym": [j0 * CELL, (j1 + 1) * CELL], "cell": True} for (i0, i1), (j0, j1) in boxes]
+    """Regions (triangles, in metres) for the editor's brush cells: runs [[j, i0, i1], ...] (row j, cells i0..i1 inclusive) as a mask, its outline
+    (the mask's marching squares, simplified to 0.6 cell) triangulated. The regions follow the painted shape's edge, however many cells it has."""
+    runs = list(runs)
+    if not runs:
+        return []
+    import numpy as np
+
+    from dsfforza.convert import cutout
+
+    i0, i1 = min(r[1] for r in runs) - 1, max(r[2] for r in runs) + 1
+    j0, j1 = min(r[0] for r in runs) - 1, max(r[0] for r in runs) + 1
+    mask = np.zeros((j1 - j0 + 1, i1 - i0 + 1), bool)  # (padded by an empty cell all round) rows from the top (the highest j)
+    for j, a, b in runs:
+        mask[j1 - j, a - i0 : b - i0 + 1] = True
+    tris, _ = cutout.mask_triangles(mask.tolist(), 0.0, 0.0, CELL_TOLERANCE)
+    return [{"poly": [[(i0 + x) * CELL, (j1 + 1 - y) * CELL] for x, y in t], "cell": True} for t in tris]
 
 
 def tweaks_for(name):
