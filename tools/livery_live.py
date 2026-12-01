@@ -6,7 +6,7 @@ Pick a police car (tools/batches/police.txt) and a LOD; the page shows the conve
 side, front on the left. Draw, with a click for each point and Enter (or a double click) to close a shape:
   door   the door's outline (police-livery.json "door_poly": no door finder, the badge in its middle)
   add    white goes here ("fill")        remove   the white is cut out of here ("clear")
-Drag a point to move it, right-click a point to delete it. Every change converts the car again (a few seconds) and redraws it.
+Ctrl+Z / Ctrl+Y undo and redo, the mouse wheel zooms, drag a point to move it, right-click a point to delete it. Every change converts the car again (a few seconds) and redraws it.
 Save writes the car's entry in tools/batches/police-livery.json, which the next police build reads. The picture is a flat shaded view
 of the mesh, not the game's lighting: the in-game look still needs an install.
 """
@@ -197,62 +197,140 @@ class Handler(BaseHTTPRequestHandler):
 
 PAGE = r"""<!doctype html><meta charset="utf-8"><title>Live livery editor</title>
 <style>
-body{margin:0;font:14px system-ui,sans-serif;background:#1c1f24;color:#ddd}
-#bar{display:flex;gap:8px;align-items:center;padding:8px;background:#2a2f36;flex-wrap:wrap}
-button,select{background:#3a424c;color:#eee;border:1px solid #556;padding:5px 10px;border-radius:4px;cursor:pointer}
-button.on{background:#2f6fd0}
-#wrap{overflow:auto;height:calc(100vh - 92px)}
-canvas{display:block;cursor:crosshair}
-#st{padding:4px 10px;color:#9ab}
+*{box-sizing:border-box}
+body{margin:0;font:14px system-ui,sans-serif;background:#1c1f24;color:#ddd;display:flex;flex-direction:column;height:100vh}
+#top{display:flex;gap:10px;align-items:center;padding:8px;background:#2a2f36;flex-wrap:wrap}
+button,select{background:#3a424c;color:#eee;border:1px solid #556;padding:6px 10px;border-radius:4px;cursor:pointer;font:inherit}
+button:hover{background:#4a5461}button.on{background:#2f6fd0;border-color:#6af}button:disabled{opacity:.4;cursor:default}
+#main{flex:1;display:flex;min-height:0}
+#side{width:250px;background:#242830;padding:10px;overflow:auto;display:flex;flex-direction:column;gap:6px}
+#side h4{margin:8px 0 2px;color:#9ab;font-weight:600}
+.tool{text-align:left;display:block;width:100%}
+.tool small{display:block;color:#aab;font-size:12px}
+#view{flex:1;position:relative;min-width:0}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+#st{padding:6px 10px;background:#2a2f36;color:#9ab;min-height:30px}
+#help{color:#cdd;background:#1a3050;padding:6px 8px;border-radius:4px;font-size:13px}
+.shape{display:flex;justify-content:space-between;align-items:center;padding:4px 6px;border-radius:4px;cursor:pointer;border-left:6px solid}
+.shape.sel{background:#34507a}.shape:hover{background:#2d3948}
+.shape button{padding:0 7px}
+kbd{background:#444;border-radius:3px;padding:0 4px}
 </style>
-<div id="bar">
- <select id="car"></select>
- <select id="lod"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select> LOD
- <button data-m="door">door outline</button><button data-m="fill">add white</button><button data-m="clear">remove white</button>
- <button id="undo">undo shape</button><button id="reset">reset to saved</button><button id="save">Save</button>
-</div><div id="st"></div><div id="wrap"><canvas id="c"></canvas></div>
+<div id="top">
+ <b>Car</b> <select id="car"></select>
+ <b>LOD</b> <select id="lod"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
+ <button id="undo" title="Ctrl+Z">&#8630; Undo</button><button id="redo" title="Ctrl+Y">&#8631; Redo</button>
+ <button id="reset">Reload saved</button><button id="save" style="background:#2a7a3a">Save</button>
+ <label><input type="checkbox" id="show" checked> show my shapes (H)</label>
+</div>
+<div id="main">
+ <div id="side">
+  <div id="help"></div>
+  <h4>Tool</h4>
+  <button class="tool" data-t="edit">Select / edit<small>click a shape, drag its points</small></button>
+  <button class="tool" data-t="door">Draw door outline<small>the door's exact shape</small></button>
+  <button class="tool" data-t="fill">Draw ADD white<small>paint this area white</small></button>
+  <button class="tool" data-t="clear">Draw REMOVE white<small>cut white out of this area</small></button>
+  <h4>Shapes</h4><div id="list"></div>
+  <h4>Keys</h4>
+  <div style="font-size:12px;line-height:1.7"><kbd>Ctrl+Z</kbd> undo &nbsp; <kbd>Ctrl+Y</kbd> redo<br><kbd>Enter</kbd> / dbl-click close shape<br><kbd>Backspace</kbd> remove last point<br><kbd>Esc</kbd> cancel shape<br><kbd>Del</kbd> delete selected shape<br>wheel = zoom, <kbd>Space</kbd>+drag or middle-drag = pan<br>right-click a point = delete it<br>double-click an edge = add a point</div>
+ </div>
+ <div id="view"><canvas id="c"></canvas></div>
+</div>
+<div id="st"></div>
 <script>
 const CARS=/*CARS*/[];
 const $=id=>document.getElementById(id), cv=$('c'), ctx=cv.getContext('2d');
-let img=new Image(), info=null, shapes={door:null,fill:[],clear:[]}, mode='door', cur=[], drag=null, busy=false, again=false, dirty=false;
-const COL={door:'#3af',fill:'#f4f',clear:'#f33'};
+const COL={door:'#3af',fill:'#f4f',clear:'#f44'}, NAME={door:'Door',fill:'Add white',clear:'Remove white'};
+const HELP={edit:'Click a shape to select it. Drag its points to move them. Double-click an edge to add a point.',
+ door:'Click along the door\'s edge, point by point. Click the first point again (or press Enter) to finish.',
+ fill:'Click around the area that should be WHITE. Click the first point (or Enter) to finish.',
+ clear:'Click around the area that should NOT be white. Click the first point (or Enter) to finish.'};
+let img=new Image(), info=null, shapes={door:null,fill:[],clear:[]}, tool='edit', cur=[], sel=null, drag=null, dirty=false;
+let hist=[], hp=-1, busy=false, again=false, view={s:1,tx:0,ty:0}, pan=null, space=false, mouse=null;
 for(const [n,k] of CARS){const o=document.createElement('option');o.value=n;o.textContent=n+'  ('+k+')';$('car').appendChild(o)}
-function setMode(m){mode=m;cur=[];document.querySelectorAll('[data-m]').forEach(b=>b.classList.toggle('on',b.dataset.m==m));paint()}
-document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>setMode(b.dataset.m));
+const clone=o=>JSON.parse(JSON.stringify(o));
+function snap(){hist=hist.slice(0,hp+1);hist.push(JSON.stringify(shapes));hp=hist.length-1;btns()}
+function btns(){$('undo').disabled=!(cur.length||hp>0);$('redo').disabled=hp>=hist.length-1}
+function commit(){dirty=true;snap();sel=sel;render();listUI()}
+function undo(){if(cur.length){cur.pop();paint();btns();return}if(hp>0){hp--;shapes=JSON.parse(hist[hp]);sel=null;dirty=true;render();listUI();btns()}}
+function redo(){if(hp<hist.length-1){hp++;shapes=JSON.parse(hist[hp]);sel=null;dirty=true;render();listUI();btns()}}
+$('undo').onclick=undo;$('redo').onclick=redo;
+function setTool(t){tool=t;cur=[];document.querySelectorAll('.tool').forEach(b=>b.classList.toggle('on',b.dataset.t==t));$('help').textContent=HELP[t];cv.style.cursor=t=='edit'?'default':'crosshair';paint()}
+document.querySelectorAll('.tool').forEach(b=>b.onclick=()=>setTool(b.dataset.t));
+function shapeList(){const a=[];if(shapes.door)a.push({k:'door',i:null,s:shapes.door});shapes.fill.forEach((s,i)=>a.push({k:'fill',i,s}));shapes.clear.forEach((s,i)=>a.push({k:'clear',i,s}));return a}
+function getS(h){return h.k=='door'?shapes.door:shapes[h.k][h.i]}
+function same(a,b){return a&&b&&a.k==b.k&&a.i==b.i}
+function listUI(){const L=$('list');L.innerHTML='';const a=shapeList();if(!a.length)L.textContent='(none yet)';
+ a.forEach(h=>{const d=document.createElement('div');d.className='shape'+(same(h,sel)?' sel':'');d.style.borderColor=COL[h.k];
+  d.innerHTML='<span>'+NAME[h.k]+(h.i!==null?' '+(h.i+1):'')+' <small>('+h.s.length+' pts)</small></span>';
+  const x=document.createElement('button');x.textContent='\u2715';x.title='delete';x.onclick=e=>{e.stopPropagation();delShape(h)};d.appendChild(x);
+  d.onclick=()=>{sel=h;setTool('edit');listUI();paint()};L.appendChild(d)})}
+function delShape(h){if(h.k=='door')shapes.door=null;else shapes[h.k].splice(h.i,1);sel=null;commit()}
 const toPx=(z,y)=>[(z-info.extent[0])*info.ppm+info.margin,(info.extent[3]-y)*info.ppm+info.margin];
 const toM=(x,y)=>[(x-info.margin)/info.ppm+info.extent[0],info.extent[3]-(y-info.margin)/info.ppm];
-function outline(pts,col,closed){if(!pts||!pts.length)return;ctx.strokeStyle=col;ctx.lineWidth=2;ctx.beginPath();
- pts.forEach((p,i)=>{const [x,y]=toPx(p[0],p[1]);i?ctx.lineTo(x,y):ctx.moveTo(x,y)});if(closed)ctx.closePath();ctx.stroke();
- ctx.fillStyle=col;pts.forEach(p=>{const [x,y]=toPx(p[0],p[1]);ctx.fillRect(x-3,y-3,6,6)})}
-function paint(){if(!info)return;cv.width=img.width;cv.height=img.height;ctx.drawImage(img,0,0);
- outline(shapes.door,COL.door,true);shapes.fill.forEach(s=>outline(s,COL.fill,true));shapes.clear.forEach(s=>outline(s,COL.clear,true));outline(cur,COL[mode],false)}
+const scr=(z,y)=>{const [x,yy]=toPx(z,y);return [x*view.s+view.tx,yy*view.s+view.ty]};
+function unscr(sx,sy){return toM((sx-view.tx)/view.s,(sy-view.ty)/view.s).map(v=>Math.round(v*1000)/1000)}
+function trace(pts,close){pts.forEach((p,i)=>{const [x,y]=scr(p[0],p[1]);i?ctx.lineTo(x,y):ctx.moveTo(x,y)});if(close)ctx.closePath()}
+function paint(){const r=cv.getBoundingClientRect();if(cv.width!=r.width||cv.height!=r.height){cv.width=r.width;cv.height=r.height}
+ ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#1c1f24';ctx.fillRect(0,0,cv.width,cv.height);if(!info||!img.complete)return;
+ ctx.imageSmoothingEnabled=view.s<2;ctx.drawImage(img,view.tx,view.ty,img.width*view.s,img.height*view.s);
+ if(!$('show').checked)return;
+ shapeList().forEach(h=>{const on=same(h,sel);ctx.beginPath();trace(h.s,true);ctx.fillStyle=COL[h.k]+(on?'44':'22');ctx.fill();ctx.strokeStyle=COL[h.k];ctx.lineWidth=on?3:1.5;ctx.stroke();
+  h.s.forEach(p=>{const [x,y]=scr(p[0],p[1]);ctx.fillStyle=on?'#fff':COL[h.k];ctx.fillRect(x-(on?4:2.5),y-(on?4:2.5),on?8:5,on?8:5)})});
+ if(cur.length){ctx.beginPath();trace(cur,false);if(mouse){ctx.lineTo(mouse[0],mouse[1])}ctx.strokeStyle=COL[tool];ctx.lineWidth=2;ctx.setLineDash([6,4]);ctx.stroke();ctx.setLineDash([]);
+  cur.forEach((p,i)=>{const [x,y]=scr(p[0],p[1]);ctx.fillStyle=i?COL[tool]:'#fff';ctx.beginPath();ctx.arc(x,y,i?4:7,0,7);ctx.fill()})}}
+function fit(){const r=cv.getBoundingClientRect();if(!info)return;view.s=Math.min(r.width/img.width,r.height/img.height);view.tx=(r.width-img.width*view.s)/2;view.ty=(r.height-img.height*view.s)/2}
 async function post(url,body){const r=await fetch(url,{method:'POST',body:JSON.stringify(body)});return r.json()}
-async function render(useShapes){if(busy){again=true;return}busy=true;$('st').textContent='converting…';const t=performance.now();
- const r=await post('/render',{car:$('car').value,lod:+$('lod').value,shapes:useShapes?shapes:null});busy=false;
- if(r.error){$('st').textContent=r.error;return}
- info=r;if(!useShapes)shapes=r.shapes;img.onload=()=>{paint();$('st').textContent=r.white+' white triangles, door box '+JSON.stringify(r.frame)+', '+((performance.now()-t)/1000).toFixed(1)+' s'+(dirty?'  (unsaved)':'')};
- img.src='data:image/png;base64,'+r.png;if(again){again=false;render(true)}}
-function changed(){dirty=true;render(true)}
+async function render(first){if(busy){again=true;return}busy=true;$('st').textContent='converting the car again…';const t=performance.now();
+ const r=await post('/render',{car:$('car').value,lod:+$('lod').value,shapes:first?null:shapes});busy=false;
+ if(r.error){$('st').textContent='error: '+r.error;return}
+ const firstLoad=!info||first;info=r;if(first){shapes=r.shapes;hist=[JSON.stringify(shapes)];hp=0;sel=null;listUI();btns()}
+ img.onload=()=>{if(firstLoad)fit();paint();$('st').textContent=r.white+' white triangles  |  '+((performance.now()-t)/1000).toFixed(1)+' s  |  '+(dirty?'UNSAVED changes':'saved')};
+ img.src='data:image/png;base64,'+r.png;if(again){again=false;render()}}
 function pos(e){const b=cv.getBoundingClientRect();return [e.clientX-b.left,e.clientY-b.top]}
-function hit(x,y){const all=[['door',null,shapes.door],...shapes.fill.map((s,i)=>['fill',i,s]),...shapes.clear.map((s,i)=>['clear',i,s])];
- for(const [k,i,s] of all){if(!s)continue;for(let j=0;j<s.length;j++){const [px,py]=toPx(s[j][0],s[j][1]);if(Math.hypot(px-x,py-y)<9)return {k,i,j}}}return null}
-const list=h=>h.k=='door'?shapes.door:shapes[h.k][h.i];
-cv.onmousedown=e=>{if(!info)return;const [x,y]=pos(e);const h=hit(x,y);
- if(e.button==2&&h){const s=list(h);s.splice(h.j,1);if(s.length<3){if(h.k=='door')shapes.door=null;else shapes[h.k].splice(h.i,1)}changed();return}
- if(e.button==0&&h&&!cur.length){drag=h;return}
- if(e.button==0)cur.push(toM(x,y).map(v=>Math.round(v*1000)/1000));paint()};
-cv.onmousemove=e=>{if(!drag)return;const [x,y]=pos(e);list(drag)[drag.j]=toM(x,y).map(v=>Math.round(v*1000)/1000);paint()};
-cv.onmouseup=()=>{if(drag){drag=null;changed()}};
+function vertexAt(x,y){for(const h of shapeList()){for(let j=0;j<h.s.length;j++){const [px,py]=scr(h.s[j][0],h.s[j][1]);if(Math.hypot(px-x,py-y)<9)return {...h,j}}}return null}
+function inside(poly,x,y){let c=false;const P=poly.map(p=>scr(p[0],p[1]));for(let i=0,j=P.length-1;i<P.length;j=i++){if((P[i][1]>y)!=(P[j][1]>y)&&x<(P[j][0]-P[i][0])*(y-P[i][1])/(P[j][1]-P[i][1])+P[i][0])c=!c}return c}
+function edgeAt(x,y){for(const h of shapeList()){const n=h.s.length;for(let i=0;i<n;i++){const a=scr(...h.s[i]),b=scr(...h.s[(i+1)%n]);const dx=b[0]-a[0],dy=b[1]-a[1];const l=dx*dx+dy*dy||1;let t=((x-a[0])*dx+(y-a[1])*dy)/l;t=Math.max(0,Math.min(1,t));if(Math.hypot(a[0]+t*dx-x,a[1]+t*dy-y)<7)return {...h,j:i+1}}}return null}
+cv.onmousedown=e=>{const [x,y]=pos(e);if(e.button==1||(e.button==0&&space)){pan={x,y,tx:view.tx,ty:view.ty};return}
+ if(!info)return;
+ if(e.button==2){const v=vertexAt(x,y);if(v){const s=getS(v);if(s.length>3){s.splice(v.j,1);commit()}else delShape(v)}return}
+ if(e.button!=0)return;
+ if(tool=='edit'){const v=vertexAt(x,y);if(v){sel={k:v.k,i:v.i};drag={...v,moved:false};listUI();paint();return}
+  const hit=shapeList().reverse().find(h=>inside(h.s,x,y));sel=hit?{k:hit.k,i:hit.i}:null;listUI();paint();return}
+ if(cur.length>=3){const [fx,fy]=scr(cur[0][0],cur[0][1]);if(Math.hypot(fx-x,fy-y)<10){closeShape();return}}
+ cur.push(unscr(x,y));btns();paint()};
+cv.onmousemove=e=>{const [x,y]=pos(e);mouse=[x,y];
+ if(pan){view.tx=pan.tx+x-pan.x;view.ty=pan.ty+y-pan.y;paint();return}
+ if(drag){getS(drag)[drag.j]=unscr(x,y);drag.moved=true;paint();return}
+ if(cur.length)paint()};
+window.onmouseup=()=>{pan=null;if(drag){const m=drag.moved;drag=null;if(m)commit()}};
 cv.oncontextmenu=e=>e.preventDefault();
-function close(){if(cur.length>=3){if(mode=='door')shapes.door=cur;else shapes[mode].push(cur);cur=[];changed()}}
-cv.ondblclick=()=>{cur.pop();close()};
-document.onkeydown=e=>{if(e.key=='Enter')close();if(e.key=='Escape'){cur=[];paint()}};
-$('undo').onclick=()=>{if(mode=='door')shapes.door=null;else shapes[mode].pop();changed()};
-$('reset').onclick=()=>{dirty=false;render(false)};
-$('save').onclick=async()=>{await post('/save',{car:$('car').value,shapes});dirty=false;$('st').textContent='saved to police-livery.json'};
-$('car').onchange=()=>{dirty=false;cur=[];render(false)};$('lod').onchange=()=>render(true);
-setMode('door');render(false);
-</script>"""
+cv.ondblclick=e=>{const [x,y]=pos(e);if(tool=='edit'){const h=edgeAt(x,y);if(h){getS(h).splice(h.j,0,unscr(x,y));sel={k:h.k,i:h.i};commit()}return}
+ cur.pop();closeShape()};
+cv.onwheel=e=>{e.preventDefault();const [x,y]=pos(e);const f=e.deltaY<0?1.2:1/1.2;const ns=Math.max(.2,Math.min(30,view.s*f));view.tx=x-(x-view.tx)*ns/view.s;view.ty=y-(y-view.ty)*ns/view.s;view.s=ns;paint()};
+function closeShape(){if(cur.length<3){cur=[];paint();return}
+ if(tool=='door'){shapes.door=cur;sel={k:'door',i:null}}else{shapes[tool].push(cur);sel={k:tool,i:shapes[tool].length-1}}
+ cur=[];setTool('edit');commit()}
+document.onkeydown=e=>{if(e.target.tagName=='SELECT')return;
+ if(e.code=='Space'){space=true;e.preventDefault();return}
+ if(e.ctrlKey&&e.key.toLowerCase()=='z'&&!e.shiftKey){undo();e.preventDefault()}
+ else if(e.ctrlKey&&(e.key.toLowerCase()=='y'||(e.key.toLowerCase()=='z'&&e.shiftKey))){redo();e.preventDefault()}
+ else if(e.key=='Enter'&&cur.length)closeShape();
+ else if(e.key=='Escape'){cur=[];paint()}
+ else if(e.key=='Backspace'&&cur.length){cur.pop();btns();paint()}
+ else if((e.key=='Delete'||e.key=='Backspace')&&sel&&!cur.length)delShape(sel);
+ else if(e.key.toLowerCase()=='h'){$('show').checked=!$('show').checked;paint()}};
+document.onkeyup=e=>{if(e.code=='Space')space=false};
+$('show').onchange=paint;
+$('reset').onclick=()=>{if(dirty&&!confirm('Throw away your unsaved changes?'))return;dirty=false;cur=[];render(true)};
+$('save').onclick=async()=>{const r=await post('/save',{car:$('car').value,shapes});dirty=false;$('st').textContent=r.error?'save failed: '+r.error:'SAVED to police-livery.json (the next police build uses it)'};
+$('car').onchange=()=>{if(dirty&&!confirm('Unsaved changes on this car will be lost. Continue?')){$('car').value=window._car;return}window._car=$('car').value;dirty=false;cur=[];info=null;render(true)};
+$('lod').onchange=()=>render();
+window.onresize=()=>{paint()};window.onbeforeunload=()=>dirty?'unsaved':undefined;
+window._car=$('car').value;setTool('edit');render(true);
+</script>
+"""
 
 
 def main() -> int:
