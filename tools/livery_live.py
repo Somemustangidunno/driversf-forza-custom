@@ -154,6 +154,74 @@ def render(name: str, lod: int, shapes: dict | None) -> dict:
     }
 
 
+def white_outline(name: str, lod: int, shapes: dict | None) -> list:
+    """The outline [[z, y], ...] of the door's white on the driver's side at `lod`: the white triangles joined to the one nearest the door's middle
+    (corners welded by position), their border walked into loops, the biggest loop simplified to about 1 cm."""
+    from dsfforza.convert import cutout
+
+    car, _ = car_of(name)
+    kind = dict(police_list()).get(name.lower(), "regular")
+    tw = merged(name, shapes) if shapes is not None else police.tweaks_for(name)
+    body, rep = police.apply(car.body, kind=kind, tweaks=tw)
+    door = rep["frame"]["door"]
+    cz, cy = (door[0] + door[1]) / 2, (door[2] + door[3]) / 2
+    tris = []
+    for s_ in body:
+        for sub in s_.subsections:
+            if sub.material != "dsf_paintpanel" or sub.lod != lod:
+                continue
+            pool = s_.vertices_for(sub)
+            for t in sub.triangles():
+                p = np.array([pool[i].position for i in t])
+                n = np.cross(p[1] - p[0], p[2] - p[0])
+                if p[:, 0].mean() < 0 and n[0] < 0:  # the driver's side, facing out
+                    tris.append([tuple(np.round(q[[2, 1]], 3)) for q in p])
+    if not tris:
+        raise ValueError("no white on the driver's side at this LOD")
+    parent: dict = {}
+
+    def find(a):
+        while parent.setdefault(a, a) != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    for tri in tris:
+        for a, b in zip(tri, tri[1:] + tri[:1]):
+            parent[find(a)] = find(b)
+    seed = min(tris, key=lambda t: (sum(q[0] for q in t) / 3 - cz) ** 2 + (sum(q[1] for q in t) / 3 - cy) ** 2)
+    root = find(seed[0])
+    edges: dict = {}
+    for tri in tris:
+        if find(tri[0]) != root:
+            continue
+        for a, b in zip(tri, tri[1:] + tri[:1]):
+            key = (a, b) if a <= b else (b, a)
+            edges[key] = edges.get(key, 0) + 1
+    border = [k for k, c in edges.items() if c == 1]
+    adj: dict = {}
+    for a, b in border:
+        adj.setdefault(a, []).append(b)
+        adj.setdefault(b, []).append(a)
+    loops, used = [], set()
+    for a, b in border:
+        if (a, b) in used:
+            continue
+        loop, prev, cur = [a], None, b
+        used.add((a, b))
+        while cur != a and len(loop) < 100000:
+            loop.append(cur)
+            nxt = [q for q in adj[cur] if q != prev and (cur, q) not in used and (q, cur) not in used]
+            if not nxt:
+                break
+            used.add((cur, nxt[0]))
+            prev, cur = cur, nxt[0]
+        loops.append(loop)
+    best = max(loops, key=lambda l: abs(cutout._area(l)))
+    poly = cutout._drop_collinear(cutout._simplify([(float(z), float(y)) for z, y in best], 0.01))
+    return [[round(z, 3), round(y, 3)] for z, y in poly]
+
+
 def save(name: str, shapes: dict) -> None:
     path = police.LIVERY_FILE
     data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
@@ -190,6 +258,8 @@ class Handler(BaseHTTPRequestHandler):
             req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
             if self.path == "/render":
                 out = render(req["car"], int(req.get("lod", 1)), req.get("shapes"))
+            elif self.path == "/outline":
+                out = {"poly": white_outline(req["car"], int(req.get("lod", 1)), req.get("shapes"))}
             elif self.path == "/save":
                 save(req["car"], req["shapes"])
                 out = {"saved": True}
@@ -237,6 +307,7 @@ kbd{background:#444;border-radius:3px;padding:0 4px}
   <h4>Tool</h4>
   <button class="tool" data-t="edit">Select / edit<small>click a shape, drag its points</small></button>
   <button class="tool" data-t="door">Draw door outline<small>the door's exact shape</small></button>
+  <button id="fromlod" style="text-align:left">Door outline from this LOD's white<small style="display:block;color:#aab;font-size:12px">uses the white you see as the door outline for ALL LODs</small></button>
   <button class="tool" data-t="fill">Draw ADD white<small>paint this area white</small></button>
   <button class="tool" data-t="clear">Draw REMOVE white<small>cut white out of this area</small></button>
   <button class="tool" data-t="brushA">Brush: paint WHITE<small>pixel-by-pixel, drag over the car</small></button>
@@ -318,6 +389,8 @@ function dab(x,y){const [z,yy]=unscr(x,y);const r=+$('bs').value/100;const n=Mat
  for(let i=ci-n;i<=ci+n;i++)for(let j=cj-n;j<=cj+n;j++){if(Math.hypot((i+.5)*CELL-z,(j+.5)*CELL-yy)>r)continue;const k=i+','+j;
   if(tool=='erase'){if(shapes.cells[k]){delete shapes.cells[k];ch=true}}else{const v=tool=='brushA'?1:2;if(shapes.cells[k]!=v){shapes.cells[k]=v;ch=true}}}
  if(ch&&stroke)stroke.changed=true;paint()}
+$('fromlod').onclick=async()=>{if(!info)return;$('st').textContent='taking the outline…';const r=await post('/outline',{car:$('car').value,lod:+$('lod').value,shapes:payload()});
+ if(r.error){$('st').textContent='error: '+r.error;return}shapes.door=r.poly;sel={k:'door',i:null};commit()};
 $('bs').oninput=()=>{$('bsv').textContent=$('bs').value;paint()};
 cv.onmousedown=e=>{const [x,y]=pos(e);if(e.button==1||(e.button==0&&space)){pan={x,y,tx:view.tx,ty:view.ty};return}
  if(!info)return;
