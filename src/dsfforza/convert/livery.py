@@ -109,7 +109,7 @@ def mark_art(sections, car_dir, lods=None):
 
 BAKE_TECHNIQUE = "dsf_livery"
 INK_RGB = 170  # a texel is ink when its darkest channel is below this (near-white = bare paint)
-BAKE_MIN_INK = 0.2  # share of the paint triangles' texels that are ink, for the whole car
+BAKE_MIN_INK = 0.04  # (was 0.2: the BMW V12 LMR, M5 Design, Porsche GT1, Z4 GT3 and ten more flagged cars have sparse livery and came out plain)  # share of the paint triangles' texels that are ink, for the whole car
 # The atlas of a car with a livery printed in its body atlas, finest first (port_car tries them in turn when a car
 # is over the size limits at the coarsest LODs): the host's own is 512 x 512, where the livery came out blocky.
 LIVERY_ATLASES = ((1024, 1024), (1024, 512), None)
