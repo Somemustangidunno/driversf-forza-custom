@@ -112,6 +112,8 @@ def draw(body, lod: int, extent, paint=(60, 60, 66)) -> tuple[Image.Image, Image
     tris = []
     for s in body:
         n = s.name.lower()
+        if n.startswith("mirror"):  # (left out of the picture: it hides the door)
+            continue
         for sub in s.subsections:
             if sub.lod != lod and not (lod == 1 and sub.lod == 0):
                 continue
