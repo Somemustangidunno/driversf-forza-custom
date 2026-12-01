@@ -720,28 +720,68 @@ def _plate_coverage(segs, width: int, height: int, ss: int, stroke: float, outli
 
 _TEXT_PLATES: dict = {}
 
+# Nameplate looks by maker: slant (italic), stroke weight, letter width, the chrome's dark band (a flat finish for 0). Every plate was one
+# generic chrome italic; vanilla's plates are each car's own logotype (no data to copy), so a maker gets a look of its own in the same stroke font.
+PLATE_STYLES = {
+    "muscle": {"italic": 0.26, "weight": 0.95, "wide": 1.05, "band": 150},  # chunky and slanted
+    "euro": {"italic": 0.0, "weight": 0.75, "wide": 1.0, "band": 120},  # clean and upright
+    "ferrari": {"italic": 0.30, "weight": 1.0, "wide": 1.15, "band": 150},
+    "lambo": {"italic": 0.0, "weight": 0.8, "wide": 1.2, "band": 110},  # wide and sharp
+    "porsche": {"italic": 0.10, "weight": 0.8, "wide": 0.95, "band": 130},
+    "japan": {"italic": 0.12, "weight": 0.9, "wide": 1.05, "band": 140},
+    "british": {"italic": 0.05, "weight": 0.65, "wide": 1.1, "band": 100},  # light and elegant
+    "hyper": {"italic": 0.15, "weight": 0.7, "wide": 1.1, "band": 120},
+}
+PLATE_STYLE_OF = {  # maker name (upper case, as car_texts gives it) -> PLATE_STYLES key
+    **dict.fromkeys(("DODGE", "CHEVROLET", "FORD", "PONTIAC", "PLYMOUTH", "BUICK", "AMC", "SHELBY", "SALEEN", "OLDSMOBILE", "MERCURY", "CHRYSLER", "CADILLAC", "DEVON", "GMC", "VIPER", "HUMMER"), "muscle"),
+    **dict.fromkeys(("BMW", "AUDI", "MERCEDES-BENZ", "MERCEDES", "VOLKSWAGEN", "VW", "OPEL", "VOLVO", "SAAB", "SMART", "MINI", "CITROEN", "PEUGEOT", "RENAULT", "VAUXHALL", "ALFA ROMEO", "FIAT", "ABARTH", "SEAT", "SKODA", "HOLDEN", "TESLA"), "euro"),
+    "FERRARI": "ferrari",
+    "LAMBORGHINI": "lambo",
+    "PORSCHE": "porsche",
+    **dict.fromkeys(("NISSAN", "TOYOTA", "HONDA", "ACURA", "MAZDA", "MITSUBISHI", "SUBARU", "LEXUS", "SUZUKI", "HYUNDAI", "INFINITI", "SCION", "DATSUN"), "japan"),
+    **dict.fromkeys(("ASTON MARTIN", "JAGUAR", "BENTLEY", "MASERATI", "LOTUS", "ROLLS-ROYCE", "MORGAN", "TVR", "AC"), "british"),
+    **dict.fromkeys(("MCLAREN", "PAGANI", "KOENIGSEGG", "BUGATTI", "SSC", "HENNESSEY", "ZENVO", "SPYKER", "NOBLE", "RADICAL", "PANOZ"), "hyper"),
+}
+_PLATE_STYLE_OF_TEXT: dict = {}  # plate text (as text_plate keys it) -> style name: set by car_texts, read by text_plate
 
-def text_plate(text: str, height: int = 40, italic: float = 0.22) -> Image:
+
+def register_plate_style(make: str, model: str) -> None:
+    """The look of the plate of `model`: its maker's PLATE_STYLE_OF (a text two makers share keeps the first's)."""
+    style = PLATE_STYLE_OF.get(make.upper().strip())
+    if style:
+        _PLATE_STYLE_OF_TEXT.setdefault(model.upper().translate(TEXT_FOLD), style)
+
+
+def plate_key(text: str, height: int) -> tuple:
+    """text_plate's cache key for `text`: (text, height, italic, style)."""
+    text = text.upper().translate(TEXT_FOLD)
+    style = _PLATE_STYLE_OF_TEXT.get(text, "")
+    return (text, height, PLATE_STYLES[style]["italic"] if style else 0.22, style)
+
+
+def text_plate(text: str, height: int = 40) -> Image:
     """A chrome nameplate in the style of DSF's vehicles_font model badges:
     bold strokes, light-to-dark vertical gradient, dark outline, transparent
     background. Characters without strokes are skipped. Cached (a few seconds
     of pure Python per name; the garage picture and the HUD plate of a car
     share one render): treat the result as read-only."""
-    key = (text.upper().translate(TEXT_FOLD), height, italic)
+    key = plate_key(text, height)
     if key not in _TEXT_PLATES:
         _TEXT_PLATES[key] = _text_plate(*key)
     return _TEXT_PLATES[key]
 
 
-def _text_plate(text: str, height: int, italic: float) -> Image:
+def _text_plate(text: str, height: int, italic: float, style: str = "") -> Image:
     """`height` is the plate's height for letters without marks (the grid's 6
     units plus the outline); a text with marks above or below the letters
     (glyph_strokes) gets that much more room above or below."""
     # TODO(fit, #139): stroke, outline, advance, italic and the chrome gradient below are by eye.
+    look = PLATE_STYLES.get(style, {"weight": 1.0, "wide": 1.0, "band": 150})
     cell = height / 9.0  # grid unit in pixels
-    stroke = cell * 0.95  # half-width of a stroke
+    stroke = cell * 0.95 * look["weight"]  # half-width of a stroke
     outline = cell * 0.55
-    advance = 5.4 * cell
+    wide = look["wide"]  # letter width
+    advance = 5.4 * cell * wide
     widths = [advance * (0.6 if ch == " " else NARROW.get(CHAR_FOLD.get(ch, ch), 1)) for ch in text]
     glyphs = [glyph_strokes(ch) or [] for ch in text]
     ys = [y for lines in glyphs for line in lines for _, y in line]
@@ -755,7 +795,7 @@ def _text_plate(text: str, height: int, italic: float) -> Image:
     x = stroke + outline + 1
     for lines, w in zip(glyphs, widths):
         for line in lines:
-            pts = [(x + gx * cell + italic * (6 - gy) * cell, origin_y + gy * cell) for gx, gy in line]
+            pts = [(x + gx * cell * wide + italic * (6 - gy) * cell, origin_y + gy * cell) for gx, gy in line]
             segs += list(itertools.pairwise(pts))
         x += w
     if above or below:  # a mark on the last letter (sheared right) may need more width
@@ -768,7 +808,7 @@ def _text_plate(text: str, height: int, italic: float) -> Image:
     for py in range(height):
         t = (py - origin_y) / (6 * cell)  # 0 top .. 1 bottom of the letters
         # chrome: bright top, a dark band just under the middle, bright again below
-        shades.append(235 - 150 * math.exp(-(((t - 0.55) / 0.18) ** 2)) - 40 * max(0.0, t))
+        shades.append(235 - look["band"] * math.exp(-(((t - 0.55) / 0.18) ** 2)) - 40 * max(0.0, t))
     # Per covered pixel, as numpy over the image (the same float operations per pixel):
     # alpha = min(1, c + e), lum = max(0, (shade * c + 20 * e) / max(alpha, 1e-6)), int().
     drawn = (core != 0) | (edge != 0)
@@ -1920,6 +1960,7 @@ def car_texts(cars: list[dict], isos: list[Path] | None = None) -> dict[str, dic
             "family": family if family and family != "NONE" else None,
             "year": info.get("year"),
         }
+        register_plate_style(out[media]["make"], name)
     return out
 
 
@@ -2138,7 +2179,7 @@ def picture_plate_keys(text: str) -> list[tuple]:
     if len(words) > 1:
         best = min(range(1, len(words)), key=lambda k: abs(len(" ".join(words[:k])) - len(" ".join(words[k:]))))
         lines += [" ".join(words[:best]), " ".join(words[best:])]
-    return [(line.upper().translate(TEXT_FOLD), render_h, 0.22) for line in lines]
+    return [plate_key(line, render_h) for line in lines]
 
 
 def _picture_task(archive: Path, spool_id: int, logo, plate, png: Path):
