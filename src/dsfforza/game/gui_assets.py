@@ -854,6 +854,8 @@ def _text_plate(text: str, height: int, italic: float, style: str = "") -> Image
         t = (py - origin_y) / (6 * cell)  # 0 top .. 1 bottom of the letters
         # chrome: bright top, a dark band just under the middle, bright again below
         shades.append(235 - look["band"] * math.exp(-(((t - 0.55) / 0.18) ** 2)) - 40 * max(0.0, t))
+    if font is not None:  # the typefaces' plates are flat white letters on their dark outline (the stroke font's are chrome)
+        shades = [255] * height
     # Per covered pixel, as numpy over the image (the same float operations per pixel):
     # alpha = min(1, c + e), lum = max(0, (shade * c + 20 * e) / max(alpha, 1e-6)), int().
     drawn = (core != 0) | (edge != 0)
