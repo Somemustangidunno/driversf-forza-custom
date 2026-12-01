@@ -720,17 +720,19 @@ def _plate_coverage(segs, width: int, height: int, ss: int, stroke: float, outli
 
 _TEXT_PLATES: dict = {}
 
-# Nameplate looks by maker: slant (italic), stroke weight, letter width, the chrome's dark band (a flat finish for 0). Every plate was one
-# generic chrome italic; vanilla's plates are each car's own logotype (no data to copy), so a maker gets a look of its own in the same stroke font.
+# Nameplate looks by maker: a typeface (src/dsfforza/game/fonts, free OFL fonts), its slant, the chrome's dark band and the outline. Every plate was
+# one generic hand-drawn chrome italic; vanilla's plates are each car's own logotype (no data to copy), so a maker gets a typeface of its own.
+FONT_DIR = Path(__file__).parent / "fonts"
 PLATE_STYLES = {
-    "muscle": {"italic": 0.26, "weight": 0.95, "wide": 1.05, "band": 150},  # chunky and slanted
-    "euro": {"italic": 0.0, "weight": 0.75, "wide": 1.0, "band": 120},  # clean and upright
-    "ferrari": {"italic": 0.30, "weight": 1.0, "wide": 1.15, "band": 150},
-    "lambo": {"italic": 0.0, "weight": 0.8, "wide": 1.2, "band": 110},  # wide and sharp
-    "porsche": {"italic": 0.10, "weight": 0.8, "wide": 0.95, "band": 130},
-    "japan": {"italic": 0.12, "weight": 0.9, "wide": 1.05, "band": 140},
-    "british": {"italic": 0.05, "weight": 0.65, "wide": 1.1, "band": 100},  # light and elegant
-    "hyper": {"italic": 0.15, "weight": 0.7, "wide": 1.1, "band": 120},
+    "": {"font": "RussoOne-Regular.ttf", "italic": 0.12, "band": 150, "outline": 0.5},  # a maker without a look
+    "muscle": {"font": "Bungee-Regular.ttf", "italic": 0.16, "band": 150, "outline": 0.5},  # blocky American
+    "euro": {"font": "SairaCondensed-Bold.ttf", "italic": 0.0, "band": 120, "outline": 0.45},  # clean and upright
+    "ferrari": {"font": "RacingSansOne-Regular.ttf", "italic": 0.0, "band": 150, "outline": 0.5},  # racing italic of its own
+    "lambo": {"font": "Orbitron-VF.ttf", "variation": "Bold", "italic": 0.0, "band": 110, "outline": 0.45},  # angular, wide
+    "porsche": {"font": "BarlowCondensed-Bold.ttf", "italic": 0.08, "band": 130, "outline": 0.45},
+    "japan": {"font": "ChakraPetch-BoldItalic.ttf", "italic": 0.0, "band": 140, "outline": 0.45},
+    "british": {"font": "Cinzel-VF.ttf", "variation": "Bold", "italic": 0.0, "band": 100, "outline": 0.4},  # classical capitals
+    "hyper": {"font": "Audiowide-Regular.ttf", "italic": 0.0, "band": 120, "outline": 0.45},
 }
 PLATE_STYLE_OF = {  # maker name (upper case, as car_texts gives it) -> PLATE_STYLES key
     **dict.fromkeys(("DODGE", "CHEVROLET", "FORD", "PONTIAC", "PLYMOUTH", "BUICK", "AMC", "SHELBY", "SALEEN", "OLDSMOBILE", "MERCURY", "CHRYSLER", "CADILLAC", "DEVON", "GMC", "VIPER", "HUMMER"), "muscle"),
@@ -756,7 +758,7 @@ def plate_key(text: str, height: int) -> tuple:
     """text_plate's cache key for `text`: (text, height, italic, style)."""
     text = text.upper().translate(TEXT_FOLD)
     style = _PLATE_STYLE_OF_TEXT.get(text, "")
-    return (text, height, PLATE_STYLES[style]["italic"] if style else 0.22, style)
+    return (text, height, PLATE_STYLES[style]["italic"], style)
 
 
 def text_plate(text: str, height: int = 40) -> Image:
@@ -771,17 +773,55 @@ def text_plate(text: str, height: int = 40) -> Image:
     return _TEXT_PLATES[key]
 
 
+def _font_coverage(text: str, height: int, look: dict, cell: float):
+    """(core, edge, width, height) of `text` set in the look's typeface for _text_plate: coverage counts 0..9 (3 x 3 samples per pixel) of the letters and
+    of their outline alone, the letters' capitals 6 grid cells high with their top at 1.5 cells, as the stroke font's; None if the font can't be read."""
+    from PIL import Image as PILImage
+    from PIL import ImageDraw, ImageFont
+
+    ss = 3
+    try:
+        probe = ImageFont.truetype(str(FONT_DIR / look["font"]), 200)
+        if look.get("variation"):
+            probe.set_variation_by_name(look["variation"])
+        cap = 6 * cell
+        h200 = probe.getbbox("H", anchor="ls")
+        size = max(8, round(200 * cap * ss / (h200[3] - h200[1])))
+        font = ImageFont.truetype(str(FONT_DIR / look["font"]), size)
+        if look.get("variation"):
+            font.set_variation_by_name(look["variation"])
+    except (OSError, ValueError):
+        return None
+    out = max(1, round(look["outline"] * cell * ss))
+    pad = out + 2 * ss
+    shear = look["italic"]
+    base = round((1.5 * cell + cap) * ss)  # baseline row
+    length = ImageDraw.Draw(PILImage.new("L", (1, 1))).textlength(text, font=font)
+    width_s = int(length + shear * cap * ss + 2 * pad + 2 * ss)
+    height_s = int(height * ss)
+    layers = []
+    for stroke_w in (0, out):
+        im = PILImage.new("L", (width_s, height_s), 0)
+        ImageDraw.Draw(im).text((pad, base), text, font=font, fill=255, anchor="ls", stroke_width=stroke_w, stroke_fill=255)
+        if shear:
+            im = im.transform(im.size, PILImage.AFFINE, (1, shear, -shear * base, 0, 1, 0), PILImage.BICUBIC)
+        layers.append(im.resize((width_s // ss, height_s // ss), PILImage.BOX))
+    core = np.asarray(layers[0], dtype=np.float64) * 9 / 255
+    ring = np.asarray(layers[1], dtype=np.float64) * 9 / 255
+    return core.round().astype(np.int64), np.clip(ring - core, 0, 9).round().astype(np.int64), width_s // ss, height_s // ss
+
+
 def _text_plate(text: str, height: int, italic: float, style: str = "") -> Image:
     """`height` is the plate's height for letters without marks (the grid's 6
     units plus the outline); a text with marks above or below the letters
     (glyph_strokes) gets that much more room above or below."""
     # TODO(fit, #139): stroke, outline, advance, italic and the chrome gradient below are by eye.
-    look = PLATE_STYLES.get(style, {"weight": 1.0, "wide": 1.0, "band": 150})
+    look = PLATE_STYLES.get(style, PLATE_STYLES[""])
     cell = height / 9.0  # grid unit in pixels
-    stroke = cell * 0.95 * look["weight"]  # half-width of a stroke
+    stroke = cell * 0.95  # half-width of a stroke
     outline = cell * 0.55
-    wide = look["wide"]  # letter width
-    advance = 5.4 * cell * wide
+    wide = 1.0
+    advance = 5.4 * cell
     widths = [advance * (0.6 if ch == " " else NARROW.get(CHAR_FOLD.get(ch, ch), 1)) for ch in text]
     glyphs = [glyph_strokes(ch) or [] for ch in text]
     ys = [y for lines in glyphs for line in lines for _, y in line]
@@ -800,10 +840,15 @@ def _text_plate(text: str, height: int, italic: float, style: str = "") -> Image
         x += w
     if above or below:  # a mark on the last letter (sheared right) may need more width
         width = max(width, math.ceil(max(p[0] for seg in segs for p in seg) + stroke + outline + 1))
-    img = Image(width, height)
     ss = 3
-    reach = stroke + outline + 1
-    core, edge = _plate_coverage(segs, width, height, ss, stroke, outline, reach)
+    font = _font_coverage(text, height, look, cell) if look.get("font") else None
+    if font is not None:  # the maker's typeface: its own width, the letters' top and height from the grid's (origin_y, 6 cells)
+        core, edge, width, height = font
+        img = Image(width, height)
+    else:
+        img = Image(width, height)
+        reach = stroke + outline + 1
+        core, edge = _plate_coverage(segs, width, height, ss, stroke, outline, reach)
     shades = []
     for py in range(height):
         t = (py - origin_y) / (6 * cell)  # 0 top .. 1 bottom of the letters
