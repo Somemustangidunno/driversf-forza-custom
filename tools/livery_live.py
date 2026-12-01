@@ -102,6 +102,25 @@ def merged(name: str, shapes: dict) -> dict:
     return tw
 
 
+MIRROR_REACH = np.array([0.06, 0.04, 0.06])  # m round the mirror (x, y, z) that its base reaches
+
+
+def mirror_box(body):
+    """(low, high) corners of the driver's side mirror with MIRROR_REACH all round, or None."""
+    pts = [
+        v.position
+        for s in body
+        if s.name.lower().startswith("mirror")
+        for sub in s.subsections
+        for v in s.vertices_for(sub)
+        if v.position[0] < 0
+    ]
+    if not pts:
+        return None
+    pts = np.array(pts)
+    return pts.min(0) - MIRROR_REACH, pts.max(0) + MIRROR_REACH
+
+
 CLASS_WHITE, CLASS_STAR = 120, 240  # the class picture's grey: the paint made white / the star (anything else is 0)
 
 
@@ -110,6 +129,7 @@ def draw(body, lod: int, extent, paint=(60, 60, 66)) -> tuple[Image.Image, Image
     z0, z1, y0, y1 = extent
     W, H = int((z1 - z0) * PPM) + 2 * MARGIN, int((y1 - y0) * PPM) + 2 * MARGIN
     tris = []
+    mirror = mirror_box(body)
     for s in body:
         n = s.name.lower()
         if n.startswith("mirror"):  # (left out of the picture: it hides the door)
@@ -133,8 +153,11 @@ def draw(body, lod: int, extent, paint=(60, 60, 66)) -> tuple[Image.Image, Image
                     base = paint
                 else:
                     base = (110, 90, 70) if n.startswith("mirror") else (95, 95, 95)
+            unpainted = n == "body" and fm.resolve(s, sub).role != fm.PAINT
             for t in sub.triangles():
                 p = np.array([pool[i].position for i in t])
+                if unpainted and mirror is not None and (mirror[0] <= p.mean(0)).all() and (p.mean(0) <= mirror[1]).all():
+                    continue  # the mirror's base: plastic of the body round the mirror
                 nrm = np.cross(p[1] - p[0], p[2] - p[0])
                 ln = np.linalg.norm(nrm)
                 if ln < 1e-12 or p[:, 0].mean() >= 0:  # the driver's side (-x)
