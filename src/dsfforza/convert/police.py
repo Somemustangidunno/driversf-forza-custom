@@ -908,7 +908,7 @@ def paint_doors_roof(sections, frame, kind, tweaks=None):
         frame["door_centre"] = ((min(zs) + max(zs)) / 2, (min(ys) + max(ys)) / 2, max(zs) - min(zs), max(ys) - min(ys))
         clear = [r for b in tweaks.get("clear", ()) for r in _regions(frame, b)]
         sections, doors = whiten(sections, fill_pick(frame, shape), exclude=clear, within=_regions(frame, shape))
-        sections, more = _fill_white(sections, frame, tweaks.get("fill", ()), clear)
+        sections, more = _fill_white(sections, frame, tweaks.get("fill", ()), tweaks.get("clear", ()), clear)
         doors += more
         roof = 0
         if kind == "regular" and not tweaks.get("no_roof"):
@@ -936,7 +936,7 @@ def paint_doors_roof(sections, frame, kind, tweaks=None):
     if tweaks.get("door_union"):  # then what the door box takes of the paint that is left (a door found only in part)
         sections, more = whiten(sections, door_pick(frame, seeds, frozenset(), None, islands=False), exclude=clear)
         doors += more
-    sections, more = _fill_white(sections, frame, tweaks.get("fill", ()), clear)
+    sections, more = _fill_white(sections, frame, tweaks.get("fill", ()), tweaks.get("clear", ()), clear)
     doors += more
     roof = 0
     if kind == "regular" and not tweaks.get("no_roof"):  # the roof stays black on an interceptor, and on an SUV
@@ -973,13 +973,17 @@ def _with_planes(chosen, planes):
     return (chosen[0], (*chosen[1], *planes)) if chosen and chosen[0] else chosen
 
 
-def _fill_white(sections, frame, boxes, clear):
+def _fill_white(sections, frame, boxes, clear_boxes, clear):
     """The fill boxes' white: the ones cut to their shape are one pass (a livery with hundreds of brush shapes takes one walk over the car,
     not one each), a snap box takes whole triangles in its own."""
-    cut = [b for b in boxes if not b.get("snap")]
     moved = 0
-    if cut:
-        sections, moved = whiten(sections, fill_pick(frame, cut), exclude=clear, within=[r for b in cut for r in _regions(frame, b)])
+    for brush in (False, True):
+        cut = [b for b in boxes if not b.get("snap") and bool(b.get("cell")) == brush]
+        if cut:
+            # (a brush mark is the last word on its cells: only a brush cut-out beats it, not a clear shape drawn before)
+            out = [r for b in clear_boxes if b.get("cell") for r in _regions(frame, b)] if brush else clear
+            sections, more = whiten(sections, fill_pick(frame, cut), exclude=out, within=[r for b in cut for r in _regions(frame, b)])
+            moved += more
     for box in boxes:
         if box.get("snap"):
             sections, more = whiten(sections, fill_pick(frame, box), exclude=clear)
