@@ -96,7 +96,10 @@ def merged(name: str, shapes: dict) -> dict:
     return tw
 
 
-def draw(body, lod: int, extent, paint=(60, 60, 66)) -> Image.Image:
+CLASS_WHITE, CLASS_STAR = 120, 240  # the class picture's grey: the paint made white / the star (anything else is 0)
+
+
+def draw(body, lod: int, extent, paint=(60, 60, 66)) -> tuple[Image.Image, Image.Image]:
     navy = police._star_masks(police.vanilla_assets())[2]
     z0, z1, y0, y1 = extent
     W, H = int((z1 - z0) * PPM) + 2 * MARGIN, int((y1 - y0) * PPM) + 2 * MARGIN
@@ -107,8 +110,10 @@ def draw(body, lod: int, extent, paint=(60, 60, 66)) -> Image.Image:
             if sub.lod != lod and not (lod == 1 and sub.lod == 0):
                 continue
             pool = s.vertices_for(sub)
+            cls = CLASS_STAR if n == "police_star" else 0
             if sub.material == "dsf_paintpanel":
                 base, layer = (240, 240, 244), 2
+                cls = CLASS_WHITE
             elif n == "police_star":
                 base, layer = (tuple(navy), 3) if sub.material == police.panel_name(navy) else ((240, 240, 244), 4)  # the navy star under its white outline and lettering
             else:
@@ -127,13 +132,16 @@ def draw(body, lod: int, extent, paint=(60, 60, 66)) -> Image.Image:
                 if ln < 1e-12 or p[:, 0].mean() >= 0:  # the driver's side (-x)
                     continue
                 shade = 0.55 + 0.45 * abs(nrm[0] / ln)
-                tris.append((layer, float(-p[:, 0].mean()), p, tuple(int(c * shade) for c in base)))
+                tris.append((layer, float(-p[:, 0].mean()), p, tuple(int(c * shade) for c in base), cls))
     img = Image.new("RGB", (W, H), (150, 160, 170))
-    d = ImageDraw.Draw(img)
+    kinds = Image.new("L", (W, H), 0)
+    d, dk = ImageDraw.Draw(img), ImageDraw.Draw(kinds)
     tris.sort(key=lambda r: (r[0], r[1]))
-    for _, _, p, col in tris:
-        d.polygon([((z - z0) * PPM + MARGIN, (y1 - y) * PPM + MARGIN) for z, y in zip(p[:, 2], p[:, 1])], fill=col)
-    return img
+    for _, _, p, col, cls in tris:
+        xy = [((z - z0) * PPM + MARGIN, (y1 - y) * PPM + MARGIN) for z, y in zip(p[:, 2], p[:, 1])]
+        d.polygon(xy, fill=col)
+        dk.polygon(xy, fill=cls)
+    return img, kinds
 
 
 def render(name: str, lod: int, shapes: dict | None, paint: str = "") -> dict:
@@ -143,11 +151,13 @@ def render(name: str, lod: int, shapes: dict | None, paint: str = "") -> dict:
     tw = merged(name, shapes) if shapes is not None else base
     body, rep = police.apply(car.body, kind=kind, tweaks=tw)
     rgb = tuple(int(paint[i : i + 2], 16) for i in (1, 3, 5)) if re.fullmatch(r"#[0-9a-fA-F]{6}", paint or "") else (60, 60, 66)
-    img = draw(body, lod, extent, rgb)
-    buf = io.BytesIO()
+    img, kinds = draw(body, lod, extent, rgb)
+    buf, kbuf = io.BytesIO(), io.BytesIO()
     img.save(buf, "PNG")
+    kinds.save(kbuf, "PNG")
     return {
         "png": base64.b64encode(buf.getvalue()).decode(),
+        "kinds": base64.b64encode(kbuf.getvalue()).decode(),
         "extent": extent,
         "ppm": PPM,
         "margin": MARGIN,
@@ -340,7 +350,7 @@ let hist=[], hp=-1, busy=false, again=false, view={s:1,tx:0,ty:0}, pan=null, spa
 for(const [n,k] of CARS){const o=document.createElement('option');o.value=n;o.textContent=n+'  ('+k+')';$('car').appendChild(o)}
 const clone=o=>JSON.parse(JSON.stringify(o));
 const CELL=0.000625;
-let bm=null,bw=0,bh=0,bi0=0,bj1=0,ov=null,ovx=null,ovd=null,ovu=null;
+let kd=null,kw=0,bmRef=null,bm=null,bw=0,bh=0,bi0=0,bj1=0,ov=null,ovx=null,ovd=null,ovu=null;
 const colour=v=>v==1?0x96F444FF:v==2?0x964444FF:0;
 function initBm(){bw=Math.round((info.extent[1]-info.extent[0])/CELL);bh=Math.round((info.extent[3]-info.extent[2])/CELL);bi0=Math.round(info.extent[0]/CELL);bj1=Math.round(info.extent[3]/CELL)-1;
  bm=new Uint8Array(bw*bh);ov=document.createElement('canvas');ov.width=bw;ov.height=bh;ovx=ov.getContext('2d');ovd=ovx.createImageData(bw,bh);ovu=new Uint32Array(ovd.data.buffer)}
@@ -389,18 +399,22 @@ function paint(){const r=cv.getBoundingClientRect();if(cv.width!=r.width||cv.hei
 function fit(){const r=cv.getBoundingClientRect();if(!info)return;view.s=Math.min(r.width/img.width,r.height/img.height);view.tx=(r.width-img.width*view.s)/2;view.ty=(r.height-img.height*view.s)/2}
 async function post(url,body){const r=await fetch(url,{method:'POST',body:JSON.stringify(body)});return r.json()}
 async function render(first){if(busy){again=true;return}busy=true;setPending(false);$('st').textContent='converting the car again…';const t=performance.now();
- const r=await post('/render',{car:$('car').value,lod:+$('lod').value,shapes:first?null:payload(),paint:$('paint').value});busy=false;
+ const req=bm?bm.slice():null;const r=await post('/render',{car:$('car').value,lod:+$('lod').value,shapes:first?null:payload(),paint:$('paint').value});busy=false;
  if(r.error){$('st').textContent='error: '+r.error;return}
  const firstLoad=!info||first;info=r;if(first){shapes={door:r.shapes.door,fill:r.shapes.fill,clear:r.shapes.clear};initBm();loadRuns(r.shapes.runs);hist=[JSON.stringify(snapObj())];hp=0;sel=null;listUI();btns()}
+ bmRef=first?bm.slice():req;loadKinds(r.kinds);
  img.onload=()=>{if(firstLoad)fit();paint();$('st').textContent=r.white+' white triangles  |  '+((performance.now()-t)/1000).toFixed(1)+' s  |  '+(dirty?'UNSAVED changes':'saved')};
  img.src='data:image/png;base64,'+r.png;if(again){again=false;render()}}
 function pos(e){const b=cv.getBoundingClientRect();return [e.clientX-b.left,e.clientY-b.top]}
 function vertexAt(x,y){for(const h of shapeList()){for(let j=0;j<h.s.length;j++){const [px,py]=scr(h.s[j][0],h.s[j][1]);if(Math.hypot(px-x,py-y)<9)return {...h,j}}}return null}
 function inside(poly,x,y){let c=false;const P=poly.map(p=>scr(p[0],p[1]));for(let i=0,j=P.length-1;i<P.length;j=i++){if((P[i][1]>y)!=(P[j][1]>y)&&x<(P[j][0]-P[i][0])*(y-P[i][1])/(P[j][1]-P[i][1])+P[i][0])c=!c}return c}
 function edgeAt(x,y){for(const h of shapeList()){const n=h.s.length;for(let i=0;i<n;i++){const a=scr(...h.s[i]),b=scr(...h.s[(i+1)%n]);const dx=b[0]-a[0],dy=b[1]-a[1];const l=dx*dx+dy*dy||1;let t=((x-a[0])*dx+(y-a[1])*dy)/l;t=Math.max(0,Math.min(1,t));if(Math.hypot(a[0]+t*dx-x,a[1]+t*dy-y)<7)return {...h,j:i+1}}}return null}
+function loadKinds(b64){const k=new Image();k.onload=()=>{const c=document.createElement('canvas');c.width=kw=k.width;c.height=k.height;const x=c.getContext('2d');x.drawImage(k,0,0);const d=x.getImageData(0,0,kw,k.height).data;kd=new Uint8Array(kw*k.height);for(let i=0;i<kd.length;i++)kd[i]=d[i*4]};k.src='data:image/png;base64,'+b64}
+// a brush cell that changes nothing is skipped: white where the car is white already (or on the star), a cut where there is no white; judged on the picture as last drawn, from cells that were not marked then
+function noop(r,c,v){if(!kd||!bmRef||v==0)return false;const k=r*bw+c;if(bmRef[k]||bm[k])return false;const m=info.margin,q=kd[(r+m)*kw+c+m];return q==240||(v==1?q==120:q!=120)}
 function dab(x,y){const [z,yy]=unscr(x,y);const col0=(z-info.extent[0])/CELL,row0=(info.extent[3]-yy)/CELL;const R=Math.max(.5,+$('bs').value/1000/CELL);
  const v=tool=='erase'?0:tool=='brushA'?1:2;const c0=Math.max(0,Math.floor(col0-R)),c1=Math.min(bw-1,Math.ceil(col0+R)),r0=Math.max(0,Math.floor(row0-R)),r1=Math.min(bh-1,Math.ceil(row0+R));let ch=false;
- for(let r=r0;r<=r1;r++)for(let c=c0;c<=c1;c++){if(Math.hypot(c+.5-col0,r+.5-row0)>R&&!(c==Math.floor(col0)&&r==Math.floor(row0)))continue;const k=r*bw+c;if(bm[k]!=v){bm[k]=v;ovu[k]=colour(v);ch=true}}
+ for(let r=r0;r<=r1;r++)for(let c=c0;c<=c1;c++){if(Math.hypot(c+.5-col0,r+.5-row0)>R&&!(c==Math.floor(col0)&&r==Math.floor(row0)))continue;const k=r*bw+c;if(bm[k]!=v&&!noop(r,c,v)){bm[k]=v;ovu[k]=colour(v);ch=true}}
  if(ch){ovx.putImageData(ovd,0,0,c0,r0,c1-c0+1,r1-r0+1);if(stroke)stroke.changed=true}paint()}
 $('fromlod').onclick=async()=>{if(!info)return;$('st').textContent='taking the outline…';const r=await post('/outline',{car:$('car').value,lod:+$('lod').value,shapes:payload()});
  if(r.error){$('st').textContent='error: '+r.error;return}shapes.door=r.poly;sel={k:'door',i:null};commit()};
