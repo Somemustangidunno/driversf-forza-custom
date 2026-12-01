@@ -110,7 +110,7 @@ def draw(body, lod: int, extent, paint=(60, 60, 66)) -> Image.Image:
             if sub.material == "dsf_paintpanel":
                 base, layer = (240, 240, 244), 2
             elif n == "police_star":
-                base, layer = (tuple(navy) if sub.material == police.panel_name(navy) else (240, 240, 244)), 3
+                base, layer = (tuple(navy), 3) if sub.material == police.panel_name(navy) else ((240, 240, 244), 4)  # the navy star under its white outline and lettering
             else:
                 m = fm.resolve(s, sub)
                 layer = 0
