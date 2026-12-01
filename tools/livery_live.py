@@ -295,13 +295,14 @@ canvas{position:absolute;inset:0;width:100%;height:100%}
 .shape{display:flex;justify-content:space-between;align-items:center;padding:4px 6px;border-radius:4px;cursor:pointer;border-left:6px solid}
 .shape.sel{background:#34507a}.shape:hover{background:#2d3948}
 .shape button{padding:0 7px}
+button.hot{background:#c77a10;border-color:#fb4}
 kbd{background:#444;border-radius:3px;padding:0 4px}
 </style>
 <div id="top">
  <b>Car</b> <select id="car"></select>
  <b>LOD</b> <select id="lod"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
  <button id="undo" title="Ctrl+Z">&#8630; Undo</button><button id="redo" title="Ctrl+Y">&#8631; Redo</button>
- <button id="reset">Reload saved</button><button id="save" style="background:#2a7a3a">Save</button>
+ <button id="apply">Apply changes (R)</button><button id="reset">Reload saved</button><button id="save" style="background:#2a7a3a">Save</button>
  <label><input type="checkbox" id="show"> show all shapes (H)</label>
  <label>car colour <select id="paint"><option value="#2ec4b6">cyan</option><option value="#e8a317">orange</option><option value="#7bd23a">green</option><option value="#d94f9a">magenta</option><option value="#3c3c42">dark (as in game)</option></select></label>
 </div>
@@ -347,9 +348,11 @@ function fromRuns(runs){const c={};for(const [name,t] of [['fill',1],['clear',2]
 function payload(){return {door:shapes.door,fill:shapes.fill,clear:shapes.clear,runs:toRuns(shapes.cells)}}
 function snap(){hist=hist.slice(0,hp+1);hist.push(JSON.stringify(shapes));hp=hist.length-1;btns()}
 function btns(){$('undo').disabled=!(cur.length||hp>0);$('redo').disabled=hp>=hist.length-1}
-function commit(){dirty=true;snap();sel=sel;render();listUI()}
-function undo(){if(cur.length){cur.pop();paint();btns();return}if(hp>0){hp--;shapes=JSON.parse(hist[hp]);sel=null;dirty=true;render();listUI();btns()}}
-function redo(){if(hp<hist.length-1){hp++;shapes=JSON.parse(hist[hp]);sel=null;dirty=true;render();listUI();btns()}}
+let pending=false;
+function setPending(v){pending=v;$('apply').classList.toggle('hot',v);$('apply').textContent=v?'Apply changes (R) ●':'Apply changes (R)'}
+function commit(){dirty=true;snap();setPending(true);listUI();paint();$('st').textContent='changes not applied yet - press Apply changes (R) to redraw the car with them'}
+function undo(){if(cur.length){cur.pop();paint();btns();return}if(hp>0){hp--;shapes=JSON.parse(hist[hp]);sel=null;dirty=true;setPending(true);paint();listUI();btns()}}
+function redo(){if(hp<hist.length-1){hp++;shapes=JSON.parse(hist[hp]);sel=null;dirty=true;setPending(true);paint();listUI();btns()}}
 $('undo').onclick=undo;$('redo').onclick=redo;
 function setTool(t){tool=t;cur=[];document.querySelectorAll('.tool').forEach(b=>b.classList.toggle('on',b.dataset.t==t));$('help').textContent=HELP[t];cv.style.cursor=t=='edit'?'default':'crosshair';stroke=null;paint()}
 document.querySelectorAll('.tool').forEach(b=>b.onclick=()=>setTool(b.dataset.t));
@@ -380,7 +383,7 @@ function paint(){const r=cv.getBoundingClientRect();if(cv.width!=r.width||cv.hei
   cur.forEach((p,i)=>{const [x,y]=scr(p[0],p[1]);ctx.fillStyle=i?COL[tool]:'#fff';ctx.beginPath();ctx.arc(x,y,i?4:7,0,7);ctx.fill()})}}
 function fit(){const r=cv.getBoundingClientRect();if(!info)return;view.s=Math.min(r.width/img.width,r.height/img.height);view.tx=(r.width-img.width*view.s)/2;view.ty=(r.height-img.height*view.s)/2}
 async function post(url,body){const r=await fetch(url,{method:'POST',body:JSON.stringify(body)});return r.json()}
-async function render(first){if(busy){again=true;return}busy=true;$('st').textContent='converting the car again…';const t=performance.now();
+async function render(first){if(busy){again=true;return}busy=true;setPending(false);$('st').textContent='converting the car again…';const t=performance.now();
  const r=await post('/render',{car:$('car').value,lod:+$('lod').value,shapes:first?null:payload(),paint:$('paint').value});busy=false;
  if(r.error){$('st').textContent='error: '+r.error;return}
  const firstLoad=!info||first;info=r;if(first){shapes=r.shapes;shapes.cells=fromRuns(r.shapes.runs);delete shapes.runs;hist=[JSON.stringify(shapes)];hp=0;sel=null;listUI();btns()}
@@ -427,13 +430,14 @@ document.onkeydown=e=>{if(e.target.tagName=='SELECT')return;
  else if(e.key=='Escape'){cur=[];paint()}
  else if(e.key=='Backspace'&&cur.length){cur.pop();btns();paint()}
  else if((e.key=='Delete'||e.key=='Backspace')&&sel&&!cur.length)delShape(sel);
+ else if(e.key.toLowerCase()=='r'&&!e.ctrlKey){render()}
  else if(e.key.toLowerCase()=='h'){$('show').checked=!$('show').checked;paint()}};
 document.onkeyup=e=>{if(e.code=='Space')space=false};
 $('show').onchange=paint;
 $('reset').onclick=()=>{if(dirty&&!confirm('Throw away your unsaved changes?'))return;dirty=false;cur=[];render(true)};
 $('save').onclick=async()=>{const r=await post('/save',{car:$('car').value,shapes:payload()});dirty=false;$('st').textContent=r.error?'save failed: '+r.error:'SAVED to police-livery.json (the next police build uses it)'};
 $('car').onchange=()=>{if(dirty&&!confirm('Unsaved changes on this car will be lost. Continue?')){$('car').value=window._car;return}window._car=$('car').value;dirty=false;cur=[];info=null;render(true)};
-$('lod').onchange=()=>render();$('paint').onchange=()=>render();
+$('apply').onclick=()=>render();$('lod').onchange=()=>render();$('paint').onchange=()=>render();
 window.onresize=()=>{paint()};window.onbeforeunload=()=>dirty?'unsaved':undefined;
 window._car=$('car').value;setTool('edit');render(true);
 </script>
