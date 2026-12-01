@@ -121,7 +121,7 @@ def mirror_box(body):
     return pts.min(0) - MIRROR_REACH, pts.max(0) + MIRROR_REACH
 
 
-CLASS_WHITE, CLASS_STAR = 120, 240  # the class picture's grey: the paint made white / the star (anything else is 0)
+CLASS_PAINT, CLASS_WHITE, CLASS_STAR = 60, 120, 240  # the class picture's grey: the car's own paint / the paint made white / the star (anything else is 0)
 
 
 def draw(body, lod: int, extent, paint=(60, 60, 66)) -> tuple[Image.Image, Image.Image]:
@@ -151,6 +151,7 @@ def draw(body, lod: int, extent, paint=(60, 60, 66)) -> tuple[Image.Image, Image
                     base = (70, 90, 110)
                 elif m.role == fm.PAINT:
                     base = paint
+                    cls = CLASS_PAINT
                 else:
                     base = (110, 90, 70) if n.startswith("mirror") else (95, 95, 95)
             unpainted = n == "body" and fm.resolve(s, sub).role != fm.PAINT
@@ -366,6 +367,7 @@ kbd{background:#444;border-radius:3px;padding:0 4px}
   <button class="tool" data-t="brushC">Brush: cut white OUT<small>pixel-by-pixel</small></button>
   <button class="tool" data-t="erase">Brush: erase<small>undo brush marks under the cursor</small></button>
   <label>brush size <input type="range" id="bs" min="1" max="100" value="12"> <span id="bsv">12</span> mm</label>
+  <label title="White only goes on the car's own colour, so the black door line, trim and glass are left alone"><input type="checkbox" id="po"> only the car colour</label>
   <h4>Shapes</h4><div id="list"></div>
   <h4>Keys</h4>
   <div style="font-size:12px;line-height:1.7"><kbd>Ctrl+Z</kbd> undo &nbsp; <kbd>Ctrl+Y</kbd> redo<br><kbd>Enter</kbd> / dbl-click close shape<br><kbd>Backspace</kbd> remove last point<br><kbd>Esc</kbd> cancel shape<br><kbd>Del</kbd> delete selected shape<br>wheel = zoom, <kbd>Space</kbd>+drag or middle-drag = pan<br>right-click a point = delete it<br>double-click an edge = add a point</div>
@@ -448,7 +450,9 @@ function inside(poly,x,y){let c=false;const P=poly.map(p=>scr(p[0],p[1]));for(le
 function edgeAt(x,y){for(const h of shapeList()){const n=h.s.length;for(let i=0;i<n;i++){const a=scr(...h.s[i]),b=scr(...h.s[(i+1)%n]);const dx=b[0]-a[0],dy=b[1]-a[1];const l=dx*dx+dy*dy||1;let t=((x-a[0])*dx+(y-a[1])*dy)/l;t=Math.max(0,Math.min(1,t));if(Math.hypot(a[0]+t*dx-x,a[1]+t*dy-y)<7)return {...h,j:i+1}}}return null}
 function loadKinds(b64){const k=new Image();k.onload=()=>{const c=document.createElement('canvas');c.width=kw=k.width;c.height=k.height;const x=c.getContext('2d');x.drawImage(k,0,0);const d=x.getImageData(0,0,kw,k.height).data;kd=new Uint8Array(kw*k.height);for(let i=0;i<kd.length;i++)kd[i]=d[i*4]};k.src='data:image/png;base64,'+b64}
 // a brush cell that changes nothing is skipped: white where the car is white already (or on the star), a cut where there is no white; judged on the picture as last drawn, from cells that were not marked then
-function noop(r,c,v){if(!kd||!bmRef||v==0)return false;const k=r*bw+c;if(bmRef[k]||bm[k])return false;const m=info.margin,q=kd[(r+m)*kw+c+m];return q==240||(v==1?q==120:q!=120)}
+function noop(r,c,v){if(!kd||!bmRef||v==0)return false;const k=r*bw+c,m=info.margin,q=kd[(r+m)*kw+c+m];
+ if(v==1&&$('po').checked&&!(q==60||(q==120&&bm[k]==2&&!bmRef[k])))return true; // (only the car colour: not the door line, trim or glass; a cut made since the last Apply still shows white there)
+ if(bmRef[k]||bm[k])return false;return q==240||(v==1?q==120:q!=120)}
 function dab(x,y){const [z,yy]=unscr(x,y);const col0=(z-info.extent[0])/CELL,row0=(info.extent[3]-yy)/CELL;const R=Math.max(.5,+$('bs').value/1000/CELL);
  const v=tool=='erase'?0:tool=='brushA'?1:2;const c0=Math.max(0,Math.floor(col0-R)),c1=Math.min(bw-1,Math.ceil(col0+R)),r0=Math.max(0,Math.floor(row0-R)),r1=Math.min(bh-1,Math.ceil(row0+R));let ch=false;
  for(let r=r0;r<=r1;r++)for(let c=c0;c<=c1;c++){if(Math.hypot(c+.5-col0,r+.5-row0)>R&&!(c==Math.floor(col0)&&r==Math.floor(row0)))continue;const k=r*bw+c;if(bm[k]!=v&&!noop(r,c,v)){bm[k]=v;ovu[k]=colour(v);ch=true}}
