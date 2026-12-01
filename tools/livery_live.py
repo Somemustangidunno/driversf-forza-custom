@@ -299,7 +299,7 @@ kbd{background:#444;border-radius:3px;padding:0 4px}
  <b>LOD</b> <select id="lod"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
  <button id="undo" title="Ctrl+Z">&#8630; Undo</button><button id="redo" title="Ctrl+Y">&#8631; Redo</button>
  <button id="reset">Reload saved</button><button id="save" style="background:#2a7a3a">Save</button>
- <label><input type="checkbox" id="show" checked> show my shapes (H)</label>
+ <label><input type="checkbox" id="show"> show all shapes (H)</label>
 </div>
 <div id="main">
  <div id="side">
@@ -366,9 +366,10 @@ function trace(pts,close){pts.forEach((p,i)=>{const [x,y]=scr(p[0],p[1]);i?ctx.l
 function paint(){const r=cv.getBoundingClientRect();if(cv.width!=r.width||cv.height!=r.height){cv.width=r.width;cv.height=r.height}
  ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#1c1f24';ctx.fillRect(0,0,cv.width,cv.height);if(!info||!img.complete)return;
  ctx.imageSmoothingEnabled=view.s<2;ctx.drawImage(img,view.tx,view.ty,img.width*view.s,img.height*view.s);
- if(!$('show').checked)return;
- const cs=CELL*info.ppm*view.s;for(const k in shapes.cells){const [i,j]=k.split(',').map(Number);const [x,y]=scr(i*CELL,(j+1)*CELL);ctx.fillStyle=shapes.cells[k]==1?'#f4f6':'#f446';ctx.fillRect(x,y,cs+.5,cs+.5)}
- shapeList().forEach(h=>{const on=same(h,sel);ctx.beginPath();trace(h.s,true);ctx.fillStyle=COL[h.k]+(on?'44':'22');ctx.fill();ctx.strokeStyle=COL[h.k];ctx.lineWidth=on?3:1.5;ctx.stroke();
+ const all=$('show').checked;
+ const brushing=tool.startsWith('brush')||tool=='erase';
+ if(all||brushing){const cs=CELL*info.ppm*view.s;for(const k in shapes.cells){const [i,j]=k.split(',').map(Number);const [x,y]=scr(i*CELL,(j+1)*CELL);ctx.fillStyle=shapes.cells[k]==1?'#f4f6':'#f446';ctx.fillRect(x,y,cs+.5,cs+.5)}}
+ shapeList().forEach(h=>{const on=same(h,sel);if(!on&&!all)return;ctx.beginPath();trace(h.s,true);ctx.fillStyle=COL[h.k]+(on?'44':'22');ctx.fill();ctx.strokeStyle=COL[h.k];ctx.lineWidth=on?3:1.5;ctx.stroke();
   h.s.forEach(p=>{const [x,y]=scr(p[0],p[1]);ctx.fillStyle=on?'#fff':COL[h.k];ctx.fillRect(x-(on?4:2.5),y-(on?4:2.5),on?8:5,on?8:5)})});
  if(mouse&&(tool.startsWith('brush')||tool=='erase')){ctx.beginPath();ctx.arc(mouse[0],mouse[1],+$('bs').value/1000*info.ppm*view.s,0,7);ctx.strokeStyle='#fff';ctx.lineWidth=1;ctx.stroke()}
  if(cur.length){ctx.beginPath();trace(cur,false);if(mouse){ctx.lineTo(mouse[0],mouse[1])}ctx.strokeStyle=COL[tool];ctx.lineWidth=2;ctx.setLineDash([6,4]);ctx.stroke();ctx.setLineDash([]);
