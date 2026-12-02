@@ -347,7 +347,7 @@ button.hot{background:#c77a10;border-color:#fb4}
 kbd{background:#444;border-radius:3px;padding:0 4px}
 </style>
 <div id="top">
- <b>Car</b> <select id="car"></select>
+ <b>Car</b> <select id="car"></select><button id="load">Load car</button>
  <b>LOD</b> <select id="lod"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
  <button id="undo" title="Ctrl+Z">&#8630; Undo</button><button id="redo" title="Ctrl+Y">&#8631; Redo</button>
  <button id="apply">Apply changes (R)</button><button id="reset">Reload saved</button><button id="save" style="background:#2a7a3a">Save</button>
@@ -386,6 +386,7 @@ const HELP={edit:'Click a shape to select it. Drag its points to move them. Doub
  brushA:'Hold the mouse button and paint over what should be WHITE (0.6 mm cells: one picture pixel). Size: the slider.',brushC:'Hold the mouse button and paint over what should NOT be white.',erase:'Paint over brush marks to take them away.'};
 let img=new Image(), info=null, shapes={door:null,fill:[],clear:[]}, stroke=null, tool='edit', cur=[], sel=null, drag=null, dirty=false;
 let hist=[], hp=-1, busy=false, again=false, view={s:1,tx:0,ty:0}, pan=null, space=false, mouse=null;
+{const o=document.createElement('option');o.value='';o.textContent='— choose a car —';$('car').appendChild(o)}
 for(const [n,k] of CARS){const o=document.createElement('option');o.value=n;o.textContent=n+'  ('+k+')';$('car').appendChild(o)}
 const clone=o=>JSON.parse(JSON.stringify(o));
 const CELL=0.000625;
@@ -437,8 +438,8 @@ function paint(){const r=cv.getBoundingClientRect();if(cv.width!=r.width||cv.hei
   cur.forEach((p,i)=>{const [x,y]=scr(p[0],p[1]);ctx.fillStyle=i?COL[tool]:'#fff';ctx.beginPath();ctx.arc(x,y,i?4:7,0,7);ctx.fill()})}}
 function fit(){const r=cv.getBoundingClientRect();if(!info)return;view.s=Math.min(r.width/img.width,r.height/img.height);view.tx=(r.width-img.width*view.s)/2;view.ty=(r.height-img.height*view.s)/2}
 async function post(url,body){const r=await fetch(url,{method:'POST',body:JSON.stringify(body)});return r.json()}
-async function render(first){if(busy){again=true;return}busy=true;setPending(false);$('st').textContent='converting the car again…';const t=performance.now();
- const req=bm?bm.slice():null;const r=await post('/render',{car:$('car').value,lod:+$('lod').value,shapes:first?null:payload(),paint:$('paint').value});busy=false;
+async function render(first){if(!window._car)return;if(busy){again=true;return}busy=true;setPending(false);$('st').textContent='converting the car again…';const t=performance.now();
+ const req=bm?bm.slice():null;const r=await post('/render',{car:window._car,lod:+$('lod').value,shapes:first?null:payload(),paint:$('paint').value});busy=false;
  if(r.error){$('st').textContent='error: '+r.error;return}
  const firstLoad=!info||first;info=r;if(first){shapes={door:r.shapes.door,fill:r.shapes.fill,clear:r.shapes.clear};initBm();loadRuns(r.shapes.runs);hist=[JSON.stringify(snapObj())];hp=0;sel=null;listUI();btns()}
  bmRef=first?bm.slice():req;loadKinds(r.kinds);
@@ -457,10 +458,10 @@ function dab(x,y){const [z,yy]=unscr(x,y);const col0=(z-info.extent[0])/CELL,row
  const v=tool=='erase'?0:tool=='brushA'?1:2;const c0=Math.max(0,Math.floor(col0-R)),c1=Math.min(bw-1,Math.ceil(col0+R)),r0=Math.max(0,Math.floor(row0-R)),r1=Math.min(bh-1,Math.ceil(row0+R));let ch=false;
  for(let r=r0;r<=r1;r++)for(let c=c0;c<=c1;c++){if(Math.hypot(c+.5-col0,r+.5-row0)>R&&!(c==Math.floor(col0)&&r==Math.floor(row0)))continue;const k=r*bw+c;if(bm[k]!=v&&!noop(r,c,v)){bm[k]=v;ovu[k]=colour(v);ch=true}}
  if(ch){ovx.putImageData(ovd,0,0,c0,r0,c1-c0+1,r1-r0+1);if(stroke)stroke.changed=true}paint()}
-$('fromlod').onclick=async()=>{if(!info)return;$('st').textContent='taking the outline…';const r=await post('/outline',{car:$('car').value,lod:+$('lod').value,shapes:payload()});
+$('fromlod').onclick=async()=>{if(!info||!window._car)return;$('st').textContent='taking the outline…';const r=await post('/outline',{car:window._car,lod:+$('lod').value,shapes:payload()});
  if(r.error){$('st').textContent='error: '+r.error;return}shapes.door=r.poly;sel={k:'door',i:null};commit()};
 $('bs').oninput=()=>{$('bsv').textContent=$('bs').value;paint()};
-cv.onmousedown=e=>{const [x,y]=pos(e);if(e.button==1||(e.button==0&&space)){pan={x,y,tx:view.tx,ty:view.ty};return}
+cv.onmousedown=e=>{if(!info)return;const [x,y]=pos(e);if(e.button==1||(e.button==0&&space)){pan={x,y,tx:view.tx,ty:view.ty};return}
  if(!info)return;
  if(e.button==0&&tool.startsWith('brush')||tool=='erase'&&e.button==0){stroke={changed:false};dab(x,y);return}
  if(e.button==2){const v=vertexAt(x,y);if(v){const s=getS(v);if(s.length>3){s.splice(v.j,1);commit()}else delShape(v)}return}
@@ -495,11 +496,11 @@ document.onkeydown=e=>{if(e.target.tagName=='SELECT')return;
 document.onkeyup=e=>{if(e.code=='Space')space=false};
 $('show').onchange=paint;
 $('reset').onclick=()=>{if(dirty&&!confirm('Throw away your unsaved changes?'))return;dirty=false;cur=[];render(true)};
-$('save').onclick=async()=>{const r=await post('/save',{car:$('car').value,shapes:payload()});dirty=false;$('st').textContent=r.error?'save failed: '+r.error:'SAVED to police-livery.json (the next police build uses it)'};
-$('car').onchange=()=>{if(dirty&&!confirm('Unsaved changes on this car will be lost. Continue?')){$('car').value=window._car;return}window._car=$('car').value;dirty=false;cur=[];info=null;render(true)};
+$('save').onclick=async()=>{if(!window._car){$('st').textContent='no car loaded';return}const r=await post('/save',{car:window._car,shapes:payload()});dirty=false;$('st').textContent=r.error?'save failed: '+r.error:'SAVED to police-livery.json (the next police build uses it)'};
+$('load').onclick=()=>{const n=$('car').value;if(!n){$('st').textContent='choose a car first';return}if(dirty&&!confirm('Unsaved changes on the car now loaded will be lost. Continue?'))return;window._car=n;dirty=false;cur=[];info=null;render(true)};
 $('apply').onclick=()=>render();$('lod').onchange=()=>render();$('paint').onchange=()=>render();
 window.onresize=()=>{paint()};window.onbeforeunload=()=>dirty?'unsaved':undefined;
-window._car=$('car').value;setTool('edit');render(true);
+window._car=null;setTool('edit');$('st').textContent='choose a car, then press Load car';
 </script>
 """
 
