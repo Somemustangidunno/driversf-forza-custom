@@ -371,23 +371,23 @@ def stripe_alpha(alpha):
     return np.where(cleaned == (alpha >= ALPHA_PASS), kept, np.where(cleaned, 255, 0)).astype(np.uint8)
 
 
-def mask_triangles(mask, x_off: float = 0.0, y_off: float = 0.0, tolerance: float = CUT_TOLERANCE, alpha=None):
+def mask_triangles(mask, x_off: float = 0.0, y_off: float = 0.0, tolerance: float = CUT_TOLERANCE, alpha=None, exact: bool = False):
     """Triangles (texel-space points, offset by (x_off, y_off)) covering a
     boolean mask sampled at texel centres; the outlines run half-way between
     filled and empty samples. Outlines that cross themselves once simplified are
     tried again with less simplification (none last: marching-squares loops are
-    simple), then the mask's rectangles. alpha: the samples' alpha (see _loops). Returns (triangles, used_fallback)."""
+    simple), then the mask's rectangles; exact: the triangles must cover the outline to the last sliver (a livery's cells). alpha: the samples' alpha (see _loops). Returns (triangles, used_fallback)."""
     # The loops are in texture space (y down); work in y-up (negate y) so that
     # filled outlines are counter-clockwise.
     flipped = [[(x, -y) for x, y in loop] for loop in _loops(mask, alpha)]
     for tol in (tolerance, tolerance / 2, 0.0):
-        tris = _triangulate([_drop_collinear(_simplify(loop, tol) if tol else loop) for loop in flipped])
+        tris = _triangulate([_drop_collinear(_simplify(loop, tol) if tol else loop) for loop in flipped], exact)
         if tris is not None:
             return [tuple((x + x_off, -y + y_off) for x, y in t) for t in tris], False
     return _rectangles(mask, x_off, y_off), True
 
 
-def _triangulate(simple):
+def _triangulate(simple, exact=False):
     """Ear-clipped triangles of outlines (y up: filled counter-clockwise, holes
     clockwise), or None if one doesn't triangulate to its area."""
     outers = [p for p in simple if _area(p) > 0]
@@ -410,7 +410,7 @@ def _triangulate(simple):
                 break
         part = _ear_clip(poly) if ok else None
         want = _area(outer) + sum(_area(q) for q in groups[i])
-        if part is None or abs(sum(_cross(*t) for t in part) / 2 - want) > 0.01 * abs(want) + 0.5:
+        if part is None or abs(sum(_cross(*t) for t in part) / 2 - want) > ((1e-6 * abs(want) + 1e-6) if exact else 0.01 * abs(want) + 0.5):
             return None  # self-crossing after simplification
         tris += part
     return tris

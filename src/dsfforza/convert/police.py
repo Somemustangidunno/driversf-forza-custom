@@ -1249,7 +1249,7 @@ def base_tweaks(name):
 
 
 CELL = 0.000625  # m: the livery editor's brush cell (z, y): one pixel of its picture
-CELL_TOLERANCE = 1.0  # cells: how far the painted shape's outline may be simplified (a long fan of slivers would cut every white triangle into many pieces)
+CELL_TOLERANCE = 1.0  # samples (half a cell; a bigger one dropped the cells on a shape's edge): how far the painted shape's outline may be simplified (a long fan of slivers would cut every white triangle into many pieces)
 
 
 def cell_boxes(runs):
@@ -1269,7 +1269,7 @@ def cell_boxes(runs):
         mask[j1 - j, a - i0 : b - i0 + 1] = True
     # (each cell is 2 x 2 samples: the outline runs half-way between samples, so one sample per cell would cut a single cell or a one-cell line to a
     # diamond, half its size)
-    tris, _ = cutout.mask_triangles(np.kron(mask, np.ones((2, 2), bool)).tolist(), 0.0, 0.0, 2 * CELL_TOLERANCE)
+    tris, _ = cutout.mask_triangles(np.kron(mask, np.ones((2, 2), bool)).tolist(), 0.0, 0.0, CELL_TOLERANCE, exact=True)
     return [{"poly": [[(i0 + x / 2) * CELL, (j1 + 1 - y / 2) * CELL] for x, y in t], "cell": True} for t in tris]
 
 

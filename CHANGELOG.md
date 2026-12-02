@@ -4,6 +4,8 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 
 ## Unreleased (patch 6, on upstream v0.3.0)
 
+Livery editor: brush cells on the edge of a large painted shape were sometimes left out (the shape's outline was simplified by a whole cell, and its triangulation could drop slivers); the outline now keeps to half a cell and must cover it exactly. Cars with many brush cells convert slower for it.
+
 Livery editor: the picture's white is drawn at its true size (a cell is white when the white covers half of it), no longer a pixel fatter, so brushing a cell and applying no longer leaves a fringe that needed brushing again; the LOD 2/3 copy of LOD 1 is faster.
 
 Police liveries: LOD 2 and 3 copy LOD 1's white (a paint triangle goes white when half of it is white on LOD 1 in the side view) instead of running the door finder and the livery shapes again; their large triangles gave wedges and gaps. The livery editor (tools/livery_live.py) and the converter cut the brush's white in one pass.
