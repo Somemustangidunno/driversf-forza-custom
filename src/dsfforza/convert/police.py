@@ -764,9 +764,12 @@ def _skin_only(pool, tris, chosen):
         rows = np.flatnonzero(centre[:, 0] * sign > 0)
         if len(rows) < 2:
             continue
-        cols = rows  # the triangles of that side over which the rows are looked at
+        rows = rows[np.argsort(centre[rows, 2])]  # (by z: a block of rows is a narrow band, and only the triangles that reach into it are looked at)
+        zlo, zhi = z_[rows].min(1), z_[rows].max(1)
         for k in range(0, len(rows), 256):
             r = rows[k : k + 256]
+            lo, hi = centre[r[0], 2], centre[r[-1], 2]
+            cols = rows[(zhi >= lo - 1e-6) & (zlo <= hi + 1e-6)]  # the triangles of that side over which the rows are looked at
             pz, py = centre[r, 2][:, None], centre[r, 1][:, None]
             l1 = ((y_[cols, 1] - y_[cols, 2]) * (pz - z_[cols, 2]) + (z_[cols, 2] - z_[cols, 1]) * (py - y_[cols, 2])) / d[cols]
             l2 = ((y_[cols, 2] - y_[cols, 0]) * (pz - z_[cols, 2]) + (z_[cols, 0] - z_[cols, 2]) * (py - y_[cols, 2])) / d[cols]

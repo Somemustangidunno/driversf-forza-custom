@@ -102,6 +102,7 @@ def merged(name: str, shapes: dict) -> dict:
     return tw
 
 
+COVER = 4  # the white's coverage is measured this many times finer than a cell
 SUPERSAMPLE = 2  # the colour picture's drawing scale
 MIRROR_REACH = np.array([0.06, 0.04, 0.06])  # m round the mirror (x, y, z) that its base reaches
 
@@ -168,21 +169,38 @@ def draw(body, lod: int, extent, paint=(60, 60, 66)) -> tuple[Image.Image, Image
                 tris.append((layer, float(-p[:, 0].mean()), p, tuple(int(c * shade) for c in base), cls))
     img = Image.new("RGB", (W * SUPERSAMPLE, H * SUPERSAMPLE), (150, 160, 170))  # (the colour picture is drawn larger and shrunk: a shut line a fraction of a pixel wide stays a faint line, not gaps)
     kinds = Image.new("L", (W, H), 0)  # (the class picture stays one pixel to a brush cell)
-    d, dk = ImageDraw.Draw(img), ImageDraw.Draw(kinds)
+    cover = Image.new("L", (W * COVER, H * COVER), 0)  # where the white is, drawn at its true size and finer than a cell
+    d, dk, dc = ImageDraw.Draw(img), ImageDraw.Draw(kinds), ImageDraw.Draw(cover)
     tris.sort(key=lambda r: (r[0], r[1]))
+    placed = False
     for layer, _, p, col, cls in tris:
-        xy = [((z - z0) * PPM + MARGIN, (y1 - y) * PPM + MARGIN) for z, y in zip(p[:, 2], p[:, 1])]
-        if layer == 2:  # the white is drawn 0.7 px wide all round: two cut triangles that meet on one line round their corners differently and left one-pixel dots of the paint under
-            c = np.mean(xy, axis=0)
-            xy = [tuple(c + (np.array(v) - c) * (1 + 0.7 / max(np.linalg.norm(np.array(v) - c), 0.7))) for v in xy]
-        big = [(x * SUPERSAMPLE, y * SUPERSAMPLE) for x, y in xy]
-        d.polygon(big, fill=col)
-        dk.polygon(xy, fill=cls)
-        if layer == 2:  # (a sliver of a triangle that the polygon fill loses pixels of)
-            d.line([*big, big[0]], fill=col, width=SUPERSAMPLE)
-            dk.line([*xy, xy[0]], fill=cls, width=2)
-    return img.reduce(SUPERSAMPLE), kinds
-    return img, kinds
+        xy = [((z - z0) * PPM + MARGIN - 0.5, (y1 - y) * PPM + MARGIN - 0.5) for z, y in zip(p[:, 2], p[:, 1])]  # (PIL fills the pixel whose index a shape contains: a pixel is its middle, half a pixel on)
+        if layer >= 3 and not placed:  # the white is done (the stars lie on it): a cell is white when the white covers half of it or more
+            white = np.asarray(cover.reduce(COVER)) >= 128  # (a hairline gap between two cut triangles is a fraction of a cell: shut; a cut cell is not)
+            k = np.asarray(kinds).copy()
+            k[white] = CLASS_WHITE
+            kinds = Image.fromarray(k)
+            dk = ImageDraw.Draw(kinds)
+            placed = True
+        d.polygon([((x + 0.5) * SUPERSAMPLE - 0.5, (y + 0.5) * SUPERSAMPLE - 0.5) for x, y in xy], fill=col)
+        if layer == 2:
+            dc.polygon([((x + 0.5) * COVER - 0.5, (y + 0.5) * COVER - 0.5) for x, y in xy], fill=255)
+        else:
+            dk.polygon(xy, fill=cls)
+    if not placed:
+        k = np.asarray(kinds).copy()
+        k[np.asarray(cover.reduce(COVER)) >= 128] = CLASS_WHITE
+        kinds = Image.fromarray(k)
+    out = np.asarray(img.reduce(SUPERSAMPLE)).copy()
+    k = np.asarray(kinds)
+    for _ in range(2):  # a white cell whose colour came out paint (a hairline gap): the colour of its neighbour
+        bad = (k == CLASS_WHITE) & (out.max(2) < 125)
+        for axis, shift in ((1, 1), (1, -1), (0, 1), (0, -1)):
+            src = np.roll(out, shift, axis=axis)
+            ok = bad & (np.roll(k, shift, axis=axis) == CLASS_WHITE) & (src.max(2) >= 125)
+            out[ok] = src[ok]
+            bad &= ~ok
+    return Image.fromarray(out), kinds
 
 
 def render(name: str, lod: int, shapes: dict | None, paint: str = "") -> dict:
