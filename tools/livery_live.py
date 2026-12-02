@@ -102,6 +102,7 @@ def merged(name: str, shapes: dict) -> dict:
     return tw
 
 
+SUPERSAMPLE = 2  # the colour picture's drawing scale
 MIRROR_REACH = np.array([0.06, 0.04, 0.06])  # m round the mirror (x, y, z) that its base reaches
 
 
@@ -165,8 +166,8 @@ def draw(body, lod: int, extent, paint=(60, 60, 66)) -> tuple[Image.Image, Image
                     continue
                 shade = 0.55 + 0.45 * abs(nrm[0] / ln)
                 tris.append((layer, float(-p[:, 0].mean()), p, tuple(int(c * shade) for c in base), cls))
-    img = Image.new("RGB", (W, H), (150, 160, 170))
-    kinds = Image.new("L", (W, H), 0)
+    img = Image.new("RGB", (W * SUPERSAMPLE, H * SUPERSAMPLE), (150, 160, 170))  # (the colour picture is drawn larger and shrunk: a shut line a fraction of a pixel wide stays a faint line, not gaps)
+    kinds = Image.new("L", (W, H), 0)  # (the class picture stays one pixel to a brush cell)
     d, dk = ImageDraw.Draw(img), ImageDraw.Draw(kinds)
     tris.sort(key=lambda r: (r[0], r[1]))
     for layer, _, p, col, cls in tris:
@@ -174,11 +175,13 @@ def draw(body, lod: int, extent, paint=(60, 60, 66)) -> tuple[Image.Image, Image
         if layer == 2:  # the white is drawn 0.7 px wide all round: two cut triangles that meet on one line round their corners differently and left one-pixel dots of the paint under
             c = np.mean(xy, axis=0)
             xy = [tuple(c + (np.array(v) - c) * (1 + 0.7 / max(np.linalg.norm(np.array(v) - c), 0.7))) for v in xy]
-        d.polygon(xy, fill=col)
+        big = [(x * SUPERSAMPLE, y * SUPERSAMPLE) for x, y in xy]
+        d.polygon(big, fill=col)
         dk.polygon(xy, fill=cls)
         if layer == 2:  # (a sliver of a triangle that the polygon fill loses pixels of)
-            d.line([*xy, xy[0]], fill=col, width=2)
+            d.line([*big, big[0]], fill=col, width=SUPERSAMPLE)
             dk.line([*xy, xy[0]], fill=cls, width=2)
+    return img.reduce(SUPERSAMPLE), kinds
     return img, kinds
 
 
