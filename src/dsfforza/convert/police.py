@@ -245,6 +245,20 @@ def _split_edge(poly, p, q):
     return (inside if len(inside) >= 3 else []), (outside if len(outside) >= 3 else [])
 
 
+_NEAR_CACHE: dict = {}
+
+
+def _near(regions, z0, z1, y0, y1):
+    """The regions whose bounds touch the box, in order (a livery of thousands of brush regions would otherwise be walked for every triangle)."""
+    if len(regions) < 24:
+        return regions
+    if _NEAR_CACHE.get("regions") is not regions or _NEAR_CACHE.get("n") != len(regions):  # (the list itself is kept, so its id can't be reused by another)
+        _NEAR_CACHE.update(regions=regions, n=len(regions), bounds=np.array([b for _, b in regions]))  # (n, 4): z0, z1, y0, y1
+    b = _NEAR_CACHE["bounds"]
+    hit = np.flatnonzero((b[:, 1] >= z0) & (b[:, 0] <= z1) & (b[:, 3] >= y0) & (b[:, 2] <= y1))
+    return [regions[i] for i in hit]
+
+
 def _carve(poly, regions):
     """(the parts of the polygon inside the union of convex `regions` (z, y points, counter-clockwise, with their
     bounds), the parts outside)."""
@@ -253,7 +267,8 @@ def _carve(poly, regions):
         return min(zs), max(zs), min(ys), max(ys)
 
     rest, inside = [(poly, bounds(poly))], []  # (the pieces not yet inside a region, their bounds)
-    for region, (rz0, rz1, ry0, ry1) in regions:
+    pz0, pz1, py0, py1 = rest[0][1]
+    for region, (rz0, rz1, ry0, ry1) in _near(regions, pz0, pz1, py0, py1):
         left = []
         for piece, (pz0, pz1, py0, py1) in rest:
             if rz1 < pz0 or rz0 > pz1 or ry1 < py0 or ry0 > py1:  # (this piece is clear of the region: nothing to cut)
@@ -371,6 +386,8 @@ def _flood(section, sub, ok, seeds):
 
 CUT_GROWTH = 1.5  # the most pieces a coarse LOD's cut may make, as a share of its triangles (+ 40)
 CUT_LOD_MIN = 4  # the LODs from this one are cut to a shape: their triangles are few and big, whole ones drew wedges across the door
+FOLLOW_LODS = (2, 3)  # the LODs that copy the finest LOD's white (see follow_finest); the door finder and the livery shapes work on the others
+FOLLOW_RES = 0.001  # m: the sampling grid of that copy
 NO_WHITE = ("mirror", "wing", "spoiler", "trunk", "hood", "bumper")  # sections the white never goes on
 
 
@@ -896,6 +913,7 @@ def _thin_lods(sections):
 
 def paint_doors_roof(sections, frame, kind, tweaks=None):
     seeds = frame["door_seeds"] if "suv" in kind else frame["door_seeds"][:1]  # the first door only, but an SUV's both
+    own = sorted({sub.lod for s in sections for sub in s.subsections} - set(FOLLOW_LODS))  # (the LODs the door finder and the shapes work on; the LODs in FOLLOW_LODS copy the finest's white)
     tweaks = tweaks or {}
     if "door_up" in tweaks or "door_down" in tweaks:  # the door box is taller than the window's find of it
         z0, z1, y0, y1 = frame["door"]
@@ -907,13 +925,14 @@ def paint_doors_roof(sections, frame, kind, tweaks=None):
         zs, ys = [p[0] for p in shape["poly"]], [p[1] for p in shape["poly"]]
         frame["door_centre"] = ((min(zs) + max(zs)) / 2, (min(ys) + max(ys)) / 2, max(zs) - min(zs), max(ys) - min(ys))
         clear = [r for b in tweaks.get("clear", ()) for r in _regions(frame, b)]
-        sections, doors = whiten(sections, fill_pick(frame, shape), exclude=clear, within=_regions(frame, shape))
-        sections, more = _fill_white(sections, frame, tweaks.get("fill", ()), tweaks.get("clear", ()), clear)
+        sections, doors = whiten(sections, fill_pick(frame, shape), exclude=clear, within=_regions(frame, shape), lods=own)
+        sections, more = _fill_white(sections, frame, tweaks.get("fill", ()), tweaks.get("clear", ()), clear, own)
         doors += more
         roof = 0
         if kind == "regular" and not tweaks.get("no_roof"):
             sections, roof = whiten(sections, roof_pick(frame), exclude=clear)
-        return sections, doors, roof
+        sections, more = follow_finest(sections, frame)
+        return sections, doors + more, roof
     outlined, outlines, centre = (frozenset(), None, None) if tweaks.get("door_box") else door_lods(sections, frame, seeds)
     if centre:
         frame["door_centre"] = centre  # where the badge goes
@@ -927,21 +946,22 @@ def paint_doors_roof(sections, frame, kind, tweaks=None):
         inner = pick
         pick = lambda section, sub, pool, tris: _with_planes(inner(section, sub, pool, tris), cut)  # noqa: E731
     clear = [r for b in tweaks.get("clear", ()) for r in _regions(frame, b)]
-    sections, doors = whiten(sections, pick, exclude=clear)
-    if not tweaks.get("door_box") and (thin := _thin_lods(sections)):
+    sections, doors = whiten(sections, pick, exclude=clear, lods=own)
+    if not tweaks.get("door_box") and (thin := [t for t in _thin_lods(sections) if t not in FOLLOW_LODS]):
         # a coarse LOD whose mesh has no door outline the door finder follows gets next to no white (the car is black from a distance:
         # the Shift view, other cars): the door box takes it there
         sections, more = whiten(sections, door_pick(frame, seeds, frozenset(), None, islands=False), exclude=clear, lods=thin, kinds=("textured", "tiling"))
         doors += more
     if tweaks.get("door_union"):  # then what the door box takes of the paint that is left (a door found only in part)
-        sections, more = whiten(sections, door_pick(frame, seeds, frozenset(), None, islands=False), exclude=clear)
+        sections, more = whiten(sections, door_pick(frame, seeds, frozenset(), None, islands=False), exclude=clear, lods=own)
         doors += more
-    sections, more = _fill_white(sections, frame, tweaks.get("fill", ()), tweaks.get("clear", ()), clear)
+    sections, more = _fill_white(sections, frame, tweaks.get("fill", ()), tweaks.get("clear", ()), clear, own)
     doors += more
     roof = 0
     if kind == "regular" and not tweaks.get("no_roof"):  # the roof stays black on an interceptor, and on an SUV
         sections, roof = whiten(sections, roof_pick(frame), exclude=clear)
-    return sections, doors, roof
+    sections, more = follow_finest(sections, frame)
+    return sections, doors + more, roof
 
 
 def _box_edges(frame, box):
@@ -973,7 +993,63 @@ def _with_planes(chosen, planes):
     return (chosen[0], (*chosen[1], *planes)) if chosen and chosen[0] else chosen
 
 
-def _fill_white(sections, frame, boxes, clear_boxes, clear):
+_SAMPLES = np.array([(i / 4, j / 4, (4 - i - j) / 4) for i in range(5) for j in range(5 - i)])  # (15 points over a triangle)
+
+
+def follow_finest(sections, frame):
+    """The LODs in FOLLOW_LODS made to match LOD 1's white: each of their paint triangles on a side of the car becomes white when at least half of it
+    is white on LOD 1 (the white drawn into a side view of the car, one grid cell to FOLLOW_RES). Their triangles are few and big, so the door finder and
+    the livery shapes (made on LOD 1) gave them wedges and gaps. Returns (sections, triangles moved)."""
+    from PIL import Image, ImageDraw
+
+    tris = []
+    for section in sections:
+        if section.name.lower().startswith(NO_WHITE):
+            continue
+        for sub in section.subsections:
+            if sub.lod == 1 and sub.material == "dsf_paintpanel" and sub.triangles():
+                verts = section.vertices_for(sub)
+                corners = np.array([v.position for v in verts])[np.array(sub.triangles())]
+                n = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+                side = np.abs(n[:, 0]) / np.maximum(np.linalg.norm(n, axis=1), 1e-12) >= SIDE_FACING
+                keep = sorted(_skin_only(verts, sub.triangles(), set(np.flatnonzero(side).tolist())))  # (the outer skin: not the door's inner shell or its shut-line faces)
+                if keep:
+                    tris.append(corners[keep])
+    if not tris:
+        return sections, 0
+    white = np.concatenate(tris)  # (triangles, 3 corners, xyz)
+    z0, y1 = float(white[:, :, 2].min()), float(white[:, :, 1].max())
+    size = (int((white[:, :, 2].max() - z0) / FOLLOW_RES) + 2, int((y1 - white[:, :, 1].min()) / FOLLOW_RES) + 2)
+    left = white[:, :, 0].mean(1) < 0
+    masks = {}
+    for side in (True, False):
+        image = Image.new("L", size, 0)
+        draw = ImageDraw.Draw(image)
+        for t in white[left == side]:
+            draw.polygon([((z - z0) / FOLLOW_RES, (y1 - y) / FOLLOW_RES) for z, y in zip(t[:, 2], t[:, 1])], fill=1)
+        masks[side] = np.array(image, bool)
+    base = fill_pick(frame, {"zm": [-9.0, 9.0], "ym": [-1.0, 3.0]})
+
+    def pick(section, sub, pool, tris):
+        chosen = base(section, sub, pool, tris)
+        if not chosen:
+            return None
+        idx = sorted(chosen[0])
+        corners = np.array([[pool[i].position for i in tris[k]] for k in idx])
+        points = (corners[:, None, :, :] * _SAMPLES[None, :, :, None]).sum(2)  # (triangles, samples, xyz)
+        ix = ((points[:, :, 2] - z0) / FOLLOW_RES).astype(int)
+        iy = ((y1 - points[:, :, 1]) / FOLLOW_RES).astype(int)
+        valid = (ix >= 0) & (ix < size[0]) & (iy >= 0) & (iy < size[1])  # (a point outside the white's extent is not white)
+        ix, iy = np.clip(ix, 0, size[0] - 1), np.clip(iy, 0, size[1] - 1)
+        side = corners[:, :, 0].mean(1) < 0
+        inside = (valid & np.where(side[:, None], masks[True][iy, ix], masks[False][iy, ix])).mean(1)
+        take = {k for k, share in zip(idx, inside) if share >= 0.5}
+        return (take, ()) if take else None
+
+    return whiten(sections, pick, lods=FOLLOW_LODS)
+
+
+def _fill_white(sections, frame, boxes, clear_boxes, clear, lods):
     """The fill boxes' white: the ones cut to their shape are one pass (a livery with hundreds of brush shapes takes one walk over the car,
     not one each), a snap box takes whole triangles in its own."""
     moved = 0
@@ -982,11 +1058,11 @@ def _fill_white(sections, frame, boxes, clear_boxes, clear):
         if cut:
             # (a brush mark is the last word on its cells: only a brush cut-out beats it, not a clear shape drawn before)
             out = [r for b in clear_boxes if b.get("cell") for r in _regions(frame, b)] if brush else clear
-            sections, more = whiten(sections, fill_pick(frame, cut), exclude=out, within=[r for b in cut for r in _regions(frame, b)])
+            sections, more = whiten(sections, fill_pick(frame, cut), exclude=out, lods=lods, within=[r for b in cut for r in _regions(frame, b)])
             moved += more
     for box in boxes:
         if box.get("snap"):
-            sections, more = whiten(sections, fill_pick(frame, box), exclude=clear)
+            sections, more = whiten(sections, fill_pick(frame, box), exclude=clear, lods=lods)
             moved += more
     return sections, moved
 

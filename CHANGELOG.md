@@ -4,6 +4,8 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 
 ## Unreleased (patch 6, on upstream v0.3.0)
 
+Police liveries: LOD 2 and 3 copy LOD 1's white (a paint triangle goes white when half of it is white on LOD 1 in the side view) instead of running the door finder and the livery shapes again; their large triangles gave wedges and gaps. The livery editor (tools/livery_live.py) and the converter cut the brush's white in one pass.
+
 Build speed: each conversion worker's job pool slot now reserves its car's own measured peak memory (times 1.2, out/cache/car-peaks.json, written by every build), not the 3.3 GB worst case of the biggest car; most cars peak at about 1 GB, so a pool that held 4 workers on a 31 GB PC holds all 8 to 14 (5 cars: 108 s, then 78 s). A car never measured still reserves 3.3 GB, or with --full-speed 1.4 GB. The build says when the RAM budget is what holds workers back. (Upstream issue #617 describes the same limit.)
 
 Felony rework (felonybackupmanager.lua): the state units and the federal takeover now count from the right car being near the suspect, not from its joining the chase: 5 s after the first Forza regular car (state, level 3) or the first interceptor or SWAT truck (feds, level 4) comes within FelonyRework_takeoverNear (150 m) of the suspect; before, 15 to 20 s and 25 s from joining.
