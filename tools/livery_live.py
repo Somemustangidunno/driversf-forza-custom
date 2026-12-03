@@ -224,7 +224,9 @@ def draw(body, lod: int, extent, paint=(60, 60, 66)) -> tuple[Image.Image, Image
             ok = bad & (np.roll(k, shift, axis=axis) == CLASS_WHITE) & (src.max(2) >= 125)
             out[ok] = src[ok]
             bad &= ~ok
-    out[_shut_lines(np.asarray(seam.reduce(SUPERSAMPLE)) > 0, k)] = SHUT_LINE
+    sky = np.all(np.asarray(img) == BACKGROUND, axis=2)  # (a seam the mesh leaves open shows the picture's background: the same line)
+    open_ = sky.reshape(sky.shape[0] // SUPERSAMPLE, SUPERSAMPLE, sky.shape[1] // SUPERSAMPLE, SUPERSAMPLE).any(axis=(1, 3))
+    out[_shut_lines((np.asarray(seam.reduce(SUPERSAMPLE)) > 0) | open_, k)] = SHUT_LINE
     return Image.fromarray(out), kinds
 
 
