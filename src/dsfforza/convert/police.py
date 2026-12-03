@@ -1229,6 +1229,7 @@ CAR_TWEAKS = {
     "f430scuderia": {"door_box": True},
     "m3e92": {"no_roof": True},
     "370z": {"no_roof": True},
+    "camaross_69": {"no_roof": True},  # a soft top: no white roof
     "alf_8c": {"door_cut": (-0.2, 5)},
     "ttrs": {"fill": [{"z": (-0.1, 1.0), "y": (0.7, 1.1)}]},
     "rs6": {"fill": [{"z": (0.95, 1.12), "y": (0.0, 1.0)}]},
