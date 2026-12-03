@@ -19,6 +19,7 @@ from dsfforza.convert.damage.core import (
     MAX_HINGE_MOVE,
     MIRROR_BASE,
     MIRROR_BASE_MAX,
+    MIRROR_WHOLE,
     MIRRORS,
     MOUNT_REACH,
     MOUNT_TOUCH,
@@ -749,6 +750,8 @@ class DamagePlan:
         panel (the body panel with the most mirror vertices within MOUNT_TOUCH, else the
         nearest within MOUNT_REACH, as _mirror_mount does on the host); a mirror that is
         mostly base (MIRROR_BASE_MAX) is flush with the body and stays whole."""
+        if self.car.name.lower() in MIRROR_WHOLE:
+            return
         mount_roles = BODY + (4, 5)
         mirrors: dict = defaultdict(list)  # mirror panel -> [(key, section name, corners)]
         bodies: dict = defaultdict(list)  # candidate mount panel -> its vertices
