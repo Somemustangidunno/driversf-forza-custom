@@ -353,7 +353,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):  # noqa: N802
         if self.path == "/":
-            self._send(200, PAGE.replace("/*CARS*/[]", json.dumps(police_list())).encode(), "text/html; charset=utf-8")
+            from dsfforza.build import port_batch
+
+            pools = port_batch.police_pools()  # (read afresh: the list may have been edited since the server started)
+            self._send(200, PAGE.replace("/*CARS*/[]", json.dumps([[n, k, pools.get(n.lower(), "regular")] for n, k in police_list()])).encode(), "text/html; charset=utf-8")
         else:
             self._send(404, b"not found", "text/plain")
 
@@ -440,7 +443,7 @@ const HELP={edit:'Click a shape to select it. Drag its points to move them. Doub
 let img=new Image(), info=null, shapes={door:null,fill:[],clear:[]}, stroke=null, tool='edit', cur=[], sel=null, drag=null, dirty=false;
 let hist=[], hp=-1, busy=false, again=false, view={s:1,tx:0,ty:0}, pan=null, space=false, mouse=null;
 {const o=document.createElement('option');o.value='';o.textContent='— choose a car —';$('car').appendChild(o)}
-for(const [n,k] of CARS){const o=document.createElement('option');o.value=n;o.textContent=n+'  ('+k+')';$('car').appendChild(o)}
+for(const [n,k,pool] of CARS){const o=document.createElement('option');o.value=n;o.textContent=n+'  ('+pool+(k!=pool&&k!='regular'&&k!='interceptor'?', '+k:'')+')';$('car').appendChild(o)}
 const clone=o=>JSON.parse(JSON.stringify(o));
 const CELL=0.000625;
 let lastDab=null,nudge=[0,0],kd=null,kw=0,bmRef=null,bm=null,bw=0,bh=0,bi0=0,bj1=0,ov=null,ovx=null,ovd=null,ovu=null;
