@@ -4,6 +4,8 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 
 ## Unreleased (patch 6, on upstream v0.3.0)
 
+Livery editor: the door's shut line and other seams between paint and white are drawn dark in the picture, not as the mid grey of a half-covered pixel.
+
 Livery editor: brush cells on the edge of a large painted shape were sometimes left out (the shape's outline was simplified by a whole cell, and its triangulation could drop slivers); the outline now keeps to half a cell and must cover it exactly. Cars with many brush cells convert slower for it.
 
 Livery editor: the picture's white is drawn at its true size (a cell is white when the white covers half of it), no longer a pixel fatter, so brushing a cell and applying no longer leaves a fringe that needed brushing again; the LOD 2/3 copy of LOD 1 is faster.
