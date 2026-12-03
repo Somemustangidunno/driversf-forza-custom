@@ -4,6 +4,8 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 
 ## Unreleased (patch 6, on upstream v0.3.0)
 
+Livery editor: with a brush tool and the mouse button held down, an arrow key drags the brush one cell that way.
+
 Livery editor: the door's shut line and other seams between paint and white are drawn dark in the picture, not as the mid grey of a half-covered pixel.
 
 Livery editor: brush cells on the edge of a large painted shape were sometimes left out (the shape's outline was simplified by a whole cell, and its triangulation could drop slivers); the outline now keeps to half a cell and must cover it exactly. Cars with many brush cells convert slower for it.

@@ -418,7 +418,7 @@ kbd{background:#444;border-radius:3px;padding:0 4px}
   <label title="White only goes on the car's own colour, so the black door line, trim and glass are left alone"><input type="checkbox" id="po"> only the car colour</label>
   <h4>Shapes</h4><div id="list"></div>
   <h4>Keys</h4>
-  <div style="font-size:12px;line-height:1.7"><kbd>Ctrl+Z</kbd> undo &nbsp; <kbd>Ctrl+Y</kbd> redo<br><kbd>Enter</kbd> / dbl-click close shape<br><kbd>Backspace</kbd> remove last point<br><kbd>Esc</kbd> cancel shape<br><kbd>Del</kbd> delete selected shape<br>wheel = zoom, <kbd>Space</kbd>+drag or middle-drag = pan<br>right-click a point = delete it<br>double-click an edge = add a point</div>
+  <div style="font-size:12px;line-height:1.7"><kbd>Ctrl+Z</kbd> undo &nbsp; <kbd>Ctrl+Y</kbd> redo<br><kbd>Enter</kbd> / dbl-click close shape<br><kbd>Backspace</kbd> remove last point<br><kbd>Esc</kbd> cancel shape<br><kbd>Del</kbd> delete selected shape<br>brush held down + <kbd>arrow</kbd> = drag the brush one cell<br>wheel = zoom, <kbd>Space</kbd>+drag or middle-drag = pan<br>right-click a point = delete it<br>double-click an edge = add a point</div>
  </div>
  <div id="view"><canvas id="c"></canvas></div>
 </div>
@@ -438,7 +438,7 @@ let hist=[], hp=-1, busy=false, again=false, view={s:1,tx:0,ty:0}, pan=null, spa
 for(const [n,k] of CARS){const o=document.createElement('option');o.value=n;o.textContent=n+'  ('+k+')';$('car').appendChild(o)}
 const clone=o=>JSON.parse(JSON.stringify(o));
 const CELL=0.000625;
-let kd=null,kw=0,bmRef=null,bm=null,bw=0,bh=0,bi0=0,bj1=0,ov=null,ovx=null,ovd=null,ovu=null;
+let lastDab=null,nudge=[0,0],kd=null,kw=0,bmRef=null,bm=null,bw=0,bh=0,bi0=0,bj1=0,ov=null,ovx=null,ovd=null,ovu=null;
 const colour=v=>v==1?0x96F444FF:v==2?0x964444FF:0;
 function initBm(){bw=Math.round((info.extent[1]-info.extent[0])/CELL);bh=Math.round((info.extent[3]-info.extent[2])/CELL);bi0=Math.round(info.extent[0]/CELL);bj1=Math.round(info.extent[3]/CELL)-1;
  bm=new Uint8Array(bw*bh);ov=document.createElement('canvas');ov.width=bw;ov.height=bh;ovx=ov.getContext('2d');ovd=ovx.createImageData(bw,bh);ovu=new Uint32Array(ovd.data.buffer)}
@@ -502,7 +502,7 @@ function loadKinds(b64){const k=new Image();k.onload=()=>{const c=document.creat
 function noop(r,c,v){if(!kd||!bmRef||v==0)return false;const k=r*bw+c,m=info.margin,q=kd[(r+m)*kw+c+m];
  if(v==1&&$('po').checked&&!(q==60||(q==120&&bm[k]==2&&!bmRef[k])))return true; // (only the car colour: not the door line, trim or glass; a cut made since the last Apply still shows white there)
  if(bmRef[k]||bm[k])return false;return q==240||(v==1?q==120:q!=120)}
-function dab(x,y){const [z,yy]=unscr(x,y);const col0=(z-info.extent[0])/CELL,row0=(info.extent[3]-yy)/CELL;const R=Math.max(.5,+$('bs').value/1000/CELL);
+function dab(x,y){lastDab=[x,y];const [z,yy]=unscr(x,y);const col0=(z-info.extent[0])/CELL,row0=(info.extent[3]-yy)/CELL;const R=Math.max(.5,+$('bs').value/1000/CELL);
  const v=tool=='erase'?0:tool=='brushA'?1:2;const c0=Math.max(0,Math.floor(col0-R)),c1=Math.min(bw-1,Math.ceil(col0+R)),r0=Math.max(0,Math.floor(row0-R)),r1=Math.min(bh-1,Math.ceil(row0+R));let ch=false;
  for(let r=r0;r<=r1;r++)for(let c=c0;c<=c1;c++){if(Math.hypot(c+.5-col0,r+.5-row0)>R&&!(c==Math.floor(col0)&&r==Math.floor(row0)))continue;const k=r*bw+c;if(bm[k]!=v&&!noop(r,c,v)){bm[k]=v;ovu[k]=colour(v);ch=true}}
  if(ch){ovx.putImageData(ovd,0,0,c0,r0,c1-c0+1,r1-r0+1);if(stroke)stroke.changed=true}paint()}
@@ -511,7 +511,7 @@ $('fromlod').onclick=async()=>{if(!info||!window._car)return;$('st').textContent
 $('bs').oninput=()=>{$('bsv').textContent=$('bs').value;paint()};
 cv.onmousedown=e=>{if(!info)return;const [x,y]=pos(e);if(e.button==1||(e.button==0&&space)){pan={x,y,tx:view.tx,ty:view.ty};return}
  if(!info)return;
- if(e.button==0&&tool.startsWith('brush')||tool=='erase'&&e.button==0){stroke={changed:false};dab(x,y);return}
+ if(e.button==0&&tool.startsWith('brush')||tool=='erase'&&e.button==0){stroke={changed:false};nudge=[0,0];dab(x,y);return}
  if(e.button==2){const v=vertexAt(x,y);if(v){const s=getS(v);if(s.length>3){s.splice(v.j,1);commit()}else delShape(v)}return}
  if(e.button!=0)return;
  if(tool=='edit'){const v=vertexAt(x,y);if(v){sel={k:v.k,i:v.i};drag={...v,moved:false};listUI();paint();return}
@@ -520,10 +520,10 @@ cv.onmousedown=e=>{if(!info)return;const [x,y]=pos(e);if(e.button==1||(e.button=
  cur.push(unscr(x,y));btns();paint()};
 cv.onmousemove=e=>{const [x,y]=pos(e);mouse=[x,y];if(!stroke&&!pan&&!drag&&(tool.startsWith('brush')||tool=='erase'))paint();
  if(pan){view.tx=pan.tx+x-pan.x;view.ty=pan.ty+y-pan.y;paint();return}
- if(stroke){dab(x,y);return}
+ if(stroke){mouse=[x+nudge[0],y+nudge[1]];dab(mouse[0],mouse[1]);return}
  if(drag){getS(drag)[drag.j]=unscr(x,y);drag.moved=true;paint();return}
  if(cur.length)paint()};
-window.onmouseup=()=>{pan=null;if(stroke){const c=stroke.changed;stroke=null;if(c)commit()}if(drag){const m=drag.moved;drag=null;if(m)commit()}};
+window.onmouseup=()=>{pan=null;nudge=[0,0];if(stroke){const c=stroke.changed;stroke=null;if(c)commit()}if(drag){const m=drag.moved;drag=null;if(m)commit()}};
 cv.oncontextmenu=e=>e.preventDefault();
 cv.ondblclick=e=>{const [x,y]=pos(e);if(tool=='edit'){const h=edgeAt(x,y);if(h){getS(h).splice(h.j,0,unscr(x,y));sel={k:h.k,i:h.i};commit()}return}
  cur.pop();closeShape()};
@@ -539,6 +539,9 @@ document.onkeydown=e=>{if(e.target.tagName=='SELECT')return;
  else if(e.key=='Escape'){cur=[];paint()}
  else if(e.key=='Backspace'&&cur.length){cur.pop();btns();paint()}
  else if((e.key=='Delete'||e.key=='Backspace')&&sel&&!cur.length)delShape(sel);
+ else if(stroke&&lastDab&&e.key.startsWith('Arrow')){ // (holding the mouse down: an arrow key drags the brush one cell that way, and the mouse carries on from there)
+  const [a,b]=scr(0,0),[c,d]=scr(CELL,CELL),st=Math.max(1,Math.abs(c-a));const dx=e.key=='ArrowLeft'?-st:e.key=='ArrowRight'?st:0,dy=e.key=='ArrowUp'?-st:e.key=='ArrowDown'?st:0;
+  if(dx||dy){nudge=[nudge[0]+dx,nudge[1]+dy];mouse=[lastDab[0]+dx,lastDab[1]+dy];dab(mouse[0],mouse[1])}e.preventDefault()}
  else if(e.key.toLowerCase()=='r'&&!e.ctrlKey){render()}
  else if(e.key.toLowerCase()=='h'){$('show').checked=!$('show').checked;paint()}};
 document.onkeyup=e=>{if(e.code=='Space')space=false};
