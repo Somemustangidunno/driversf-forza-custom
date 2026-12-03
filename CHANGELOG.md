@@ -4,6 +4,8 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 
 ## Unreleased (patch 6, on upstream v0.3.0)
 
+Felony rework: street patrols are on again: the regular (everyday) Forza police cars are in the free-roam patrol spawn tables (the cars are resident now, nothing is loaded in free roam; FelonyRework_patrolLoading = false turns it off).
+
 Police pools: the police list has a new split. [regular] is the everyday cars (the retro muscle cars, Ford Explorer and Taurus SHO, Acura TSX, Toyota Prius, smart fortwo), which patrol at felony 1 to 4 with the game's own patrol cars; [sports] is the other standard cars (the former [regular]), from felony 3; [interceptor] is unchanged. The Crown Victoria and the ASYM patrol cars no longer leave at felony 3 (they stay to level 4 like the Charger and the Escalade). Needs dsfcars' register.lua and the felony patches reinstalled; no car is rebuilt.
 
 Police liveries: the Dodge Charger R/T 1969's white roof reaches down its sloping sides to the window frames (the roof tweaks roof_drop, roof_facing and roof_wide).

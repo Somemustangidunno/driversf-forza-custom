@@ -1114,7 +1114,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    end
  end
  
-@@ -209,82 +1110,901 @@ getawayHeavyVehicle = false
+@@ -209,82 +1110,904 @@ getawayHeavyVehicle = false
  SWATBackup = false
  SWATBackupInvalid = false
  function FelonyRework_felonySWATBackup()
@@ -1656,13 +1656,16 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 -	SWATBackupCheckComplete = true
 +end
 +
-+-- Street patrols: the Forza regular cars are loaded and in the spawn tables outside pursuits too (they were only
-+-- dealt in a felony, heat 1 or more), and every Forza police car that vehicleManager knows gets its cop driver.
++-- Street patrols: the Forza regular cars (the everyday ones, pool.regular; the sports and interceptor cars are for pursuits) are in the
++-- spawn tables outside pursuits too (they were only dealt in a felony, heat 1 or more), and every Forza police car that vehicleManager
++-- knows gets its cop driver.
 +FelonyRework_patrolDelaySeconds = 90
 +patrolsFrom = nil
 +-- Loading Forza police cars while free roaming (no pursuit) crashed the game three times (0x34af09, 0x349aa8 twice: the
-+-- engine's replay recorder, a few seconds after a package was read), so the cars load only once a pursuit has begun.
-+FelonyRework_patrolLoading = false
++-- engine's replay recorder, a few seconds after a package was read). The cars are resident now (dsfcars register.lua puts them in
++-- the "All chapters" pot and FelonyRework_policeLoadCap is 0, so nothing is requested here): the patrols only pick from what is loaded.
++-- If the crash comes back in free roam, set this to false.
++FelonyRework_patrolLoading = true
 +
 +function FelonyRework_policePatrols()
 +  if not FelonyRework_patrolLoading then
@@ -2078,7 +2081,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if SWATBackupCheckComplete then
      SWATBackupCheckComplete = false
    end
-@@ -394,7 +2114,7 @@ function FelonyRework_felonyChaseBackupManager()
+@@ -394,7 +2117,7 @@ function FelonyRework_felonyChaseBackupManager()
      felonyChaseBackupValid = false
    end
    if validCopModelSet and felonyChaseBackupValid and validCopModelsChecked then
