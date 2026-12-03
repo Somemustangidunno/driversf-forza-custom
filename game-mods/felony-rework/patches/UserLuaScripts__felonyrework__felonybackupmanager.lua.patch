@@ -572,14 +572,14 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  local with = "world"
 +  if other then
 +    with = "traffic"
-+    if Getaway.IsAChaser(other) or Chase.IsAChaser(other) then
-+      with = "cop"
-+    else
-+      for _, car in ipairs(FelonyRework_roadblockCars()) do
-+        if car == other then
-+          with = "roadblock"
-+        end
++    -- (the roadblock's cars are chasers too once they are at him: they are asked first, or a roadblock hit reads as a cop's)
++    for _, car in ipairs(FelonyRework_roadblockCars()) do
++      if car == other then
++        with = "roadblock"
 +      end
++    end
++    if with ~= "roadblock" and (Getaway.IsAChaser(other) or Chase.IsAChaser(other)) then
++      with = "cop"
 +    end
 +  end
 +  local resp = (collisionData.GameVehicleResponsibleForCollision == collisionData.GameVehicle) and "player" or "other"
@@ -1279,7 +1279,9 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +function FelonyRework_playerIsStateFast()
 +  if FelonyRework_playerIsFast() then
 +    return false
-+  end
+   end
+-  if not getawayHeavyVehicle == true then
+-	SWATBackupCheckComplete = true
 +  local ok, fast = pcall(function()
 +    local vehicle = localPlayer.primaryFelony.getawayGameVehicle
 +    local mph = vehicle and FelonyRework_topSpeedMph(vehicle.model_id)
@@ -1769,9 +1771,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    and pool ~= nil and #(pool.interceptor or {}) > 0
 +  if not pool or (policeRotatedAt ~= nil and g_NetworkTime - policeRotatedAt < FelonyRework_policeRotateSeconds and not needInterceptors) then
 +    return
-   end
--  if not getawayHeavyVehicle == true then
--	SWATBackupCheckComplete = true
++  end
 +  policeRotatedAt = g_NetworkTime
 +  do
 +    local left, chosen = {}, {}
