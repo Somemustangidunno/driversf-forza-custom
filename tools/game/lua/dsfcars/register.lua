@@ -222,6 +222,7 @@ local function portedCar(car)
 		year = car.year ~= "" and car.year or nil,
 		speed = car.speed, strength = car.strength, drift = car.drift,  -- handling_dsf.stat_bars
 		police = car.police,   -- a police version: regular, suv, interceptor, interceptor-suv
+		pool = car.pool,       -- its pursuit pool: regular, sports or interceptor (tools/batches/police.txt)
 		traffic = car.police == nil,
 	}
 end
@@ -933,19 +934,20 @@ end
 
 ---------------------------------------------------------------------------
 
--- The police versions' IDs, for the felony rework's pursuit pools: dsfcarsPolice.regular (patrol cars, felony 1 to 4) and
--- .interceptor (the fast cars, from felony 3), each a list of model IDs.
+-- The police versions' IDs, for the felony rework's pursuit pools: dsfcarsPolice.regular (everyday patrol cars, felony 1 to 4),
+-- .sports (the other standard cars, from felony 3) and .interceptor (the fast cars, from felony 5), each a list of model IDs.
 local function publishPolice()
-	local pool = { regular = {}, interceptor = {} }
+	local pool = { regular = {}, sports = {}, interceptor = {} }
 	for _, id in ipairs(sortedIds()) do
-		local kind = CARS[id].police
-		if kind then
-			table.insert(string.sub(kind, 1, 11) == "interceptor" and pool.interceptor or pool.regular, id)
+		local car = CARS[id]
+		if car.police then
+			local kind = car.pool or (string.sub(car.police, 1, 11) == "interceptor" and "interceptor" or "regular")
+			table.insert(pool[kind] or pool.regular, id)
 		end
 	end
 	_G.dsfcarsPolice = pool
-	if #pool.regular + #pool.interceptor > 0 then
-		log(string.format("police cars: %d regular, %d interceptor (dsfcarsPolice)", #pool.regular, #pool.interceptor))
+	if #pool.regular + #pool.sports + #pool.interceptor > 0 then
+		log(string.format("police cars: %d regular, %d sports, %d interceptor (dsfcarsPolice)", #pool.regular, #pool.sports, #pool.interceptor))
 	end
 end
 
@@ -953,7 +955,7 @@ end
 -- crashed it (in free roam and in a pursuit), so a few of them are put in the "All chapters" pot, which the game loads on
 -- the chapter's loading screen, plus the Corvette (265) and the SWAT truck (118). Dealt at random at every start, so
 -- another set is in each session; the felony rework (felonybackupmanager.lua) picks its spawn tables from what is loaded.
-POLICE_POT = { regular = 26, interceptor = 25, extra = { 265, 118 } }  -- every police car resident (needs the Unlimiter; was 12 + 7; 7 and 4 under the game's 35 slots)
+POLICE_POT = { regular = 12, sports = 16, interceptor = 25, extra = { 265, 118 } }  -- every police car resident (needs the Unlimiter; was 12 + 7; 7 and 4 under the game's 35 slots)
 local function addPolicePot()
 	local pots = type(spooling) == "table" and spooling.missionSpecificVehiclePots
 	local pool = rawget(_G, "dsfcarsPolice")
@@ -966,7 +968,7 @@ local function addPolicePot()
 	end
 	pcall(function() math.randomseed(os.time()) end)
 	local chosen = {}
-	for kind, count in pairs({ regular = POLICE_POT.regular, interceptor = POLICE_POT.interceptor }) do
+	for kind, count in pairs({ regular = POLICE_POT.regular, sports = POLICE_POT.sports, interceptor = POLICE_POT.interceptor }) do
 		local left = {}
 		for i, id in ipairs(pool[kind] or {}) do left[i] = id end
 		for _ = 1, math.min(count, #left) do

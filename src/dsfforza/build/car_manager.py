@@ -369,6 +369,9 @@ class Manager:
 
     def lua(self, enabled: list[tuple[int, str]]) -> str:
         """packages.lua: what ported.lua gives register.lua per car, for the enabled packages."""
+        from dsfforza.build import port_batch
+
+        pools = port_batch.police_pools()
         rows = []
         for i, key in enabled:
             m = self.manifest(key)
@@ -385,6 +388,9 @@ class Manager:
             ] + [f"{k} = {g[k]}" for k in ("speed", "strength", "drift") if k in g]
             if m.get("police"):  # a police version (police.py): out of the traffic, into the pursuit pools (and in the garage, like the game's own police cars)
                 fields.append(f"police = {_lua_string(m['police'])}")
+                pool = pools.get((src.get("media") or "").lower())
+                if pool:  # the pursuit pool (tools/batches/police.txt's section): regular, sports or interceptor
+                    fields.append(f"pool = {_lua_string(pool)}")
             rows.append(f"\t\t[{i}] = {{ " + ", ".join(fields) + " },")
         return "\n".join(
             [

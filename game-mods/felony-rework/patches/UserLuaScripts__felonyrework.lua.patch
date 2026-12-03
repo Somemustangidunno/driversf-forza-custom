@@ -118,7 +118,7 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
    for i = 1, #copChaseIdealMapping do
      if TrafficSpooler.IsMissionVehicleLoaded(265) then
        FelonyVehicleSpawnManager.AddModelType(265, 1, copChaseIdealMapping[i])
-@@ -1479,6 +1490,34 @@ function FelonyRework_enableInterceptorTable()
+@@ -1479,6 +1490,35 @@ function FelonyRework_enableInterceptorTable()
    end
  end
  
@@ -132,7 +132,8 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
 +  if not pool or not modelID then
 +    return false
 +  end
-+  return FelonyRework_tableContainsValue(pool.regular or {}, modelID) or FelonyRework_tableContainsValue(pool.interceptor or {}, modelID)
++  return FelonyRework_tableContainsValue(pool.regular or {}, modelID) or FelonyRework_tableContainsValue(pool.sports or {}, modelID)
++    or FelonyRework_tableContainsValue(pool.interceptor or {}, modelID)
 +end
 +
 +function FelonyRework_enableForzaPoliceTable(modelID)

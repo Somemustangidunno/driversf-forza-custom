@@ -1,7 +1,7 @@
 diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 --- a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 +++ b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-@@ -4,8 +4,903 @@ function FelonyRework_initFelonyBackupManager()
+@@ -4,8 +4,906 @@ function FelonyRework_initFelonyBackupManager()
    addUserUpdateFunction("FelonyRework_managingFelonyBackup", FelonyRework_felonyBackupManagerChecks, 120)
  end
  
@@ -59,10 +59,12 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    for _ in pairs(t) do n = n + 1 end
 +    return n
 +  end
-+  local pool = rawget(_G, "dsfcarsPolice") or { regular = {}, interceptor = {} }
++  local pool = rawget(_G, "dsfcarsPolice") or { regular = {}, sports = {}, interceptor = {} }
 +  local regular, interceptor = 0, 0
-+  for _, id in ipairs(pool.regular or {}) do
-+    if FelonyRework_policeIsLoaded(id) then regular = regular + 1 end
++  for _, kind in ipairs({ "regular", "sports" }) do
++    for _, id in ipairs(pool[kind] or {}) do
++      if FelonyRework_policeIsLoaded(id) then regular = regular + 1 end
++    end
 +  end
 +  for _, id in ipairs(pool.interceptor or {}) do
 +    if FelonyRework_policeIsLoaded(id) then interceptor = interceptor + 1 end
@@ -133,7 +135,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +local function isRegularCop(id)
 +  local pool = rawget(_G, "dsfcarsPolice")
 +  return FelonyRework_tableContainsValue(FelonyRework_vanillaPatrol, id) or
-+    (pool ~= nil and FelonyRework_tableContainsValue(pool.regular or {}, id))
++    (pool ~= nil and (FelonyRework_tableContainsValue(pool.regular or {}, id) or FelonyRework_tableContainsValue(pool.sports or {}, id)))
 +end
 +
 +function FelonyRework_dismissRegularsStep()
@@ -332,9 +334,10 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  if id == 118 then return "swat" end
 +  local pool = rawget(_G, "dsfcarsPolice")
 +  if type(pool) == "table" then
-+    for _, k in ipairs({"interceptor", "regular"}) do
++    -- (the sports cars are the state units, which the scanner calls "regular"; the everyday Forza cars are patrol cars like the game's own: "base")
++    for _, k in ipairs({"interceptor", "sports"}) do
 +      for _, m in ipairs(pool[k] or {}) do
-+        if m == id then return k end
++        if m == id then return k == "sports" and "regular" or k end
 +      end
 +    end
 +  end
@@ -367,7 +370,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +-- the Forza regular cars that are loaded (the ones that can be the state units)
 +function FelonyRework_loadedRegulars()
 +  local list = {}
-+  for _, id in ipairs(policeActive and policeActive.regular or {}) do
++  for _, id in ipairs(policeActive and policeActive.sports or {}) do
 +    if FelonyRework_policeIsLoaded(id) then table.insert(list, id) end
 +  end
 +  return list
@@ -905,7 +908,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
      if localPlayer.primaryFelony.getawayGameVehicle then
  	  if localPlayer.primaryFelony.settings.getawayMode == "Cop" or localPlayer.primaryFelony.settings.chaseMode == "Cop" then
  	    FelonyRework_felonyBackupManager()
-@@ -21,6 +916,21 @@ function FelonyRework_felonyBackupManagerChecks()
+@@ -21,6 +919,21 @@ function FelonyRework_felonyBackupManagerChecks()
  	  felonyChaseBackupEnable = false
  	  felonyChaseCurrentVehicleOrEvader = nil
  	  forceUpdateSpooledPoliceVehicles = false
@@ -927,7 +930,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
  	  getawayFastVehicle = false
  	  getawayHeavyVehicle = false
  	  InterceptorBackup = false
-@@ -61,6 +971,7 @@ function FelonyRework_felonyBackupManager()
+@@ -61,6 +974,7 @@ function FelonyRework_felonyBackupManager()
  	  SWATBackupCheckComplete = true
  	end
    end
@@ -935,7 +938,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if Chase.IsAChaseActive() then
      if task then
  	  if not felonyChaseBackupMissionCheck then
-@@ -106,102 +1017,89 @@ end
+@@ -106,102 +1020,89 @@ end
  
  getawayFastVehicle = false
  interceptorBackupInvalid = false
@@ -1111,7 +1114,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    end
  end
  
-@@ -209,82 +1107,895 @@ getawayHeavyVehicle = false
+@@ -209,82 +1110,901 @@ getawayHeavyVehicle = false
  SWATBackup = false
  SWATBackupInvalid = false
  function FelonyRework_felonySWATBackup()
@@ -1219,6 +1222,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +      for _, id in ipairs(FelonyRework_vanillaPatrol) do table.insert(ids, id) end
 +      local pool = rawget(_G, "dsfcarsPolice")
 +      for _, id in ipairs(pool and pool.regular or {}) do table.insert(ids, id) end
++      for _, id in ipairs(pool and pool.sports or {}) do table.insert(ids, id) end
 +      for _, id in ipairs(ids) do
 +        local stats = vehicleStats[id]
 +        if stats and stats.speed and stats.speed > best then
@@ -1279,9 +1283,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +function FelonyRework_playerIsStateFast()
 +  if FelonyRework_playerIsFast() then
 +    return false
-   end
--  if not getawayHeavyVehicle == true then
--	SWATBackupCheckComplete = true
++  end
 +  local ok, fast = pcall(function()
 +    local vehicle = localPlayer.primaryFelony.getawayGameVehicle
 +    local mph = vehicle and FelonyRework_topSpeedMph(vehicle.model_id)
@@ -1472,8 +1474,8 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  end
 +end
 +
-+-- The police versions of Forza cars (dsfcars register.lua publishes their IDs as dsfcarsPolice.regular and
-+-- .interceptor): the game holds only so many models at once, so a few of them are loaded at a time
++-- The police versions of Forza cars (dsfcars register.lua publishes their IDs as dsfcarsPolice.regular (everyday cars, felony 1 to 4),
++-- .sports (the other standard cars, from felony 3) and .interceptor): the game holds only so many models at once, so a few of them are loaded at a time
 +-- (FelonyRework_policeRegularCount / FelonyRework_policeInterceptorCount) and replaced by others every
 +-- FelonyRework_policeRotateSeconds. Regular cars are in the pursuit pool at felony level 1 to 4; the interceptors are loaded
 +-- the same way from level 4 and join the pool only from level 5, with the Corvette (the regular cars drop out then).
@@ -1486,6 +1488,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +-- are in the tables at a time; the rotation changes which ones, every FelonyRework_policeRotateSeconds.
 +FelonyRework_policeTypeCap = 6
 +FelonyRework_policeRegularCount = 99  -- every loaded one is a candidate: all are resident
++FelonyRework_policeSportsCount = 99
 +FelonyRework_policeInterceptorCount = 99
 +FelonyRework_policePoolSeconds = 3  -- the spawn tables are dealt again this often (was 8)
 +-- Loading the Forza police cars (dsfcars): through the game's own spooling system, as the mod menu spawns a car (the
@@ -1534,7 +1537,8 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  if not pool or not modelID then
 +    return false
 +  end
-+  return FelonyRework_tableContainsValue(pool.regular or {}, modelID) or FelonyRework_tableContainsValue(pool.interceptor or {}, modelID)
++  return FelonyRework_tableContainsValue(pool.regular or {}, modelID) or FelonyRework_tableContainsValue(pool.sports or {}, modelID)
++    or FelonyRework_tableContainsValue(pool.interceptor or {}, modelID)
 +end
 +
 +-- The suspects the cop cars are ideal chasers for (the Corvette's table in felonyrework.lua).
@@ -1647,7 +1651,9 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  end)
 +  if not ok then
 +    print("Forza cop driver failed: " .. tostring(err))
-+  end
+   end
+-  if not getawayHeavyVehicle == true then
+-	SWATBackupCheckComplete = true
 +end
 +
 +-- Street patrols: the Forza regular cars are loaded and in the spawn tables outside pursuits too (they were only
@@ -1719,7 +1725,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  end
 +end
 +
-+policeActive = { regular = {}, interceptor = {}, vanilla = {} }
++policeActive = { regular = {}, sports = {}, interceptor = {}, vanilla = {} }
 +policeRequested = {}
 +-- The game's own patrol cars rotate too: FelonyRework_policeVanillaCount of them (the list the cops were spooled with,
 +-- minus the SWAT truck, the Corvette and our police cars) are in the pool at a time, dealt again with the others.
@@ -1731,7 +1737,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +-- the Crown Victoria and the ASYM stop coming from this felony level; the Charger and the Escalade stay to level 4 (cars already
 +-- in the chase stay too)
 +FelonyRework_patrolLeaveLevel = 3
-+FelonyRework_patrolLeaves = { [271] = true, [267] = true }
++FelonyRework_patrolLeaves = {}  -- (the Crown Victoria 271 and the ASYM 267 stay to level 4 like the Charger and the Escalade)
 +
 +local function policeVanillaModels()
 +  if policeVanillaList == nil and validCopModelSet and not corvetteListTouched then
@@ -1761,7 +1767,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +-- Loaded models stay loaded; 16 regular + 16 interceptors on top of the traffic crashed the game in a pursuit (EIP 0x3ca,
 +-- 48 requested). Pursuits with 14 + 4 never crashed. The game's vehicle tables hold about 45 models.
 +-- the cars are resident (dsfcars register.lua puts them in the "All chapters" pot): nothing is requested in the game
-+FelonyRework_policeLoadCap = { regular = 0, interceptor = 0 }
++FelonyRework_policeLoadCap = { regular = 0, sports = 0, interceptor = 0 }
 +FelonyRework_policeLoadPerRotation = 5
 +
 +function FelonyRework_policeRotate(heat)
@@ -1782,10 +1788,10 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    policeActive.vanilla = chosen
 +  end
 +  -- (the game's own cars are in the cops' spool pots already: they are never requested here)
-+  local counts = { regular = FelonyRework_policeRegularCount, interceptor = FelonyRework_policeInterceptorCount }
++  local counts = { regular = FelonyRework_policeRegularCount, sports = FelonyRework_policeSportsCount, interceptor = FelonyRework_policeInterceptorCount }
 +  for kind, count in pairs(counts) do
 +    local ids = pool[kind] or {}
-+    if kind == "regular" or interceptorsWanted then
++    if kind ~= "interceptor" or interceptorsWanted then
 +      -- load a few more of this kind, up to the cap
 +      local asked = 0
 +      for _, id in ipairs(ids) do
@@ -1807,7 +1813,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    for _, id in ipairs(ids) do
 +      if FelonyRework_policeIsLoaded(id) then table.insert(ready, id) end
 +    end
-+    if #ready > 0 and (kind == "regular" or interceptorsWanted) then
++    if #ready > 0 and (kind ~= "interceptor" or interceptorsWanted) then
 +      local chosen = {}
 +      for _ = 1, math.min(count, #ready) do
 +        table.insert(chosen, table.remove(ready, math.random(#ready)))
@@ -1826,7 +1832,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  local asked = 0
 +  for _ in pairs(policeRequested) do asked = asked + 1 end
 +  policePoolAt = nil  -- the pool is made again at the next check, with what has loaded
-+  print("Forza police: pool dealt, regular " .. #policeActive.regular .. ", interceptor " .. #policeActive.interceptor ..
++  print("Forza police: pool dealt, regular " .. #policeActive.regular .. ", sports " .. #policeActive.sports .. ", interceptor " .. #policeActive.interceptor ..
 +    ", game's own " .. #policeActive.vanilla .. " (" .. table.concat(loaded, ", ") .. "); " .. asked .. " Forza police cars requested")
 +end
 +
@@ -1865,9 +1871,11 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  if #list == 0 and policeBaseList[1] ~= nil then
 +    table.insert(list, policeBaseList[1])  -- never an empty list
 +  end
-+  for _, id in ipairs(policeActive.regular) do
-+    if FelonyRework_policeIsLoaded(id) and not FelonyRework_tableContainsValue(list, id) then
-+      table.insert(list, id)
++  for _, kind in ipairs({ "regular", "sports" }) do
++    for _, id in ipairs(policeActive[kind]) do
++      if FelonyRework_policeIsLoaded(id) and not FelonyRework_tableContainsValue(list, id) then
++        table.insert(list, id)
++      end
 +    end
 +  end
 +  FelonyRework_spooledPoliceVehicles = list
@@ -1906,7 +1914,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  local added, waiting = {}, {}
 +  -- the types already in the tables: the game's own cars chosen, the SWAT truck
 +  local room = FelonyRework_policeTypeCap - #policeActive.vanilla - (SWATBackup and 1 or 0)
-+  for kind, from in pairs({ regular = 1 }) do
++  for kind, from in pairs({ regular = 1, sports = FelonyRework_regularLevel() }) do
 +    if heat >= from then
 +      for _, id in ipairs(policeActive[kind]) do
 +        if FelonyRework_policeIsLoaded(id) then
@@ -1963,8 +1971,9 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +        consider(id)
 +      end
 +    end
++    for _, id in ipairs(policeActive.regular) do consider(id) end  -- (the everyday cars patrol with the game's own, from level 1)
 +    if heat >= FelonyRework_regularLevel() then
-+      for _, id in ipairs(policeActive.regular) do consider(id) end
++      for _, id in ipairs(policeActive.sports) do consider(id) end
 +    end
 +  end
 +  return candidates
@@ -2069,7 +2078,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if SWATBackupCheckComplete then
      SWATBackupCheckComplete = false
    end
-@@ -394,7 +2105,7 @@ function FelonyRework_felonyChaseBackupManager()
+@@ -394,7 +2114,7 @@ function FelonyRework_felonyChaseBackupManager()
      felonyChaseBackupValid = false
    end
    if validCopModelSet and felonyChaseBackupValid and validCopModelsChecked then

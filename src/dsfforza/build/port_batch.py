@@ -469,6 +469,19 @@ def police_kinds(path: Path = POLICE_LIST) -> dict[str, str]:
     return out
 
 
+def police_pools(path: Path = POLICE_LIST) -> dict[str, str]:
+    """{media lower: pool} of the police list: the section a car is under ([regular] everyday cars, [sports], [interceptor]); the pursuit
+    pools of the felony rework (dsfcarsPolice.regular / .sports / .interceptor) are these."""
+    out, pool = {}, "regular"
+    for line in path.read_text(encoding="utf-8").splitlines():
+        words = line.split("#", 1)[0].split()
+        if len(words) == 1 and words[0].startswith("["):
+            pool = words[0].strip("[]")
+        elif len(words) >= 2:
+            out[words[0].lower()] = pool
+    return out
+
+
 def read_list(path: Path) -> list[tuple[str, str | None]]:
     """The (media, game or None) lines of a car list file: one car per line, MEDIA or
     MEDIA@fh1/@fm4, # starts a comment."""

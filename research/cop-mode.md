@@ -54,7 +54,7 @@ is not shown anywhere: the HUD counter in a cop pursuit shows the number of chas
 | Feature | What it takes |
 |---|---|
 | A pursuit level | Use the existing time counter, or a counter of events (see decisions). Print `[Scanner] level N` from it. |
-| Pool rules by level (Crown Victoria and ASYM leave at 3, Forza regular cars from 3, Cross from 4, interceptors from 5) | `backupModel()` applies the same filters as `unifiedPoolStep`, with `FelonyRework_pursuitLevel()`. |
+| Pool rules by level (Forza regular cars from 1, sports from 3, Cross from 4, interceptors from 5) | `backupModel()` applies the same filters as `unifiedPoolStep`, with `FelonyRework_pursuitLevel()`. |
 | Units joining and speaking (responding, on scene, aggressive, damaged, wreck, dismissed, per-car voices) | Print `[Scanner] car joined id=.. model=..` from `felony_chase.chaseChasers`, and the wreck line from `chaserRemoved` damage 1. |
 | Dispatch backup and roadblock approvals and denials | The decision exists in Lua already (`roadblock outlook`, the backup cooldown); print it. |
 | The helicopter and Cross | Both are scanner voices on level numbers; Cross needs the Lua spawn in the chase pool (the `Getaway` code). |
