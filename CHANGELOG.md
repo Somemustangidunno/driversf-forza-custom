@@ -4,6 +4,8 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 
 ## Unreleased (patch 6, on upstream v0.3.0)
 
+Police liveries: the Dodge Charger R/T 1969's white roof reaches down its sloping sides to the window frames (the roof tweaks roof_drop, roof_facing and roof_wide).
+
 Livery editor: with a brush tool and the mouse button held down, an arrow key drags the brush one cell that way.
 
 Livery editor: the door's shut line and other seams between paint and white are drawn dark in the picture, not as the mid grey of a half-covered pixel.

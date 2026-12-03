@@ -862,9 +862,10 @@ def door_pick(frame, seed_zs, outlined=frozenset(), outlines=None, islands=True)
     return pick
 
 
-def roof_pick(frame):
+def roof_pick(frame, drop=0.12, facing=ROOF_FACING, wide=0.05):
     """The roof panel: the roof's up-facing triangles joined to its middle over the panel triangles (not the slivers
-    of its shut lines and creases), between the windscreen's top and the rear glass's, cut to those two lines."""
+    of its shut lines and creases), between the windscreen's top and the rear glass's, cut to those two lines. drop: how far below the roof's top
+    (m) a triangle may be (a roof that slopes away needs more); facing: the least normal.y; wide: how far (m) beyond the roof's half width."""
     zf, zr = min(frame["z_ws"], frame["z_rg"]), max(frame["z_ws"], frame["z_rg"])
     top = frame["roof_y"]
     planes = ((2, zf, True), (2, zr, False))
@@ -874,7 +875,7 @@ def roof_pick(frame):
             return None
         n = _normals(pool, tris)
         _, centres, height, near = _triangle_data(pool, tris)
-        up = (n[:, 1] >= ROOF_FACING) & (centres[:, 1] >= top - 0.12) & (np.abs(centres[:, 0]) < frame["half"] + 0.05)
+        up = (n[:, 1] >= facing) & (centres[:, 1] >= top - drop) & (np.abs(centres[:, 0]) < frame["half"] + wide)
         if not up.any():
             return None
         ok = up & (height >= GROOVE)
@@ -933,7 +934,7 @@ def paint_doors_roof(sections, frame, kind, tweaks=None):
         doors += more
         roof = 0
         if kind == "regular" and not tweaks.get("no_roof"):
-            sections, roof = whiten(sections, roof_pick(frame), exclude=clear)
+            sections, roof = whiten(sections, roof_pick(frame, tweaks.get("roof_drop", 0.12), tweaks.get("roof_facing", ROOF_FACING), tweaks.get("roof_wide", 0.05)), exclude=clear)
         sections, more = follow_finest(sections, frame)
         return sections, doors + more, roof
     outlined, outlines, centre = (frozenset(), None, None) if tweaks.get("door_box") else door_lods(sections, frame, seeds)
@@ -962,7 +963,7 @@ def paint_doors_roof(sections, frame, kind, tweaks=None):
     doors += more
     roof = 0
     if kind == "regular" and not tweaks.get("no_roof"):  # the roof stays black on an interceptor, and on an SUV
-        sections, roof = whiten(sections, roof_pick(frame), exclude=clear)
+        sections, roof = whiten(sections, roof_pick(frame, tweaks.get("roof_drop", 0.12), tweaks.get("roof_facing", ROOF_FACING), tweaks.get("roof_wide", 0.05)), exclude=clear)
     sections, more = follow_finest(sections, frame)
     return sections, doors + more, roof
 
@@ -1229,6 +1230,7 @@ CAR_TWEAKS = {
     "f430scuderia": {"door_box": True},
     "m3e92": {"no_roof": True},
     "370z": {"no_roof": True},
+    "chargerrt_69": {"roof_drop": 0.4, "roof_facing": 0.3, "roof_wide": 0.3},
     "camaross_69": {"no_roof": True},  # a soft top: no white roof
     "alf_8c": {"door_cut": (-0.2, 5)},
     "ttrs": {"fill": [{"z": (-0.1, 1.0), "y": (0.7, 1.1)}]},
