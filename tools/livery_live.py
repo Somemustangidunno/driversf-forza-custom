@@ -118,7 +118,7 @@ def _shut_lines(seam, kinds):
             before |= np.roll(body, k, axis=axis)
             after |= np.roll(body, -k, axis=axis)
         thin |= before & after
-    return seam & thin & ~body
+    return seam & thin
 
 
 COVER = 4  # the white's coverage is measured this many times finer than a cell
@@ -189,7 +189,7 @@ def draw(body, lod: int, extent, paint=(60, 60, 66)) -> tuple[Image.Image, Image
     img = Image.new("RGB", (W * SUPERSAMPLE, H * SUPERSAMPLE), BACKGROUND)  # (the colour picture is drawn larger and shrunk: a shut line a fraction of a pixel wide stays a faint line, not gaps)
     kinds = Image.new("L", (W, H), 0)  # (the class picture stays one pixel to a brush cell)
     cover = Image.new("L", (W * COVER, H * COVER), 0)  # where the white is, drawn at its true size and finer than a cell
-    seam = Image.new("L", (W * SUPERSAMPLE, H * SUPERSAMPLE), 0)  # the car's other plastic, at the colour picture's scale
+    seam = Image.new("L", (W * SUPERSAMPLE, H * SUPERSAMPLE), 0)  # what is on top at the colour picture's scale: 1 the car's other plastic (a seam), 2 anything else drawn
     d, dk, dc, ds = ImageDraw.Draw(img), ImageDraw.Draw(kinds), ImageDraw.Draw(cover), ImageDraw.Draw(seam)
     tris.sort(key=lambda r: (r[0], r[1]))
     placed = False
@@ -202,15 +202,16 @@ def draw(body, lod: int, extent, paint=(60, 60, 66)) -> tuple[Image.Image, Image
             kinds = Image.fromarray(k)
             dk = ImageDraw.Draw(kinds)
             placed = True
-        d.polygon([((x + 0.5) * SUPERSAMPLE - 0.5, (y + 0.5) * SUPERSAMPLE - 0.5) for x, y in xy], fill=col)
+        big = [((x + 0.5) * SUPERSAMPLE - 0.5, (y + 0.5) * SUPERSAMPLE - 0.5) for x, y in xy]
+        d.polygon(big, fill=col)
+        plastic = cls == 0 and layer == 0 and not glass
+        ds.polygon(big, fill=1 if plastic else 2)
+        if plastic:
+            ds.line([*big, big[0]], fill=1, width=1)  # (a sliver of a triangle)
         if layer == 2:
             dc.polygon([((x + 0.5) * COVER - 0.5, (y + 0.5) * COVER - 0.5) for x, y in xy], fill=255)
         else:
             dk.polygon(xy, fill=cls)
-            if cls == 0 and layer == 0 and not glass:
-                big = [((x + 0.5) * SUPERSAMPLE - 0.5, (y + 0.5) * SUPERSAMPLE - 0.5) for x, y in xy]
-                ds.polygon(big, fill=255)
-                ds.line([*big, big[0]], fill=255, width=1)
     if not placed:
         k = np.asarray(kinds).copy()
         k[np.asarray(cover.reduce(COVER)) >= 128] = CLASS_WHITE
@@ -224,9 +225,13 @@ def draw(body, lod: int, extent, paint=(60, 60, 66)) -> tuple[Image.Image, Image
             ok = bad & (np.roll(k, shift, axis=axis) == CLASS_WHITE) & (src.max(2) >= 125)
             out[ok] = src[ok]
             bad &= ~ok
-    sky = np.all(np.asarray(img) == BACKGROUND, axis=2)  # (a seam the mesh leaves open shows the picture's background: the same line)
-    open_ = sky.reshape(sky.shape[0] // SUPERSAMPLE, SUPERSAMPLE, sky.shape[1] // SUPERSAMPLE, SUPERSAMPLE).any(axis=(1, 3))
-    out[_shut_lines((np.asarray(seam.reduce(SUPERSAMPLE)) > 0) | open_, k)] = SHUT_LINE
+    top = np.asarray(seam) == 1
+    seen = top.reshape(top.shape[0] // SUPERSAMPLE, SUPERSAMPLE, top.shape[1] // SUPERSAMPLE, SUPERSAMPLE).any(axis=(1, 3))  # (a seam shows in a pixel when any part of it is on top)
+    line = _shut_lines(seen, k) & (k != CLASS_STAR)
+    out[line] = SHUT_LINE
+    k = k.copy()
+    k[line] = 0  # (the line is plastic, not car colour: "only the car colour" leaves it alone)
+    kinds = Image.fromarray(k)
     return Image.fromarray(out), kinds
 
 
