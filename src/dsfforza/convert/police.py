@@ -862,13 +862,14 @@ def door_pick(frame, seed_zs, outlined=frozenset(), outlines=None, islands=True)
     return pick
 
 
-def roof_pick(frame, drop=0.12, facing=ROOF_FACING, wide=0.05):
+def roof_pick(frame, drop=0.12, facing=ROOF_FACING, wide=0.05, level=None, groove=GROOVE):
     """The roof panel: the roof's up-facing triangles joined to its middle over the panel triangles (not the slivers
     of its shut lines and creases), between the windscreen's top and the rear glass's, cut to those two lines. drop: how far below the roof's top
-    (m) a triangle may be (a roof that slopes away needs more); facing: the least normal.y; wide: how far (m) beyond the roof's half width."""
+    (m) a triangle may be (a roof that slopes away needs more); facing: the least normal.y; wide: how far (m) beyond the roof's half width;
+    groove: the narrowest triangle (m) taken (the roof on a pillar has slivers that are part of the panel); level: cut the white at exactly this far (m) below the roof's top, where the roof runs down a pillar (a stair of whole triangles otherwise)."""
     zf, zr = min(frame["z_ws"], frame["z_rg"]), max(frame["z_ws"], frame["z_rg"])
     top = frame["roof_y"]
-    planes = ((2, zf, True), (2, zr, False))
+    planes = ((2, zf, True), (2, zr, False)) + (((1, top - level, True),) if level else ())
 
     def pick(section, sub, pool, tris):
         if not tris:
@@ -878,7 +879,7 @@ def roof_pick(frame, drop=0.12, facing=ROOF_FACING, wide=0.05):
         up = (n[:, 1] >= facing) & (centres[:, 1] >= top - drop) & (np.abs(centres[:, 0]) < frame["half"] + wide)
         if not up.any():
             return None
-        ok = up & (height >= GROOVE)
+        ok = up & (height >= groove)
         # the middle of the roof: the nearest panel triangle to (the glass lines' middle, the top, the centre line)
         d = (centres[:, 2] - (zf + zr) / 2) ** 2 + (centres[:, 1] - top) ** 2 + centres[:, 0] ** 2
         d[~ok] = np.inf
@@ -934,7 +935,7 @@ def paint_doors_roof(sections, frame, kind, tweaks=None):
         doors += more
         roof = 0
         if kind == "regular" and not tweaks.get("no_roof"):
-            sections, roof = whiten(sections, roof_pick(frame, tweaks.get("roof_drop", 0.12), tweaks.get("roof_facing", ROOF_FACING), tweaks.get("roof_wide", 0.05)), exclude=clear)
+            sections, roof = whiten(sections, roof_pick(frame, tweaks.get("roof_drop", 0.12), tweaks.get("roof_facing", ROOF_FACING), tweaks.get("roof_wide", 0.05), tweaks.get("roof_level"), tweaks.get("roof_groove", GROOVE)), exclude=clear)
         sections, more = follow_finest(sections, frame)
         return sections, doors + more, roof
     outlined, outlines, centre = (frozenset(), None, None) if tweaks.get("door_box") else door_lods(sections, frame, seeds)
@@ -963,7 +964,7 @@ def paint_doors_roof(sections, frame, kind, tweaks=None):
     doors += more
     roof = 0
     if kind == "regular" and not tweaks.get("no_roof"):  # the roof stays black on an interceptor, and on an SUV
-        sections, roof = whiten(sections, roof_pick(frame, tweaks.get("roof_drop", 0.12), tweaks.get("roof_facing", ROOF_FACING), tweaks.get("roof_wide", 0.05)), exclude=clear)
+        sections, roof = whiten(sections, roof_pick(frame, tweaks.get("roof_drop", 0.12), tweaks.get("roof_facing", ROOF_FACING), tweaks.get("roof_wide", 0.05), tweaks.get("roof_level"), tweaks.get("roof_groove", GROOVE)), exclude=clear)
     sections, more = follow_finest(sections, frame)
     return sections, doors + more, roof
 
@@ -1232,6 +1233,7 @@ CAR_TWEAKS = {
     "370z": {"no_roof": True},
     "chargerrt_69": {"roof_drop": 0.4, "roof_facing": 0.3, "roof_wide": 0.3},
     "camaross_69": {"no_roof": True},  # a soft top: no white roof
+    "gsx_70": {"roof_drop": 0.3, "roof_facing": 0.1, "roof_wide": 0.2, "roof_level": 0.22, "roof_groove": 0.0},  # the roof runs down the C-pillars: white to a clean line there
     "alf_8c": {"door_cut": (-0.2, 5)},
     "ttrs": {"fill": [{"z": (-0.1, 1.0), "y": (0.7, 1.1)}]},
     "rs6": {"fill": [{"z": (0.95, 1.12), "y": (0.0, 1.0)}]},

@@ -10,6 +10,8 @@ Police pools: the police list has a new split. [regular] is the everyday cars (t
 
 Police liveries: the Dodge Charger R/T 1969's white roof reaches down its sloping sides to the window frames (the roof tweaks roof_drop, roof_facing and roof_wide).
 
+Police liveries: the Buick GSX's white roof runs down its C-pillars to a clean line at the window corner instead of a ragged stair of triangles (new roof tweaks roof_level, an exact height cut, and roof_groove; its roof_drop, roof_facing and roof_wide are widened too).
+
 Livery editor: with a brush tool and the mouse button held down, an arrow key drags the brush one cell that way.
 
 Livery editor: the door's shut line and other seams between paint and white are drawn dark in the picture, not as the mid grey of a half-covered pixel.
