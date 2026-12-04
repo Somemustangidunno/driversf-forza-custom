@@ -955,7 +955,10 @@ end
 -- crashed it (in free roam and in a pursuit), so a few of them are put in the "All chapters" pot, which the game loads on
 -- the chapter's loading screen, plus the Corvette (265) and the SWAT truck (118). Dealt at random at every start, so
 -- another set is in each session; the felony rework (felonybackupmanager.lua) picks its spawn tables from what is loaded.
-POLICE_POT = { regular = 12, sports = 16, interceptor = 25, extra = { 265, 118 } }  -- every police car resident (needs the Unlimiter; was 12 + 7; 7 and 4 under the game's 35 slots)
+-- Only the first 12 cars of the pot get a spool slot (the 13th logs "ran out of spool slots"; the rest are never loaded, even with the
+-- Unlimiter), so the order they are added in is what decides which kinds exist in the game: a fixed mix, not one kind after the other.
+POLICE_POT = { order = { "regular", "interceptor", "sports", "regular", "interceptor", "sports", "regular", "interceptor", "sports",
+	"regular", "interceptor", "regular" }, extra = { 265, 118 } }  -- 5 regular, 4 interceptor, 3 sports; the Corvette and the SWAT truck after them
 local function addPolicePot()
 	local pots = type(spooling) == "table" and spooling.missionSpecificVehiclePots
 	local pool = rawget(_G, "dsfcarsPolice")
@@ -967,12 +970,14 @@ local function addPolicePot()
 		table.insert(pots["All chapters"], id)
 	end
 	pcall(function() math.randomseed(os.time()) end)
-	local chosen = {}
-	for kind, count in pairs({ regular = POLICE_POT.regular, sports = POLICE_POT.sports, interceptor = POLICE_POT.interceptor }) do
-		local left = {}
-		for i, id in ipairs(pool[kind] or {}) do left[i] = id end
-		for _ = 1, math.min(count, #left) do
-			local id = table.remove(left, math.random(#left))
+	local chosen, left = {}, {}
+	for _, kind in ipairs(POLICE_POT.order) do
+		if left[kind] == nil then
+			left[kind] = {}
+			for i, id in ipairs(pool[kind] or {}) do left[kind][i] = id end
+		end
+		if #left[kind] > 0 then
+			local id = table.remove(left[kind], math.random(#left[kind]))
 			add(id)
 			table.insert(chosen, id)
 		end

@@ -4,6 +4,8 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 
 ## Unreleased (patch 6, on upstream v0.3.0)
 
+dsfcars: the resident police cars are dealt as a fixed mix (5 regular, 3 sports, 4 interceptor) in the first 12 pot places, the only ones the game loads (it logs "ran out of spool slots" for the 13th). The deal used to list the interceptors first, so no regular or sports Forza car was ever loaded: felony levels 1 to 4 and the street patrols had only the game's own cars.
+
 Felony rework: street patrols are on again: the regular (everyday) Forza police cars are in the free-roam patrol spawn tables (the cars are resident now, nothing is loaded in free roam; FelonyRework_patrolLoading = false turns it off).
 
 Police pools: the police list has a new split. [regular] is the everyday cars (the retro muscle cars, Ford Explorer and Taurus SHO, Acura TSX, Toyota Prius, smart fortwo), which patrol at felony 1 to 4 with the game's own patrol cars; [sports] is the other standard cars (the former [regular]), from felony 3; [interceptor] is unchanged. The Crown Victoria and the ASYM patrol cars no longer leave at felony 3 (they stay to level 4 like the Charger and the Escalade). Needs dsfcars' register.lua and the felony patches reinstalled; no car is rebuilt.
