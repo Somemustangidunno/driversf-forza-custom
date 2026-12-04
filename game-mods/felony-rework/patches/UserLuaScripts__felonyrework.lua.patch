@@ -1,7 +1,17 @@
 diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felonyrework.lua
 --- a/Common/UserLuaScripts/felonyrework.lua
 +++ b/Common/UserLuaScripts/felonyrework.lua
-@@ -21,6 +21,9 @@ function FelonyRework_initializeChecks()
+@@ -14,6 +14,9 @@ inactiveChaseTimer = 0
+ resetCamera = false
+ function FelonyRework_initializeChecks()
+   --print("felony rework ENABLED")
++  if not userUpdateFunctions.FelonyRework_airSupportWatch then
++    addUserUpdateFunction("FelonyRework_airSupportWatch", FelonyRework_airSupportWatch, 60)
++  end
+   if FelonyReworkConfigLoaded ~= true then
+     local File = dofile("Common\\UserLuaScripts\\felonyrework\\felonyreworkconfig.txt")
+ 	if FelonyReworkConfig_CrimeTracking == true then
+@@ -21,6 +24,9 @@ function FelonyRework_initializeChecks()
  	end
  	if FelonyReworkConfig_FelonyMusic == true then
        user_open("felonyrework\\felonymusic.lua")
@@ -11,7 +21,7 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
  	end
  	if FelonyReworkConfig_FelonyNightmares == true then
        user_open("felonyrework\\felonynightmares.lua")
-@@ -34,6 +37,7 @@ function FelonyRework_initializeChecks()
+@@ -34,6 +40,7 @@ function FelonyRework_initializeChecks()
  	if FelonyReworkConfig_ParkedVehicles == true then
  	  user_open("felonyrework\\parkedvehicles.lua")
  	end
@@ -19,7 +29,7 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
  	user_open("felonyrework\\felonybackupmanager.lua")
  	user_open("felonyrework\\felonychasertannerandjones.lua")
    end
-@@ -130,7 +134,7 @@ function FelonyRework_initializeChecks()
+@@ -130,7 +137,7 @@ function FelonyRework_initializeChecks()
  	-- end
    end
    if localPlayer.currentVehicle then 
@@ -28,7 +38,56 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
        if not isMissionActive() and not gameStatus.onlineSession then
          addUserUpdateFunction("FelonyRework_AddCopTables", FelonyRework_checkPlayerCopCar, 120)
  	  end
-@@ -603,7 +607,7 @@ function FelonyRework_changeHeatLevel(heatArg)
+@@ -307,6 +314,48 @@ local count = 0
+   return count
+ end
+ 
++-- Air support: while the helicopter (a voice of dsf-scanner, which writes the flag file) is on station, the cops see further:
++-- the felony's radius is raised by FelonyRework_airSupportScale (settings sent to the engine with Chase/Getaway.SetSettings).
++FelonyRework_airSupportFile = "Common\\UserLuaScripts\\felonyrework\\airsupport.txt"
++FelonyRework_airSupportScale = 1.5
++FelonyRework_airSupportApplied = false
++function FelonyRework_airSupportSettings(defaults, on)
++  local settings = {}
++  for key, value in pairs(defaults) do
++    settings[key] = value
++  end
++  if on then
++    for _, key in ipairs({"radius", "chaserCountHudDisplayRadius", "felErngRadius"}) do
++      if type(settings[key]) == "number" then
++        settings[key] = settings[key] * FelonyRework_airSupportScale
++      end
++    end
++  end
++  return settings
++end
++
++function FelonyRework_airSupportWatch()
++  local getaway = Getaway.IsAGetawayActive()
++  local chase = Chase.IsAChaseActive()
++  local target = localPlayer.primaryFelony and localPlayer.primaryFelony.getawayGameVehicle
++  if (not getaway and not chase) or target == nil then
++    FelonyRework_airSupportApplied = false  -- (the next felony starts with the default radius)
++    return
++  end
++  local ok, flag = pcall(dofile, FelonyRework_airSupportFile)
++  local on = ok and flag == true
++  if on == FelonyRework_airSupportApplied then
++    return
++  end
++  FelonyRework_airSupportApplied = on
++  if getaway then
++    Getaway.SetSettings(target, FelonyRework_airSupportSettings(felony_getaway.defaultGetawaySettings, on))
++  else
++    Chase.SetSettings(target, FelonyRework_airSupportSettings(felony_chase.defaultChaseSettings, on))
++  end
++  print("[AirSupport] helicopter " .. (on and "on station: felony radius x" .. FelonyRework_airSupportScale or "gone: felony radius back to normal"))
++end
++
+ function FelonyRework_getDistanceBetweenGameVehicles(vehicle1, vehicle2, debugMsg)
+   local closestDistance = math.huge
+   local closestTarget
+@@ -603,7 +652,7 @@ function FelonyRework_changeHeatLevel(heatArg)
  	    felony_getaway.heatTable["Heat4"] = false
  	    felony_getaway.heatTable["Heat5"] = false
  	    felony_getaway.heatTable["Heat6"] = false
@@ -37,7 +96,7 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
        elseif heatArg == 3 then
          felony_getaway.heatTable["Heat0"] = false
  	    felony_getaway.heatTable["Heat1"] = false
-@@ -611,7 +615,7 @@ function FelonyRework_changeHeatLevel(heatArg)
+@@ -611,7 +660,7 @@ function FelonyRework_changeHeatLevel(heatArg)
  	    felony_getaway.heatTable["Heat4"] = false
  	    felony_getaway.heatTable["Heat5"] = false
  	    felony_getaway.heatTable["Heat6"] = false
@@ -46,7 +105,7 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
        elseif heatArg == 4 then
          felony_getaway.heatTable["Heat0"] = false
  	    felony_getaway.heatTable["Heat1"] = false
-@@ -619,7 +623,7 @@ function FelonyRework_changeHeatLevel(heatArg)
+@@ -619,7 +668,7 @@ function FelonyRework_changeHeatLevel(heatArg)
  	    felony_getaway.heatTable["Heat3"] = false
  	    felony_getaway.heatTable["Heat5"] = false
  	    felony_getaway.heatTable["Heat6"] = false
@@ -55,7 +114,7 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
        elseif heatArg == 5 then
          felony_getaway.heatTable["Heat0"] = false
  	    felony_getaway.heatTable["Heat1"] = false
-@@ -627,7 +631,7 @@ function FelonyRework_changeHeatLevel(heatArg)
+@@ -627,7 +676,7 @@ function FelonyRework_changeHeatLevel(heatArg)
  	    felony_getaway.heatTable["Heat3"] = false
  	    felony_getaway.heatTable["Heat4"] = false
  	    felony_getaway.heatTable["Heat6"] = false 
@@ -64,7 +123,7 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
        elseif heatArg == 6 then
          felony_getaway.heatTable["Heat0"] = false
  	    felony_getaway.heatTable["Heat1"] = false
-@@ -635,7 +639,7 @@ function FelonyRework_changeHeatLevel(heatArg)
+@@ -635,7 +684,7 @@ function FelonyRework_changeHeatLevel(heatArg)
  	    felony_getaway.heatTable["Heat3"] = false
  	    felony_getaway.heatTable["Heat4"] = false
  	    felony_getaway.heatTable["Heat5"] = false
@@ -73,7 +132,7 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
  	  end
  	elseif heatArg == felony_getaway.getCurrentHeatLevel() then
        print("FELONY LEVEL WAS ALREADY " ..tostring(heatArg))
-@@ -1209,7 +1213,7 @@ function FelonyRework_driverPedControl()
+@@ -1209,7 +1258,7 @@ function FelonyRework_driverPedControl()
  end
  
  function FelonyRework_checkPlayerCopCar()
@@ -82,7 +141,7 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
  	 addUserUpdateFunction("FelonyRework_CopControlChecking", FelonyRework_controlCheck, 1200)
     elseif localPlayer.inZap or localPlayer.inCutsceneOrIcam or localPlayer.currentVehicle.model_id ~= 62 or localPlayer.currentVehicle.model_id ~= 188 or localPlayer.currentVehicle.model_id ~= 265 or localPlayer.currentVehicle.model_id ~= 302 then
        FelonyVehicleSpawnManager.ClearModelTypes()
-@@ -1236,6 +1240,8 @@ function FelonyRework_controlCheck()
+@@ -1236,6 +1285,8 @@ function FelonyRework_controlCheck()
  	  FelonyRework_enableInterceptorTable()
  	elseif localPlayer.currentVehicle.controlled and localPlayer.currentVehicle and localPlayer.currentVehicle.model_id == 302 and not localPlayer.inCutsceneOrIcam then
  	  FelonyRework_enableMonacoTable()
@@ -91,7 +150,7 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
    end
    removeUserUpdateFunction("FelonyRework_CopControlChecking")
    addUserUpdateFunction("FelonyRework_AddCopTables", FelonyRework_checkPlayerCopCar, 1200)
-@@ -1397,10 +1403,9 @@ function FelonyRework_enableTorinoTable()
+@@ -1397,10 +1448,9 @@ function FelonyRework_enableTorinoTable()
    end
  end
  
@@ -105,7 +164,7 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
      {
        246,
        167,
-@@ -1472,6 +1477,12 @@ function FelonyRework_enableInterceptorTable()
+@@ -1472,6 +1522,12 @@ function FelonyRework_enableInterceptorTable()
        62
      }
    }
@@ -118,7 +177,7 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
    for i = 1, #copChaseIdealMapping do
      if TrafficSpooler.IsMissionVehicleLoaded(265) then
        FelonyVehicleSpawnManager.AddModelType(265, 1, copChaseIdealMapping[i])
-@@ -1479,6 +1490,35 @@ function FelonyRework_enableInterceptorTable()
+@@ -1479,6 +1535,35 @@ function FelonyRework_enableInterceptorTable()
    end
  end
  
