@@ -231,6 +231,8 @@ def draw(body, lod: int, extent, paint=(60, 60, 66)) -> tuple[Image.Image, Image
     out[line] = SHUT_LINE
     k = k.copy()
     k[line] = 0  # (the line is plastic, not car colour: "only the car colour" leaves it alone)
+    # a pixel drawn in the paint colour is paint, whatever plastic sliver the class picture put on it (a cell beside the door line)
+    k[(k == 0) & ~line & (np.abs(out.astype(int) - np.array(paint, int)).sum(2) < 12)] = CLASS_PAINT
     kinds = Image.fromarray(k)
     return Image.fromarray(out), kinds
 
