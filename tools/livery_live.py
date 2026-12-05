@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 from dsfforza import REPO
 from dsfforza.convert import forza_materials as fm
@@ -104,6 +104,8 @@ def merged(name: str, shapes: dict) -> dict:
 
 BACKGROUND = (150, 160, 170)
 SHUT_LINE = (24, 24, 28)  # the door's shut line (and any seam of the car's plastic between its paint and white): drawn dark, not the mid grey of a pixel that half a thin triangle covers
+WALL_NX = 0.7  # a paint triangle this edge-on to the side (|normal x|) is a wall: the gap round a door that is geometry in the car's own paint (the 2014 Stingray's)
+WALL_REACH = 0.02  # m: a wall within this far of the white is the door's shut line; the cars' other creases are not
 SEAM_REACH = 4  # pixels: a seam has paint or white within this far on both sides
 
 
@@ -185,7 +187,8 @@ def draw(body, lod: int, extent, paint=(60, 60, 66)) -> tuple[Image.Image, Image
                 if ln < 1e-12 or p[:, 0].mean() >= 0:  # the driver's side (-x)
                     continue
                 shade = 0.55 + 0.45 * abs(nrm[0] / ln)
-                tris.append((layer, float(-p[:, 0].mean()), p, tuple(int(c * shade) for c in base), cls, "glass" in n or "lexan" in n))
+                wall = cls == CLASS_PAINT and layer == 0 and abs(nrm[0] / ln) < WALL_NX
+                tris.append((layer, float(-p[:, 0].mean()), p, tuple(int(c * shade) for c in base), cls, "glass" in n or "lexan" in n, wall))
     img = Image.new("RGB", (W * SUPERSAMPLE, H * SUPERSAMPLE), BACKGROUND)  # (the colour picture is drawn larger and shrunk: a shut line a fraction of a pixel wide stays a faint line, not gaps)
     kinds = Image.new("L", (W, H), 0)  # (the class picture stays one pixel to a brush cell)
     cover = Image.new("L", (W * COVER, H * COVER), 0)  # where the white is, drawn at its true size and finer than a cell
@@ -193,7 +196,7 @@ def draw(body, lod: int, extent, paint=(60, 60, 66)) -> tuple[Image.Image, Image
     d, dk, dc, ds = ImageDraw.Draw(img), ImageDraw.Draw(kinds), ImageDraw.Draw(cover), ImageDraw.Draw(seam)
     tris.sort(key=lambda r: (r[0], r[1]))
     placed = False
-    for layer, _, p, col, cls, glass in tris:
+    for layer, _, p, col, cls, glass, wall in tris:
         xy = [((z - z0) * PPM + MARGIN - 0.5, (y1 - y) * PPM + MARGIN - 0.5) for z, y in zip(p[:, 2], p[:, 1])]  # (PIL fills the pixel whose index a shape contains: a pixel is its middle, half a pixel on)
         if layer >= 3 and not placed:  # the white is done (the stars lie on it): a cell is white when the white covers half of it or more
             white = np.asarray(cover.reduce(COVER)) >= 128  # (a hairline gap between two cut triangles is a fraction of a cell: shut; a cut cell is not)
@@ -205,7 +208,7 @@ def draw(body, lod: int, extent, paint=(60, 60, 66)) -> tuple[Image.Image, Image
         big = [((x + 0.5) * SUPERSAMPLE - 0.5, (y + 0.5) * SUPERSAMPLE - 0.5) for x, y in xy]
         d.polygon(big, fill=col)
         plastic = cls == 0 and layer == 0 and not glass
-        ds.polygon(big, fill=1 if plastic else 2)
+        ds.polygon(big, fill=1 if plastic else (3 if wall else 2))
         if plastic:
             ds.line([*big, big[0]], fill=1, width=1)  # (a sliver of a triangle)
         if layer == 2:
@@ -228,6 +231,13 @@ def draw(body, lod: int, extent, paint=(60, 60, 66)) -> tuple[Image.Image, Image
     top = np.asarray(seam) == 1
     seen = top.reshape(top.shape[0] // SUPERSAMPLE, SUPERSAMPLE, top.shape[1] // SUPERSAMPLE, SUPERSAMPLE).any(axis=(1, 3))  # (a seam shows in a pixel when any part of it is on top)
     line = _shut_lines(seen, k) & (k != CLASS_STAR)
+    walls = (np.asarray(seam) == 3).reshape(top.shape[0] // SUPERSAMPLE, SUPERSAMPLE, top.shape[1] // SUPERSAMPLE, SUPERSAMPLE).any(axis=(1, 3))
+    step = max(1, int(WALL_REACH * PPM) // 2)  # (the white's reach on a coarse grid: a filter of the whole picture's size is slow)
+    coarse = Image.fromarray(((k == CLASS_WHITE) * 255).astype(np.uint8)).reduce(step).point(lambda v: 255 if v else 0).filter(ImageFilter.MaxFilter(5))
+    near = np.asarray(coarse.resize((k.shape[1] // step * step or step, k.shape[0] // step * step or step), Image.NEAREST))
+    near = np.pad(near, ((0, k.shape[0] - near.shape[0]), (0, k.shape[1] - near.shape[1])))[: k.shape[0], : k.shape[1]] > 0
+    has_line = np.asarray(Image.fromarray((line * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(13))) > 0  # (a door that already has its line from the car's trim keeps just that)
+    out[walls & near & ~has_line & (k != CLASS_STAR) & (k != CLASS_WHITE)] = SHUT_LINE  # (still car colour for the brush: only its look changes)
     out[line] = SHUT_LINE
     k = k.copy()
     k[line] = 0  # (the line is plastic, not car colour: "only the car colour" leaves it alone)
