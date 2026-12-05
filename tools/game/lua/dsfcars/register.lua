@@ -997,13 +997,18 @@ local function addPolicePot()
 	end
 	pcall(function() math.randomseed(os.time()) end)
 	local chosen, left = {}, {}
-	for _, kind in ipairs(POLICE_POT.order) do
+	local function kindList(kind)
 		if left[kind] == nil then
 			left[kind] = {}
 			for i, id in ipairs(pool[kind] or {}) do left[kind][i] = id end
 		end
-		if #left[kind] > 0 then
-			local id = table.remove(left[kind], math.random(#left[kind]))
+		return left[kind]
+	end
+	for _, kind in ipairs(POLICE_POT.order) do
+		local list = kindList(kind)
+		if #list == 0 and kind == "sports" then list = kindList("regular") end  -- cars without a pool (an older packages.lua) are all regular
+		if #list > 0 then
+			local id = table.remove(list, math.random(#list))
 			add(id)
 			table.insert(chosen, id)
 		end
