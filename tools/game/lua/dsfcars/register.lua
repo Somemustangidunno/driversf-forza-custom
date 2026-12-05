@@ -960,10 +960,10 @@ end
 -- ("ran out of spool slots for N"). With the mission's own cars that left 12 places for ours, and the deal listed the interceptors
 -- first, so no regular or sports car was ever loaded. The cap is raised through the function's upvalue, and the deal is a fixed mix:
 -- the first places hold every kind, in case the cap cannot be raised.
-POLICE_POT = { spoolCap = 70, total = 56, extra = { 265, 118 },  -- the Corvette and the SWAT truck come last
+POLICE_POT = { spoolCap = 40, extra = { 265, 118 },  -- the Corvette and the SWAT truck come last
 	order = { "interceptor", "regular", "interceptor", "sports", "interceptor", "regular", "interceptor", "sports", "interceptor", "regular",
 		"interceptor", "sports", "interceptor", "regular", "interceptor", "sports", "interceptor", "regular", "interceptor", "sports",
-		"interceptor", "regular", "interceptor", "sports" } }  -- 12 interceptor, 6 regular, 6 sports first, then the rest up to `total`
+		"interceptor", "regular", "interceptor", "sports" } }  -- 12 interceptor, 6 regular, 6 sports
 
 local function raiseSpoolCap()
 	local request = type(spooling) == "table" and spooling.requestToSpoolVehicle
@@ -1011,15 +1011,6 @@ local function addPolicePot()
 			local id = table.remove(list, math.random(#list))
 			add(id)
 			table.insert(chosen, id)
-		end
-	end
-	if POLICE_POT.total then  -- then more of the fleet, kind by kind, up to `total` cars (the first places above hold every kind, in case the cap is not raised)
-		for _, kind in ipairs({ "interceptor", "sports", "regular" }) do
-			for _, id in ipairs(kindList(kind)) do
-				if #chosen >= POLICE_POT.total then break end
-				add(id)
-				table.insert(chosen, id)
-			end
 		end
 	end
 	for _, id in ipairs(POLICE_POT.extra) do add(id) end
