@@ -4,7 +4,7 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 
 ## Unreleased (patch 6, on upstream v0.3.0)
 
-dsfcars: the resident police cars are dealt as a fixed mix (5 regular, 3 sports, 4 interceptor) in the first 12 pot places, the only ones the game loads (it logs "ran out of spool slots" for the 13th). The deal used to list the interceptors first, so no regular or sports Forza car was ever loaded: felony levels 1 to 4 and the street patrols had only the game's own cars.
+dsfcars: the resident police cars were not loaded because the game's spooler (spoolingsystem.lua, requestToSpoolVehicle) takes at most 18 cars (`numberOfVehicleAllowed`, a local) and stops at the first refusal ("ran out of spool slots"): with the mission's own cars 12 places were left for ours, and the deal listed the interceptors first, so no regular or sports Forza car ever loaded (felony levels 1 to 4 and the street patrols had only the game's own cars). register.lua now raises that cap to 40 through the function's upvalue (`POLICE_POT.spoolCap`; logged as `spool cap: ...`) and deals 24 cars as a fixed mix (9 regular, 7 sports, 8 interceptor), so every kind is in the first places even if the cap cannot be raised. The Unlimiter does not touch this limit. If the loading screen hangs or the game crashes in a pursuit, lower `spoolCap` and the `order` list.
 
 Felony rework: street patrols are on again: the regular (everyday) Forza police cars are in the free-roam patrol spawn tables (the cars are resident now, nothing is loaded in free roam; FelonyRework_patrolLoading = false turns it off).
 

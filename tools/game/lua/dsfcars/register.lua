@@ -955,10 +955,36 @@ end
 -- crashed it (in free roam and in a pursuit), so a few of them are put in the "All chapters" pot, which the game loads on
 -- the chapter's loading screen, plus the Corvette (265) and the SWAT truck (118). Dealt at random at every start, so
 -- another set is in each session; the felony rework (felonybackupmanager.lua) picks its spawn tables from what is loaded.
--- Only the first 12 cars of the pot get a spool slot (the 13th logs "ran out of spool slots"; the rest are never loaded, even with the
--- Unlimiter), so the order they are added in is what decides which kinds exist in the game: a fixed mix, not one kind after the other.
-POLICE_POT = { order = { "regular", "interceptor", "sports", "regular", "interceptor", "sports", "regular", "interceptor", "sports",
-	"regular", "interceptor", "regular" }, extra = { 265, 118 } }  -- 5 regular, 4 interceptor, 3 sports; the Corvette and the SWAT truck after them
+-- How many cars the pot can hold is not the engine's (the Unlimiter gives 290 model slots): spoolingsystem.lua's requestToSpoolVehicle
+-- refuses a car once numberOfVehicleAllowed (a local, 18) are requested, and isMissionVehiclesSpooled stops at the first refusal
+-- ("ran out of spool slots for N"). With the mission's own cars that left 12 places for ours, and the deal listed the interceptors
+-- first, so no regular or sports car was ever loaded. The cap is raised through the function's upvalue, and the deal is a fixed mix:
+-- the first places hold every kind, in case the cap cannot be raised.
+POLICE_POT = { spoolCap = 40, extra = { 265, 118 },  -- the Corvette and the SWAT truck come last
+	order = { "regular", "interceptor", "sports", "regular", "interceptor", "sports", "regular", "interceptor", "sports",
+		"regular", "interceptor", "regular", "sports", "interceptor", "regular", "sports", "interceptor", "regular",
+		"sports", "interceptor", "regular", "sports", "regular", "interceptor" } }  -- 9 regular, 8 interceptor, 7 sports
+
+local function raiseSpoolCap()
+	local request = type(spooling) == "table" and spooling.requestToSpoolVehicle
+	if type(request) ~= "function" or type(debug) ~= "table" or type(debug.getupvalue) ~= "function" or type(debug.setupvalue) ~= "function" then
+		log("spool cap: spooling.requestToSpoolVehicle or the debug library is not there")
+		return
+	end
+	for i = 1, 20 do
+		local name, value = debug.getupvalue(request, i)
+		if not name then break end
+		if name == "numberOfVehicleAllowed" then
+			if type(value) == "number" and value < POLICE_POT.spoolCap then
+				debug.setupvalue(request, i, POLICE_POT.spoolCap)
+				log(string.format("spool cap: cars the spooler takes %d -> %d", value, POLICE_POT.spoolCap))
+			end
+			return
+		end
+	end
+	log("spool cap: numberOfVehicleAllowed not found in requestToSpoolVehicle's upvalues")
+end
+
 local function addPolicePot()
 	local pots = type(spooling) == "table" and spooling.missionSpecificVehiclePots
 	local pool = rawget(_G, "dsfcarsPolice")
@@ -989,6 +1015,7 @@ end
 function M.apply()
 	applyTraffic()
 	publishPolice()
+	pcall(raiseSpoolCap)
 	pcall(addPolicePot)
 	state.cars = CARS
 	state.saveMaxId = SAVE_MAX_ID
