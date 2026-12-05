@@ -749,6 +749,19 @@ def _forza_mesh(sections, end: str, place, z_mid: float):
     return best
 
 
+def _panel_under(tris, end: str, cs: float, cy: float, size: tuple[float, float]) -> str | None:
+    """The body section nearest to the viewer under a Forza plate quad (the quad itself is not in `tris`). A Forza
+    plate is filed under a section that need not be the panel it is on: the A4 Avant's is in bumperFrameR, behind
+    the tailgate that carries it, so the plate went with the bumper in a crash. None: nothing under it."""
+    dm = depth_map(tris, end, (cs - size[0] / 2 - 0.02, cs + size[0] / 2 + 0.02), (cy - size[1] / 2 - 0.02, cy + size[1] / 2 + 0.02))
+    ss, ys = dm.s_of(np.arange(dm.depth.shape[1])), dm.y_of(np.arange(dm.depth.shape[0]))
+    inside = (np.abs(ss[None, :] - cs) <= size[0] / 2) & (np.abs(ys[:, None] - cy) <= size[1] / 2) & (dm.sec >= 0)
+    if not inside.any():
+        return None
+    near = inside & (dm.depth <= dm.depth[inside].min() + 0.03)
+    return dm.names[Counter(dm.sec[near].tolist()).most_common(1)[0][0]]
+
+
 def run_widths(mask: np.ndarray) -> np.ndarray:
     """Per cell: the length (cells) of the horizontal run of True cells holding it (0 off the mask)."""
     out = np.zeros(mask.shape, np.int32)
@@ -1006,7 +1019,7 @@ def plan_end(
         cs, cy = float(lo[0] + hi[0]) / 2, float(lo[1] + hi[1]) / 2
         size = _fit_size(base, (float(hi[0] - lo[0]), float(hi[1] - lo[1])), allow_up=True)
         depth = float(min(v[:, 2] - b * (v[:, 1] - cy))) - 0.002
-        return Plate(end, (cs, cy), size, b, depth, "forza-mesh", name)
+        return Plate(end, (cs, cy), size, b, depth, "forza-mesh", _panel_under(tris, end, cs, cy, size) or name)
 
     dm = depth_map(tris, end, (-half_width, half_width), (ground + 0.05, ground + 1.6))
     height, width = dm.depth.shape

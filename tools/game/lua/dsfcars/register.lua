@@ -961,9 +961,9 @@ end
 -- first, so no regular or sports car was ever loaded. The cap is raised through the function's upvalue, and the deal is a fixed mix:
 -- the first places hold every kind, in case the cap cannot be raised.
 POLICE_POT = { spoolCap = 40, extra = { 265, 118 },  -- the Corvette and the SWAT truck come last
-	order = { "regular", "interceptor", "sports", "regular", "interceptor", "sports", "regular", "interceptor", "sports",
-		"regular", "interceptor", "regular", "sports", "interceptor", "regular", "sports", "interceptor", "regular",
-		"sports", "interceptor", "regular", "sports", "regular", "interceptor" } }  -- 9 regular, 8 interceptor, 7 sports
+	order = { "interceptor", "regular", "interceptor", "sports", "interceptor", "regular", "interceptor", "sports", "interceptor", "regular",
+		"interceptor", "sports", "interceptor", "regular", "interceptor", "sports", "interceptor", "regular", "interceptor", "sports",
+		"interceptor", "regular", "interceptor", "sports" } }  -- 12 interceptor, 6 regular, 6 sports
 
 local function raiseSpoolCap()
 	local request = type(spooling) == "table" and spooling.requestToSpoolVehicle
