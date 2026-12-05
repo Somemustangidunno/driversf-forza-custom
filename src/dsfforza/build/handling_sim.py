@@ -225,7 +225,8 @@ def metrics(p: Params, only: str | None = None) -> dict[str, float | None]:
 TOP_SPEED_TOLERANCE = 0.98  # a car within this share of Forza's top speed is left as it is
 TOP_SPEED_STRETCH = 1.35  # the longest gearing (p361 x) the fit may give a car
 TOP_SPEED_DRAG_FLOOR = 0.35  # the least drag (p509 x) it may give a car
-TOP_SPEED_TORQUE_CAP = 1.5  # the most torque (p18 x) it may add
+TOP_SPEED_TORQUE_CAP = 2.0  # the most torque (p18 x) it may add (1.5 left 55 old and heavy cars 2 to 9 % short, 10 of them still are at 2.0)
+TOP_SPEED_OVER = 1.05  # a car that reaches more than this share of Forza's top speed is held to it by the governor (p160)
 
 
 def shown_top_speed(params: dict[int, float]) -> float:
@@ -243,6 +244,11 @@ def fit_top_speed(params: dict[int, float], target_mph: float) -> tuple[dict[int
     p = dict(params)
     before = shown_top_speed(p)
     report = {"target": round(target_mph, 1), "before": round(before, 1)}
+    if before > target_mph * TOP_SPEED_OVER:  # faster than Forza's car (the Beetle on a sports car's gearing): the governor holds it there
+        p[160] = min(p.get(160, 1e9), H.dsf_top_speed(_ForzaTop(target_mph)))
+        report["governor"] = round(p[160], 1)
+        report["after"] = round(shown_top_speed(p), 1)
+        return p, report
     if before >= target_mph * TOP_SPEED_TOLERANCE:
         return p, report
     p[160] = max(p.get(160, 0.0), H.dsf_top_speed(_ForzaTop(target_mph)))
@@ -269,7 +275,7 @@ def fit_top_speed(params: dict[int, float], target_mph: float) -> tuple[dict[int
                 break
         report["drag x"] = round(f, 2)
     if now < target_mph * TOP_SPEED_TOLERANCE:
-        for f in (1.1, 1.2, 1.3, 1.4, TOP_SPEED_TORQUE_CAP):
+        for f in [x / 10 for x in range(11, int(TOP_SPEED_TORQUE_CAP * 10))] + [TOP_SPEED_TORQUE_CAP]:
             p[18] = torque * f
             now = shown_top_speed(p)
             if now >= target_mph * TOP_SPEED_TOLERANCE:
