@@ -231,6 +231,7 @@ def display_name(media: str, year: int | None) -> str:
 # with 750 hp instead of 550, research/custom-cars.md) and the extra stat factors on top of POLICE_BOOST.
 POLICE_RENAMES = {"for_shelbygt500_10": "Ford Shelby GT500 Super Snake (2010)"}
 POLICE_TUNE = {"for_shelbygt500_10": {18: 750 / 550}}  # engine torque: 550 -> 750 hp
+POLICE_EXTRA_KG = {"for_shelbygt500_10": 20 * 0.45359}  # the Super Snake is about 20 lb heavier than the GT500
 
 
 def car_entry(
@@ -1085,6 +1086,9 @@ def police_boost(stream, full, log, top_speed_mph: float | None = None, media: s
             factor *= tune.get(pid, 1.0)
             params[pid] = params[pid] * factor
             done[pid] = round(factor, 3)
+    if 0 in params and media.lower() in POLICE_EXTRA_KG:
+        params[0] += POLICE_EXTRA_KG[media.lower()]
+        done["extra_kg"] = round(POLICE_EXTRA_KG[media.lower()], 2)
     if top_speed_mph:
         from dsfforza.build import handling_sim
 
