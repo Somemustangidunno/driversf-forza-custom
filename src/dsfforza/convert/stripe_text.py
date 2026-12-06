@@ -293,6 +293,45 @@ def _decal(alpha: np.ndarray, sections, want, anchor, right, tile: Image.Image, 
         alpha[iy[inside][keep], ix[inside][keep]] = value
 
 
+def _nation_letters() -> Image.Image:
+    """N A T I O N as the Shelby American logo builds its capitals (measured on SHELBY: 51 high, stems 16 wide, 0.25 oblique, extended)."""
+    S = 4  # supersampling
+    cap, stem, gap, shear = 51, 16, 6, 0.25
+    widths = {"N": 70, "A": 76, "T": 66, "I": stem, "O": 70}
+    total = sum(widths[c] for c in "NATION") + gap * 5
+    img = Image.new("L", (total * S, cap * S), 0)
+    d = ImageDraw.Draw(img)
+
+    def poly(points, x0):
+        d.polygon([((x0 + x) * S, y * S) for x, y in points], fill=255)
+
+    def rect(x0, y0, x1, y1, x_off):
+        d.rectangle(((x_off + x0) * S, y0 * S, (x_off + x1) * S - 1, y1 * S - 1), fill=255)
+
+    x = 0
+    for ch in "NATION":
+        w = widths[ch]
+        if ch == "N":
+            rect(0, 0, stem, cap, x)
+            rect(w - stem, 0, w, cap, x)
+            poly([(0, 0), (stem + 4, 0), (w, cap), (w - stem - 4, cap)], x)
+        elif ch == "A":
+            poly([(0, cap), (24, 0), (24 + stem + 2, 0), (stem + 2 + 4, cap)], x)
+            poly([(w, cap), (w - 24, 0), (w - 24 - stem - 2, 0), (w - stem - 2 - 4, cap)], x)
+            rect(16, 32, w - 16, 44, x)
+        elif ch == "T":
+            rect(0, 0, w, 14, x)
+            rect((w - stem) // 2, 0, (w + stem) // 2, cap, x)
+        elif ch == "I":
+            rect(0, 0, stem, cap, x)
+        elif ch == "O":
+            d.rounded_rectangle((x * S, 0, (x + w) * S - 1, cap * S - 1), radius=18 * S, fill=255)
+            d.rounded_rectangle(((x + stem) * S, 14 * S, (x + w - stem) * S - 1, (cap - 14) * S - 1), radius=8 * S, fill=0)
+        x += w + gap
+    img = img.resize((total, cap), Image.LANCZOS)
+    return img.transform((total + int(shear * cap), cap), Image.AFFINE, (1, shear, -shear * cap, 0, 1, 0), Image.BICUBIC)
+
+
 _NATION = None
 
 
@@ -310,22 +349,10 @@ def _shelby_nation() -> Image.Image:
     # AMERICAN, INC. goes: the bottom band is the rules alone (a column from the rules left of it, repeated)
     rules = np.repeat(cov[76:, 190:191], shelby.shape[1], axis=1)
     shelby[76:, 233 - 122 : 480 - 122] = rules[:, 233 - 122 : 480 - 122]
-    # NATION: heavy oblique capitals of SHELBY's height and stroke
-    font = ImageFont.truetype("C:/Windows/Fonts/bahnschrift.ttf", 71)
-    try:
-        font.set_variation_by_axes([700, 100])  # bold, normal width (it is stretched below)
-    except Exception:  # noqa: BLE001
-        pass
-    text = "NATION"
-    bb = font.getbbox(text)
-    tile = Image.new("L", (bb[2] - bb[0] + 40, bb[3] - bb[1]), 0)
-    ImageDraw.Draw(tile).text((20 - bb[0], -bb[1]), text, font=font, fill=255)
-    tile = tile.crop(tile.getbbox())
-    tile = tile.resize((int(tile.width * 1.5), 51), Image.LANCZOS)  # (squared capitals as wide as SHELBY's)
-    shear = 0.22
-    tile = tile.transform((tile.width + int(shear * 51), 51), Image.AFFINE, (1, shear, -shear * 51, 0, 1, 0), Image.BICUBIC)
+    # NATION: drawn letter by letter in SHELBY's own build (measured on the logo: capitals 51 high, stems 16 wide, set 0.25 oblique)
+    tile = _nation_letters()
     gap = 30
-    extra = gap + tile.width + 6
+    extra = gap + tile.width + 20
     top = np.repeat(cov[:, 300:301], extra, axis=1)
     mid = np.zeros((cov.shape[0], extra), np.float32)
     mid[:27] = top[:27]
