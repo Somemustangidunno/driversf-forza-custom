@@ -9,16 +9,18 @@ The mask has one strip per side of the car. Both run front (small u) to rear alo
 rear, but B's v is upside down (dv -> +y, A's -> -y), so a viewer outside the car reads each as the mask turned 180 degrees:
 `Strip.flip`. The design is drawn in the viewer's frame and turned into the mask's.
 
-Variants (`apply`):
-  "sharp"      the stock stripe, its "GT 500" redrawn (applied by AtlasCache to FOR_ShelbyGT500_10)
-  "supersnake" the two stock bands replaced by one band with pinstripes and "GT 500 Super Snake" cut into it, as on the
-               Super Snake (research/custom-cars.md)
+The stock car keeps its own lettering: only the finer atlas is read (`fine_mask`). The Super Snake variant (`apply`) replaces the
+two stock bands with the design of the real car's side stripe, copied from photographs of it (Jack Rourke's white Super Snake,
+research/custom-cars.md): a dark band between two pinstripes, "GT 500" and "Super Snake" cut into it (the lettering is
+assets/stripe_text/*.png, cut from the photo by tools/extract_snake_text.py) and, at the rear end, the Need for Speed mark.
+The car's other side reads the other way round: "Super Snake GT 500", the GT 500 nearest the nose.
 """
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -28,10 +30,10 @@ SLOPE = 0.0336  # |dy/dx| of the stripes' centre lines
 X0, X1 = 806, 1534  # the stripes' ends in u (front, rear)
 HI = 8  # supersampling
 
-AUTO = {"for_shelbygt500_10": "sharp"}  # media -> variant applied by AtlasCache
+AUTO: dict[str, str] = {}  # media -> variant applied by AtlasCache (none: only the stock car's finer atlas, FINE_MASK)
+FINE_MASK = {"for_shelbygt500_10"}  # media whose stripe mask is read from the 2048 atlas
 
-FONT_BOLD = "C:/Windows/Fonts/ariblk.ttf"
-FONT_ITALIC = "C:/Windows/Fonts/arialbi.ttf"
+ASSETS = Path(__file__).resolve().parents[3] / "assets" / "stripe_text"
 
 
 @dataclass(frozen=True)
@@ -80,22 +82,18 @@ class Canvas:
         pts = [(a, self.cy(a) + lo), (b, self.cy(b) + lo), (b, self.cy(b) + hi), (a, self.cy(a) + hi)]
         self.draw.polygon([(x * HI, y * HI) for x, y in pts], fill=fill)
 
-    def text(self, text: str, font_path: str, x: float, dy: float, width: float, height: float, shear: float = 0.0):
-        """Cut `text` in: its ink box `width` x `height` texels, left edge at canvas x, `dy` below the centre line, tilted with it."""
-        font = ImageFont.truetype(font_path, int(height * HI * 1.6))
-        bb = font.getbbox(text)
-        tile = Image.new("L", (bb[2] - bb[0] + 8, bb[3] - bb[1] + 8), 0)
-        ImageDraw.Draw(tile).text((4 - bb[0], 4 - bb[1]), text, font=font, fill=255)
-        tile = tile.crop(tile.getbbox()).resize((int(width * HI), int(height * HI)), Image.LANCZOS)
-        if shear:
-            tile = tile.transform(
-                (tile.width + int(shear * tile.height), tile.height), Image.AFFINE, (1, shear, -shear * tile.height, 0, 1, 0), Image.BICUBIC
-            )
+    def lettering(self, name: str, x: float, width: float, height: float, dy: float = 0.0):
+        """Cut the lettering assets/stripe_text/`name`.png in: `width` x `height` texels, left edge at canvas x, `dy` below the
+        centre line, tilted with the stripe."""
+        tile = Image.open(ASSETS / f"{name}.png").convert("L").resize((int(width * HI), int(height * HI)), Image.LANCZOS)
+        self._cut(tile, x + width / 2, dy)
+
+    def _cut(self, tile: Image.Image, cx: float, dy: float):
+        """Cut the coverage image `tile` (255: hole) in, centred at canvas x `cx`, `dy` off the centre line, tilted with the stripe."""
         # the viewer sees the stripe rise towards the rear: in a flipped canvas that is to the left
         rising_right = (self.s.slope < 0) != self.s.flip
         angle = math.degrees(math.atan(SLOPE)) * (1 if rising_right else -1)
         tile = tile.rotate(angle, expand=True, resample=Image.BICUBIC)
-        cx = x + width / 2
         px = int(cx * HI - tile.width / 2)
         py = int((self.cy(cx) + dy) * HI - tile.height / 2)
         hole = Image.new("L", self.img.size, 0)
@@ -104,36 +102,55 @@ class Canvas:
         self.img.paste(Image.fromarray(arr.astype(np.uint8)))
         self.draw = ImageDraw.Draw(self.img)
 
+    def nfs_mark(self, x: float, band: float):
+        """The Need for Speed mark (two leaning bars with a flag between them), `x` the left edge of its box, `band` the band's height."""
+        h = band * 1.24  # the bars stand a little proud of the band
+        lean = 0.61 * h
+        w = 2.0
+        gap = 1.5 * band
+        size = (int((2 * lean + gap + 8) * HI), int((h + 4) * HI))
+        tile = Image.new("L", size, 0)
+        d = ImageDraw.Draw(tile)
+        for k in (0, 1):
+            x0 = 2 + k * gap
+            pts = [(x0, h), (x0 + w, h), (x0 + w + lean, 0), (x0 + lean, 0)]
+            d.polygon([(a * HI, (b + 2) * HI) for a, b in pts], fill=255)
+        # the flag: a triangle against the first bar, under the band's top edge
+        fx = 2 + w + lean * 0.78
+        d.polygon([(fx * HI, (2 + h * 0.2) * HI), ((fx + band * 0.85) * HI, (2 + h * 0.2) * HI), ((fx - lean * 0.28) * HI, (2 + h * 0.62) * HI)], fill=255)
+        self._cut(tile.rotate(-math.degrees(math.atan(SLOPE)) * 0, resample=Image.BICUBIC), x + size[0] / HI / 2, 0.0)
+
     def result(self) -> np.ndarray:
         img = self.img.transpose(Image.ROTATE_180) if self.s.flip else self.img
         return np.asarray(img.resize((img.width // HI, img.height // HI), Image.BOX), np.uint8)
 
 
 def _lay_out(c: Canvas, variant: str) -> None:
-    """Draw the design in the viewer's frame: the front end of the strip is at the left (A) or the right (B), the lettering
-    reads left to right and ends (B) or starts (A) a little off the front."""
-    front = c.fx(X0)
-    rear = c.fx(X1)
-    towards_rear = 1 if rear > front else -1  # canvas direction of the rear
-    if variant == "sharp":
-        a, b = sorted((front + towards_rear * 10, front + towards_rear * 134))
-        c.band(-13.5, 13.5, a, b, 255)  # the cap's lettering zone filled, the text cut back in
-        left = a + 10 if towards_rear > 0 else b - 10 - 98
-        c.text("GT 500", FONT_BOLD, left, 0.0, 98, 15)
-    elif variant == "supersnake":
-        a, b = sorted((c.fx(796), c.fx(1545)))
-        c.band(-22, 22, a, b, 0)  # both stock bands go
-        a, b = sorted((front, rear))
-        c.band(-12, 12, a, b, 255)  # the band
-        c.band(-17, -14, a + 4, b - 4, 255)  # pinstripes
-        c.band(14, 17, a + 4, b - 4, 255)
-        block = 92 + 10 + 62  # "GT 500", a gap, "Super / Snake"
-        left = front + 16 if towards_rear > 0 else front - 16 - block
-        c.text("GT 500", FONT_BOLD, left, 0.0, 92, 15)
-        c.text("Super", FONT_ITALIC, left + 102, -5.2, 62, 9, shear=0.18)
-        c.text("Snake", FONT_ITALIC, left + 102, 5.2, 62, 9, shear=0.18)
-    else:
+    """Draw the design in the viewer's frame: the front end of the strip is at the left (A) or the right (B), and the lettering
+    reads left to right."""
+    if variant != "supersnake":
         raise ValueError(variant)
+    front, rear = c.fx(X0), c.fx(X1)
+    towards_rear = 1 if rear > front else -1  # the canvas direction of the rear
+    a, b = sorted((c.fx(796), c.fx(1545)))
+    c.band(-24, 24, a, b, 0)  # both stock bands go
+    a, b = sorted((front, rear))
+    c.band(-13, 13, a, b, 255)  # the band (26 texels: the photo's band is 47 px high, its pinstripes 7 and the gaps 5)
+    c.band(-20, -16, a, b, 255)  # pinstripes
+    c.band(16, 20, a, b, 255)
+    scale = 26 / 47  # photo pixels -> texels
+    gt, snake, gap, margin = 180 * scale, 124 * scale, 5 * scale, 32 * scale
+    block = gt + gap + snake
+    # the photo's side: GT 500 first, then Super Snake, from the nose; the other side has them the other way round
+    if towards_rear > 0:
+        left = front + margin
+        c.lettering("gt500", left, gt, 33 * scale)
+        c.lettering("supersnake", left + gt + gap, snake, 34 * scale)
+    else:
+        left = front - margin - block
+        c.lettering("supersnake", left, snake, 34 * scale)
+        c.lettering("gt500", left + snake + gap, gt, 33 * scale)
+    c.nfs_mark(rear - 130 if towards_rear > 0 else rear + 50, 26)
 
 
 def apply(alpha: np.ndarray, variant: str) -> np.ndarray:
@@ -149,7 +166,7 @@ def apply(alpha: np.ndarray, variant: str) -> np.ndarray:
 
 def fine_mask(media: str, family: str) -> bool:
     """Whether the car's stripe mask is read from its 2048 `nodamage_lod0` atlas (the lettering is drawn in that one's texels)."""
-    return family == "nodamage" and media.lower() in AUTO
+    return family == "nodamage" and media.lower() in FINE_MASK
 
 
 def patched(media: str, family: str, width: int, height: int, rgba: bytes, variant: str | None = None):

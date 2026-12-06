@@ -227,6 +227,12 @@ def display_name(media: str, year: int | None) -> str:
     return f"{make} {model}".strip() + (f" ({year})" if year else "")
 
 
+# Police versions that are a different model of their Forza car: the garage name (the Super Snake is the 2010 GT500
+# with 750 hp instead of 550, research/custom-cars.md) and the extra stat factors on top of POLICE_BOOST.
+POLICE_RENAMES = {"for_shelbygt500_10": "Ford Shelby GT500 Super Snake (2010)"}
+POLICE_TUNE = {"for_shelbygt500_10": {18: 750 / 550}}  # engine torque: 550 -> 750 hp
+
+
 def car_entry(
     media: str,
     year: int | None,
@@ -241,7 +247,7 @@ def car_entry(
     """One car's record in the manifest's "cars" (port_car and port_batch)."""
     return {
         "media": media,
-        "name": display_name(media, year),
+        "name": POLICE_RENAMES.get(media.lower(), display_name(media, year)) if "police_boost" in report else display_name(media, year),
         "year": year,
         "game": source.game,
         "games_available": games,
@@ -957,7 +963,7 @@ def build_car(
             )
         if getattr(args, "police", None):
             report["police_boost"] = police_boost(
-                stream, clones[0], log, ((report.get("handling") or {}).get("top_speed") or {}).get("target")
+                stream, clones[0], log, ((report.get("handling") or {}).get("top_speed") or {}).get("target"), car.name
             )
         if not getattr(args, "no_settle", False):  # on the final VO3D
             report["placement"]["settle"] = forza2dsf.settle_wheels(stream, clones[0], log)
@@ -1066,17 +1072,19 @@ def build_car(
 POLICE_BOOST = {0: 1.16, 18: 1.18, 160: 1.15, 368: 1.12, 369: 1.12}
 
 
-def police_boost(stream, full, log, top_speed_mph: float | None = None) -> dict:
+def police_boost(stream, full, log, top_speed_mph: float | None = None, media: str = "") -> dict:
     """The police stat boost (POLICE_BOOST). top_speed_mph: the Forza car's top speed the handling was fitted to: the car is
     fitted again to POLICE_BOOST[160] times it, so the extra governor speed is a speed it can reach (handling_sim)."""
     vo3d_entry = child(child(full, "NONR"), "VO3D")
     vo3d = handling.VO3D.parse(payload(stream, vo3d_entry))
     params = dict(vo3d.params)
     done = {}
+    tune = POLICE_TUNE.get(media.lower(), {})
     for pid, factor in POLICE_BOOST.items():
         if pid in params:
+            factor *= tune.get(pid, 1.0)
             params[pid] = params[pid] * factor
-            done[pid] = factor
+            done[pid] = round(factor, 3)
     if top_speed_mph:
         from dsfforza.build import handling_sim
 

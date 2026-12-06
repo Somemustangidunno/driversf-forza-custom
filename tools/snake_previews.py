@@ -22,9 +22,9 @@ DROP = ("undercarriagea", "cagerace")
 CARS = {
     "gt500": dict(paint="#2b62b8", stripe="#f0f0f0", variant=None, add=(), drop=DROP, rim=(70, 70, 76)),
     "supersnake": dict(paint="#2b62b8", stripe="#f0f0f0", variant="supersnake", add=(), drop=DROP, rim=(70, 70, 76)),
-    # Jack Rourke's: white body, dark-grey stripes, Ford street hood, Roush wing, the thin skirts, black wheels, black front panel
-    "jack": dict(paint="#f1f1ee", stripe="#3b3b40", variant="supersnake", add=("hoodd", "wingf", "skirtLb", "skirtRb"),
-                 drop=DROP + ("hooda", "winga"), rim=(28, 28, 30), front_black=True),
+    # Jack Rourke's (always white): dark-grey stripes, Ford street hood, the default spoiler, the thin skirts, black wheels, black front panel
+    "jack": dict(paint="#f1f1ee", stripe="#3b3b40", variant="supersnake", add=("hoodd", "skirtLb", "skirtRb"),
+                 drop=DROP + ("hooda",), rim=(28, 28, 30), front_black=True),
 }
 
 
