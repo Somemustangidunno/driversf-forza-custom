@@ -28,9 +28,39 @@ CARS = {
 }
 
 
+_FRONT_TEXT = None
+
+
+def _front_text():
+    """Coverage of "NEED FOR SPEED" with the NFS mark after it (italic, white on the front panel)."""
+    global _FRONT_TEXT
+    if _FRONT_TEXT is None:
+        from PIL import Image, ImageDraw, ImageFont
+
+        font = ImageFont.truetype("C:/Windows/Fonts/arialbi.ttf", 120)
+        bb = font.getbbox("NEED FOR SPEED")
+        img = Image.new("L", (bb[2] - bb[0] + 150, 140), 0)
+        ImageDraw.Draw(img).text((-bb[0], 10 - bb[1]), "NEED FOR SPEED", font=font, fill=255)
+        mark = Image.open(Path(__file__).resolve().parent.parent / "assets" / "stripe_text" / "nfs.png").convert("L")
+        mark = mark.resize((int(100 * mark.width / mark.height * 1.0), 100))
+        img.paste(mark, (bb[2] - bb[0] + 20, 20), mark)
+        _FRONT_TEXT = np.asarray(img.crop(img.getbbox()), np.float32) / 255
+    return _FRONT_TEXT
+
+
 def black_front(base, tid, pos, scene):
     hit = (scene.names[tid] == "bumperFa") & (scene.meta[tid, 0] == cr.Scene.PAINT) & (pos[:, 1] < 0.40) & (np.abs(pos[:, 0]) < 0.5)
     base[hit] = (24, 24, 26)
+    # "NEED FOR SPEED" and the NFS mark on the panel's right half, as the viewer in front sees it (photographs): white on the black
+    cov = _front_text()
+    h, w = cov.shape
+    u = (-pos[:, 0] - 0.04) / 0.40  # the viewer's right is -x
+    v = (0.335 - pos[:, 1]) / 0.05
+    inside = hit & (u >= 0) & (u < 1) & (v >= 0) & (v < 1)
+    if inside.any():
+        c = cov[(v[inside] * h).astype(int), (u[inside] * w).astype(int)]
+        idx = np.nonzero(inside)[0][c > 0.5]
+        base[idx] = (225, 225, 228)
     return base
 
 

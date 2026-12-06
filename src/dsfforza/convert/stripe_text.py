@@ -228,6 +228,7 @@ def _texels(uv: np.ndarray, pos: np.ndarray):
 # the centre stripes: the stock twin stripes (|x| from 0.025 to 0.32 m, on the hood, roof, boot lid, wing and the bumpers' ends) become one
 # band with a pinstripe on each side, as on Jack's car
 BAND, PIN_GAP, PIN = 0.285, 0.025, 0.025
+HOOD_BOX_END = -2.10  # m (z): where the hood stripe's band ends
 
 
 def _centre_stripes(alpha: np.ndarray, sections) -> None:
@@ -251,6 +252,14 @@ def _centre_stripes(alpha: np.ndarray, sections) -> None:
             value = np.zeros(len(ax), np.uint8)
         else:
             value = np.where((ax < BAND) | ((ax > BAND + PIN_GAP) & (ax < BAND + PIN_GAP + PIN)), 255, 0).astype(np.uint8)
+            if n.startswith("hood"):
+                # the band ends short of the hood's front edge and the pinstripes close round its end in a box (photographs); the nose is
+                # at -z
+                z = p[:, 2]
+                across = (z < HOOD_BOX_END - PIN_GAP) & (z > HOOD_BOX_END - PIN_GAP - PIN) & (ax < BAND + PIN_GAP + PIN)
+                value = np.where(z < HOOD_BOX_END - PIN_GAP - PIN, 0, value)
+                value = np.where(z < HOOD_BOX_END - PIN_GAP, 0, value)
+                value = np.where(across, 255, value).astype(np.uint8)
         alpha[iy[zone], ix[zone]] = value[zone]
 
 
@@ -296,6 +305,14 @@ def jack_3d(alpha: np.ndarray, sections) -> np.ndarray:
     tile = Image.new("L", (bb[2] - bb[0] + 8, bb[3] - bb[1] + 8), 0)
     ImageDraw.Draw(tile).text((4 - bb[0], 4 - bb[1]), "SHELBY NATION", font=font, fill=255)
     tile = tile.crop(tile.getbbox())
-    _decal(out, sections, lambda n, p: n.lower().startswith(("trunk", "bumperr")) & (p[:, 2] > 2.2) & (np.abs(p[:, 0]) < 0.3),
-           (0.0, 0.50, 2.34), (1, 0, 0), tile, 0.30, 0.30 * tile.height / tile.width, 0)
+    rear = lambda n, p: n.lower().startswith(("trunk", "bumperr")) & (p[:, 2] > 2.2) & (np.abs(p[:, 0]) < 0.32)  # noqa: E731
+    _decal(out, sections, rear, (0.045, 0.50, 2.34), (1, 0, 0), tile, 0.27, 0.27 * tile.height / tile.width, 0)
+    # the Shelby Nation emblem to its left: an "S" in a rounded box
+    box = Image.new("L", (400, 400), 0)
+    d = ImageDraw.Draw(box)
+    d.rounded_rectangle((8, 8, 392, 392), radius=70, outline=255, width=26)
+    sfont = ImageFont.truetype("C:/Windows/Fonts/ariblk.ttf", 300)
+    sb = sfont.getbbox("S")
+    d.text((200 - (sb[0] + sb[2]) / 2, 200 - (sb[1] + sb[3]) / 2), "S", font=sfont, fill=255)
+    _decal(out, sections, rear, (-0.155, 0.50, 2.34), (1, 0, 0), box, 0.05, 0.05, 0)
     return out
