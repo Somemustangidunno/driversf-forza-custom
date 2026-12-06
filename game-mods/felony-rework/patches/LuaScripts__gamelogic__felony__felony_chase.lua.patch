@@ -1,4 +1,5 @@
 diff --git a/Common/LuaScripts/gamelogic/felony/felony_chase.lua b/Common/LuaScripts/gamelogic/felony/felony_chase.lua
+index 536c5f6..46b7fd2 100644
 --- a/Common/LuaScripts/gamelogic/felony/felony_chase.lua
 +++ b/Common/LuaScripts/gamelogic/felony/felony_chase.lua
 @@ -234,6 +234,7 @@ FelStrongValid = false
@@ -89,3 +90,27 @@ diff --git a/Common/LuaScripts/gamelogic/felony/felony_chase.lua b/Common/LuaScr
    removeUserUpdateFunction("bustedCountdown")
    feedbackSystem.menusMaster.clearPrimaryTextPrompt()
    if goalCallbacks.notBeingBusted then
+@@ -1224,7 +1235,7 @@ function chaseCopTacticsManager()
+ 	  chaserAttackCooldown = true
+ 	  -- print("CHASER ATTACKING COOLDOWN STARTED")
+     end
+-    if g_NetworkTime - chaserAttackCooldownTimer >= math.random(20,45) then
++    if g_NetworkTime - chaserAttackCooldownTimer >= math.random(8,20) then
+       chaserAttackCooldown = false
+     end
+ 	chaserTakedownParams = {}
+@@ -1288,12 +1299,12 @@ function chaseCopTacticsManager()
+ 	  chaserAttackCooldownSet = false
+ 	  -- print("CHASER STARTED ATTACK")
+     end
+-	if g_NetworkTime - chaserAttackingTimer >= 20 and not chaserAttackCooldownSet then
++	if g_NetworkTime - chaserAttackingTimer >= 30 and not chaserAttackCooldownSet then
+       for i, vehicle in ipairs(chaseChasers) do
+ 	    local chaserFollowParams = {}
+ 	    local chaserFollowCarefulParams = {}
+ 	    local chaserHeavyTakedownParams = {}
+-	    chaserFollowParams.groupFollowMinDistance = 25
++	    chaserFollowParams.groupFollowMinDistance = 15
+ 	    if felony_rework.getawayHeavyVehicle then
+ 		  if vehicle.model_id == 118 or vehicle.model_id == 280 then
+ 		    chaserHeavyTakedownParams.groupTakeDownFollowDistanceforNonAttackers = 10
