@@ -46,6 +46,8 @@ STRIPE_COLOUR_CARS = {
     "che_corvettegs_10": (255, 255, 255),
     "che_corvettegsc_10": (255, 255, 255),
     "aud_r8_08": (14, 14, 15),
+    "for_shelbygt500_13": (220, 220, 220),  # silver (0xDCDCDC, one of its paints' stripes; the most common, near-black, hid on dark paints)
+    "for_shelbygt500lce_13": (220, 220, 220),  # (the database lists none for the Launch Edition)
     "she_gt500_07": (240, 240, 240),  # its stripes are white in the car's texture and in the game's pictures (the database lists grey, #646464)
 }
 

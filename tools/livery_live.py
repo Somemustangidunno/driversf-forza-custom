@@ -193,6 +193,8 @@ def draw(body, lod: int, extent, paint=(60, 60, 66)) -> tuple[Image.Image, Image
         for sub in s.subsections:
             if sub.lod != lod and not (lod == 1 and sub.lod == 0):
                 continue
+            if sub.material == "stripe_badge":  # a side graphic the game does not draw (the SVT Raptor's: the shape covered the bed's paint)
+                continue
             pool = s.vertices_for(sub)
             cls = CLASS_STAR if n == "police_star" else 0
             if sub.material == "dsf_paintpanel":

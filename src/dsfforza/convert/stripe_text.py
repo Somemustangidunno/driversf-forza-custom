@@ -90,8 +90,9 @@ class Canvas:
 
     def _cut(self, tile: Image.Image, cx: float, dy: float):
         """Cut the coverage image `tile` (255: hole) in, centred at canvas x `cx`, `dy` off the centre line, tilted with the stripe."""
-        # the viewer sees the stripe rise towards the rear: in a flipped canvas that is to the left
-        rising_right = (self.s.slope < 0) != self.s.flip
+        # the viewer sees the stripe rise towards the rear: to the right in the mask's own frame (the nose at the left), to the left in a
+        # flipped one (the nose at the right)
+        rising_right = not self.s.flip
         angle = math.degrees(math.atan(SLOPE)) * (1 if rising_right else -1)
         tile = tile.rotate(angle, expand=True, resample=Image.BICUBIC)
         px = int(cx * HI - tile.width / 2)
