@@ -339,6 +339,10 @@ def convert(
         if opts.police:
             from dsfforza.convert import police
 
+            from dsfforza.convert import super_snake  # (the GT500 cop is the Super Snake: its badges; no stripes: a police version has none)
+
+            if super_snake.applies(car.name, opts.police):
+                car = dataclasses.replace(car, body=super_snake.apply(car.body))
             tw = police.tweaks_for(car.name)
             body, found = police.apply(car.body, kind=opts.police, tweaks=tw, agency=police.agency_of(opts.police, tw) if opts.agencies else None)
             car = dataclasses.replace(car, body=body)

@@ -4,6 +4,10 @@ Two cars built on the FM4 Ford Shelby GT500 (2010, `FOR_ShelbyGT500_10`), each w
 full: free them first, see the car manager's `ids`). The build has no mechanism for a derived car yet.
 
 ## Shelby GT500 Super Snake
+Badging (built, not installed): `convert/super_snake.py` takes the stock cobras off (grille, fenders, boot lid) and builds the Super Snake's from
+`assets/stripe_text/badge_*.png` as flat-colour pieces on the body (about 1,750 triangles per LOD, LODs 1 and 2). The SFPD GT500 (2010) uses it in
+the police build (`conversion.py`); the civilian Super Snake and Jack's car are to call the same function (`super_snake.applies`). No stripes: a
+police build has none.
 The 2010 GT500 with a side stripe change ("GT 500 Super Snake" lettering, built like the Z28's side lettering) and 750 hp
 (the base car's 550 hp: torque x1.36, then the handling fit's top speed check; not measured yet). About 20 lb (9 kg) heavier than the GT500. Top speed 211 mph (NFS: 200 at 725 hp), its own governor, not the GT500's 198.
 
