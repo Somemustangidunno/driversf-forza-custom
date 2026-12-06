@@ -422,6 +422,7 @@ def black_trim(sections, material: str, y_min: float):
 
 MASK_MIN_REGIONS = 24  # a shape of more convex pieces than this (a brush livery's outline) is rasterised, to tell the triangles wholly in or out of it
 MASK_RES = 0.000625  # m per pixel of that picture: one brush cell (CELL), so no stroke of the livery is narrower than a pixel
+MASK_WITH_PLANES = True  # the picture-based cut is used on the pieces a plane cut (the roof's) leaves too
 MASK_CARVE_REGIONS = 10  # a triangle on the edge that few regions reach is cut to them at once (a straight stretch of the outline: one cut), not halved
 MASK_MIN_EDGE = 0.004  # m: a triangle on the shape's edge is halved (longest edge first) until its edges are this short, then cut exactly
 
@@ -539,17 +540,20 @@ def _adaptive(poly, within, exclude, in_mask, out_mask, whites, rest):
     """The polygon (3 vertices) split into `whites` (inside the shape `within`, not in `exclude`) and `rest`: where the pictures say it is wholly
     one or the other it is kept whole; on the shape's edge it is halved on its longest edge until it is MASK_MIN_EDGE across, and only then cut
     to the regions (a few of them reach a triangle that small; a big triangle was cut to hundreds, one piece each)."""
-    inside = in_mask.cover(poly) if in_mask is not None else (1 if within is None else None)
-    cut_out = out_mask.cover(poly) if out_mask is not None else (0 if not exclude else None)
+    zs, ys = [v.position[2] for v in poly], [v.position[1] for v in poly]
+    # a ledge seen edge-on from the side (a sliver in the (z, y) the livery is drawn in) has no area for a picture to say anything about: cut exactly
+    edge2 = max((zs[i] - zs[(i + 1) % 3]) ** 2 + (ys[i] - ys[(i + 1) % 3]) ** 2 for i in range(3)) if len(poly) == 3 else 0.0
+    sliver = len(poly) == 3 and abs((zs[1] - zs[0]) * (ys[2] - ys[0]) - (zs[2] - zs[0]) * (ys[1] - ys[0])) < 2e-3 * edge2
+    inside = None if sliver else in_mask.cover(poly) if in_mask is not None else (1 if within is None else None)
+    cut_out = None if sliver else out_mask.cover(poly) if out_mask is not None else (0 if not exclude else None)
     if inside == 0 or cut_out == 1:
         rest.append(poly)
         return
     if inside == 1 and cut_out == 0:
         whites.append(poly)
         return
-    zs, ys = [v.position[2] for v in poly], [v.position[1] for v in poly]
     reach = sum(len(_near(r, min(zs), max(zs), min(ys), max(ys))) for r in (within, exclude) if r)
-    if reach > MASK_CARVE_REGIONS and len(poly) == 3 and (in_mask is not None or out_mask is not None):
+    if reach > MASK_CARVE_REGIONS and len(poly) == 3 and not sliver and (in_mask is not None or out_mask is not None):
         _raster_cut(poly, within, exclude, in_mask, out_mask, whites, rest)
         return
     pieces = [poly]
@@ -642,14 +646,21 @@ def whiten(sections, pick, rgb=WHITE, exclude=(), within=None, technique="dsf_pa
                         if outside:
                             rest.append(outside)
                     whites = [poly] if poly else []
-                    if within is not None:
+                    if MASK_WITH_PLANES and planes and (in_mask is not None or out_mask is not None):
+                        # cut to the planes (the roof's: a piece may have more than 3 corners), then to a brush livery's outline as above
+                        cut = []
+                        for piece in whites:
+                            for j in range(1, len(piece) - 1):
+                                _adaptive([piece[0], piece[j], piece[j + 1]], within, exclude, in_mask, out_mask, cut, rest)
+                        whites = cut
+                    elif within is not None:
                         inside = []
                         for piece in whites:
                             ins, outs = _carve(piece, within)
                             inside.extend(ins)
                             rest.extend(outs)
                         whites = inside
-                    if exclude:  # the regions are cut out of the white: what falls inside them is paint again
+                    if exclude and not (MASK_WITH_PLANES and planes and (in_mask is not None or out_mask is not None)):  # the regions are cut out of the white: what falls inside them is paint again
                         kept = []
                         for piece in whites:
                             ins, outs = _carve(piece, exclude)
