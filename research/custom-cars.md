@@ -5,11 +5,11 @@ full: free them first, see the car manager's `ids`). The build has no mechanism 
 
 ## Shelby GT500 Super Snake
 The 2010 GT500 with a side stripe change ("GT 500 Super Snake" lettering, built like the Z28's side lettering) and 750 hp
-(the base car's 550 hp: torque x1.36, then the handling fit's top speed check; not measured yet). About 20 lb (9 kg) heavier than the GT500.
+(the base car's 550 hp: torque x1.36, then the handling fit's top speed check; not measured yet). About 20 lb (9 kg) heavier than the GT500. Top speed 205 mph (NFS: 200 at 725 hp), its own governor, not the GT500's 198.
 
 ## Jack Rourke's GT500 Super Snake (NFS)
 Faster and a little grippier than the Super Snake: 850 hp (torque x1.545 on the GT500's 550 hp; was planned at 825), tyre grip
-a little above the Super Snake's (the grip is for a driving test to set). White body, dark-grey stripes over roof, hood and boot, side text (reference: `jackgt500 8.png`), black front panel.
+a little above the Super Snake's (the grip is for a driving test to set). Top speed about 235 mph, its own governor. White body, dark-grey stripes over roof, hood and boot, side text (reference: `jackgt500 8.png`), black front panel.
 Parts, from the GT500's own model file (the converter drops these variants, `forza2dsf.vanilla_sections`):
 
 | Part | Variant | Section | Note |

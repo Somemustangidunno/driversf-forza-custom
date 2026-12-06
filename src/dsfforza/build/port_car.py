@@ -231,6 +231,7 @@ def display_name(media: str, year: int | None) -> str:
 # with 750 hp instead of 550, research/custom-cars.md) and the extra stat factors on top of POLICE_BOOST.
 POLICE_RENAMES = {"for_shelbygt500_10": "Ford Shelby GT500 Super Snake (2010)"}
 POLICE_TUNE = {"for_shelbygt500_10": {18: 750 / 550}}  # engine torque: 550 -> 750 hp
+POLICE_TOP_SPEED = {"for_shelbygt500_10": 205.0}  # mph before the police boost: the Super Snake (725 hp reaches 200 in NFS; this has 750), not the GT500's 198
 POLICE_EXTRA_KG = {"for_shelbygt500_10": 20 * 0.45359}  # the Super Snake is about 20 lb heavier than the GT500
 
 
@@ -1081,6 +1082,7 @@ def police_boost(stream, full, log, top_speed_mph: float | None = None, media: s
     params = dict(vo3d.params)
     done = {}
     tune = POLICE_TUNE.get(media.lower(), {})
+    top_speed_mph = POLICE_TOP_SPEED.get(media.lower(), top_speed_mph)
     for pid, factor in POLICE_BOOST.items():
         if pid in params:
             factor *= tune.get(pid, 1.0)
