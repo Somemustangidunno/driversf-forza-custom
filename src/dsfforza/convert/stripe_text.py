@@ -376,6 +376,20 @@ def _shelby_nation() -> Image.Image:
     return _NATION
 
 
+_AMERICAN = None
+
+
+def _shelby_american() -> Image.Image:
+    """The Shelby American, Inc. logo as it is (assets/stripe_text/shelby_logo_source.png), as coverage: what Jack's car carries on its rear
+    bumper band. `_shelby_nation` is the SHELBY NATION variant of it, kept but not used."""
+    global _AMERICAN
+    if _AMERICAN is None:
+        src = np.asarray(Image.open(ASSETS / "shelby_logo_source.png").convert("L"), np.float32)
+        cov = (255 - src).clip(0, 255)[249:350, 26:574]
+        _AMERICAN = Image.fromarray(cov.astype(np.uint8)).point(lambda v: 255 if v > 110 else 0)
+    return _AMERICAN
+
+
 def jack_3d(alpha: np.ndarray, sections) -> np.ndarray:
     """`alpha` with Jack Rourke's centre stripes and decals laid on the body (variant "jack")."""
     out = alpha.copy()
@@ -385,6 +399,6 @@ def jack_3d(alpha: np.ndarray, sections) -> np.ndarray:
     # the Need for Speed mark right of the band, just under the right tail lamp, as the viewer behind the car sees it (photographs)
     _decal(out, sections, lambda n, p: n.lower().startswith(("bumperr", "trunk")) & (p[:, 2] > 2.1) & (p[:, 0] > 0.20) & (p[:, 0] < 0.45) & (p[:, 1] > 0.62),
            (0.275, 0.745, 2.25), (1, 0, 0), nfs, 0.10, 0.06, 255)
-    # the Shelby Nation decal in the band on the rear bumper, a little below the boot lid
-    _decal(out, sections, rear, (0.0, 0.605, 2.35), (1, 0, 0), _shelby_nation(), 0.30, 0.30 * _shelby_nation().height / _shelby_nation().width, 0)
+    # the Shelby American, Inc. decal in the band on the rear bumper, a little below the boot lid (photographs; 0.28 m, the logo's own proportions)
+    _decal(out, sections, rear, (0.0, 0.605, 2.35), (1, 0, 0), _shelby_american(), 0.28, 0.28 * _shelby_american().height / _shelby_american().width, 0)
     return out
