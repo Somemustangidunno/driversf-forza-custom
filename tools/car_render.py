@@ -50,10 +50,11 @@ def pick_sections(car, add=(), drop=()):
 class Scene:
     """Triangles of the chosen sections (lod 1), with what shading them needs."""
 
-    def __init__(self, car, sections, wheel_rim=(60, 60, 64), variant=None, skip=None):
+    def __init__(self, car, sections, wheel_rim=(60, 60, 64), variant=None, skip=None, lod=1):
         self.atlases = fm.AtlasCache(car.folder)
         self.variant = variant
         self.car = car
+        self.lod = lod  # the level of detail drawn (1: the finest)
         self.sections = sections
         self.skip = skip  # (section name, subsection material, triangle centroid) -> True: leave the triangle out
         self.fam_ids: dict = {}
@@ -92,11 +93,25 @@ class Scene:
 
     def _add(self, s, name, xform, pos, nrm, uv, meta, rgb):
         for sub in s.subsections:
-            if sub.lod != 1:
+            if sub.lod != self.lod:
+                continue
+            tech = sub.material.lower()
+            if tech.startswith("dsf_panel~"):  # a flat opaque cell the converter makes (the windscreen's sun banner)
+                hexed = tech.split("~")[1]
+                col = tuple(int(hexed[k : k + 2], 16) for k in (0, 2, 4))
+                pool = s.vertices_for(sub)
+                for t in sub.triangles():
+                    vs = [pool[i] for i in t]
+                    p = [v.position for v in vs]
+                    pos.append(p)
+                    nrm.append([v.normal for v in vs])
+                    uv.append([(0.0, 0.0)] * 3)
+                    meta.append((self.FLAT, -1))
+                    self.names.append(name)
+                    rgb.append(col)
                 continue
             m = fm.resolve(s, sub)
             role = str(m.role)
-            tech = sub.material.lower()
             n = name.lower()
             col = (0, 0, 0)
             code = self.FLAT
@@ -277,10 +292,16 @@ def shade(scene: Scene, ids, ba, bb, cam, paint, stripe, extra=None):
     return np.clip(out, 0, 255).astype(np.uint8)
 
 
-def render(media: str, views, out_dir: Path, paint, stripe, add=(), drop=(), rim=(60, 60, 64), scale=320, extra=None, tag="", variant=None, skip=None):
+def render(media: str, views, out_dir: Path, paint, stripe, add=(), drop=(), rim=(60, 60, 64), scale=320, extra=None, tag="", variant=None, skip=None, banner=False, lod=1):
     car = forza2dsf.load_car(Path(f"out/cache/fm4/{media}") if Path(f"out/cache/fm4/{media}").exists() else Path(f"out/cache/fh1/{media}"), media.lower())
     sections = pick_sections(car, add, drop)
-    scene = Scene(car, sections, rim, variant, skip)
+    if banner:  # the converter's windscreen sun banner (glass.windscreen_banner), as the conversion applies it
+        from dsfforza.convert import glass as _glass
+
+        share = _glass.banner_share(car.folder.name)
+        if share:
+            sections = _glass.windscreen_banner(sections, share, _glass.banner_colour(sections, fm.AtlasCache(car.folder)))
+    scene = Scene(car, sections, rim, variant, skip, lod)
     nose = np.mean([v.position[2] for s in car.sections if s.name == "bumperFa" for sub in s.subsections if sub.lod == 1 for v in s.vertices_for(sub)])
     front_sign = 1.0 if nose > 0 else -1.0
     ys = scene.pos.reshape(-1, 3)[:, 1]
