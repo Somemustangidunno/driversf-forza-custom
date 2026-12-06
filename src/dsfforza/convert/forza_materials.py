@@ -912,8 +912,12 @@ class AtlasCache:
                 px[:, :3] = lut[px[:, :3]]
                 self._cache[family] = (width, height, bytearray(px.tobytes()))
             else:
-                width, height, rgba = _decoded(texture_path(self.car_dir, family, self.lod0))
-                self._cache[family] = (width, height, bytearray(rgba))
+                from dsfforza.convert import stripe_text  # redrawn lettering in a car's stripe mask (the GT500's side stripe)
+
+                # (the lettering is 15 texels high in the 1024 atlas the converter reads; the car's own 2048 one has it twice as fine)
+                width, height, rgba = _decoded(texture_path(self.car_dir, family, self.lod0 or stripe_text.fine_mask(self.car_dir.name, family)))
+
+                self._cache[family] = (width, height, bytearray(stripe_text.patched(self.car_dir.name, family, width, height, rgba)))
         return self._cache[family]
 
 
