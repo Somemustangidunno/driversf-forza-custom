@@ -1,5 +1,5 @@
 diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-index bdac0d4..2453d74 100644
+index bdac0d4..b0785b3 100644
 --- a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 +++ b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 @@ -4,8 +4,918 @@ function FelonyRework_initFelonyBackupManager()
@@ -1127,7 +1127,7 @@ index bdac0d4..2453d74 100644
    end
  end
  
-@@ -209,82 +1122,938 @@ getawayHeavyVehicle = false
+@@ -209,82 +1122,953 @@ getawayHeavyVehicle = false
  SWATBackup = false
  SWATBackupInvalid = false
  function FelonyRework_felonySWATBackup()
@@ -1264,9 +1264,7 @@ index bdac0d4..2453d74 100644
 +function FelonyRework_playerIsFast()
 +  if not FelonyRework_fastCarInterceptors then
 +    return false
-   end
--  if not getawayHeavyVehicle == true then
--	SWATBackupCheckComplete = true
++  end
 +  local ok, fast = pcall(function()
 +    local vehicle = localPlayer.primaryFelony.getawayGameVehicle
 +    local mph = vehicle and FelonyRework_topSpeedMph(vehicle.model_id)
@@ -1474,7 +1472,9 @@ index bdac0d4..2453d74 100644
 +    end
 +    copLevelMax = math.max(copLevelMax, math.min(6, math.floor(FelonyRework_copLevelPoints()) + 1))
 +    return copLevelMax
-+  end
+   end
+-  if not getawayHeavyVehicle == true then
+-	SWATBackupCheckComplete = true
 +  return felony_getaway.getCurrentHeatLevel()
 +end
 +
@@ -1554,10 +1554,15 @@ index bdac0d4..2453d74 100644
 +end
 +
 +-- The suspects the cop cars are ideal chasers for (the Corvette's table in felonyrework.lua).
-+-- The Forza everyday cars of the interesting-vehicle lists as suspects, on a chance of their own: a second suspect entry for the player's cop car,
-+-- weighted FelonyRework_forzaSuspectWeight against the 1 of the game's list. Only models that are loaded can be dealt (one that is not makes the
-+-- game spawn Tanner's car in its place), so this is the loaded Forza civilian cars: none unless some are resident (dsfcars register.lua).
++-- The Forza everyday cars of the interesting-vehicle lists (the ones dsfcars register.lua adds to the chapter's regions) as suspects, on a
++-- chance of their own: a second suspect entry for the player's cop car, weighted FelonyRework_forzaSuspectWeight against the 1 of the game's
++-- list. They are the lists' own cars, so it asks the game for them as it does for its own suspects (the game loads them then): at most
++-- FelonyRework_forzaSuspectSample of them at a time, picked at random each time the cop car changes. Loading Forza cars in free roam crashed the
++-- game's replay recorder before (felonyPolicePatrols, above), so FelonyRework_forzaSuspectLoadedOnly = true keeps it to cars that are
++-- already loaded (a model that is not loaded and not requested makes the game spawn Tanner's car in its place).
 +FelonyRework_forzaSuspectWeight = 0.3
++FelonyRework_forzaSuspectSample = 6
++FelonyRework_forzaSuspectLoadedOnly = false
 +function FelonyRework_forzaSuspectCars()
 +  local list = {}
 +  local ok = pcall(function()
@@ -1568,13 +1573,23 @@ index bdac0d4..2453d74 100644
 +      for _, id in ipairs(kind) do skip[id] = true end
 +    end
 +    for id in pairs(registry and registry.cars or {}) do
-+      if not skip[id] and TrafficSpooler.IsMissionVehicleLoaded(id) then
++      if not skip[id] and (not FelonyRework_forzaSuspectLoadedOnly or TrafficSpooler.IsMissionVehicleLoaded(id)) then
 +        table.insert(list, id)
 +      end
 +    end
 +  end)
++  if not ok then
++    return {}
++  end
 +  table.sort(list)
-+  return ok and list or {}
++  for i = #list, 2, -1 do  -- shuffled, then the first few
++    local j = math.random(i)
++    list[i], list[j] = list[j], list[i]
++  end
++  while #list > FelonyRework_forzaSuspectSample do
++    table.remove(list)
++  end
++  return list
 +end
 +
 +function FelonyRework_forzaPoliceSuspects()
@@ -1749,7 +1764,7 @@ index bdac0d4..2453d74 100644
 +      local forza = FelonyRework_forzaSuspectCars()
 +      if #forza > 0 then
 +        FelonyVehicleSpawnManager.AddModelType(model, FelonyRework_forzaSuspectWeight, forza)
-+        print("Forza police car " .. tostring(model) .. ": " .. #forza .. " Forza civilian car(s) are suspects too (weight " .. tostring(FelonyRework_forzaSuspectWeight) .. ")")
++        print("Forza police car " .. tostring(model) .. ": " .. #forza .. " Forza civilian car(s) are suspects too (" .. table.concat(forza, ",") .. "; weight " .. tostring(FelonyRework_forzaSuspectWeight) .. ")")
 +      end
 +      SuspiciousVehicleManager.SetVehicleToWatch(car.gameVehicle)
 +      SuspiciousVehicleManager.SetCopModelUID(model)
@@ -2128,7 +2143,7 @@ index bdac0d4..2453d74 100644
    if SWATBackupCheckComplete then
      SWATBackupCheckComplete = false
    end
-@@ -394,7 +2163,7 @@ function FelonyRework_felonyChaseBackupManager()
+@@ -394,7 +2178,7 @@ function FelonyRework_felonyChaseBackupManager()
      felonyChaseBackupValid = false
    end
    if validCopModelSet and felonyChaseBackupValid and validCopModelsChecked then
