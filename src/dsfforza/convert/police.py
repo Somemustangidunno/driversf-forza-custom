@@ -1226,6 +1226,7 @@ CAR_TWEAKS = {
     "reventon": {"door_union": True},
     "rx8": {"door_box": True, "star_dz": -0.13},  # (the badge forward: at the middle of the door, not of the window)
     "zondacinque": {"star_scale": 0.85},
+    "f50_95": {"star_scale": 0.55},  # (its door is big: the badge came out most of the door's height)
     "one77": {"star_scale": 0.7},
     "q7": {"black_trim": ("misc", 0.9)},
     "sal_s7": {"door_box": True},
