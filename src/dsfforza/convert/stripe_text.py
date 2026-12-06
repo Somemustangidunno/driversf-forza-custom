@@ -114,7 +114,7 @@ class Canvas:
             # on the side stripe the mark is the band's own colour with its edges and the gap between its two shapes in white (a close
             # photograph of the car): only the outline of the shapes is cut
             solid = tile.point(lambda v: 255 if v > 127 else 0)
-            kc, k = 61, 13  # closing: the narrow gap between the two shapes (and the pocket of the left one) fills; the stroke of the outline
+            kc, k = 61, 19  # closing: the narrow gap between the two shapes (and the pocket of the left one) fills; the stroke of the outline
             closed = solid.filter(ImageFilter.MaxFilter(kc)).filter(ImageFilter.MinFilter(kc))
             edge = ImageChops.subtract(closed.filter(ImageFilter.MaxFilter(k)), closed.filter(ImageFilter.MinFilter(k)))
             tile = ImageChops.lighter(edge, ImageChops.subtract(closed, solid))
