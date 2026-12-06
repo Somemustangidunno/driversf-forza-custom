@@ -227,8 +227,10 @@ def _texels(uv: np.ndarray, pos: np.ndarray):
 
 # the centre stripes: the stock twin stripes (|x| from 0.025 to 0.32 m, on the hood, roof, boot lid, wing and the bumpers' ends) become one
 # band with a pinstripe on each side, as on Jack's car
-BAND, PIN_GAP, PIN = 0.285, 0.025, 0.025
-HOOD_BOX_END = -2.10  # m (z): where the hood stripe's band ends
+BAND, PIN_GAP, PIN = 0.17, 0.02, 0.022  # m: the band's half width, the gap, a pinstripe (narrower than the stock stripes; photographs)
+# the hood: the band stops at the vent (z from -2.04 to -1.78) and starts again in front of it as a rectangle in a loop of pinstripe
+HOOD_VENT = (-2.04, -1.78)
+HOOD_RECT_END = -2.17
 
 
 def _centre_stripes(alpha: np.ndarray, sections) -> None:
@@ -253,13 +255,14 @@ def _centre_stripes(alpha: np.ndarray, sections) -> None:
         else:
             value = np.where((ax < BAND) | ((ax > BAND + PIN_GAP) & (ax < BAND + PIN_GAP + PIN)), 255, 0).astype(np.uint8)
             if n.startswith("hood"):
-                # the band ends short of the hood's front edge and the pinstripes close round its end in a box (photographs); the nose is
-                # at -z
                 z = p[:, 2]
-                across = (z < HOOD_BOX_END - PIN_GAP) & (z > HOOD_BOX_END - PIN_GAP - PIN) & (ax < BAND + PIN_GAP + PIN)
-                value = np.where(z < HOOD_BOX_END - PIN_GAP - PIN, 0, value)
-                value = np.where(z < HOOD_BOX_END - PIN_GAP, 0, value)
-                value = np.where(across, 255, value).astype(np.uint8)
+                inner, side = ax < BAND, (ax > BAND + PIN_GAP) & (ax < BAND + PIN_GAP + PIN)
+                front_edge = HOOD_VENT[0] - 0.015
+                rect = inner & (z < front_edge) & (z > HOOD_RECT_END)
+                loop = (side & (z < front_edge) & (z > HOOD_RECT_END - PIN_GAP - PIN)) | (
+                    (ax < BAND + PIN_GAP + PIN) & (z < HOOD_RECT_END - PIN_GAP) & (z > HOOD_RECT_END - PIN_GAP - PIN)
+                )
+                value = np.where(z > HOOD_VENT[1], value, np.where(rect | loop, 255, 0)).astype(np.uint8)
         alpha[iy[zone], ix[zone]] = value[zone]
 
 
@@ -290,31 +293,46 @@ def _decal(alpha: np.ndarray, sections, want, anchor, right, tile: Image.Image, 
         alpha[iy[inside][keep], ix[inside][keep]] = value
 
 
+_NATION = None
+
+
 def _shelby_nation() -> Image.Image:
-    """The Shelby Nation decal (photographs: a double-line frame, the "S" mark at its left, SHELBY NATION in wide squared capitals), as coverage."""
-    W, H = 1000, 170
-    img = Image.new("L", (W, H), 0)
-    d = ImageDraw.Draw(img)
-    d.rectangle((0, 0, W - 1, H - 1), outline=255, width=7)
-    d.rectangle((16, 16, W - 17, H - 17), outline=255, width=4)
-    # the mark: a rounded box with an S and a second line round it
-    d.rounded_rectangle((30, 30, 190, 140), radius=34, outline=255, width=5)
-    sfont = ImageFont.truetype("C:/Windows/Fonts/ariblk.ttf", 120)
-    sb = sfont.getbbox("S")
-    d.text((110 - (sb[0] + sb[2]) / 2, 85 - (sb[1] + sb[3]) / 2), "S", font=sfont, fill=255)
-    # the lettering: DIN-like capitals stretched wide (the photographed font is a wide squared italic-less sans)
-    font = ImageFont.truetype("C:/Windows/Fonts/bahnschrift.ttf", 200)
-    try:
-        font.set_variation_by_axes([700, 100])
-    except Exception:  # noqa: BLE001 (a font without axes)
-        pass
-    text = "SHELBY NATION"
+    """The Shelby Nation decal as coverage: the Shelby American logo (assets/stripe_text/shelby_logo_source.png: the "CS" mark with its flag,
+    the double-line frame, SHELBY in oblique extended capitals, the rules under it) with the frame stretched to take NATION after SHELBY
+    and the "AMERICAN, INC." line left out, as on Jack's car (photographs)."""
+    global _NATION
+    if _NATION is not None:
+        return _NATION
+    src = np.asarray(Image.open(ASSETS / "shelby_logo_source.png").convert("L"), np.float32)
+    cov = (255 - src).clip(0, 255)
+    cov = cov[249:350, 26:574]  # the logo: 101 rows, 548 columns
+    left, shelby, right = cov[:, :122], cov[:, 122:520].copy(), cov[:, 520:]
+    # AMERICAN, INC. goes: the bottom band is the rules alone (a column from the rules left of it, repeated)
+    rules = np.repeat(cov[76:, 190:191], shelby.shape[1], axis=1)
+    shelby[76:, 233 - 122 : 480 - 122] = rules[:, 233 - 122 : 480 - 122]
+    # NATION: heavy oblique capitals of SHELBY's height and stroke
+    font = ImageFont.truetype("C:/Windows/Fonts/ariblk.ttf", 71)
+    text = "NATION"
     bb = font.getbbox(text)
-    tile = Image.new("L", (bb[2] - bb[0], bb[3] - bb[1]), 0)
-    ImageDraw.Draw(tile).text((-bb[0], -bb[1]), text, font=font, fill=255)
-    tile = tile.crop(tile.getbbox()).resize((730, 96), Image.LANCZOS)
-    img.paste(tile, (225, 37), tile)
-    return img
+    tile = Image.new("L", (bb[2] - bb[0] + 40, bb[3] - bb[1]), 0)
+    ImageDraw.Draw(tile).text((20 - bb[0], -bb[1]), text, font=font, fill=255)
+    tile = tile.crop(tile.getbbox())
+    tile = tile.resize((int(tile.width * 1.08), 51), Image.LANCZOS)
+    shear = 0.22
+    tile = tile.transform((tile.width + int(shear * 51), 51), Image.AFFINE, (1, shear, -shear * 51, 0, 1, 0), Image.BICUBIC)
+    gap = 30
+    extra = gap + tile.width + 6
+    top = np.repeat(cov[:, 300:301], extra, axis=1)
+    mid = np.zeros((cov.shape[0], extra), np.float32)
+    mid[:27] = top[:27]
+    mid[76:] = np.repeat(cov[76:, 190:191], extra, axis=1)
+    mid[27:76] = 0
+    body = np.concatenate([left, shelby, mid, right], axis=1)
+    out = Image.fromarray(body.astype(np.uint8))
+    x0 = left.shape[1] + shelby.shape[1] + gap
+    out.paste(tile, (x0, 27), tile)
+    _NATION = out.point(lambda v: 255 if v > 110 else 0)
+    return _NATION
 
 
 def jack_3d(alpha: np.ndarray, sections) -> np.ndarray:
@@ -324,8 +342,8 @@ def jack_3d(alpha: np.ndarray, sections) -> np.ndarray:
     nfs = Image.open(ASSETS / "nfs.png").convert("L")
     rear = lambda n, p: n.lower().startswith(("trunk", "bumperr")) & (p[:, 2] > 2.2) & (np.abs(p[:, 0]) < 0.32)  # noqa: E731
     # the Need for Speed mark right of the band, just under the right tail lamp, as the viewer behind the car sees it (photographs)
-    _decal(out, sections, lambda n, p: n.lower().startswith(("bumperr", "trunk")) & (p[:, 2] > 2.1) & (p[:, 0] > 0.36) & (p[:, 0] < 0.62) & (p[:, 1] > 0.45),
-           (0.47, 0.535, 2.3), (1, 0, 0), nfs, 0.07, 0.042, 255)
+    _decal(out, sections, lambda n, p: n.lower().startswith(("bumperr", "trunk")) & (p[:, 2] > 2.1) & (p[:, 0] > 0.20) & (p[:, 0] < 0.42) & (p[:, 1] > 0.68),
+           (0.255, 0.80, 2.25), (1, 0, 0), nfs, 0.07, 0.042, 255)
     # the Shelby Nation decal in the band on the rear bumper, a little below the boot lid
-    _decal(out, sections, rear, (0.0, 0.585, 2.35), (1, 0, 0), _shelby_nation(), 0.50, 0.50 * 170 / 1000, 0)
+    _decal(out, sections, rear, (0.0, 0.605, 2.35), (1, 0, 0), _shelby_nation(), 0.38, 0.38 * _shelby_nation().height / _shelby_nation().width, 0)
     return out

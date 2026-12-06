@@ -104,7 +104,7 @@ def _badges():
             (bars, (0.29, 0.49, -2.27), (-1, 0, 0), (0, 0, 1), h * 917 / 570, h),  # the grille (the viewer in front reads -x as right)
             (bars, (-0.93, 0.50, -0.88), (0, 0, 1), (1, 0, 0), 0.10, 0.062),  # the fender on the -x side (read towards +z)
             (bars, (0.93, 0.50, -0.88), (0, 0, -1), (1, 0, 0), 0.10, 0.062),  # the fender on the +x side
-            (rear, (0.0, 0.77, 2.31), (1, 0, 0), (0, 0, 1), 0.22, 0.22),  # the boot lid (the photographs: about 0.4 of the band's width)
+            (rear, (0.0, 0.739, 2.28), (1, 0, 0), (0, 0, 1), 0.165, 0.165),  # the boot lid: the stock GT500 badge's size and place
         ]
     return _BADGES
 

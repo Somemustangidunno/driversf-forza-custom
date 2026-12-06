@@ -40,6 +40,7 @@ def main(bars: str, rear: str) -> None:
     photo = Image.open(rear).convert("RGB")
     cx, cy, r = 402, 336, 90
     crop = photo.crop((cx - r, cy - r, cx + r, cy + r)).resize((720, 720), Image.LANCZOS)
+    crop = crop.rotate(-16, resample=Image.BICUBIC, fillcolor=(80, 80, 84))  # the photograph is taken from the side: SHELBY's arc is turned that much
     mask = Image.new("L", crop.size, 0)
     ImageDraw.Draw(mask).ellipse((6, 6, 714, 714), fill=255)
     crop = crop.convert("RGBA")
