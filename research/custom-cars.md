@@ -9,7 +9,7 @@ The 2010 GT500 with a side stripe change ("GT 500 Super Snake" lettering, built 
 
 ## Jack Rourke's GT500 Super Snake (NFS)
 Faster and a little grippier than the Super Snake: 850 hp (torque x1.545 on the GT500's 550 hp; was planned at 825), tyre grip
-a little above the Super Snake's (the grip is for a driving test to set). Top speed about 235 mph, its own governor. White body, dark-grey stripes over roof, hood and boot, side text (reference: `jackgt500 8.png`), black front panel.
+a little above the Super Snake's (the grip is for a driving test to set). Top speed about 235 mph, its own governor. Mass: 40 lb (18 kg) heavier than the GT500, 20 lb more than the Super Snake (the 850 hp stays). White body, dark-grey stripes over roof, hood and boot, side text (reference: `jackgt500 8.png`), black front panel.
 Parts, from the GT500's own model file (the converter drops these variants, `forza2dsf.vanilla_sections`):
 
 | Part | Variant | Section | Note |
