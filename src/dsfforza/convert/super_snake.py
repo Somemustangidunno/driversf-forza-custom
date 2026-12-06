@@ -1,6 +1,8 @@
 """The Shelby GT500 Super Snake's badging on the GT500 (2010): the stock cobra badges (grille, fenders, boot lid) out, the Super Snake's
 (the cobra with its bars on the grille and each fender, the round badge on the boot lid: assets/stripe_text/badge_bars.png and badge_rear.png)
-in as flat-colour pieces, the way the police star is built (police._grouped_section), lifted off the body's own surface.
+in as textured pieces: the badge's artwork is written into a free pocket of the car's own `nodamage` atlas (patch_atlas, called by
+forza_materials.AtlasCache) and each badge is a few triangles along the art's outline, their UVs in that pocket, lifted off the body's own surface.
+So the lettering stays readable: the DSF atlas packer takes the pocket's regions like any other texture the car uses.
 
 Only the badges: no stripes (a police build has none: conversion's `not opts.police` guard) and no paint change. The SFPD GT500 is the Super Snake
 by name and stats (port_car.POLICE_RENAMES / POLICE_TUNE) and by this; the plain GT500 keeps its cobras.
@@ -11,27 +13,32 @@ from __future__ import annotations
 import dataclasses
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 from dsfforza import REPO
 from dsfforza.convert import cutout
 from dsfforza.convert import police
+from dsfforza.formats import carbin
 
 ART = REPO / "assets" / "stripe_text"
 MEDIA = {"for_shelbygt500_10"}  # the GT500 (2010): the police build of it is the Super Snake
 LODS = (1, 2)  # the LODs the badges are on (smaller than a texel on the coarser ones)
 LIFT = 0.004  # m off the surface
-TOLERANCE = 1.1  # texels: how far the badge's outline may be simplified
+TOLERANCE = 0.8  # texels: how far a badge's outline may be simplified
 MIN_FACING = 0.3  # a triangle faces a badge when its normal is this much along the badge's outward direction
+ATLAS = 2048  # the GT500's `nodamage_lod0` atlas, the one the converter reads for it (stripe_text.FINE_MASK)
+# The free pocket of that atlas (352 x 264 texels at (1560, 1488): where the stock cobras' own texels were, 96% of the rest is used), as (x, y, width,
+# height) in its texels: each badge at about 0.8 to 0.9 mm a texel (the art's own detail is about that)
+POCKET = {"boot": (1568, 1496, 192, 192), "grille": (1768, 1496, 136, 84), "fender": (1768, 1588, 136, 84)}
 
-# file, colours, working width in texels, centre, right, outward axis, width, height (m), section name (the damage plan's rule on its name,
+# art file, atlas rectangle, centre, right, outward axis, width, height (m), section name (the damage plan's rule on its name,
 # damage.host.section_rule: a grille badge goes with the front bumper, the boot lid's with the boot lid, a fender's with its body panel)
 _H = 0.075
 BADGES = (
-    ("badge_bars.png", 3, 64, (0.29, 0.49, -2.27), (-1, 0, 0), (0, 0, -1), _H * 917 / 570, _H, "bumperFaSnake"),  # the grille (seen from the front -x is right)
-    ("badge_bars.png", 3, 48, (-0.93, 0.50, -0.88), (0, 0, 1), (-1, 0, 0), 0.10, 0.062, "snakeFender"),  # the fender on the -x side (read towards +z)
-    ("badge_bars.png", 3, 48, (0.93, 0.50, -0.88), (0, 0, -1), (1, 0, 0), 0.10, 0.062, "snakeFender"),  # the fender on the +x side
-    ("badge_rear.png", 4, 56, (0.0, 0.739, 2.28), (1, 0, 0), (0, 0, 1), 0.165, 0.165, "trunkSnake"),  # the boot lid: the stock GT500 badge's size and place
+    ("badge_bars.png", "grille", (0.29, 0.49, -2.27), (-1, 0, 0), (0, 0, -1), _H * 917 / 570, _H, "bumperFaSnake"),  # the grille (seen from the front -x is right)
+    ("badge_bars.png", "fender", (-0.93, 0.50, -0.88), (0, 0, 1), (-1, 0, 0), 0.10, 0.062, "snakeFender"),  # the fender on the -x side (read towards +z)
+    ("badge_bars.png", "fender", (0.93, 0.50, -0.88), (0, 0, -1), (1, 0, 0), 0.10, 0.062, "snakeFender"),  # the fender on the +x side
+    ("badge_rear.png", "boot", (0.0, 0.739, 2.28), (1, 0, 0), (0, 0, 1), 0.165, 0.165, "trunkSnake"),  # the boot lid: the stock GT500 badge's size and place
 )
 
 
@@ -115,51 +122,80 @@ def _surface_at(corners, normals, outward, plane, pts, fallback):
     return out
 
 
-def _layers(path, colours, width):
-    """[(rgb, triangles in texel coordinates (y down))] of the art: its opaque texels in `colours` flat colours, the darkest first (drawn under)."""
-    art = Image.open(path).convert("RGBA")
-    art = art.resize((width, max(1, round(art.height * width / art.width))), Image.LANCZOS)
-    rgba = np.asarray(art)
-    solid = rgba[..., 3] > 128
-    quant = np.asarray(Image.fromarray(rgba[..., :3]).quantize(colors=colours, method=Image.MEDIANCUT))
-    palette = np.array(Image.fromarray(rgba[..., :3]).quantize(colors=colours, method=Image.MEDIANCUT).getpalette()[: 3 * colours]).reshape(colours, 3)
-    out = []
-    for c in np.argsort(palette.sum(1)):
-        mask = solid & (quant == c)
-        if mask.sum() < 4:
+def _art(file: str, key: str, scale: float = 1.0):
+    """The badge's artwork (RGBA) at the size of its pocket rectangle (x scale)."""
+    _, _, w, h = POCKET[key]
+    return Image.open(ART / file).convert("RGBA").resize((round(w * scale), round(h * scale)), Image.LANCZOS)
+
+
+def _filled(art: Image.Image, radius: int = 6) -> np.ndarray:
+    """The art's RGB with its transparent texels given the colour of the opaque ones round them (so a filtered texel at the outline does not
+    pull in a dark or light fringe), alpha 255 all over: (h, w, 4) uint8."""
+    px = np.asarray(art).astype(np.float32)
+    a = (px[..., 3:4] > 128).astype(np.float32)
+    rgb = Image.fromarray((px[..., :3] * a).astype(np.uint8))
+    weight = Image.fromarray((a[..., 0] * 255).astype(np.uint8))
+    blur_rgb = np.asarray(rgb.filter(ImageFilter.GaussianBlur(radius))).astype(np.float32)
+    blur_w = np.asarray(weight.filter(ImageFilter.GaussianBlur(radius))).astype(np.float32)[..., None] / 255.0
+    fill = blur_rgb / np.maximum(blur_w, 1e-3)
+    out = np.where(a > 0, px[..., :3], np.minimum(fill, 255))
+    return np.concatenate([out, np.full(out.shape[:2] + (1,), 255, np.float32)], axis=2).astype(np.uint8)
+
+
+def patch_atlas(media: str, family: str, width: int, height: int, rgba):
+    """`rgba` (the car's atlas) with the Super Snake's badge artwork in its free pocket (forza_materials.AtlasCache.get). A car whose geometry
+    does not use the pocket is unaffected by it. Other cars and families: unchanged."""
+    if family != "nodamage" or media.lower() not in MEDIA:
+        return rgba
+    scale = width / ATLAS
+    px = np.frombuffer(bytes(rgba), np.uint8).reshape(height, width, 4).copy()
+    done = set()
+    for file, key, *_ in BADGES:
+        if key in done:
             continue
-        tris, _ = cutout.mask_triangles(mask.tolist(), 0.0, 0.0, TOLERANCE)
-        out.append((tuple(int(v) for v in palette[c]), tris, art.size))
-    return out
+        done.add(key)
+        x, y, w, h = POCKET[key]
+        art = _filled(_art(file, key, scale))
+        px[round(y * scale) : round(y * scale) + art.shape[0], round(x * scale) : round(x * scale) + art.shape[1]] = art
+    return bytearray(px.tobytes())
 
 
 def badge_sections(sections, lods):
-    """The Super Snake's badges as sections (one per name in BADGES), from the art, on the surface of `sections` (the stock badges still in:
-    they are part of the surface the new ones are fitted to)."""
+    """The Super Snake's badges as sections (one per name in BADGES): textured triangles along each badge's outline, UVs in the atlas pocket,
+    positions on the surface of `sections` (the stock badges still in: they are part of the surface the new ones are fitted to)."""
     corners, normals = _surface_triangles(sections)
-    groups: dict[str, dict] = {}
-    for file, colours, width, centre, right, outward, w, h, name in BADGES:
+    built: dict[str, list] = {}
+    for file, key, centre, right, outward, w, h, name in BADGES:
         right, outward = np.asarray(right, float), np.asarray(outward, float)
         axis = int(np.argmax(np.abs(outward)))
         plane = [i for i in range(3) if i != axis]
-        for rgb, tris, (tw, th) in _layers(ART / file, colours, width):
-            for t in tris:
-                px = np.array(t, float)  # (3, 2) texel coordinates
-                world = np.tile(np.asarray(centre, float), (3, 1)) + np.outer((px[:, 0] / tw - 0.5) * w, right)
-                world[:, 1] += (0.5 - px[:, 1] / th) * h
-                world[:, axis] = _surface_at(corners, normals, outward, plane, world[:, plane], centre[axis]) + outward[axis] * LIFT
-                a, b, c = world
-                n = np.cross(b - a, c - a)
-                if np.linalg.norm(n) < 1e-12:
-                    continue
-                if n @ outward < 0:  # (wound to face out)
-                    b, c = c, b
-                groups.setdefault(name, {}).setdefault(rgb, []).append(((tuple(a), tuple(b), tuple(c)), tuple(outward)))
+        x0, y0, rw, rh = POCKET[key]
+        art = np.asarray(_art(file, key))
+        tris, _ = cutout.mask_triangles((art[..., 3] > 128).tolist(), 0.0, 0.0, TOLERANCE)
+        for t in tris:
+            px = np.array(t, float)  # (3, 2) texels of the pocket rectangle, y down
+            world = np.tile(np.asarray(centre, float), (3, 1)) + np.outer((px[:, 0] / rw - 0.5) * w, right)
+            world[:, 1] += (0.5 - px[:, 1] / rh) * h
+            world[:, axis] = _surface_at(corners, normals, outward, plane, world[:, plane], centre[axis]) + outward[axis] * LIFT
+            a, b, c = world
+            n = np.cross(b - a, c - a)
+            if np.linalg.norm(n) < 1e-12:
+                continue
+            uv = [((x0 + p[0]) / ATLAS, (y0 + p[1]) / ATLAS) for p in px]
+            if n @ outward < 0:  # (wound to face out)
+                b, c = c, b
+                uv[1], uv[2] = uv[2], uv[1]
+            built.setdefault(name, []).append(((a, b, c), uv, outward))
     out = []
-    for name, by_colour in groups.items():
-        section = police._grouped_section(name, by_colour, lods, sections, lambda lod: lod in LODS)
-        if section is not None:
-            out.append(section)
+    for name, tris in built.items():
+        verts = [carbin.Vertex(tuple(float(v) for v in p), uv[i], (0.0, 0.0), tuple(float(v) for v in o)) for (pts, uv, o) in tris for i, p in enumerate(pts)]
+        idx = list(range(len(verts)))
+        subs = [carbin.SubSection("emblem", lod, 4, (0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0), list(idx)) for lod in sorted(lods) if lod in LODS]
+        if not subs:
+            continue
+        lo = tuple(min(v.position[k] for v in verts) for k in range(3))
+        hi = tuple(max(v.position[k] for v in verts) for k in range(3))
+        out.append(carbin.Section(name, (0.0, 0.0, 0.0), lo, hi, list(verts), list(verts), subs, sections[0].version if sections else 0))
     return out
 
 

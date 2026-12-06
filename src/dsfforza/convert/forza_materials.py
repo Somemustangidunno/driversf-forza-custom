@@ -917,7 +917,10 @@ class AtlasCache:
                 # (the lettering is 15 texels high in the 1024 atlas the converter reads; the car's own 2048 one has it twice as fine)
                 width, height, rgba = _decoded(texture_path(self.car_dir, family, self.lod0 or stripe_text.fine_mask(self.car_dir.name, family)))
 
-                self._cache[family] = (width, height, bytearray(stripe_text.patched(self.car_dir.name, family, width, height, rgba)))
+                from dsfforza.convert import super_snake  # the Super Snake's badge artwork in a free pocket of the GT500's atlas
+
+                rgba = stripe_text.patched(self.car_dir.name, family, width, height, rgba)
+                self._cache[family] = (width, height, bytearray(super_snake.patch_atlas(self.car_dir.name, family, width, height, rgba)))
         return self._cache[family]
 
 
