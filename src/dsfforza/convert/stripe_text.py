@@ -277,8 +277,9 @@ def _centre_stripes(alpha: np.ndarray, sections) -> None:
 def _decal(alpha: np.ndarray, sections, want, anchor, right, tile: Image.Image, width: float, height: float, value: int) -> None:
     """Lay `tile` (coverage, 255 inked) on the body paint triangles `want(name, point)` selects: `anchor` is the centre of the
     decal, `right` the body direction its text reads along, `width` x `height` m; where it is inked the mask becomes `value`."""
-    cov = np.asarray(tile, np.float32) / 255
-    th, tw = cov.shape
+    base = np.asarray(tile, np.float32) / 255
+    th, tw = base.shape
+    blurred: dict[int, np.ndarray] = {}  # the artwork averaged over a texel's footprint, by footprint in artwork pixels
     anchor, right = np.asarray(anchor, float), np.asarray(right, float)
     for name, uv, pos in _paint_triangles(sections):
         if np.linalg.norm(pos.mean(0) - anchor) > max(width, height) + 0.5:
@@ -296,8 +297,17 @@ def _decal(alpha: np.ndarray, sections, want, anchor, right, tile: Image.Image, 
         inside = sel & (u >= 0) & (u < 1) & (v >= 0) & (v < 1)
         if not inside.any():
             continue
-        c = cov[(v[inside] * th).astype(int), (u[inside] * tw).astype(int)]
-        keep = c >= 0.5
+        # a texel is a few millimetres across: a thin tip of the artwork covers only part of one and a point sample would drop it, so each
+        # texel takes the artwork averaged over its footprint and is inked from 30 % covered (the NFS mark's points were lost)
+        area3 = 0.5 * np.linalg.norm(np.cross(pos[1] - pos[0], pos[2] - pos[0]))
+        areauv = 0.5 * abs((uv[1] - uv[0])[0] * (uv[2] - uv[0])[1] - (uv[1] - uv[0])[1] * (uv[2] - uv[0])[0])
+        mpt = math.sqrt(area3 / areauv) if areauv > 1e-9 and area3 > 0 else 0.003
+        foot = int(np.clip(round(mpt * tw / width), 1, 40))
+        if foot not in blurred:
+            img = Image.fromarray((base * 255).astype(np.uint8)).filter(ImageFilter.BoxBlur(foot / 2))
+            blurred[foot] = np.asarray(img, np.float32) / 255
+        c = blurred[foot][(v[inside] * th).astype(int), (u[inside] * tw).astype(int)]
+        keep = c >= 0.3
         alpha[iy[inside][keep], ix[inside][keep]] = value
 
 
