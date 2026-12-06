@@ -65,7 +65,7 @@ class Canvas:
         if strip.flip:
             self.img = self.img.transpose(Image.ROTATE_180)
         self.draw = ImageDraw.Draw(self.img)
-        self.fine = Image.new("L", self.img.size, 0)  # thin artwork (the NFS mark's lines): any texel it touches at all is cut
+        self.points: list[tuple[int, int]] = []  # texels cut after the canvas is averaged down (the NFS mark's lines)
 
     def fx(self, x: float) -> float:
         """Canvas x (texels, region origin) of mask texel x."""
@@ -90,7 +90,7 @@ class Canvas:
         tile = Image.open(ASSETS / f"{name}.png").convert("L").resize((int(width * HI), int(height * HI)), Image.LANCZOS)
         self._cut(tile, x + width / 2, dy)
 
-    def _cut(self, tile: Image.Image, cx: float, dy: float, fine: bool = False):
+    def _cut(self, tile: Image.Image, cx: float, dy: float):
         """Cut the coverage image `tile` (255: hole) in, centred at canvas x `cx`, `dy` off the centre line, tilted with the stripe."""
         # the viewer sees the stripe rise towards the rear: to the right in the mask's own frame (the nose at the left), to the left in a
         # flipped one (the nose at the right)
@@ -101,44 +101,65 @@ class Canvas:
         py = int((self.cy(cx) + dy) * HI - tile.height / 2)
         hole = Image.new("L", self.img.size, 0)
         hole.paste(tile, (px, py))
-        if fine:
-            self.fine = ImageChops.lighter(self.fine, hole)
-            return
         arr = np.asarray(self.img, np.int32) * (255 - np.asarray(hole, np.int32)) // 255
         self.img.paste(Image.fromarray(arr.astype(np.uint8)))
         self.draw = ImageDraw.Draw(self.img)
 
     def nfs_mark(self, x: float, height: float, dy: float = 0.0, outline: bool = False):
         """The Need for Speed mark (assets/stripe_text/nfs.png: its alpha), `height` texels high, its left edge at canvas x, `dy` below the
-        centre line."""
+        centre line. `outline`: the side stripe's version, lines a texel wide (see `_nfs_lines`)."""
         tile = Image.open(ASSETS / "nfs.png").convert("L")
         width = height * tile.width / tile.height
-        tile = tile.resize((int(width * HI), int(height * HI)), Image.LANCZOS)
         if outline:
-            # on the side stripe the mark is the band's own colour with its edges and the gap between its two shapes in white (a close
-            # photograph of the car): only the outline of the shapes is cut
-            solid = tile.point(lambda v: 255 if v > 127 else 0)
-            kc, k = 61, 19  # closing: the narrow gap between the two shapes (and the pocket of the left one) fills; the stroke of the outline
-            closed = solid.filter(ImageFilter.MaxFilter(kc)).filter(ImageFilter.MinFilter(kc))
-            edge = ImageChops.subtract(closed.filter(ImageFilter.MaxFilter(k)), closed.filter(ImageFilter.MinFilter(k)))
-            tile = ImageChops.lighter(edge, ImageChops.subtract(closed, solid))
-            # the mark's two long points (the top right one of the right shape, the bottom left one of the left shape) taper to nothing: their
-            # lines are drawn whole, from the artwork's coordinates (the 1000 px original; nfs.png is its box 5,228 halved)
-            draw = ImageDraw.Draw(tile)
-            sx = tile.width / 488
-            for (x0, y0), (x1, y1) in (((800, 410), (972, 240)), ((8, 815), (285, 640))):
-                draw.line([((x0 - 5) / 2 * sx, (y0 - 228) / 2 * sx), ((x1 - 5) / 2 * sx, (y1 - 228) / 2 * sx)], fill=255, width=k)
-        self._cut(tile, x + width / 2, dy, fine=outline)
+            self._nfs_lines(x, width, height, dy)
+            return
+        tile = tile.resize((int(width * HI), int(height * HI)), Image.LANCZOS)
+        self._cut(tile, x + width / 2, dy)
+
+    def _nfs_lines(self, x: float, width: float, height: float, dy: float) -> None:
+        """On the side stripe the mark is the band's own colour with its edges, the gap between its two shapes and the pocket of the left one
+        in the light colour (a close photograph of the car). The lines are a texel wide, so they are made at the texels themselves, from the
+        artwork's boundary (connected by construction), and cut at the end: drawn at 8x and averaged they came out in pieces and without their
+        long points, which taper below a texel."""
+        art = Image.open(ASSETS / "nfs.png").convert("L")
+        W, H = max(8, round(width)), max(8, round(height))
+        S = 4
+        solid = np.asarray(art.resize((W * S, H * S), Image.LANCZOS)) > 127
+        pad = 2 * S + 1
+        closed = np.asarray(
+            Image.fromarray((solid * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(pad)).filter(ImageFilter.MinFilter(pad))
+        ) > 127
+        inner = closed.copy()
+        inner[1:-1, 1:-1] = closed[1:-1, 1:-1] & closed[:-2, 1:-1] & closed[2:, 1:-1] & closed[1:-1, :-2] & closed[1:-1, 2:]
+        pix = (closed & ~inner) | (closed & ~solid)
+        low = pix.reshape(H, S, W, S).any(axis=(1, 3))
+        # the two long points taper to nothing: their lines are drawn whole (the artwork's 1000 px coordinates; nfs.png is its box 5,228 halved)
+        lines = Image.new("L", (W, H), 0)
+        draw = ImageDraw.Draw(lines)
+        sx, sy = W / art.width, H / art.height
+        for (x0, y0), (x1, y1) in (((800, 410), (972, 240)), ((8, 815), (285, 640))):
+            draw.line([((x0 - 5) / 2 * sx, (y0 - 228) / 2 * sy), ((x1 - 5) / 2 * sx, (y1 - 228) / 2 * sy)], fill=255, width=1)
+        low |= np.asarray(lines) > 0
+        # onto the canvas: the stripe's slope is a shear (a column moves as one, so a line stays connected)
+        rising_right = not self.s.flip
+        slope = SLOPE if rising_right else -SLOPE
+        cx = x + width / 2
+        cy = self.cy(cx) + dy
+        for j, i in zip(*np.nonzero(low)):
+            ox = (i + 0.5) * width / W - width / 2
+            oy = (j + 0.5) * height / H - height / 2
+            self.points.append((int(np.floor(cx + ox)), int(np.floor(cy + oy - ox * slope))))
 
     def result(self) -> np.ndarray:
         img = self.img.transpose(Image.ROTATE_180) if self.s.flip else self.img
-        low = np.asarray(img.resize((img.width // HI, img.height // HI), Image.BOX), np.uint8).astype(np.float32)
-        if self.fine.getbbox():
-            fine = self.fine.transpose(Image.ROTATE_180) if self.s.flip else self.fine
-            # the lines of the NFS mark are about a texel wide and slanted: a texel they cross by a quarter must be cut, or they come out in pieces
-            cover = np.asarray(fine.resize((fine.width // HI, fine.height // HI), Image.BOX), np.float32) / 255
-            low = low * (1 - np.clip(cover * 2.0, 0, 1))
-        return low.astype(np.uint8)
+        low = np.asarray(img.resize((img.width // HI, img.height // HI), Image.BOX), np.uint8).copy()
+        h, w = low.shape
+        for px, py in self.points:  # (canvas texels; the canvas is turned 180 degrees into the mask on the other side)
+            if self.s.flip:
+                px, py = w - 1 - px, h - 1 - py
+            if 0 <= px < w and 0 <= py < h:
+                low[py, px] = 0
+        return low
 
 
 def _lay_out(c: Canvas, variant: str) -> None:
