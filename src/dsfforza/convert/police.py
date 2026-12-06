@@ -444,10 +444,22 @@ class _Mask:
             draw.polygon([((z - self.z0) / MASK_RES, (self.y1 - y) / MASK_RES) for z, y in region], fill=1)
         self.mask = np.asarray(image, bool)
 
+    def pixels(self, poly):
+        return [((v.position[2] - self.z0) / MASK_RES, (self.y1 - v.position[1]) / MASK_RES) for v in poly]
+
+    def crop(self, x0, y0, x1, y1):
+        """The picture's pixels x0..x1, y0..y1 (empty outside it)."""
+        out = np.zeros((y1 - y0, x1 - x0), bool)
+        cx0, cy0 = max(x0, 0), max(y0, 0)
+        part = self.mask[cy0 : min(y1, self.h), cx0 : min(x1, self.w)]
+        if part.size:
+            out[cy0 - y0 : cy0 - y0 + part.shape[0], cx0 - x0 : cx0 - x0 + part.shape[1]] = part
+        return out
+
     def cover(self, poly):
         from PIL import Image, ImageDraw
 
-        pts = [((v.position[2] - self.z0) / MASK_RES, (self.y1 - v.position[1]) / MASK_RES) for v in poly]
+        pts = self.pixels(poly)
         x0, x1 = int(min(p[0] for p in pts)) - 1, int(max(p[0] for p in pts)) + 2
         y0, y1 = int(min(p[1] for p in pts)) - 1, int(max(p[1] for p in pts)) + 2
         if x1 < 0 or y1 < 0 or x0 > self.w or y0 > self.h:
@@ -455,10 +467,7 @@ class _Mask:
         tri = Image.new("L", (x1 - x0, y1 - y0), 0)
         ImageDraw.Draw(tri).polygon([(x - x0, y - y0) for x, y in pts], fill=1)
         t = np.asarray(tri, bool)
-        cx0, cy0 = max(x0, 0), max(y0, 0)
-        crop = np.zeros_like(t)
-        part = self.mask[cy0 : min(y1, self.h), cx0 : min(x1, self.w)]
-        crop[cy0 - y0 : cy0 - y0 + part.shape[0], cx0 - x0 : cx0 - x0 + part.shape[1]] = part
+        crop = self.crop(x0, y0, x1, y1)
         n = int(t.sum())
         if n < 4:  # (a speck of a triangle: its centre says)
             return 1 if _centroid_hit(crop, t) else 0
@@ -469,6 +478,61 @@ class _Mask:
 def _centroid_hit(crop, t) -> bool:
     ys, xs = np.nonzero(t)
     return bool(len(xs)) and bool(crop[int(ys.mean()), int(xs.mean())])
+
+
+def _vertex_at(tri, z, y):
+    """A vertex of the triangle `tri` (3 vertices) at (z, y) in its plane's projection: every attribute by barycentric weights."""
+    (a, b, c) = tri
+    az, ay, bz, by, cz, cy = a.position[2], a.position[1], b.position[2], b.position[1], c.position[2], c.position[1]
+    det = (by - cy) * (az - cz) + (cz - bz) * (ay - cy)
+    if abs(det) < 1e-14:
+        return a
+    wa = ((by - cy) * (z - cz) + (cz - bz) * (y - cy)) / det
+    wb = ((cy - ay) * (z - cz) + (az - cz) * (y - cy)) / det
+    wc = 1 - wa - wb
+    mix = lambda f: tuple(wa * f(a)[k] + wb * f(b)[k] + wc * f(c)[k] for k in range(len(f(a))))  # noqa: E731
+    pos = mix(lambda v: v.position)
+    n = mix(lambda v: v.normal)
+    length = math.sqrt(sum(q * q for q in n)) or 1.0
+    return carbin.Vertex(pos, mix(lambda v: v.uv0), mix(lambda v: v.uv1), tuple(q / length for q in n), max(((wa, a), (wb, b), (wc, c)), key=lambda t: t[0])[1].extra)
+
+
+def _raster_cut(poly, within, exclude, in_mask, out_mask, whites, rest):
+    """A triangle the livery's edge crosses in many places, split into the white and the rest as polygons: the white (in the shape, not cut out)
+    and the remainder are each outlined from the pictures and triangulated once, then cut to the triangle's own edges. A big flat panel triangle
+    gave a piece for every few millimetres of the livery's outline (about 17,000 of them), these give one for each corner of it."""
+    from PIL import Image, ImageDraw, ImageFilter
+
+    from dsfforza.convert import cutout
+
+    ref = in_mask if in_mask is not None else out_mask
+    pts = ref.pixels(poly)
+    x0, x1 = int(min(p[0] for p in pts)) - 2, int(max(p[0] for p in pts)) + 3
+    y0, y1 = int(min(p[1] for p in pts)) - 2, int(max(p[1] for p in pts)) + 3
+    tri = Image.new("L", (x1 - x0, y1 - y0), 0)
+    ImageDraw.Draw(tri).polygon([(x - x0, y - y0) for x, y in pts], fill=255)
+    span = np.asarray(tri.filter(ImageFilter.MaxFilter(3))) > 0
+    inside = ref.crop(x0, y0, x1, y1) if in_mask is None or True else None
+    want = in_mask.crop(x0, y0, x1, y1) if in_mask is not None else np.ones_like(span)
+    gone = out_mask.crop(x0, y0, x1, y1) if out_mask is not None else np.zeros_like(span)
+    white = span & want & ~gone
+    other = span & ~white
+    # the triangle's edges, counter-clockwise in (z, y)
+    corners = [(v.position[2], v.position[1]) for v in poly]
+    area = sum(corners[i][0] * corners[(i + 1) % 3][1] - corners[(i + 1) % 3][0] * corners[i][1] for i in range(3))
+    edges = [(corners[i], corners[(i + 1) % 3]) if area > 0 else (corners[(i + 1) % 3], corners[i]) for i in range(3)]
+    for part, out in ((white, whites), (other, rest)):
+        if not part.any():
+            continue
+        triangles, _ = cutout.mask_triangles(part.tolist(), 0.0, 0.0, 0.7)
+        for t in triangles:
+            piece = [_vertex_at(poly, ref.z0 + (x0 + x) * MASK_RES, ref.y1 - (y0 + y) * MASK_RES) for x, y in t]
+            for p, q in edges:
+                if not piece:
+                    break
+                piece, _outside = _split_edge(piece, p, q)
+            if piece:
+                out.append(piece)
 
 
 def _adaptive(poly, within, exclude, in_mask, out_mask, whites, rest):
@@ -483,15 +547,10 @@ def _adaptive(poly, within, exclude, in_mask, out_mask, whites, rest):
     if inside == 1 and cut_out == 0:
         whites.append(poly)
         return
-    lengths = [math.dist(poly[i].position, poly[(i + 1) % 3].position) for i in range(3)]
-    k = max(range(3), key=lambda i: lengths[i])
     zs, ys = [v.position[2] for v in poly], [v.position[1] for v in poly]
     reach = sum(len(_near(r, min(zs), max(zs), min(ys), max(ys))) for r in (within, exclude) if r)
-    if lengths[k] > MASK_MIN_EDGE and len(poly) == 3 and reach > MASK_CARVE_REGIONS:
-        a, b, c = poly[k], poly[(k + 1) % 3], poly[(k + 2) % 3]
-        m = _lerp_vertex(a, b, 0.5)
-        for half in ([a, m, c], [m, b, c]):
-            _adaptive(half, within, exclude, in_mask, out_mask, whites, rest)
+    if reach > MASK_CARVE_REGIONS and len(poly) == 3 and (in_mask is not None or out_mask is not None):
+        _raster_cut(poly, within, exclude, in_mask, out_mask, whites, rest)
         return
     pieces = [poly]
     if within is not None:
@@ -519,8 +578,9 @@ def whiten(sections, pick, rgb=WHITE, exclude=(), within=None, technique="dsf_pa
     name = technique if technique == "dsf_paintpanel" else panel_name(rgb, technique)  # paint-material grey (forza2dsf.PANEL_UV)
     moved = 0
     out = []
-    in_mask = _Mask(within) if within is not None and len(within) > MASK_MIN_REGIONS else None
-    out_mask = _Mask(exclude) if exclude and len(exclude) > MASK_MIN_REGIONS else None
+    big = (within is not None and len(within) > MASK_MIN_REGIONS) or (exclude and len(exclude) > MASK_MIN_REGIONS)
+    in_mask = _Mask(within) if big and within else None  # (both pictures when either shape is a brush livery's: the cut works from them)
+    out_mask = _Mask(exclude) if big and exclude else None
     for section in sections:
         if section.name.lower().startswith(NO_WHITE):  # the mirrors, the spoiler (a wing is body-coloured paint too), the lids and the bumpers keep their paint
             out.append(section)
