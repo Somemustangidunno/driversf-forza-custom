@@ -190,7 +190,7 @@ def _lay_out(c: Canvas, variant: str) -> None:
     if variant == "jack":
         # Jack Rourke's car carries the Need for Speed mark near the rear end (photographs of it): a little taller than the band, its bars
         # reaching past the band's lower edge, so they cut the lower pinstripe, and not up to the upper one
-        c.nfs_mark(rear - 60 if towards_rear > 0 else rear + 30, 22, 1.7)  # (the solid mark; outline=True draws the outline version of the close photograph, kept)
+        c.nfs_mark(rear - 57.5 if towards_rear > 0 else rear + 32.5, 19, 1.5)  # (the solid mark; outline=True draws the outline version of the close photograph, kept)
 
 
 def apply(alpha: np.ndarray, variant: str) -> np.ndarray:
