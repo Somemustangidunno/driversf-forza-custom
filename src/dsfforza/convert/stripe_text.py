@@ -127,10 +127,10 @@ def _lay_out(c: Canvas, variant: str) -> None:
     a, b = sorted((c.fx(796), c.fx(1545)))
     c.band(-24, 24, a, b, 0)  # both stock bands go
     a, b = sorted((front, rear))
-    c.band(-13, 13, a, b, 255)  # the band (26 texels: the photo's band is 47 px high, its pinstripes 7 and the gaps 5)
-    c.band(-20, -16, a, b, 255)  # pinstripes
-    c.band(16, 20, a, b, 255)
-    scale = 26 / 47  # photo pixels -> texels
+    c.band(-9, 9, a, b, 255)  # the band (18 texels = 4.7 cm: the whole stripe is 7.4 cm tall in the photographs, it was 10.6; the photo's band is 47 px)
+    c.band(-14, -11, a, b, 255)  # pinstripes
+    c.band(11, 14, a, b, 255)
+    scale = 18 / 47  # photo pixels -> texels
     gt, snake, gap, margin = 180 * scale, 124 * scale, 5 * scale, 14 * scale  # (the photograph's lettering starts close to the stripe's end)
     block = gt + gap + snake
     # the photo's side: GT 500 first, then Super Snake, from the nose; the other side has them the other way round
@@ -145,7 +145,7 @@ def _lay_out(c: Canvas, variant: str) -> None:
     if variant == "jack":
         # Jack Rourke's car carries the Need for Speed mark near the rear end (photographs of it): a little taller than the band, its bars
         # reaching past the band's lower edge, so they cut the lower pinstripe, and not up to the upper one
-        c.nfs_mark(rear - 84 if towards_rear > 0 else rear + 40, 32, 2.5)
+        c.nfs_mark(rear - 60 if towards_rear > 0 else rear + 30, 22, 1.7)
 
 
 def apply(alpha: np.ndarray, variant: str) -> np.ndarray:
@@ -306,18 +306,22 @@ def _shelby_nation() -> Image.Image:
     src = np.asarray(Image.open(ASSETS / "shelby_logo_source.png").convert("L"), np.float32)
     cov = (255 - src).clip(0, 255)
     cov = cov[249:350, 26:574]  # the logo: 101 rows, 548 columns
-    left, shelby, right = cov[:, :122], cov[:, 122:520].copy(), cov[:, 520:]
+    left, shelby, right = cov[:, :122], cov[:, 122:518].copy(), cov[:, 522:]
     # AMERICAN, INC. goes: the bottom band is the rules alone (a column from the rules left of it, repeated)
     rules = np.repeat(cov[76:, 190:191], shelby.shape[1], axis=1)
     shelby[76:, 233 - 122 : 480 - 122] = rules[:, 233 - 122 : 480 - 122]
     # NATION: heavy oblique capitals of SHELBY's height and stroke
-    font = ImageFont.truetype("C:/Windows/Fonts/ariblk.ttf", 71)
+    font = ImageFont.truetype("C:/Windows/Fonts/bahnschrift.ttf", 71)
+    try:
+        font.set_variation_by_axes([700, 100])  # bold, normal width (it is stretched below)
+    except Exception:  # noqa: BLE001
+        pass
     text = "NATION"
     bb = font.getbbox(text)
     tile = Image.new("L", (bb[2] - bb[0] + 40, bb[3] - bb[1]), 0)
     ImageDraw.Draw(tile).text((20 - bb[0], -bb[1]), text, font=font, fill=255)
     tile = tile.crop(tile.getbbox())
-    tile = tile.resize((int(tile.width * 1.08), 51), Image.LANCZOS)
+    tile = tile.resize((int(tile.width * 1.5), 51), Image.LANCZOS)  # (squared capitals as wide as SHELBY's)
     shear = 0.22
     tile = tile.transform((tile.width + int(shear * 51), 51), Image.AFFINE, (1, shear, -shear * 51, 0, 1, 0), Image.BICUBIC)
     gap = 30
@@ -328,6 +332,16 @@ def _shelby_nation() -> Image.Image:
     mid[76:] = np.repeat(cov[76:, 190:191], extra, axis=1)
     mid[27:76] = 0
     body = np.concatenate([left, shelby, mid, right], axis=1)
+    # the frame's straight runs: a row of the top or bottom band that is a line is a full line from the mark to the right end, any other
+    # row is empty there (the seams of the pieces left notches and ticks)
+    lo, hi = 150, body.shape[1] - 60
+    for rows in (range(0, 26), range(78, body.shape[0])):
+        for r in rows:
+            if (body[r, lo:hi] > 110).mean() > 0.55:
+                body[r, 118 : body.shape[1] - 44] = 255
+            else:
+                body[r, lo:hi] = 0
+    body[27:77, 518:546] = 0  # (the seam between SHELBY and NATION: nothing of the lettering is here)
     out = Image.fromarray(body.astype(np.uint8))
     x0 = left.shape[1] + shelby.shape[1] + gap
     out.paste(tile, (x0, 27), tile)
@@ -342,8 +356,8 @@ def jack_3d(alpha: np.ndarray, sections) -> np.ndarray:
     nfs = Image.open(ASSETS / "nfs.png").convert("L")
     rear = lambda n, p: n.lower().startswith(("trunk", "bumperr")) & (p[:, 2] > 2.2) & (np.abs(p[:, 0]) < 0.32)  # noqa: E731
     # the Need for Speed mark right of the band, just under the right tail lamp, as the viewer behind the car sees it (photographs)
-    _decal(out, sections, lambda n, p: n.lower().startswith(("bumperr", "trunk")) & (p[:, 2] > 2.1) & (p[:, 0] > 0.20) & (p[:, 0] < 0.42) & (p[:, 1] > 0.68),
-           (0.255, 0.80, 2.25), (1, 0, 0), nfs, 0.07, 0.042, 255)
+    _decal(out, sections, lambda n, p: n.lower().startswith(("bumperr", "trunk")) & (p[:, 2] > 2.1) & (p[:, 0] > 0.20) & (p[:, 0] < 0.45) & (p[:, 1] > 0.62),
+           (0.275, 0.745, 2.25), (1, 0, 0), nfs, 0.10, 0.06, 255)
     # the Shelby Nation decal in the band on the rear bumper, a little below the boot lid
-    _decal(out, sections, rear, (0.0, 0.605, 2.35), (1, 0, 0), _shelby_nation(), 0.38, 0.38 * _shelby_nation().height / _shelby_nation().width, 0)
+    _decal(out, sections, rear, (0.0, 0.605, 2.35), (1, 0, 0), _shelby_nation(), 0.30, 0.30 * _shelby_nation().height / _shelby_nation().width, 0)
     return out
