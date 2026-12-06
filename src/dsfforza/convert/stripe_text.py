@@ -396,9 +396,9 @@ def jack_3d(alpha: np.ndarray, sections) -> np.ndarray:
     _centre_stripes(out, sections)
     nfs = Image.open(ASSETS / "nfs.png").convert("L")
     rear = lambda n, p: n.lower().startswith(("trunk", "bumperr")) & (p[:, 2] > 2.2) & (np.abs(p[:, 0]) < 0.32)  # noqa: E731
-    # the Need for Speed mark right of the band, just under the right tail lamp, as the viewer behind the car sees it (photographs)
+    # the Need for Speed mark right of the band, a little below the boot badge's centre (jackgt500 7.png, read along the car's own axes: the photo is rolled about 20 degrees), as the viewer behind the car sees it
     _decal(out, sections, lambda n, p: n.lower().startswith(("bumperr", "trunk")) & (p[:, 2] > 2.1) & (p[:, 0] > 0.20) & (p[:, 0] < 0.45) & (p[:, 1] > 0.62),
-           (0.275, 0.745, 2.25), (1, 0, 0), nfs, 0.10, 0.06, 255)
+           (0.26, 0.70, 2.25), (1, 0, 0), nfs, 0.08, 0.048, 255)
     # the Shelby American, Inc. decal in the band on the rear bumper, a little below the boot lid (photographs; 0.28 m, the logo's own proportions)
     _decal(out, sections, rear, (0.0, 0.605, 2.35), (1, 0, 0), _shelby_american(), 0.28, 0.28 * _shelby_american().height / _shelby_american().width, 0)
     return out
