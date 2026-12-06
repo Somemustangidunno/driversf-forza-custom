@@ -28,6 +28,7 @@ WHITE = (236, 236, 240)
 BLACK = (14, 14, 16)  # the body paint (a one-colour palette)
 STAR_FILL = (10, 12, 20)
 DOOR_STAND = 0.03  # m: a triangle this far out of the door's skin is a flare, not the door
+_wall_facing = None  # the car being livered's own SIDE_FACING for the door and the shapes (CAR_TWEAKS "wall_facing"), set by apply
 SIDE_FACING = 0.3  # |normal.x| of a door triangle (a door's top curves in with the roof line)
 KINDS = ("regular", "interceptor", "suv", "interceptor-suv", "noroof")  # the livery: SUVs have both doors, regulars a roof (noroof: a regular car with a black one)
 ROOF_FACING = 0.55  # normal.y of a roof triangle
@@ -831,7 +832,7 @@ def door_pick(frame, seed_zs, outlined=frozenset(), outlines=None, islands=True)
             & (centres[:, 1] > y0 - 0.5)
             & (centres[:, 1] < y1 + 0.5)
         )
-        side = n[:, 0] * np.sign(centres[:, 0]) >= SIDE_FACING
+        side = n[:, 0] * np.sign(centres[:, 0]) >= (_wall_facing or SIDE_FACING)
         if not (inside & side).any():
             return None
         ok = side & (np.abs(centres[:, 0]) > 0.4) & (centres[:, 1] <= belt_y(frame, centres[:, 2]) + 0.12)
@@ -1072,9 +1073,10 @@ def _fill_white(sections, frame, boxes, clear_boxes, clear, lods):
     return sections, moved
 
 
-def fill_pick(frame, box, facing=SIDE_FACING):
+def fill_pick(frame, box, facing=None):
     """The body paint on both sides that touches the box or shape (see CAR_TWEAKS, LIVERY_FILE): its triangles; the
     cutting to the shape is whiten's `within`."""
+    facing = _wall_facing or SIDE_FACING if facing is None else facing
     regions = [r for b in box for r in _regions(frame, b)] if isinstance(box, list) else _regions(frame, box)
     if not regions:
         return lambda section, sub, pool, tris: None
@@ -1235,6 +1237,7 @@ CAR_TWEAKS = {
     "camaross_69": {"no_roof": True},  # a soft top: no white roof
     "gsx_70": {"roof_drop": 0.3, "roof_facing": 0.1, "roof_wide": 0.2, "roof_level": 0.22, "roof_groove": 0.0},  # the roof runs down the C-pillars: white to a clean line there
     "alf_8c": {"door_cut": (-0.2, 5)},
+    "vipersrt10": {"wall_facing": 0.7},  # the door's whole shut line is sloped wall triangles in the body paint: not white (as the editor's WALL_NX)
     "ttrs": {"fill": [{"z": (-0.1, 1.0), "y": (0.7, 1.1)}]},
     "rs6": {"fill": [{"z": (0.95, 1.12), "y": (0.0, 1.0)}]},
 }
@@ -1761,6 +1764,8 @@ def apply(sections, archive=None, kind="regular", tweaks=None, agency=None):
     from dsfforza.convert import police_agency
 
     agency = agency or "sfpd"
+    global _wall_facing
+    _wall_facing = (tweaks or {}).get("wall_facing")
     frame = car_frame(sections)
     if frame is None:
         return sections, {"kind": kind, "agency": agency, "white_triangles": 0, "lightbar": False, "star": False}

@@ -107,7 +107,7 @@ SHUT_LINE = (24, 24, 28)  # the door's shut line (and any seam of the car's plas
 WALL_NX = 0.7  # a paint triangle this edge-on to the side (|normal x|) is a wall: the gap round a door that is geometry in the car's own paint (the 2014 Stingray's)
 # Cars whose door gap is a strip of their own paint (the rule below): it blackened pieces of other cars (the Gallardo's roof pillars), so it is
 # opt-in per car
-WALL_CARS = {"che_corvettestingray_14"}
+WALL_CARS = {"che_corvettestingray_14", "dod_vipersrt10_03"}
 WALL_REACH = 0.02  # m: a wall within this far of the white is the door's shut line; the cars' other creases are not
 SEAM_REACH = 4  # pixels: a seam has paint or white within this far on both sides
 
