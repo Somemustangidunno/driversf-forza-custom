@@ -755,6 +755,28 @@ local function startRotation()
 	end, 120)
 end
 
+-- One line per region: how many IDs the game's list holds, how many are different, and the most repeated ones (a model that is
+-- listed more often is drawn more often); research for which cars can be traffic and so suspects.
+local function logRegionLists(regions)
+	if type(regions) ~= "table" then return end
+	for i, region in ipairs(regions) do
+		local list = type(region) == "table" and region.vehicleList
+		if type(list) == "table" then
+			local count, distinct = {}, 0
+			for _, id in ipairs(list) do
+				if not count[id] then distinct = distinct + 1; count[id] = 0 end
+				count[id] = count[id] + 1
+			end
+			local ids = {}
+			for id in pairs(count) do table.insert(ids, id) end
+			table.sort(ids, function(a, b) if count[a] ~= count[b] then return count[a] > count[b] end return a < b end)
+			local top = {}
+			for k = 1, math.min(6, #ids) do table.insert(top, ids[k] .. "x" .. count[ids[k]]) end
+			log(string.format("interesting region %d: %d IDs, %d different, most listed %s", i, #list, distinct, table.concat(top, " ")))
+		end
+	end
+end
+
 local function wrapInterestingVehicles()
 	if type(InterestingVehicleManager) ~= "table"
 		or type(InterestingVehicleManager.SetInterestingVehicleRegions) ~= "function" then
@@ -765,6 +787,10 @@ local function wrapInterestingVehicles()
 		state.originalSetRegions = InterestingVehicleManager.SetInterestingVehicleRegions
 		InterestingVehicleManager.SetInterestingVehicleRegions = function(regions, ...)
 			state.baseRegions = deepCopy(regions)  -- the game's lists, for the rotation below
+			if not state.wrapped.regionsLogged then  -- once: what the game's own lists hold (which models they repeat)
+				state.wrapped.regionsLogged = true
+				pcall(logRegionLists, regions)
+			end
 			local added = injectRegions(regions)
 			log(string.format("SetInterestingVehicleRegions: %d regions, %d entries added",
 				type(regions) == "table" and #regions or -1, added))
@@ -778,6 +804,30 @@ local function wrapInterestingVehicles()
 		InterestingVehicleManager.SetInterestingVehicleRegions(spooling.interestingVehicles)
 	end
 	startRotation()
+end
+
+-- Cop mode: the engine's SuspiciousVehicleManager picks the suspect car; Lua only hears of it (felony_suspiciousVehicleManager.startFelony).
+-- Log its model, so there is data on whether a Forza car is ever one (research/cop-mode.md). The module is loaded after this file runs,
+-- so a user update function waits for it and wraps it once.
+local function wrapSuspectLog()
+	if state.wrapped.suspect or type(addUserUpdateFunction) ~= "function" then return end
+	local function try()
+		local m = _G.felony_suspiciousVehicleManager
+		if type(m) ~= "table" or type(m.startFelony) ~= "function" then return end
+		state.wrapped.suspect = true
+		local original = m.startFelony
+		m.startFelony = function(suspect, cop, ...)
+			pcall(function()
+				local id = suspect and suspect.model_id
+				log(string.format("suspect: model %s%s, cop model %s", tostring(id), CARS[id] and " (a Forza car)" or "",
+					tostring(cop and cop.model_id)))
+			end)
+			return original(suspect, cop, ...)
+		end
+		log("wrapped felony_suspiciousVehicleManager.startFelony (suspect model log)")
+		if type(removeUserUpdateFunction) == "function" then pcall(removeUserUpdateFunction, "dsfcars_suspect_log") end
+	end
+	addUserUpdateFunction("dsfcars_suspect_log", try, 60)
 end
 
 -- spooling.isMissionVehiclesSpooled requests "All chapters" plus the
@@ -1056,6 +1106,7 @@ function M.apply()
 	if OPTIONS.interesting then
 		wrapInterestingVehicles()
 	end
+	pcall(wrapSuspectLog)
 	if OPTIONS.missionPot then
 		addToMissionPot()
 	end

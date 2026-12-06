@@ -13,6 +13,9 @@ police: the SFPD GT500 (2010) is the Super Snake: garage name "Ford Shelby GT500
 stripes: the Shelby GT500 (2013) and its Launch Edition have silver stripes (`STRIPE_COLOUR_CARS`; the most common colour, near-black, hid on dark paints, and the Launch Edition had none).
 livery editor: a `stripe_badge` graphic (the SVT Raptor's side shape) is not drawn: the game hides it too.
 plates: the Shelby GT500 (2010, 2013, 2013 Launch Edition) and the Mustang Boss 302 (2013) have no front plate.
+handling: the governor (p160) is set at Forza's top speed / 0.9, so the throttle's fade starts at that speed: the police Koenigsegg CCX, fitted to 293 mph, hunted between 258 and 263 mph (0.9 x 293) in game (`TOP_SPEED_GOVERNOR_HEADROOM`).
+felonyrework: the followers' distance at felony levels 1 to 4 is 20, 18, 16 and 14 units (was 25, 22, 19, 15).
+dsfcars: register.lua logs the model of every cop-mode suspect and, once, what each interesting-vehicle region lists (research/traffic-roster.md).
 plates: a rear plate on the plain body within 12 cm of the Forza trunk lid or rear bumper takes that section's damage panel (`_mount_section`): audited on all 767 cars, 58 plates hung on a panel other than the one they sit nearest (the TT's boot-lid plate on the bumper, a Camaro's bumper plate on the chassis).
 damage: a wing or spoiler within 3 cm of the Forza trunk lid goes with the host's boot panel (`_wing_on_trunk`), not the nearest host panel: 138 wings sat on the chassis and stayed behind when the lid crushed.
 livery editor: the car's surface is depth-tested per pixel instead of drawn in centroid order (the Raptor's bed liner and rear door showed grey shards over the paint).

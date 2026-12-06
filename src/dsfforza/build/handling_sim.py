@@ -226,6 +226,9 @@ TOP_SPEED_TOLERANCE = 0.98  # a car within this share of Forza's top speed is le
 TOP_SPEED_STRETCH = 1.35  # the longest gearing (p361 x) the fit may give a car
 TOP_SPEED_DRAG_FLOOR = 0.35  # the least drag (p509 x) it may give a car
 TOP_SPEED_TORQUE_CAP = 2.0  # the most torque (p18 x) it may add (1.5 left 55 old and heavy cars 2 to 9 % short, 10 of them still are at 2.0)
+# The governor (p160) sits above the speed Forza gives, so the throttle's fade (it starts at GOVERNOR[0] of p160, and the game's fade bites earlier
+# than the model's: a police Koenigsegg CCX fitted to 293 mph hunted between 258 and 263, 0.9 x 293) starts at that speed, not below it.
+TOP_SPEED_GOVERNOR_HEADROOM = 1 / GOVERNOR[0]
 TOP_SPEED_OVER = 1.05  # a car that reaches more than this share of Forza's top speed is held to it by the governor (p160)
 
 
@@ -245,13 +248,13 @@ def fit_top_speed(params: dict[int, float], target_mph: float) -> tuple[dict[int
     before = shown_top_speed(p)
     report = {"target": round(target_mph, 1), "before": round(before, 1)}
     if before > target_mph * TOP_SPEED_OVER:  # faster than Forza's car (the Beetle on a sports car's gearing): the governor holds it there
-        p[160] = min(p.get(160, 1e9), H.dsf_top_speed(_ForzaTop(target_mph)))
+        p[160] = min(p.get(160, 1e9), H.dsf_top_speed(_ForzaTop(target_mph * TOP_SPEED_GOVERNOR_HEADROOM)))
         report["governor"] = round(p[160], 1)
         report["after"] = round(shown_top_speed(p), 1)
         return p, report
     if before >= target_mph * TOP_SPEED_TOLERANCE:
         return p, report
-    p[160] = max(p.get(160, 0.0), H.dsf_top_speed(_ForzaTop(target_mph)))
+    p[160] = max(p.get(160, 0.0), H.dsf_top_speed(_ForzaTop(target_mph * TOP_SPEED_GOVERNOR_HEADROOM)))
     # gearing: the top speed with ample torque and no drag is what the gears and the redline allow
     torque = accessor(p)(18)  # the car's own, or the game's default when it sets none
     ample = dict(p)

@@ -1,17 +1,17 @@
 diff --git a/Common/LuaScripts/gamelogic/felony/felony_chase.lua b/Common/LuaScripts/gamelogic/felony/felony_chase.lua
-index 536c5f6..827be19 100644
+index 536c5f6..3c653c3 100644
 --- a/Common/LuaScripts/gamelogic/felony/felony_chase.lua
 +++ b/Common/LuaScripts/gamelogic/felony/felony_chase.lua
 @@ -1,4 +1,20 @@
  module("felony_chase", package.seeall)
 +
 +-- Chasers hold back less the higher the felony level: after an attack wave (wave, seconds) every unit follows at
-+-- `follow` units for a random coolMin..coolMax seconds. Level 1 is the original behaviour; no level known = level 4.
++-- `follow` units for a random coolMin..coolMax seconds. Level 1 started as the original behaviour (25 units), its followers now 20; no level known = level 4.
 +FelonyRework_chaseTuning = {
-+  [1] = { coolMin = 20, coolMax = 45, wave = 20, follow = 25 },
-+  [2] = { coolMin = 16, coolMax = 36, wave = 23, follow = 22 },
-+  [3] = { coolMin = 12, coolMax = 28, wave = 26, follow = 19 },
-+  [4] = { coolMin = 8,  coolMax = 20, wave = 30, follow = 15 },
++  [1] = { coolMin = 20, coolMax = 45, wave = 20, follow = 20 },
++  [2] = { coolMin = 16, coolMax = 36, wave = 23, follow = 18 },
++  [3] = { coolMin = 12, coolMax = 28, wave = 26, follow = 16 },
++  [4] = { coolMin = 8,  coolMax = 20, wave = 30, follow = 14 },
 +  [5] = { coolMin = 5,  coolMax = 12, wave = 36, follow = 11 },
 +  [6] = { coolMin = 3,  coolMax = 8,  wave = 45, follow = 8 },
 +}
