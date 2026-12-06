@@ -421,7 +421,9 @@ def black_trim(sections, material: str, y_min: float):
 
 
 MASK_MIN_REGIONS = 24  # a shape of more convex pieces than this (a brush livery's outline) is rasterised, to tell the triangles wholly in or out of it
-MASK_RES = 0.002  # m per pixel of that picture (a gap narrower than this inside a shape is filled)
+MASK_RES = 0.000625  # m per pixel of that picture: one brush cell (CELL), so no stroke of the livery is narrower than a pixel
+MASK_CARVE_REGIONS = 10  # a triangle on the edge that few regions reach is cut to them at once (a straight stretch of the outline: one cut), not halved
+MASK_MIN_EDGE = 0.004  # m: a triangle on the shape's edge is halved (longest edge first) until its edges are this short, then cut exactly
 
 
 class _Mask:
@@ -469,6 +471,46 @@ def _centroid_hit(crop, t) -> bool:
     return bool(len(xs)) and bool(crop[int(ys.mean()), int(xs.mean())])
 
 
+def _adaptive(poly, within, exclude, in_mask, out_mask, whites, rest):
+    """The polygon (3 vertices) split into `whites` (inside the shape `within`, not in `exclude`) and `rest`: where the pictures say it is wholly
+    one or the other it is kept whole; on the shape's edge it is halved on its longest edge until it is MASK_MIN_EDGE across, and only then cut
+    to the regions (a few of them reach a triangle that small; a big triangle was cut to hundreds, one piece each)."""
+    inside = in_mask.cover(poly) if in_mask is not None else (1 if within is None else None)
+    cut_out = out_mask.cover(poly) if out_mask is not None else (0 if not exclude else None)
+    if inside == 0 or cut_out == 1:
+        rest.append(poly)
+        return
+    if inside == 1 and cut_out == 0:
+        whites.append(poly)
+        return
+    lengths = [math.dist(poly[i].position, poly[(i + 1) % 3].position) for i in range(3)]
+    k = max(range(3), key=lambda i: lengths[i])
+    zs, ys = [v.position[2] for v in poly], [v.position[1] for v in poly]
+    reach = sum(len(_near(r, min(zs), max(zs), min(ys), max(ys))) for r in (within, exclude) if r)
+    if lengths[k] > MASK_MIN_EDGE and len(poly) == 3 and reach > MASK_CARVE_REGIONS:
+        a, b, c = poly[k], poly[(k + 1) % 3], poly[(k + 2) % 3]
+        m = _lerp_vertex(a, b, 0.5)
+        for half in ([a, m, c], [m, b, c]):
+            _adaptive(half, within, exclude, in_mask, out_mask, whites, rest)
+        return
+    pieces = [poly]
+    if within is not None:
+        kept = []
+        for piece in pieces:
+            ins, outs = _carve(piece, within)
+            kept.extend(ins)
+            rest.extend(outs)
+        pieces = kept
+    if exclude:
+        kept = []
+        for piece in pieces:
+            ins, outs = _carve(piece, exclude)
+            rest.extend(ins)
+            kept.extend(outs)
+        pieces = kept
+    whites.extend(pieces)
+
+
 def whiten(sections, pick, rgb=WHITE, exclude=(), within=None, technique="dsf_paintpanel", lods=None, kinds=("textured",)):
     """`sections` with the body-paint triangles that `pick(section, sub, pool, triangles)` selects moved to a flat
     `rgb` subsection: it returns (triangle indices, planes to cut them to or ()), or None to leave the
@@ -508,16 +550,24 @@ def whiten(sections, pick, rgb=WHITE, exclude=(), within=None, technique="dsf_pa
                         keep.append(tri)
                         continue
                     poly, rest = [work[i] for i in tri], []
-                    if not planes and (in_mask is not None or out_mask is not None):
-                        # a brush livery's outline: a triangle wholly in or out of the shape (and of what is cut out of it) needs no cutting
-                        inside = in_mask.cover(poly) if in_mask is not None else (1 if within is None else None)
-                        cut_out = out_mask.cover(poly) if out_mask is not None else (0 if not exclude else None)
-                        if inside == 0 or cut_out == 1:
-                            keep.append(tri)
-                            continue
-                        if inside == 1 and cut_out == 0:
+                    if not whole and not planes and (in_mask is not None or out_mask is not None):
+                        # a brush livery's outline: only the triangles on its edge are cut, and those finely (_adaptive)
+                        whites, rest = [], []
+                        _adaptive(poly, within, exclude, in_mask, out_mask, whites, rest)
+                        if len(whites) == 1 and whites[0] is poly and not rest:
                             take.append(tri)
                             continue
+                        if len(rest) == 1 and rest[0] is poly and not whites:
+                            keep.append(tri)
+                            continue
+                        for piece, target in [(p, keep) for p in rest] + [(p, take) for p in whites]:
+                            base = []
+                            for v in piece:
+                                work.append(v)
+                                base.append(len(work) - 1)
+                            for j in range(1, len(base) - 1):
+                                target.append((base[0], base[j], base[j + 1]))
+                        continue
                     if whole and not planes and (within is not None or exclude):
                         inside = (within is None or _centroid_in(within, poly)) and not (exclude and _centroid_in(exclude, poly))
                         (take if inside else keep).append(tri)
