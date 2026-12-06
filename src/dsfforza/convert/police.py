@@ -1227,7 +1227,7 @@ CAR_TWEAKS = {
     "rx8": {"door_box": True, "star_dz": -0.13},  # (the badge forward: at the middle of the door, not of the window)
     "zondacinque": {"star_scale": 0.85},
     "shelbygt500_10": {"star_scale": 0.85},  # (the badge reached over the door's top edge)
-    "f50_95": {"star_scale": 0.55},  # (its door is big: the badge came out most of the door's height)
+    "f50_95": {"star_scale": 0.65, "star_dy": -0.09},  # (its door is big: the badge came out most of the door's height; and it sat high)
     "one77": {"star_scale": 0.7},
     "q7": {"black_trim": ("misc", 0.9)},
     "sal_s7": {"door_box": True},
@@ -1520,6 +1520,7 @@ def star_decals(sections, lods, frame, assets, paint_x):
         size = min(STAR_SHARE_W * dz, STAR_SHARE_H * dy * sw / sh)
     size = min(max(size, STAR_SIZE_RANGE[0]), STAR_SIZE_RANGE[1]) * frame.get("star_scale", 1.0)
     zc += frame.get("star_dz", 0.0)
+    yc += frame.get("star_dy", 0.0)
     per_px = size / max(1, sw)
     reach = 0.7 * size + 0.05  # m: the door's surface is read this far from the badge's middle
     shapes = {layer: cutout.mask_triangles(masks[layer][0].tolist(), 0.0, 0.0, 0.8 * STAR_UP)[0] for layer in masks}
@@ -1801,6 +1802,7 @@ def apply(sections, archive=None, kind="regular", tweaks=None, agency=None):
     paint_x = door_surface_x(sections, frame)
     frame["star_scale"] = (tweaks or {}).get("star_scale", 1.0)  # (tweaks: a smaller badge on a small door, the badge moved along the door)
     frame["star_dz"] = (tweaks or {}).get("star_dz", 0.0)
+    frame["star_dy"] = (tweaks or {}).get("star_dy", 0.0)  # (the badge moved up or down the door, m)
     if agency == "fbi":
         sections, more, moved = police_agency.fbi_livery(sections, lods, frame, paint_x)
         extra.extend(more)
