@@ -290,29 +290,42 @@ def _decal(alpha: np.ndarray, sections, want, anchor, right, tile: Image.Image, 
         alpha[iy[inside][keep], ix[inside][keep]] = value
 
 
+def _shelby_nation() -> Image.Image:
+    """The Shelby Nation decal (photographs: a double-line frame, the "S" mark at its left, SHELBY NATION in wide squared capitals), as coverage."""
+    W, H = 1000, 170
+    img = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(img)
+    d.rectangle((0, 0, W - 1, H - 1), outline=255, width=7)
+    d.rectangle((16, 16, W - 17, H - 17), outline=255, width=4)
+    # the mark: a rounded box with an S and a second line round it
+    d.rounded_rectangle((30, 30, 190, 140), radius=34, outline=255, width=5)
+    sfont = ImageFont.truetype("C:/Windows/Fonts/ariblk.ttf", 120)
+    sb = sfont.getbbox("S")
+    d.text((110 - (sb[0] + sb[2]) / 2, 85 - (sb[1] + sb[3]) / 2), "S", font=sfont, fill=255)
+    # the lettering: DIN-like capitals stretched wide (the photographed font is a wide squared italic-less sans)
+    font = ImageFont.truetype("C:/Windows/Fonts/bahnschrift.ttf", 200)
+    try:
+        font.set_variation_by_axes([700, 100])
+    except Exception:  # noqa: BLE001 (a font without axes)
+        pass
+    text = "SHELBY NATION"
+    bb = font.getbbox(text)
+    tile = Image.new("L", (bb[2] - bb[0], bb[3] - bb[1]), 0)
+    ImageDraw.Draw(tile).text((-bb[0], -bb[1]), text, font=font, fill=255)
+    tile = tile.crop(tile.getbbox()).resize((730, 96), Image.LANCZOS)
+    img.paste(tile, (225, 37), tile)
+    return img
+
+
 def jack_3d(alpha: np.ndarray, sections) -> np.ndarray:
     """`alpha` with Jack Rourke's centre stripes and decals laid on the body (variant "jack")."""
     out = alpha.copy()
     _centre_stripes(out, sections)
     nfs = Image.open(ASSETS / "nfs.png").convert("L")
-    # the Need for Speed mark on each rear quarter panel (the viewer outside reads +z on the -x side, -z on the +x side)
-    for sign in (-1, 1):
-        _decal(out, sections, lambda n, p, s=sign: n.lower().startswith("body") & (p[:, 0] * s > 0.8) & (p[:, 1] > 0.5),
-               (sign * 0.93, 0.72, 1.74), (0, 0, -sign), nfs, 0.115, 0.07, 255)
-    # "SHELBY NATION" in the band on the rear panel, above the plate
-    font = ImageFont.truetype("C:/Windows/Fonts/arialbi.ttf", 160)
-    bb = font.getbbox("SHELBY NATION")
-    tile = Image.new("L", (bb[2] - bb[0] + 8, bb[3] - bb[1] + 8), 0)
-    ImageDraw.Draw(tile).text((4 - bb[0], 4 - bb[1]), "SHELBY NATION", font=font, fill=255)
-    tile = tile.crop(tile.getbbox())
     rear = lambda n, p: n.lower().startswith(("trunk", "bumperr")) & (p[:, 2] > 2.2) & (np.abs(p[:, 0]) < 0.32)  # noqa: E731
-    _decal(out, sections, rear, (0.045, 0.50, 2.34), (1, 0, 0), tile, 0.27, 0.27 * tile.height / tile.width, 0)
-    # the Shelby Nation emblem to its left: an "S" in a rounded box
-    box = Image.new("L", (400, 400), 0)
-    d = ImageDraw.Draw(box)
-    d.rounded_rectangle((8, 8, 392, 392), radius=70, outline=255, width=26)
-    sfont = ImageFont.truetype("C:/Windows/Fonts/ariblk.ttf", 300)
-    sb = sfont.getbbox("S")
-    d.text((200 - (sb[0] + sb[2]) / 2, 200 - (sb[1] + sb[3]) / 2), "S", font=sfont, fill=255)
-    _decal(out, sections, rear, (-0.155, 0.50, 2.34), (1, 0, 0), box, 0.05, 0.05, 0)
+    # the Need for Speed mark right of the band, just under the right tail lamp, as the viewer behind the car sees it (photographs)
+    _decal(out, sections, lambda n, p: n.lower().startswith("bumperr") & (p[:, 2] > 2.2) & (p[:, 0] > 0.38) & (p[:, 0] < 0.62) & (p[:, 1] > 0.5),
+           (0.47, 0.575, 2.3), (1, 0, 0), nfs, 0.07, 0.042, 255)
+    # the Shelby Nation decal in the band on the rear bumper, a little below the boot lid
+    _decal(out, sections, rear, (0.0, 0.585, 2.35), (1, 0, 0), _shelby_nation(), 0.50, 0.50 * 170 / 1000, 0)
     return out

@@ -50,11 +50,12 @@ def pick_sections(car, add=(), drop=()):
 class Scene:
     """Triangles of the chosen sections (lod 1), with what shading them needs."""
 
-    def __init__(self, car, sections, wheel_rim=(60, 60, 64), variant=None):
+    def __init__(self, car, sections, wheel_rim=(60, 60, 64), variant=None, skip=None):
         self.atlases = fm.AtlasCache(car.folder)
         self.variant = variant
         self.car = car
         self.sections = sections
+        self.skip = skip  # (section name, subsection material, triangle centroid) -> True: leave the triangle out
         self.fam_ids: dict = {}
         self.tex: list = []
         pos, nrm, uv, meta, rgb = [], [], [], [], []
@@ -123,6 +124,8 @@ class Scene:
             for t in sub.triangles():
                 vs = [pool[i] for i in t]
                 p = [v.position for v in vs]
+                if self.skip and self.skip(name, tech, np.mean(p, axis=0)):
+                    continue
                 nn = [v.normal for v in vs]
                 if xform is not None:
                     p, nn = xform(p, nn)
@@ -274,10 +277,10 @@ def shade(scene: Scene, ids, ba, bb, cam, paint, stripe, extra=None):
     return np.clip(out, 0, 255).astype(np.uint8)
 
 
-def render(media: str, views, out_dir: Path, paint, stripe, add=(), drop=(), rim=(60, 60, 64), scale=320, extra=None, tag="", variant=None):
+def render(media: str, views, out_dir: Path, paint, stripe, add=(), drop=(), rim=(60, 60, 64), scale=320, extra=None, tag="", variant=None, skip=None):
     car = forza2dsf.load_car(Path(f"out/cache/fm4/{media}") if Path(f"out/cache/fm4/{media}").exists() else Path(f"out/cache/fh1/{media}"), media.lower())
     sections = pick_sections(car, add, drop)
-    scene = Scene(car, sections, rim, variant)
+    scene = Scene(car, sections, rim, variant, skip)
     nose = np.mean([v.position[2] for s in car.sections if s.name == "bumperFa" for sub in s.subsections if sub.lod == 1 for v in s.vertices_for(sub)])
     front_sign = 1.0 if nose > 0 else -1.0
     ys = scene.pos.reshape(-1, 3)[:, 1]
