@@ -104,12 +104,13 @@ class Canvas:
         self.img.paste(Image.fromarray(arr.astype(np.uint8)))
         self.draw = ImageDraw.Draw(self.img)
 
-    def nfs_mark(self, x: float, height: float):
-        """The Need for Speed mark (assets/stripe_text/nfs.png: its alpha), `height` texels high, its left edge at canvas x."""
+    def nfs_mark(self, x: float, height: float, dy: float = 0.0):
+        """The Need for Speed mark (assets/stripe_text/nfs.png: its alpha), `height` texels high, its left edge at canvas x, `dy` below the
+        centre line."""
         tile = Image.open(ASSETS / "nfs.png").convert("L")
         width = height * tile.width / tile.height
         tile = tile.resize((int(width * HI), int(height * HI)), Image.LANCZOS)
-        self._cut(tile, x + width / 2, 0.0)
+        self._cut(tile, x + width / 2, dy)
 
     def result(self) -> np.ndarray:
         img = self.img.transpose(Image.ROTATE_180) if self.s.flip else self.img
@@ -141,8 +142,10 @@ def _lay_out(c: Canvas, variant: str) -> None:
         left = front - margin - block
         c.lettering("supersnake", left, snake, 34 * scale)
         c.lettering("gt500", left + snake + gap, gt, 33 * scale)
-    if variant == "jack":  # Jack Rourke's car carries the Need for Speed mark near the rear end
-        c.nfs_mark(rear - 84 if towards_rear > 0 else rear + 40, 27)
+    if variant == "jack":
+        # Jack Rourke's car carries the Need for Speed mark near the rear end (photographs of it): a little taller than the band, its bars
+        # reaching past the band's lower edge, so they cut the lower pinstripe, and not up to the upper one
+        c.nfs_mark(rear - 84 if towards_rear > 0 else rear + 40, 32, 2.5)
 
 
 def apply(alpha: np.ndarray, variant: str) -> np.ndarray:

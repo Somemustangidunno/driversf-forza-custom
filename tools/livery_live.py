@@ -105,6 +105,9 @@ def merged(name: str, shapes: dict) -> dict:
 BACKGROUND = (150, 160, 170)
 SHUT_LINE = (24, 24, 28)  # the door's shut line (and any seam of the car's plastic between its paint and white): drawn dark, not the mid grey of a pixel that half a thin triangle covers
 WALL_NX = 0.7  # a paint triangle this edge-on to the side (|normal x|) is a wall: the gap round a door that is geometry in the car's own paint (the 2014 Stingray's)
+# Cars whose door gap is a strip of their own paint (the rule below): it blackened pieces of other cars (the Gallardo's roof pillars), so it is
+# opt-in per car
+WALL_CARS = {"che_corvettestingray_14"}
 WALL_REACH = 0.02  # m: a wall within this far of the white is the door's shut line; the cars' other creases are not
 SEAM_REACH = 4  # pixels: a seam has paint or white within this far on both sides
 
@@ -180,7 +183,7 @@ def _visible(tris, W: int, H: int, z0: float, y1: float):
     return ids
 
 
-def draw(body, lod: int, extent, paint=(60, 60, 66)) -> tuple[Image.Image, Image.Image]:
+def draw(body, lod: int, extent, paint=(60, 60, 66), walls_on: bool = False) -> tuple[Image.Image, Image.Image]:
     navy = police._star_masks(police.vanilla_assets())[2]
     z0, z1, y0, y1 = extent
     W, H = int((z1 - z0) * PPM) + 2 * MARGIN, int((y1 - y0) * PPM) + 2 * MARGIN
@@ -222,7 +225,7 @@ def draw(body, lod: int, extent, paint=(60, 60, 66)) -> tuple[Image.Image, Image
                 if ln < 1e-12 or p[:, 0].mean() >= 0:  # the driver's side (-x)
                     continue
                 shade = 0.55 + 0.45 * abs(nrm[0] / ln)
-                wall = cls == CLASS_PAINT and layer == 0 and abs(nrm[0] / ln) < WALL_NX
+                wall = walls_on and cls == CLASS_PAINT and layer == 0 and abs(nrm[0] / ln) < WALL_NX
                 tris.append((layer, float(-p[:, 0].min()), p, tuple(int(c * shade) for c in base), cls, "glass" in n or "lexan" in n, wall))
     img = Image.new("RGB", (W * SUPERSAMPLE, H * SUPERSAMPLE), BACKGROUND)  # (the colour picture is drawn larger and shrunk: a shut line a fraction of a pixel wide stays a faint line, not gaps)
     kinds = Image.new("L", (W, H), 0)  # (the class picture stays one pixel to a brush cell)
@@ -303,7 +306,7 @@ def render(name: str, lod: int, shapes: dict | None, paint: str = "") -> dict:
     tw = merged(name, shapes) if shapes is not None else base
     body, rep = police.apply(car.body, kind=kind, tweaks=tw)
     rgb = tuple(int(paint[i : i + 2], 16) for i in (1, 3, 5)) if re.fullmatch(r"#[0-9a-fA-F]{6}", paint or "") else (60, 60, 66)
-    img, kinds = draw(body, lod, extent, rgb)
+    img, kinds = draw(body, lod, extent, rgb, name.lower() in WALL_CARS)
     buf, kbuf = io.BytesIO(), io.BytesIO()
     img.save(buf, "PNG")
     kinds.save(kbuf, "PNG")
