@@ -32,7 +32,7 @@ _FRONT_TEXT = None
 
 
 def _front_text():
-    """Coverage of "NEED FOR SPEED" with the NFS mark after it (italic, white on the front panel)."""
+    """Coverage of "NEED FOR SPEED" with the NFS mark after it: the photographed lettering is wide and airy (letters spaced, set a little wide)."""
     global _FRONT_TEXT
     if _FRONT_TEXT is None:
         from PIL import Image, ImageDraw, ImageFont
@@ -40,14 +40,26 @@ def _front_text():
         # the Need for Speed font (NFS by JLTV, dafont.com/nfs-font.font: kept out of the repository, its licence is the author's);
         # italic bold Arial where it is not there
         nfs_font = Path(__file__).resolve().parent.parent / "assets" / "stripe_text" / "NFS_by_JLTV.ttf"
-        font = ImageFont.truetype(str(nfs_font) if nfs_font.exists() else "C:/Windows/Fonts/arialbi.ttf", 120)
-        bb = font.getbbox("NEED FOR SPEED")
-        img = Image.new("L", (bb[2] - bb[0] + 150, 140), 0)
-        ImageDraw.Draw(img).text((-bb[0], 10 - bb[1]), "NEED FOR SPEED", font=font, fill=255)
+        font = ImageFont.truetype(str(nfs_font) if nfs_font.exists() else "C:/Windows/Fonts/arialbi.ttf", 100)
+        track = 34  # px added after every letter, at 100 px
+        words = "NEED FOR SPEED"
+        x, glyphs = 0, []
+        for ch in words:
+            w = font.getlength(ch)
+            glyphs.append((ch, x))
+            x += w + (track if ch != " " else track * 0.6)
+        img = Image.new("L", (int(x) + 260, 150), 0)
+        d = ImageDraw.Draw(img)
+        for ch, gx in glyphs:
+            d.text((gx, 10), ch, font=font, fill=255)
+        text = img.crop(img.getbbox())
+        text = text.resize((int(text.width * 1.18), text.height), Image.LANCZOS)  # a little wide
         mark = Image.open(Path(__file__).resolve().parent.parent / "assets" / "stripe_text" / "nfs.png").convert("L")
-        mark = mark.resize((int(100 * mark.width / mark.height * 1.0), 100))
-        img.paste(mark, (bb[2] - bb[0] + 20, 20), mark)
-        _FRONT_TEXT = np.asarray(img.crop(img.getbbox()), np.float32) / 255
+        mark = mark.resize((int(text.height * 1.1 * mark.width / mark.height), int(text.height * 1.1)), Image.LANCZOS)
+        out = Image.new("L", (text.width + 40 + mark.width, int(text.height * 1.1)), 0)
+        out.paste(text, (0, int((out.height - text.height) / 2)))
+        out.paste(mark, (text.width + 40, 0), mark)
+        _FRONT_TEXT = np.asarray(out, np.float32) / 255
     return _FRONT_TEXT
 
 
@@ -57,13 +69,13 @@ def black_front(base, tid, pos, scene):
     # "NEED FOR SPEED" and the NFS mark on the panel's right half, as the viewer in front sees it (photographs): white on the black
     cov = _front_text()
     h, w = cov.shape
-    u = (-pos[:, 0] - 0.04) / 0.40  # the viewer's right is -x
-    v = (0.335 - pos[:, 1]) / 0.05
+    u = (-pos[:, 0] - 0.03) / 0.44  # the viewer's right is -x
+    v = (0.345 - pos[:, 1]) / (0.44 * h / w)
     inside = hit & (u >= 0) & (u < 1) & (v >= 0) & (v < 1)
     if inside.any():
         c = cov[(v[inside] * h).astype(int), (u[inside] * w).astype(int)]
         idx = np.nonzero(inside)[0][c > 0.5]
-        base[idx] = (225, 225, 228)
+        base[idx] = (245, 247, 250)  # the photographs: mid grey on the black panel; the shading takes it down to about 135
     return base
 
 
@@ -92,7 +104,7 @@ def _badges():
             (bars, (0.29, 0.49, -2.27), (-1, 0, 0), (0, 0, 1), h * 917 / 570, h),  # the grille (the viewer in front reads -x as right)
             (bars, (-0.93, 0.50, -0.88), (0, 0, 1), (1, 0, 0), 0.10, 0.062),  # the fender on the -x side (read towards +z)
             (bars, (0.93, 0.50, -0.88), (0, 0, -1), (1, 0, 0), 0.10, 0.062),  # the fender on the +x side
-            (rear, (0.0, 0.765, 2.31), (1, 0, 0), (0, 0, 1), 0.095, 0.095),  # the boot lid
+            (rear, (0.0, 0.77, 2.31), (1, 0, 0), (0, 0, 1), 0.22, 0.22),  # the boot lid (the photographs: about 0.4 of the band's width)
         ]
     return _BADGES
 

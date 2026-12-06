@@ -131,7 +131,7 @@ def _lay_out(c: Canvas, variant: str) -> None:
     c.band(-20, -16, a, b, 255)  # pinstripes
     c.band(16, 20, a, b, 255)
     scale = 26 / 47  # photo pixels -> texels
-    gt, snake, gap, margin = 180 * scale, 124 * scale, 5 * scale, 32 * scale
+    gt, snake, gap, margin = 180 * scale, 124 * scale, 5 * scale, 14 * scale  # (the photograph's lettering starts close to the stripe's end)
     block = gt + gap + snake
     # the photo's side: GT 500 first, then Super Snake, from the nose; the other side has them the other way round
     if towards_rear > 0:
@@ -324,8 +324,8 @@ def jack_3d(alpha: np.ndarray, sections) -> np.ndarray:
     nfs = Image.open(ASSETS / "nfs.png").convert("L")
     rear = lambda n, p: n.lower().startswith(("trunk", "bumperr")) & (p[:, 2] > 2.2) & (np.abs(p[:, 0]) < 0.32)  # noqa: E731
     # the Need for Speed mark right of the band, just under the right tail lamp, as the viewer behind the car sees it (photographs)
-    _decal(out, sections, lambda n, p: n.lower().startswith("bumperr") & (p[:, 2] > 2.2) & (p[:, 0] > 0.38) & (p[:, 0] < 0.62) & (p[:, 1] > 0.5),
-           (0.47, 0.575, 2.3), (1, 0, 0), nfs, 0.07, 0.042, 255)
+    _decal(out, sections, lambda n, p: n.lower().startswith(("bumperr", "trunk")) & (p[:, 2] > 2.1) & (p[:, 0] > 0.36) & (p[:, 0] < 0.62) & (p[:, 1] > 0.45),
+           (0.47, 0.535, 2.3), (1, 0, 0), nfs, 0.07, 0.042, 255)
     # the Shelby Nation decal in the band on the rear bumper, a little below the boot lid
     _decal(out, sections, rear, (0.0, 0.585, 2.35), (1, 0, 0), _shelby_nation(), 0.50, 0.50 * 170 / 1000, 0)
     return out
