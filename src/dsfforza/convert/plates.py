@@ -1097,6 +1097,25 @@ def window_triangles(corners: np.ndarray, end: str, s_range, y_range) -> list[in
     return np.flatnonzero(hit).tolist()
 
 
+MOUNT_SECTIONS = ("trunk", "bumperr")  # Forza sections a rear plate is mounted on: their damage rule is the plate's
+MOUNT_REACH = 0.12  # a plate on the plain body this near one of them (m) goes with it
+
+
+def _mount_section(tris, plate: Plate) -> str | None:
+    """The trunk lid or rear bumper section nearest a rear plate that sits on a plain body section, if one is within
+    MOUNT_REACH: the plate then takes that section's damage panel instead of the host panel its triangles lie nearest
+    (the TT's plate on its boot lid hung on the bumper, a Camaro's bumper plate on the chassis)."""
+    s, y = plate.centre
+    c = np.array([-s, y, plate.depth])
+    best, name = MOUNT_REACH, None
+    for sec in {t[2] for t in tris if t[2].lower().startswith(MOUNT_SECTIONS)}:
+        pts = np.array([q for t, _, n, _ in tris if n == sec for q in t], float).reshape(-1, 3)
+        d = float(np.linalg.norm(pts - c, axis=1).min())
+        if d < best:
+            best, name = d, sec
+    return name
+
+
 def lod_depths(plate: Plate, sections, lods, place, cache: dict | None = None) -> None:
     """Per LOD: the plate's d, moved out if that LOD's surface is nearer than
     the plate anywhere under it. `cache` keeps each LOD's body triangles (and
@@ -1196,6 +1215,8 @@ def plan(
             report[end] = {"source": "none", "note": str(error)}
             log(f"plates: {error}")
             continue
+        if end == "rear" and not p.surface.lower().startswith(MOUNT_SECTIONS):
+            p.surface = _mount_section(tris, p) or p.surface
         lod_depths(p, car_body, sorted(lods), place, by_lod)
         plates.append(p)
         report[end] = {

@@ -147,6 +147,39 @@ def mirror_box(body):
 CLASS_PAINT, CLASS_WHITE, CLASS_STAR = 60, 120, 240  # the class picture's grey: the car's own paint / the paint made white / the star (anything else is 0)
 
 
+def _visible(tris, W: int, H: int, z0: float, y1: float):
+    """Index of the nearest triangle on every pixel of the supersampled picture (-1: none). Nearer = further out along -x."""
+    if not tris:
+        return None
+    S = SUPERSAMPLE
+    ids = np.full((H * S, W * S), -1, np.int32)
+    zb = np.full((H * S, W * S), -np.inf, np.float32)
+    for n, r in enumerate(tris):
+        p = r[2]
+        xs = ((p[:, 2] - z0) * PPM + MARGIN - 0.5 + 0.5) * S - 0.5
+        ys = ((y1 - p[:, 1]) * PPM + MARGIN - 0.5 + 0.5) * S - 0.5
+        x0, x1 = max(int(np.floor(xs.min())), 0), min(int(np.ceil(xs.max())), W * S - 1)
+        y0, y1_ = max(int(np.floor(ys.min())), 0), min(int(np.ceil(ys.max())), H * S - 1)
+        if x1 < x0 or y1_ < y0:
+            continue
+        den = (ys[1] - ys[2]) * (xs[0] - xs[2]) + (xs[2] - xs[1]) * (ys[0] - ys[2])
+        if abs(den) < 1e-9:
+            continue
+        gx, gy = np.meshgrid(np.arange(x0, x1 + 1), np.arange(y0, y1_ + 1))
+        a = ((ys[1] - ys[2]) * (gx - xs[2]) + (xs[2] - xs[1]) * (gy - ys[2])) / den
+        b = ((ys[2] - ys[0]) * (gx - xs[2]) + (xs[0] - xs[2]) * (gy - ys[2])) / den
+        c = 1 - a - b
+        eps = -1e-4
+        inside = (a >= eps) & (b >= eps) & (c >= eps)
+        if not inside.any():
+            continue
+        depth = (a * -p[0, 0] + b * -p[1, 0] + c * -p[2, 0]).astype(np.float32)
+        win = inside & (depth > zb[y0 : y1_ + 1, x0 : x1 + 1] + 1e-6)
+        zb[y0 : y1_ + 1, x0 : x1 + 1][win] = depth[win]
+        ids[y0 : y1_ + 1, x0 : x1 + 1][win] = n
+    return ids
+
+
 def draw(body, lod: int, extent, paint=(60, 60, 66)) -> tuple[Image.Image, Image.Image]:
     navy = police._star_masks(police.vanilla_assets())[2]
     z0, z1, y0, y1 = extent
@@ -188,7 +221,7 @@ def draw(body, lod: int, extent, paint=(60, 60, 66)) -> tuple[Image.Image, Image
                     continue
                 shade = 0.55 + 0.45 * abs(nrm[0] / ln)
                 wall = cls == CLASS_PAINT and layer == 0 and abs(nrm[0] / ln) < WALL_NX
-                tris.append((layer, float(-p[:, 0].mean()), p, tuple(int(c * shade) for c in base), cls, "glass" in n or "lexan" in n, wall))
+                tris.append((layer, float(-p[:, 0].min()), p, tuple(int(c * shade) for c in base), cls, "glass" in n or "lexan" in n, wall))
     img = Image.new("RGB", (W * SUPERSAMPLE, H * SUPERSAMPLE), BACKGROUND)  # (the colour picture is drawn larger and shrunk: a shut line a fraction of a pixel wide stays a faint line, not gaps)
     kinds = Image.new("L", (W, H), 0)  # (the class picture stays one pixel to a brush cell)
     cover = Image.new("L", (W * COVER, H * COVER), 0)  # where the white is, drawn at its true size and finer than a cell
@@ -196,6 +229,20 @@ def draw(body, lod: int, extent, paint=(60, 60, 66)) -> tuple[Image.Image, Image
     d, dk, dc, ds = ImageDraw.Draw(img), ImageDraw.Draw(kinds), ImageDraw.Draw(cover), ImageDraw.Draw(seam)
     tris.sort(key=lambda r: (r[0], r[1]))
     placed = False
+    # the car's own surface (layer 0) is depth-tested per pixel: sorting whole triangles by their centroid puts a big
+    # interior triangle (the Raptor's bed liner) over the outer panel it lies behind
+    base_tris = [r for r in tris if r[0] == 0]
+    tris = [r for r in tris if r[0] != 0]
+    ids = _visible(base_tris, W, H, z0, y1)
+    if ids is not None:
+        col_t = np.array([r[3] for r in base_tris] + [BACKGROUND], np.uint8)
+        seam_t = np.array([(1 if (r[4] == 0 and not r[5]) else (3 if r[6] else 2)) for r in base_tris] + [0], np.uint8)
+        cls_t = np.array([r[4] for r in base_tris] + [0], np.uint8)
+        hit = np.where(ids < 0, len(base_tris), ids)
+        img = Image.fromarray(col_t[hit])
+        seam = Image.fromarray(seam_t[hit])
+        kinds = Image.fromarray(cls_t[hit[SUPERSAMPLE // 2 :: SUPERSAMPLE, SUPERSAMPLE // 2 :: SUPERSAMPLE]])
+        d, dk, ds = ImageDraw.Draw(img), ImageDraw.Draw(kinds), ImageDraw.Draw(seam)
     for layer, _, p, col, cls, glass, wall in tris:
         xy = [((z - z0) * PPM + MARGIN - 0.5, (y1 - y) * PPM + MARGIN - 0.5) for z, y in zip(p[:, 2], p[:, 1])]  # (PIL fills the pixel whose index a shape contains: a pixel is its middle, half a pixel on)
         if layer >= 3 and not placed:  # the white is done (the stars lie on it): a cell is white when the white covers half of it or more

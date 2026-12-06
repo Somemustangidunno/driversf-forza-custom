@@ -524,6 +524,39 @@ class DamagePlan:
                     return p.pair
         return None
 
+    WING_TRUNK_REACH = 0.03  # a wing this near the trunk lid (m) is mounted on it
+
+    def _wing_on_trunk(self, sections, lod: int, name: str) -> bool:
+        """Whether the wing/spoiler section `name` touches the trunk lid, judged on one LOD for all of them."""
+        if not name.lower().startswith(("wing", "spoiler")) or self.car.name.lower() in ACTIVE_SPOILER_CARS:
+            return False
+        key = (id(sections), lod)
+        cache = self.__dict__.setdefault("_wing_trunk", {})
+        if key not in cache:
+            def points(match):
+                pts = [
+                    self.place.point(v.position)
+                    for sec in sections
+                    if match(sec.name.lower())
+                    for sub in sec.subsections
+                    if sub.lod == lod
+                    for v in sec.vertices_for(sub)
+                ]
+                return np.array(pts, float).reshape(-1, 3)
+
+            trunk = points(lambda n: n.startswith("trunk"))
+            near = {}
+            if len(trunk):
+                for n in {sec.name for sec in sections if sec.name.lower().startswith(("wing", "spoiler"))}:
+                    wing = points(lambda m, n=n: m == n.lower())
+                    best = min(
+                        (float(np.linalg.norm(wing[i : i + 300, None] - trunk[None], axis=2).min()) for i in range(0, len(wing), 300)),
+                        default=9.0,
+                    )
+                    near[n] = best <= self.WING_TRUNK_REACH
+            cache[key] = near
+        return cache[key].get(name, False)
+
     def assignment(self, sections, lod: int) -> dict:
         """{(id(sub), triangle index): panel pair} for every body triangle at `lod`."""
         from dsfforza.convert import forza_materials as fm
@@ -573,6 +606,10 @@ class DamagePlan:
                 continue
             centroid = tuple(sum(t[2][a] for t in tris) / len(tris) for a in range(3))
             pair = None
+            if kind == "majority" and 124 in roles and self._wing_on_trunk(sections, finest, section.name):
+                # A wing bolted to the Forza trunk lid goes with the host's boot panel, not with whichever host panel its
+                # triangles happen to lie nearest (the chassis, on 138 cars): it comes off and crushes with the lid.
+                kind, roles = "fixed", (5, 38)
             if kind == "fixed":
                 pair = self._first(roles)
             elif kind == "side":
