@@ -54,6 +54,7 @@ class Scene:
         self.atlases = fm.AtlasCache(car.folder)
         self.variant = variant
         self.car = car
+        self.sections = sections
         self.fam_ids: dict = {}
         self.tex: list = []
         pos, nrm, uv, meta, rgb = [], [], [], [], []
@@ -75,6 +76,10 @@ class Scene:
                     from dsfforza.convert import stripe_text
 
                     px = stripe_text.patched(self.car.name, fam, w, h, px, self.variant)
+                    if self.variant == "jack":
+                        arr = np.frombuffer(bytes(px), np.uint8).reshape(h, w, 4).copy()
+                        arr[..., 3] = stripe_text.jack_3d(arr[..., 3], self.sections)
+                        px = bytearray(arr.tobytes())
                 self.tex.append(np.frombuffer(bytes(px), np.uint8).reshape(h, w, 4))
                 self.fam_ids[fam] = len(self.tex) - 1
             except (FileNotFoundError, OSError):

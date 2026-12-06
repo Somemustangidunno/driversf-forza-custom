@@ -178,3 +178,124 @@ def patched(media: str, family: str, width: int, height: int, rgba: bytes, varia
         a = np.asarray(Image.fromarray(a).resize((width, height), Image.BOX))
     px[..., 3] = a
     return bytearray(px.tobytes())
+
+
+# --- the rest of Jack Rourke's car (photographs): stripes and decals laid on the body in 3D ------------------------------------------
+
+
+def _paint_triangles(sections, lod: int = 1):
+    """(section name, uv texels (3, 2), positions (3, 3)) of every body-paint triangle drawn from the `nodamage` atlas."""
+    from dsfforza.convert import forza_materials as fm
+
+    for s in sections:
+        for sub in s.subsections:
+            if sub.lod != lod:
+                continue
+            m = fm.resolve(s, sub)
+            if str(m.role) != "paint" or m.family != fm.NODAMAGE:
+                continue
+            pool = s.vertices_for(sub)
+            for t in sub.triangles():
+                yield (
+                    s.name,
+                    np.array([m.uv(pool[i].uv0) for i in t], float) * ATLAS,
+                    np.array([pool[i].position for i in t], float),
+                )
+
+
+def _texels(uv: np.ndarray, pos: np.ndarray):
+    """Atlas texels (ix, iy) inside the triangle with the body point under each."""
+    lo = np.maximum(np.floor(uv.min(0)).astype(int), 0)
+    hi = np.minimum(np.ceil(uv.max(0)).astype(int), ATLAS - 1)
+    if hi[0] < lo[0] or hi[1] < lo[1]:
+        return None
+    gx, gy = np.meshgrid(np.arange(lo[0], hi[0] + 1), np.arange(lo[1], hi[1] + 1))
+    v0, v1 = uv[1] - uv[0], uv[2] - uv[0]
+    d = v0[0] * v1[1] - v0[1] * v1[0]
+    if abs(d) < 1e-9:
+        return None
+    px, py = gx + 0.5 - uv[0][0], gy + 0.5 - uv[0][1]
+    l1 = (px * v1[1] - py * v1[0]) / d
+    l2 = (v0[0] * py - v0[1] * px) / d
+    l0 = 1 - l1 - l2
+    inside = (l0 >= 0) & (l1 >= 0) & (l2 >= 0)
+    if not inside.any():
+        return None
+    p = l0[inside, None] * pos[0] + l1[inside, None] * pos[1] + l2[inside, None] * pos[2]
+    return gx[inside], gy[inside], p
+
+
+# the centre stripes: the stock twin stripes (|x| from 0.025 to 0.32 m, on the hood, roof, boot lid, wing and the bumpers' ends) become one
+# band with a pinstripe on each side, as on Jack's car
+BAND, PIN_GAP, PIN = 0.285, 0.025, 0.025
+
+
+def _centre_stripes(alpha: np.ndarray, sections) -> None:
+    for name, uv, pos in _paint_triangles(sections):
+        n = name.lower()
+        if not n.startswith(("hood", "trunk", "wing", "bumperr", "bumperf", "body")):
+            continue
+        hit = _texels(uv, pos)
+        if hit is None:
+            continue
+        ix, iy, p = hit
+        ax = np.abs(p[:, 0])
+        zone = ax < 0.45
+        if n.startswith("body"):
+            zone &= p[:, 1] > 1.0  # the roof
+        if n.startswith("bumperr"):
+            zone &= p[:, 1] > 0.40
+        if not zone.any():
+            continue
+        if n.startswith("bumperf"):  # the black front panel: no stripe on the nose
+            value = np.zeros(len(ax), np.uint8)
+        else:
+            value = np.where((ax < BAND) | ((ax > BAND + PIN_GAP) & (ax < BAND + PIN_GAP + PIN)), 255, 0).astype(np.uint8)
+        alpha[iy[zone], ix[zone]] = value[zone]
+
+
+def _decal(alpha: np.ndarray, sections, want, anchor, right, tile: Image.Image, width: float, height: float, value: int) -> None:
+    """Lay `tile` (coverage, 255 inked) on the body paint triangles `want(name, point)` selects: `anchor` is the centre of the
+    decal, `right` the body direction its text reads along, `width` x `height` m; where it is inked the mask becomes `value`."""
+    cov = np.asarray(tile, np.float32) / 255
+    th, tw = cov.shape
+    anchor, right = np.asarray(anchor, float), np.asarray(right, float)
+    for name, uv, pos in _paint_triangles(sections):
+        if np.linalg.norm(pos.mean(0) - anchor) > max(width, height) + 0.5:
+            continue
+        hit = _texels(uv, pos)
+        if hit is None:
+            continue
+        ix, iy, p = hit
+        sel = want(name, p)
+        if not sel.any():
+            continue
+        d = p - anchor
+        u = d @ right / width + 0.5
+        v = 0.5 - d[:, 1] / height
+        inside = sel & (u >= 0) & (u < 1) & (v >= 0) & (v < 1)
+        if not inside.any():
+            continue
+        c = cov[(v[inside] * th).astype(int), (u[inside] * tw).astype(int)]
+        keep = c >= 0.5
+        alpha[iy[inside][keep], ix[inside][keep]] = value
+
+
+def jack_3d(alpha: np.ndarray, sections) -> np.ndarray:
+    """`alpha` with Jack Rourke's centre stripes and decals laid on the body (variant "jack")."""
+    out = alpha.copy()
+    _centre_stripes(out, sections)
+    nfs = Image.open(ASSETS / "nfs.png").convert("L")
+    # the Need for Speed mark on each rear quarter panel (the viewer outside reads +z on the -x side, -z on the +x side)
+    for sign in (-1, 1):
+        _decal(out, sections, lambda n, p, s=sign: n.lower().startswith("body") & (p[:, 0] * s > 0.8) & (p[:, 1] > 0.5),
+               (sign * 0.93, 0.72, 1.74), (0, 0, -sign), nfs, 0.115, 0.07, 255)
+    # "SHELBY NATION" in the band on the rear panel, above the plate
+    font = ImageFont.truetype("C:/Windows/Fonts/arialbi.ttf", 160)
+    bb = font.getbbox("SHELBY NATION")
+    tile = Image.new("L", (bb[2] - bb[0] + 8, bb[3] - bb[1] + 8), 0)
+    ImageDraw.Draw(tile).text((4 - bb[0], 4 - bb[1]), "SHELBY NATION", font=font, fill=255)
+    tile = tile.crop(tile.getbbox())
+    _decal(out, sections, lambda n, p: n.lower().startswith(("trunk", "bumperr")) & (p[:, 2] > 2.2) & (np.abs(p[:, 0]) < 0.3),
+           (0.0, 0.50, 2.34), (1, 0, 0), tile, 0.30, 0.30 * tile.height / tile.width, 0)
+    return out
