@@ -118,6 +118,12 @@ class Canvas:
             closed = solid.filter(ImageFilter.MaxFilter(kc)).filter(ImageFilter.MinFilter(kc))
             edge = ImageChops.subtract(closed.filter(ImageFilter.MaxFilter(k)), closed.filter(ImageFilter.MinFilter(k)))
             tile = ImageChops.lighter(edge, ImageChops.subtract(closed, solid))
+            # the mark's two long points (the top right one of the right shape, the bottom left one of the left shape) taper to nothing: their
+            # lines are drawn whole, from the artwork's coordinates (the 1000 px original; nfs.png is its box 5,228 halved)
+            draw = ImageDraw.Draw(tile)
+            sx = tile.width / 488
+            for (x0, y0), (x1, y1) in (((800, 410), (972, 240)), ((8, 815), (285, 640))):
+                draw.line([((x0 - 5) / 2 * sx, (y0 - 228) / 2 * sx), ((x1 - 5) / 2 * sx, (y1 - 228) / 2 * sx)], fill=255, width=k)
         self._cut(tile, x + width / 2, dy)
 
     def result(self) -> np.ndarray:
