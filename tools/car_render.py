@@ -89,7 +89,7 @@ class Scene:
         return self.fam_ids[fam]
 
     # role codes
-    PAINT, TEXT, FLAT, GLASS, CHROME, TIRE, RIM, INNER, SKIP = range(9)
+    PAINT, TEXT, FLAT, GLASS, CHROME, TIRE, RIM, INNER, SKIP, BANNER = range(10)  # BANNER: the cabin's sun banner strip, drawn unlit in its artwork's colours
 
     def _add(self, s, name, xform, pos, nrm, uv, meta, rgb):
         for sub in s.subsections:
@@ -130,6 +130,8 @@ class Scene:
                 code, col = self.FLAT, tuple(int(v) for v in (c[:3] if c else TRIM))
             elif m.kind == "tiling":
                 code, col = self.FLAT, TRIM
+            elif tech == "interior_banner" and m.family:
+                code = self.BANNER
             elif m.kind == "textured" and m.family:
                 code = self.TEXT
             else:
@@ -266,6 +268,9 @@ def shade(scene: Scene, ids, ba, bb, cam, paint, stripe, extra=None):
         # paint: stripe where the mask (alpha) is set
         if pm.any():
             base[idx[pm]] = np.where((px[pm, 3] >= 128)[:, None], stripe, paint)
+        bm = code[idx] == Scene.BANNER  # (the alpha is the paint mask's here, not opacity)
+        if bm.any():
+            base[idx[bm]] = px[bm][:, :3].astype(np.float32)
         tm = (code[idx] == Scene.TEXT)
         if tm.any():
             rgba = px[tm]
@@ -282,6 +287,7 @@ def shade(scene: Scene, ids, ba, bb, cam, paint, stripe, extra=None):
     lam = np.clip(nrm @ LIGHT, 0, 1)
     sky = 0.5 + 0.5 * nrm[:, 1]
     lit = 0.30 + 0.55 * lam + 0.15 * sky
+    lit = np.where(code == Scene.BANNER, 1.0, lit)
     spec = np.clip((nrm @ LIGHT) * 0 + np.maximum(0, np.sum((2 * (nrm @ LIGHT)[:, None] * nrm - LIGHT) * cam, axis=1)), 0, 1) ** 24
     shine = np.where((code == Scene.PAINT) | (code == Scene.CHROME) | (code == Scene.GLASS), 1.0, 0.15)
     px = base * lit[:, None] + 255 * 0.28 * (spec * shine)[:, None]
@@ -300,7 +306,7 @@ def render(media: str, views, out_dir: Path, paint, stripe, add=(), drop=(), rim
 
         share = _glass.banner_share(car.folder.name)
         if share:
-            sections = _glass.windscreen_banner(sections, share, _glass.banner_colour(sections, fm.AtlasCache(car.folder)))
+            sections = _glass.banner_strip(sections)
     scene = Scene(car, sections, rim, variant, skip, lod)
     nose = np.mean([v.position[2] for s in car.sections if s.name == "bumperFa" for sub in s.subsections if sub.lod == 1 for v in s.vertices_for(sub)])
     front_sign = 1.0 if nose > 0 else -1.0

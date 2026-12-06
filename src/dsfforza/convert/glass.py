@@ -1532,6 +1532,24 @@ BANNER_COLOUR = "dsf_panel~0E0E10"  # a flat, opaque dark cell (the police black
 BANNER_SHARES = {"f430gt": 0.38, "f1gtr": 0.3}  # car folder (lower case) contains -> the top share of the windscreen that is the banner
 
 
+def banner_strip(sections):
+    """The cars' own sun banner: the cabin's `interior` paint strip at the windscreen's top carries the sponsor's artwork
+    ("Farnbacher racing.com", "Team BMW Motorsport") in the body atlas. As paint the converter drew it in the body colour,
+    artwork lost; as the textured `interior_banner` (a material other cars' banners already use) it keeps its artwork and
+    is seen through the clear glass, as in Forza. Only on the cars in BANNER_SHARES."""
+    import dataclasses
+
+    out = []
+    for section in sections:
+        if section.name.lower() == "interior":
+            section = dataclasses.replace(
+                section,
+                subsections=[dataclasses.replace(sub, material="interior_banner") if sub.material == "body" else sub for sub in section.subsections],
+            )
+        out.append(section)
+    return out
+
+
 def banner_share(folder_name: str) -> float:
     """The share of the windscreen's height that is the opaque sun banner on this car, 0 when it has none."""
     n = folder_name.lower()

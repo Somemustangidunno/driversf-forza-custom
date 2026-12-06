@@ -309,7 +309,7 @@ def convert(
 
         banner = _glass.banner_share(car.folder.name)
         if banner:  # a sun banner over the windscreen's top, in the colour of the car's own (glass.windscreen_banner)
-            car = dataclasses.replace(car, body=_glass.windscreen_banner(car.body, banner, _glass.banner_colour(car.body, fm.AtlasCache(car.folder))))
+            car = dataclasses.replace(car, body=_glass.banner_strip(car.body))
         if not opts.police:  # a layer of the paint that stays one colour (livery.FIXED_LAYERS)
             body, fixed = livery.fixed_layers(car.body, car.name)
             if fixed:
