@@ -6,7 +6,7 @@ full: free them first, see the car manager's `ids`). The build has no mechanism 
 ## Shelby GT500 Super Snake
 Badging (built, not installed): `convert/super_snake.py` takes the stock cobras off (grille, fenders, boot lid) and builds the Super Snake's from
 `assets/stripe_text/badge_*.png` as textured pieces: the art is written into the one free pocket (352 x 264 texels) of the car's 2048 `nodamage` atlas
-(`patch_atlas`, from `forza_materials.AtlasCache`), each badge is 37 to 150 triangles along its outline (LODs 1 and 2), readable lettering. The SFPD GT500 (2010) uses it in
+(`patch_atlas`, from `forza_materials.AtlasCache`), each badge is 37 to 150 triangles along its outline (LODs 1 and 2), readable lettering. The boot lid's stock round badge (311 triangles of relief: ring, dish, cobra; no cobra artwork in any of the car's textures or `Shared.zip`) stays and only its black face gets the art on top (a flat disc above the relief); the grille and fender cobras are replaced (the Super Snake's are wider and shorter). The SFPD GT500 (2010) uses it in
 the police build (`conversion.py`); the civilian Super Snake and Jack's car are to call the same function (`super_snake.applies`). No stripes: a
 police build has none.
 The 2010 GT500 with a side stripe change ("GT 500 Super Snake" lettering, built like the Z28's side lettering) and 750 hp

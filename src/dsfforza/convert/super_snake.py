@@ -13,7 +13,7 @@ from __future__ import annotations
 import dataclasses
 
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter
 
 from dsfforza import REPO
 from dsfforza.convert import cutout
@@ -29,6 +29,8 @@ MIN_FACING = 0.3  # a triangle faces a badge when its normal is this much along 
 ATLAS = 2048  # the GT500's `nodamage_lod0` atlas, the one the converter reads for it (stripe_text.FINE_MASK)
 # The free pocket of that atlas (352 x 264 texels at (1560, 1488): where the stock cobras' own texels were, 96% of the rest is used), as (x, y, width,
 # height) in its texels: each badge at about 0.8 to 0.9 mm a texel (the art's own detail is about that)
+# the black face of the boot badge in badge_rear.png (720 px square, turned level): centre and radius, measured
+FACE_CENTRE, FACE_RADIUS = (379, 398), 186
 POCKET = {"boot": (1568, 1496, 192, 192), "grille": (1768, 1496, 136, 84), "fender": (1768, 1588, 136, 84)}
 
 # art file, atlas rectangle, centre, right, outward axis, width, height (m), section name (the damage plan's rule on its name,
@@ -38,7 +40,7 @@ BADGES = (
     ("badge_bars.png", "grille", (0.29, 0.49, -2.27), (-1, 0, 0), (0, 0, -1), _H * 917 / 570, _H, "bumperFaSnake"),  # the grille (seen from the front -x is right)
     ("badge_bars.png", "fender", (-0.93, 0.50, -0.88), (0, 0, 1), (-1, 0, 0), 0.10, 0.062, "snakeFender"),  # the fender on the -x side (read towards +z)
     ("badge_bars.png", "fender", (0.93, 0.50, -0.88), (0, 0, -1), (1, 0, 0), 0.10, 0.062, "snakeFender"),  # the fender on the +x side
-    ("badge_rear.png", "boot", (0.0, 0.739, 2.28), (1, 0, 0), (0, 0, 1), 0.165, 0.165, "trunkSnake"),  # the boot lid: the stock GT500 badge's size and place
+    ("badge_rear.png", "boot", (0.0, 0.7419, 2.30), (1, 0, 0), (0, 0, 1), 0.112, 0.112, "trunkSnake"),  # the boot badge's face, over the stock badge's own (ring kept)
 )
 
 
@@ -47,13 +49,12 @@ def applies(media: str, police_kind) -> bool:
 
 
 def _stock(section: str, material: str, centroid) -> bool:
-    """A triangle of the stock cobra badges: the fenders' and the grille's emblems, the boot lid's round badge (not its lettering)."""
+    """A triangle of the stock cobra badges that the new ones replace: the fenders' and the grille's emblems. The boot lid's round badge stays: its
+    ring and dish are the badge's own model (311 triangles, about 18 cm across); only its face gets the Super Snake's artwork on top."""
     if section == "body":
         return material == "emblem"
     if section == "bumperFa":
         return material in ("emblem", "badge")
-    if section == "trunk":
-        return material in ("emblem", "badge") and abs(centroid[0]) < 0.10 and centroid[1] < 0.83
     return False
 
 
@@ -125,7 +126,15 @@ def _surface_at(corners, normals, outward, plane, pts, fallback):
 def _art(file: str, key: str, scale: float = 1.0):
     """The badge's artwork (RGBA) at the size of its pocket rectangle (x scale)."""
     _, _, w, h = POCKET[key]
-    return Image.open(ART / file).convert("RGBA").resize((round(w * scale), round(h * scale)), Image.LANCZOS)
+    art = Image.open(ART / file).convert("RGBA")
+    if key == "boot":  # the round badge's black face (the cobra, SUPER SNAKE, GT 500) cut from the art: the ring is the car's own
+        cx, cy, r = FACE_CENTRE[0], FACE_CENTRE[1], FACE_RADIUS
+        art = art.crop((round(cx - r), round(cy - r), round(cx + r), round(cy + r))).resize((round(w * scale), round(h * scale)), Image.LANCZOS)
+        mask = Image.new("L", art.size, 0)
+        ImageDraw.Draw(mask).ellipse((1, 1, art.width - 2, art.height - 2), fill=255)
+        art.putalpha(mask)
+        return art
+    return art.resize((round(w * scale), round(h * scale)), Image.LANCZOS)
 
 
 def _filled(art: Image.Image, radius: int = 6) -> np.ndarray:
@@ -172,11 +181,16 @@ def badge_sections(sections, lods):
         x0, y0, rw, rh = POCKET[key]
         art = np.asarray(_art(file, key))
         tris, _ = cutout.mask_triangles((art[..., 3] > 128).tolist(), 0.0, 0.0, TOLERANCE)
+        flat = None
+        if key == "boot":  # the badge face is a flat disc over the stock badge's relief (the cobra stands off it): above the highest of it
+            g = np.linspace(-0.5, 0.5, 15)
+            grid = np.array([(centre[plane[0]] + gx * w * right[plane[0]], centre[plane[1]] + gy * h) for gx in g for gy in g if gx * gx + gy * gy <= 0.25])
+            flat = float(_surface_at(corners, normals, outward, plane, grid, centre[axis]).max()) + LIFT / 2
         for t in tris:
             px = np.array(t, float)  # (3, 2) texels of the pocket rectangle, y down
             world = np.tile(np.asarray(centre, float), (3, 1)) + np.outer((px[:, 0] / rw - 0.5) * w, right)
             world[:, 1] += (0.5 - px[:, 1] / rh) * h
-            world[:, axis] = _surface_at(corners, normals, outward, plane, world[:, plane], centre[axis]) + outward[axis] * LIFT
+            world[:, axis] = flat if flat is not None else _surface_at(corners, normals, outward, plane, world[:, plane], centre[axis]) + outward[axis] * LIFT
             a, b, c = world
             n = np.cross(b - a, c - a)
             if np.linalg.norm(n) < 1e-12:
