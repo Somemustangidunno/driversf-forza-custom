@@ -13,3 +13,11 @@
   register.lua logs `suspect: model N (a Forza car)` and, once, one line per interesting region with its most listed IDs.
 
 Next: decode the AIRT file's table layout (counts, offsets, weights), then add the Forza IDs to the lists with positive weights.
+
+## The cop Corvette and the interesting-vehicle lists (2026-12-06)
+
+The interesting-vehicle regions are in each chapter's `ScriptsChapterN.fchunk` (compiled Lua; the constants hold `03 <float32>` records, so
+the IDs can be read straight out). Chapters 1 to 7 and the epilogue list 36 to 122 distinct models each. None of them lists model 265
+(the cop Corvette; the felony rework's "Cross" requests it by itself, `FelonyRework_requestSpecial(265)`, from felony level 4), nor 267, 269
+(Charger), 271 or 280. The gas tanker (291) is in the native 18-model traffic roster instead. So the Corvette is not what puts suspects in
+the world, and the Chargers are not drawn from the interesting-vehicle lists either: the world's civilian cars are the roster's 18 models.
