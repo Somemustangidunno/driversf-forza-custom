@@ -1,8 +1,29 @@
 diff --git a/Common/LuaScripts/gamelogic/felony/felony_chase.lua b/Common/LuaScripts/gamelogic/felony/felony_chase.lua
-index 536c5f6..46b7fd2 100644
+index 536c5f6..827be19 100644
 --- a/Common/LuaScripts/gamelogic/felony/felony_chase.lua
 +++ b/Common/LuaScripts/gamelogic/felony/felony_chase.lua
-@@ -234,6 +234,7 @@ FelStrongValid = false
+@@ -1,4 +1,20 @@
+ module("felony_chase", package.seeall)
++
++-- Chasers hold back less the higher the felony level: after an attack wave (wave, seconds) every unit follows at
++-- `follow` units for a random coolMin..coolMax seconds. Level 1 is the original behaviour; no level known = level 4.
++FelonyRework_chaseTuning = {
++  [1] = { coolMin = 20, coolMax = 45, wave = 20, follow = 25 },
++  [2] = { coolMin = 16, coolMax = 36, wave = 23, follow = 22 },
++  [3] = { coolMin = 12, coolMax = 28, wave = 26, follow = 19 },
++  [4] = { coolMin = 8,  coolMax = 20, wave = 30, follow = 15 },
++  [5] = { coolMin = 5,  coolMax = 12, wave = 36, follow = 11 },
++  [6] = { coolMin = 3,  coolMax = 8,  wave = 45, follow = 8 },
++}
++
++function FelonyRework_chaseTune()
++  local level = felony_rework and felony_rework.FelonyRework_pursuitLevel and felony_rework.FelonyRework_pursuitLevel() or 4
++  return FelonyRework_chaseTuning[math.max(1, math.min(6, math.floor(level)))] or FelonyRework_chaseTuning[4]
++end
+ local promptTable = {
+   counter = true,
+   priority = 1,
+@@ -234,6 +250,7 @@ FelStrongValid = false
  FelSlowedGetawayValid = false
  timeSinceLastCollision = 0
  function getawayCollsionCallback2(collisionData)
@@ -10,7 +31,7 @@ index 536c5f6..46b7fd2 100644
    if collisionData and collisionData.GameVehicle and collisionData.CollidedGameVehicle and collisionData.GameVehicle.damage < 1 and collisionData.GameVehicle and localPlayer.currentVehicle and localPlayer.currentVehicle.gameVehicle == collisionData.CollidedGameVehicle then
      local collisionForce = collisionData.Force
  	if g_NetworkTime - timeSinceLastCollision > 0.3 and collisionData.Force >= 7500 and collisionData.Force < 12500 then
-@@ -339,6 +340,7 @@ function started(getawayGameVehicle)
+@@ -339,6 +356,7 @@ function started(getawayGameVehicle)
      feedbackSystem.menusMaster.updateFreedriveHintText()
    end
    felony_rework.FelonyRework_felonyTime()
@@ -18,7 +39,7 @@ index 536c5f6..46b7fd2 100644
    Commentary.TriggerEvent("CopJoin", nil, nil, 0, false)
    if localPlayer.primaryFelony.settings.chaseMode == "Cop" then
      FelTimeTriggerCount = 0  
-@@ -452,6 +454,7 @@ end
+@@ -452,6 +470,7 @@ end
      -- print("unspooled fake SWAT from memory")
  -- end
  function leftChaseArea(getawayGameVehicle)
@@ -26,7 +47,7 @@ index 536c5f6..46b7fd2 100644
    removeUserUpdateFunction("escapeCountdown")
    removeUserUpdateFunction("warningCountdown")
    feedbackSystem.menusMaster.clearPrimaryTextPrompt()
-@@ -496,6 +499,7 @@ function chaseTimeMultiplierTable()
+@@ -496,6 +515,7 @@ function chaseTimeMultiplierTable()
  end
  function busted(getawayGameVehicle)
    evaderBusted = true
@@ -34,7 +55,7 @@ index 536c5f6..46b7fd2 100644
    local iCamParams3 = {
      duration = 7,
      speed = 1,
-@@ -709,6 +713,7 @@ function busted(getawayGameVehicle)
+@@ -709,6 +729,7 @@ function busted(getawayGameVehicle)
    end
  end
  function wrecked(getawayGameVehicle)
@@ -42,7 +63,7 @@ index 536c5f6..46b7fd2 100644
    removeUserUpdateFunction("escapeCountdown")
    removeUserUpdateFunction("warningCountdown")
    if not localPlayer.primaryFelony.settings.disableGenericFelonyPrompts then
-@@ -756,6 +761,7 @@ function wrecked(getawayGameVehicle)
+@@ -756,6 +777,7 @@ function wrecked(getawayGameVehicle)
  end
  local workingVector = vec.vector()
  function escaped(getawayGameVehicle)
@@ -50,7 +71,7 @@ index 536c5f6..46b7fd2 100644
    removeUserUpdateFunction("escapeCountdown")
    removeUserUpdateFunction("warningCountdown")
    feedbackSystem.menusMaster.clearPrimaryTextPrompt()
-@@ -784,6 +790,7 @@ function escaped(getawayGameVehicle)
+@@ -784,6 +806,7 @@ function escaped(getawayGameVehicle)
    end
  end
  function allChasersWrecked(getawayGameVehicle, lastWreckedGameVehicle)
@@ -58,7 +79,7 @@ index 536c5f6..46b7fd2 100644
    removeUserUpdateFunction("escapeCountdown")
    removeUserUpdateFunction("warningCountdown")
    feedbackSystem.menusMaster.clearPrimaryTextPrompt()
-@@ -890,6 +897,7 @@ end
+@@ -890,6 +913,7 @@ end
  escapingStartedCooldown = 0
  FelChaseResumed = false
  function escapingStarted(getawayGameVehicle, timer)
@@ -66,7 +87,7 @@ index 536c5f6..46b7fd2 100644
    local losingString = localPlayer.primaryFelony.settings.losingString or "ID:235433"
    local losingLastChaserTimer = timer
    local startTime = g_NetworkTime
-@@ -923,6 +931,7 @@ function escapingStarted(getawayGameVehicle, timer)
+@@ -923,6 +947,7 @@ function escapingStarted(getawayGameVehicle, timer)
    end
  end
  function escapingStopped(getawayGameVehicle)
@@ -74,7 +95,7 @@ index 536c5f6..46b7fd2 100644
    removeUserUpdateFunction("escapeCountdown")
    if localPlayer:getTaskObject() then
      OneShotSound.Play("HUD_Gen_Positive")
-@@ -946,6 +955,7 @@ function escapingStopped(getawayGameVehicle)
+@@ -946,6 +971,7 @@ function escapingStopped(getawayGameVehicle)
    end
  end
  function bustedStarted(getawayGameVehicle, timer)
@@ -82,7 +103,7 @@ index 536c5f6..46b7fd2 100644
    local bustedTimer = timer
    local startTime = g_NetworkTime
    promptTable.prompt = "ID:231169"
-@@ -974,6 +984,7 @@ end
+@@ -974,6 +1000,7 @@ end
  bustingStartedCooldown = 21
  FelCopBustAttempt = false
  function bustedStopped(getawayGameVehicle)
@@ -90,27 +111,27 @@ index 536c5f6..46b7fd2 100644
    removeUserUpdateFunction("bustedCountdown")
    feedbackSystem.menusMaster.clearPrimaryTextPrompt()
    if goalCallbacks.notBeingBusted then
-@@ -1224,7 +1235,7 @@ function chaseCopTacticsManager()
+@@ -1224,7 +1251,7 @@ function chaseCopTacticsManager()
  	  chaserAttackCooldown = true
  	  -- print("CHASER ATTACKING COOLDOWN STARTED")
      end
 -    if g_NetworkTime - chaserAttackCooldownTimer >= math.random(20,45) then
-+    if g_NetworkTime - chaserAttackCooldownTimer >= math.random(8,20) then
++    if g_NetworkTime - chaserAttackCooldownTimer >= math.random(FelonyRework_chaseTune().coolMin, FelonyRework_chaseTune().coolMax) then
        chaserAttackCooldown = false
      end
  	chaserTakedownParams = {}
-@@ -1288,12 +1299,12 @@ function chaseCopTacticsManager()
+@@ -1288,12 +1315,12 @@ function chaseCopTacticsManager()
  	  chaserAttackCooldownSet = false
  	  -- print("CHASER STARTED ATTACK")
      end
 -	if g_NetworkTime - chaserAttackingTimer >= 20 and not chaserAttackCooldownSet then
-+	if g_NetworkTime - chaserAttackingTimer >= 30 and not chaserAttackCooldownSet then
++	if g_NetworkTime - chaserAttackingTimer >= FelonyRework_chaseTune().wave and not chaserAttackCooldownSet then
        for i, vehicle in ipairs(chaseChasers) do
  	    local chaserFollowParams = {}
  	    local chaserFollowCarefulParams = {}
  	    local chaserHeavyTakedownParams = {}
 -	    chaserFollowParams.groupFollowMinDistance = 25
-+	    chaserFollowParams.groupFollowMinDistance = 15
++	    chaserFollowParams.groupFollowMinDistance = FelonyRework_chaseTune().follow
  	    if felony_rework.getawayHeavyVehicle then
  		  if vehicle.model_id == 118 or vehicle.model_id == 280 then
  		    chaserHeavyTakedownParams.groupTakeDownFollowDistanceforNonAttackers = 10
