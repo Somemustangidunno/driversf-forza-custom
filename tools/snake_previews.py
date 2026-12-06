@@ -37,7 +37,10 @@ def _front_text():
     if _FRONT_TEXT is None:
         from PIL import Image, ImageDraw, ImageFont
 
-        font = ImageFont.truetype("C:/Windows/Fonts/arialbi.ttf", 120)
+        # the Need for Speed font (NFS by JLTV, dafont.com/nfs-font.font: kept out of the repository, its licence is the author's);
+        # italic bold Arial where it is not there
+        nfs_font = Path(__file__).resolve().parent.parent / "assets" / "stripe_text" / "NFS_by_JLTV.ttf"
+        font = ImageFont.truetype(str(nfs_font) if nfs_font.exists() else "C:/Windows/Fonts/arialbi.ttf", 120)
         bb = font.getbbox("NEED FOR SPEED")
         img = Image.new("L", (bb[2] - bb[0] + 150, 140), 0)
         ImageDraw.Draw(img).text((-bb[0], 10 - bb[1]), "NEED FOR SPEED", font=font, fill=255)
