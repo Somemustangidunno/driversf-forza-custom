@@ -12,7 +12,8 @@ rear, but B's v is upside down (dv -> +y, A's -> -y), so a viewer outside the ca
 The stock car keeps its own lettering: only the finer atlas is read (`fine_mask`). The Super Snake variant (`apply`) replaces the
 two stock bands with the design of the real car's side stripe, copied from photographs of it (Jack Rourke's white Super Snake,
 research/custom-cars.md): a dark band between two pinstripes, "GT 500" and "Super Snake" cut into it (the lettering is
-assets/stripe_text/*.png, cut from the photo by tools/extract_snake_text.py) and, at the rear end, the Need for Speed mark.
+assets/stripe_text/*.png, cut from the photo by tools/extract_snake_text.py). Variant "jack" (Jack Rourke's car) adds, at the rear
+end, the Need for Speed mark (nfs.png); "supersnake" (the Super Snake) has none.
 The car's other side reads the other way round: "Super Snake GT 500", the GT 500 nearest the nose.
 """
 
@@ -103,23 +104,12 @@ class Canvas:
         self.img.paste(Image.fromarray(arr.astype(np.uint8)))
         self.draw = ImageDraw.Draw(self.img)
 
-    def nfs_mark(self, x: float, band: float):
-        """The Need for Speed mark (two leaning bars with a flag between them), `x` the left edge of its box, `band` the band's height."""
-        h = band * 1.24  # the bars stand a little proud of the band
-        lean = 0.61 * h
-        w = 2.0
-        gap = 1.5 * band
-        size = (int((2 * lean + gap + 8) * HI), int((h + 4) * HI))
-        tile = Image.new("L", size, 0)
-        d = ImageDraw.Draw(tile)
-        for k in (0, 1):
-            x0 = 2 + k * gap
-            pts = [(x0, h), (x0 + w, h), (x0 + w + lean, 0), (x0 + lean, 0)]
-            d.polygon([(a * HI, (b + 2) * HI) for a, b in pts], fill=255)
-        # the flag: a triangle against the first bar, under the band's top edge
-        fx = 2 + w + lean * 0.78
-        d.polygon([(fx * HI, (2 + h * 0.2) * HI), ((fx + band * 0.85) * HI, (2 + h * 0.2) * HI), ((fx - lean * 0.28) * HI, (2 + h * 0.62) * HI)], fill=255)
-        self._cut(tile.rotate(-math.degrees(math.atan(SLOPE)) * 0, resample=Image.BICUBIC), x + size[0] / HI / 2, 0.0)
+    def nfs_mark(self, x: float, height: float):
+        """The Need for Speed mark (assets/stripe_text/nfs.png: its alpha), `height` texels high, its left edge at canvas x."""
+        tile = Image.open(ASSETS / "nfs.png").convert("L")
+        width = height * tile.width / tile.height
+        tile = tile.resize((int(width * HI), int(height * HI)), Image.LANCZOS)
+        self._cut(tile, x + width / 2, 0.0)
 
     def result(self) -> np.ndarray:
         img = self.img.transpose(Image.ROTATE_180) if self.s.flip else self.img
@@ -129,7 +119,7 @@ class Canvas:
 def _lay_out(c: Canvas, variant: str) -> None:
     """Draw the design in the viewer's frame: the front end of the strip is at the left (A) or the right (B), and the lettering
     reads left to right."""
-    if variant != "supersnake":
+    if variant not in ("supersnake", "jack"):
         raise ValueError(variant)
     front, rear = c.fx(X0), c.fx(X1)
     towards_rear = 1 if rear > front else -1  # the canvas direction of the rear
@@ -151,7 +141,8 @@ def _lay_out(c: Canvas, variant: str) -> None:
         left = front - margin - block
         c.lettering("supersnake", left, snake, 34 * scale)
         c.lettering("gt500", left + snake + gap, gt, 33 * scale)
-    c.nfs_mark(rear - 130 if towards_rear > 0 else rear + 50, 26)
+    if variant == "jack":  # Jack Rourke's car carries the Need for Speed mark near the rear end
+        c.nfs_mark(rear - 84 if towards_rear > 0 else rear + 40, 27)
 
 
 def apply(alpha: np.ndarray, variant: str) -> np.ndarray:
