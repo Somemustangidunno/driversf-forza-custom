@@ -420,6 +420,55 @@ def black_trim(sections, material: str, y_min: float):
     return out, changed
 
 
+MASK_MIN_REGIONS = 24  # a shape of more convex pieces than this (a brush livery's outline) is rasterised, to tell the triangles wholly in or out of it
+MASK_RES = 0.002  # m per pixel of that picture (a gap narrower than this inside a shape is filled)
+
+
+class _Mask:
+    """The union of convex regions (z, y points) as a picture: `cover(poly)` is 1 when a polygon (vertices with .position) lies wholly in the
+    union, 0 when wholly outside it, None when it crosses its edge. Cutting a triangle that is clear of the shape's edge into one piece per region
+    it overlaps (the regions are the shape's outline triangulated) was a car triangle in hundreds of pieces (a brush livery: 500,000 triangles)."""
+
+    def __init__(self, regions):
+        from PIL import Image, ImageDraw
+
+        self.z0 = min(b[0] for _, b in regions) - MASK_RES
+        self.y1 = max(b[3] for _, b in regions) + MASK_RES
+        z1, y0 = max(b[1] for _, b in regions) + MASK_RES, min(b[2] for _, b in regions) - MASK_RES
+        self.w, self.h = int((z1 - self.z0) / MASK_RES) + 2, int((self.y1 - y0) / MASK_RES) + 2
+        image = Image.new("L", (self.w, self.h), 0)
+        draw = ImageDraw.Draw(image)
+        for region, _ in regions:
+            draw.polygon([((z - self.z0) / MASK_RES, (self.y1 - y) / MASK_RES) for z, y in region], fill=1)
+        self.mask = np.asarray(image, bool)
+
+    def cover(self, poly):
+        from PIL import Image, ImageDraw
+
+        pts = [((v.position[2] - self.z0) / MASK_RES, (self.y1 - v.position[1]) / MASK_RES) for v in poly]
+        x0, x1 = int(min(p[0] for p in pts)) - 1, int(max(p[0] for p in pts)) + 2
+        y0, y1 = int(min(p[1] for p in pts)) - 1, int(max(p[1] for p in pts)) + 2
+        if x1 < 0 or y1 < 0 or x0 > self.w or y0 > self.h:
+            return 0
+        tri = Image.new("L", (x1 - x0, y1 - y0), 0)
+        ImageDraw.Draw(tri).polygon([(x - x0, y - y0) for x, y in pts], fill=1)
+        t = np.asarray(tri, bool)
+        cx0, cy0 = max(x0, 0), max(y0, 0)
+        crop = np.zeros_like(t)
+        part = self.mask[cy0 : min(y1, self.h), cx0 : min(x1, self.w)]
+        crop[cy0 - y0 : cy0 - y0 + part.shape[0], cx0 - x0 : cx0 - x0 + part.shape[1]] = part
+        n = int(t.sum())
+        if n < 4:  # (a speck of a triangle: its centre says)
+            return 1 if _centroid_hit(crop, t) else 0
+        inside = int((t & crop).sum())
+        return 1 if inside == n else 0 if inside == 0 else None
+
+
+def _centroid_hit(crop, t) -> bool:
+    ys, xs = np.nonzero(t)
+    return bool(len(xs)) and bool(crop[int(ys.mean()), int(xs.mean())])
+
+
 def whiten(sections, pick, rgb=WHITE, exclude=(), within=None, technique="dsf_paintpanel", lods=None, kinds=("textured",)):
     """`sections` with the body-paint triangles that `pick(section, sub, pool, triangles)` selects moved to a flat
     `rgb` subsection: it returns (triangle indices, planes to cut them to or ()), or None to leave the
@@ -428,6 +477,8 @@ def whiten(sections, pick, rgb=WHITE, exclude=(), within=None, technique="dsf_pa
     name = technique if technique == "dsf_paintpanel" else panel_name(rgb, technique)  # paint-material grey (forza2dsf.PANEL_UV)
     moved = 0
     out = []
+    in_mask = _Mask(within) if within is not None and len(within) > MASK_MIN_REGIONS else None
+    out_mask = _Mask(exclude) if exclude and len(exclude) > MASK_MIN_REGIONS else None
     for section in sections:
         if section.name.lower().startswith(NO_WHITE):  # the mirrors, the spoiler (a wing is body-coloured paint too), the lids and the bumpers keep their paint
             out.append(section)
@@ -457,6 +508,16 @@ def whiten(sections, pick, rgb=WHITE, exclude=(), within=None, technique="dsf_pa
                         keep.append(tri)
                         continue
                     poly, rest = [work[i] for i in tri], []
+                    if not planes and (in_mask is not None or out_mask is not None):
+                        # a brush livery's outline: a triangle wholly in or out of the shape (and of what is cut out of it) needs no cutting
+                        inside = in_mask.cover(poly) if in_mask is not None else (1 if within is None else None)
+                        cut_out = out_mask.cover(poly) if out_mask is not None else (0 if not exclude else None)
+                        if inside == 0 or cut_out == 1:
+                            keep.append(tri)
+                            continue
+                        if inside == 1 and cut_out == 0:
+                            take.append(tri)
+                            continue
                     if whole and not planes and (within is not None or exclude):
                         inside = (within is None or _centroid_in(within, poly)) and not (exclude and _centroid_in(exclude, poly))
                         (take if inside else keep).append(tri)
