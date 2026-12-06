@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 ATLAS = 2048  # the coordinates below are in this atlas's texels
 SLOPE = 0.0336  # |dy/dx| of the stripes' centre lines
@@ -104,12 +104,20 @@ class Canvas:
         self.img.paste(Image.fromarray(arr.astype(np.uint8)))
         self.draw = ImageDraw.Draw(self.img)
 
-    def nfs_mark(self, x: float, height: float, dy: float = 0.0):
+    def nfs_mark(self, x: float, height: float, dy: float = 0.0, outline: bool = False):
         """The Need for Speed mark (assets/stripe_text/nfs.png: its alpha), `height` texels high, its left edge at canvas x, `dy` below the
         centre line."""
         tile = Image.open(ASSETS / "nfs.png").convert("L")
         width = height * tile.width / tile.height
         tile = tile.resize((int(width * HI), int(height * HI)), Image.LANCZOS)
+        if outline:
+            # on the side stripe the mark is the band's own colour with its edges and the gap between its two shapes in white (a close
+            # photograph of the car): only the outline of the shapes is cut
+            solid = tile.point(lambda v: 255 if v > 127 else 0)
+            kc, k = 61, 13  # closing: the narrow gap between the two shapes (and the pocket of the left one) fills; the stroke of the outline
+            closed = solid.filter(ImageFilter.MaxFilter(kc)).filter(ImageFilter.MinFilter(kc))
+            edge = ImageChops.subtract(closed.filter(ImageFilter.MaxFilter(k)), closed.filter(ImageFilter.MinFilter(k)))
+            tile = ImageChops.lighter(edge, ImageChops.subtract(closed, solid))
         self._cut(tile, x + width / 2, dy)
 
     def result(self) -> np.ndarray:
@@ -145,7 +153,7 @@ def _lay_out(c: Canvas, variant: str) -> None:
     if variant == "jack":
         # Jack Rourke's car carries the Need for Speed mark near the rear end (photographs of it): a little taller than the band, its bars
         # reaching past the band's lower edge, so they cut the lower pinstripe, and not up to the upper one
-        c.nfs_mark(rear - 60 if towards_rear > 0 else rear + 30, 22, 1.7)
+        c.nfs_mark(rear - 60 if towards_rear > 0 else rear + 30, 24, 2.5, outline=True)
 
 
 def apply(alpha: np.ndarray, variant: str) -> np.ndarray:
