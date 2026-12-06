@@ -23,4 +23,5 @@ Parts, from the GT500's own model file (the converter drops these variants, `for
 
 The variant letters follow the upgrade tables' sequence (`List_UpgradeCarBody*`, car body 1185000): bumpers b Ford, c and d Roush,
 f Saleen, race FM4; hoods d Ford, CIrace and PSrace FM4. Fender flares, a lowered body and a new splitter are not in the data.
+Plate: the normal DSF plate (plates.py), no custom "NEED FOR SPEED" plate. Always white, never another paint. Livery from the photographs: previews in `tools/snake_previews.py`, design in `stripe_text.py` (`jack_3d`).
 Contact sheets of the wheels and the parts: rendered by a scratch script (flat grey, geometry only).
