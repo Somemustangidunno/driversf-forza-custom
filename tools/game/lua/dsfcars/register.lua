@@ -1013,7 +1013,7 @@ end
 POLICE_POT = { spoolCap = 40, extra = { 265, 118 },  -- the Corvette and the SWAT truck come last
 	order = { "interceptor", "sports", "regular", "interceptor", "sports", "interceptor", "sports", "regular",
 		"interceptor", "sports", "interceptor", "sports", "regular", "interceptor", "sports", "interceptor",
-		"sports", "regular", "interceptor", "sports", "interceptor", "sports", "interceptor", "sports" } }  -- 10 interceptor, 4 regular, 10 sports
+		"sports", "regular", "interceptor", "sports", "interceptor", "sports", "interceptor", "regular", "sports" } }  -- 10 interceptor, 5 regular, 10 sports
 
 local function raiseSpoolCap()
 	local request = type(spooling) == "table" and spooling.requestToSpoolVehicle

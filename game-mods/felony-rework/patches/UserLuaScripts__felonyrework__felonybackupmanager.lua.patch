@@ -1,5 +1,5 @@
 diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-index bdac0d4..be736b1 100644
+index bdac0d4..0990099 100644
 --- a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 +++ b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 @@ -4,8 +4,918 @@ function FelonyRework_initFelonyBackupManager()
@@ -320,7 +320,7 @@ index bdac0d4..be736b1 100644
 +scannerChaseStartAt = nil          -- when the chase was first seen running
 +scannerFedDue = nil                -- when the feds take effect (the felony score goes up to level 4)
 +FelonyRework_takeoverLevel = 4     -- the felony level the feds take over at (the interceptor class joins from it against a car that outruns the regular cars)
-+FelonyRework_takeoverDelay = {18, 26}  -- s (from, to) after the chase starts until the level rises to 4 and the federal units are sent: not at once, and not so late that the car is gone
++FelonyRework_takeoverDelay = {8, 14}  -- s (from, to) after the chase starts until the level rises to 4 and the federal units are sent: sooner than the state units (FelonyRework_stateDelay), not at once
 +scannerStateRuleDone = false
 +scannerStateDue = nil              -- when the state units take effect (the felony score goes up to level 3)
 +FelonyRework_stateDelay = {12, 18}  -- s (from, to) after the chase starts until the level rises to 3 and the state units are sent
