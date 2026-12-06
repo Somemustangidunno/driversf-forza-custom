@@ -65,6 +65,7 @@ class Canvas:
         if strip.flip:
             self.img = self.img.transpose(Image.ROTATE_180)
         self.draw = ImageDraw.Draw(self.img)
+        self.fine = Image.new("L", self.img.size, 0)  # thin artwork (the NFS mark's lines): any texel it touches at all is cut
 
     def fx(self, x: float) -> float:
         """Canvas x (texels, region origin) of mask texel x."""
@@ -89,7 +90,7 @@ class Canvas:
         tile = Image.open(ASSETS / f"{name}.png").convert("L").resize((int(width * HI), int(height * HI)), Image.LANCZOS)
         self._cut(tile, x + width / 2, dy)
 
-    def _cut(self, tile: Image.Image, cx: float, dy: float):
+    def _cut(self, tile: Image.Image, cx: float, dy: float, fine: bool = False):
         """Cut the coverage image `tile` (255: hole) in, centred at canvas x `cx`, `dy` off the centre line, tilted with the stripe."""
         # the viewer sees the stripe rise towards the rear: to the right in the mask's own frame (the nose at the left), to the left in a
         # flipped one (the nose at the right)
@@ -100,6 +101,9 @@ class Canvas:
         py = int((self.cy(cx) + dy) * HI - tile.height / 2)
         hole = Image.new("L", self.img.size, 0)
         hole.paste(tile, (px, py))
+        if fine:
+            self.fine = ImageChops.lighter(self.fine, hole)
+            return
         arr = np.asarray(self.img, np.int32) * (255 - np.asarray(hole, np.int32)) // 255
         self.img.paste(Image.fromarray(arr.astype(np.uint8)))
         self.draw = ImageDraw.Draw(self.img)
@@ -124,11 +128,17 @@ class Canvas:
             sx = tile.width / 488
             for (x0, y0), (x1, y1) in (((800, 410), (972, 240)), ((8, 815), (285, 640))):
                 draw.line([((x0 - 5) / 2 * sx, (y0 - 228) / 2 * sx), ((x1 - 5) / 2 * sx, (y1 - 228) / 2 * sx)], fill=255, width=k)
-        self._cut(tile, x + width / 2, dy)
+        self._cut(tile, x + width / 2, dy, fine=outline)
 
     def result(self) -> np.ndarray:
         img = self.img.transpose(Image.ROTATE_180) if self.s.flip else self.img
-        return np.asarray(img.resize((img.width // HI, img.height // HI), Image.BOX), np.uint8)
+        low = np.asarray(img.resize((img.width // HI, img.height // HI), Image.BOX), np.uint8).astype(np.float32)
+        if self.fine.getbbox():
+            fine = self.fine.transpose(Image.ROTATE_180) if self.s.flip else self.fine
+            # the lines of the NFS mark are about a texel wide and slanted: a texel they cross by a quarter must be cut, or they come out in pieces
+            cover = np.asarray(fine.resize((fine.width // HI, fine.height // HI), Image.BOX), np.float32) / 255
+            low = low * (1 - np.clip(cover * 2.0, 0, 1))
+        return low.astype(np.uint8)
 
 
 def _lay_out(c: Canvas, variant: str) -> None:
