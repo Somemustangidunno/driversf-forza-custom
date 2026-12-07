@@ -457,6 +457,19 @@ class _Mask:
             out[cy0 - y0 : cy0 - y0 + part.shape[0], cx0 - x0 : cx0 - x0 + part.shape[1]] = part
         return out
 
+    def share(self, poly, n: int = 6) -> float:
+        """The share of the polygon's corners, middle and a lattice of points (n a side) that fall in the union: for a triangle with no area in
+        the side view, which the picture cannot cut (its pixels are a line)."""
+        pts = np.array(self.pixels(poly), float)
+        got = []
+        for i in range(n + 1):
+            for j in range(n + 1 - i):
+                w = np.array([i, j, n - i - j], float) / n
+                x, y = (w[:, None] * pts[:3]).sum(0)
+                ix, iy = int(x), int(y)
+                got.append(0 <= ix < self.w and 0 <= iy < self.h and bool(self.mask[iy, ix]))
+        return sum(got) / len(got)
+
     def cover(self, poly):
         from PIL import Image, ImageDraw
 
@@ -544,6 +557,11 @@ def _adaptive(poly, within, exclude, in_mask, out_mask, whites, rest):
     # a ledge seen edge-on from the side (a sliver in the (z, y) the livery is drawn in) has no area for a picture to say anything about: cut exactly
     edge2 = max((zs[i] - zs[(i + 1) % 3]) ** 2 + (ys[i] - ys[(i + 1) % 3]) ** 2 for i in range(3)) if len(poly) == 3 else 0.0
     sliver = len(poly) == 3 and abs((zs[1] - zs[0]) * (ys[2] - ys[0]) - (zs[2] - zs[0]) * (ys[1] - ys[0])) < 2e-3 * edge2
+    if sliver and (in_mask is not None or within is None) and (out_mask is not None or not exclude):
+        # no area to cut in the side view: the whole triangle goes with the larger share of it that is in the shape and not cut out
+        white = (in_mask.share(poly) if in_mask is not None else 1.0) * (1.0 - (out_mask.share(poly) if out_mask is not None else 0.0))
+        (whites if white >= 0.5 else rest).append(poly)
+        return
     inside = None if sliver else in_mask.cover(poly) if in_mask is not None else (1 if within is None else None)
     cut_out = None if sliver else out_mask.cover(poly) if out_mask is not None else (0 if not exclude else None)
     if inside == 0 or cut_out == 1:
