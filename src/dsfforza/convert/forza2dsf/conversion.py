@@ -424,7 +424,6 @@ def convert(
             car.folder,
             car.body,
             lods,
-            mode=opts.textures,
             # a livery printed in the body atlas needs the sharper atlas (livery.LIVERY_ATLAS)
             size=opts.atlas_size or (opts.livery_atlas if report.get("livery_paint") else None),
             log=log,
