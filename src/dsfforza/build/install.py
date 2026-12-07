@@ -1128,6 +1128,8 @@ class Run:
         self.read_report(self.build_dir)
         if args.police:
             self.build_police()
+        if getattr(args, "super_snakes", False):
+            self.build_variants()
 
     def port_batch_argv(self, staging: Path, sources: list[Path]) -> list[str]:
         """port_batch build's command line for this run: into `staging`, the cars of the lists
@@ -1210,6 +1212,47 @@ class Run:
                 f"The cars built so far are kept in {dirs.staging} and reused by the next run.",
             ) from error
         self.police_build = promote(dirs)
+
+    def variant_dir(self, variant: str) -> Path:
+        """A variant's build folder, beside the main build (out/build-supersnake, out/build-jack)."""
+        return Path(self.args.out).parent / (Path(self.args.out).name + "-" + variant)
+
+    def build_variants(self) -> None:
+        """--super-snakes: the Shelby GT500 Super Snake and Jack Rourke's (convert/variants.py), each built from the GT500's files into a folder of its
+        own as `<variant>.<game>.<media>` (port_batch build --variant); the install hands them to the car manager as garage cars."""
+        from dsfforza.build import port_batch
+        from dsfforza.convert import variants
+        from dsfforza.game import game_paths
+
+        args = self.args
+        self.variant_builds = {}
+        for variant in variants.VARIANTS.values():
+            dirs = BuildDirs.of(self.variant_dir(variant.id))
+            start_staging(dirs, args.no_reuse)
+            sources = reuse_sources(dirs, [], no_reuse=args.no_reuse)
+            self.reporter.stage("build", "running", variant.name + (" (reusing the earlier build)" if sources else ""))
+            argv = ["build", "--out", str(dirs.staging), "--dsf", str(self.vanilla_archive), "--gui", "--packages", "--variant", variant.id]
+            argv += ["--id-policy", "asi", "--root-limit", str(ASI_ROOT_LIMIT), "--wide-glyphs", "--car", variant.media + "@fm4"]
+            for iso in self.isos:
+                argv += ["--iso", str(iso)]
+            for source in sources:
+                argv += ["--reuse", str(source)]
+            if args.no_reuse:
+                argv += ["--no-store"]
+            argv += ["--jobs", "1", "--verify-reuse", "0", "--verify-mismatch", "rebuild"]
+            build_args = port_batch.build_parser().parse_args(argv)
+            build_args.dsf = game_paths.vanilla(build_args.dsf, quiet=True)
+            build_args.progress = self.reporter.event
+            os.environ["DSF_GAME_DIR"] = str(self.game)
+            log("port_batch " + " ".join(argv))
+            try:
+                port_batch.cmd_build(build_args)
+            except SystemExit as error:
+                raise StageError(
+                    f"The {variant.name} build stopped: {error.code}",
+                    f"The cars built so far are kept in {dirs.staging} and reused by the next run.",
+                ) from error
+            self.variant_builds[variant.id] = promote(dirs)
 
     def build_level(self, sources: list) -> int:
         """The patch level the cars an update keeps are at: --since-patch, else the lowest level the reused
@@ -1359,6 +1402,9 @@ class Run:
         # The install replaces the game's car packages, the police cars with them: a game that has some gets them back
         # (from the police build, as --police would install them) unless the build lacks them.
         had_police = any((game / "dsfcars" / "cars").glob("police.*")) if (game / "dsfcars" / "cars").is_dir() else False
+        had_variants = (
+            [v for v in ("supersnake", "jack") if any((game / "dsfcars" / "cars").glob(f"{v}.*"))] if (game / "dsfcars" / "cars").is_dir() else []
+        )
         self.reporter.stage("install", "running", "backing up the save")
         self.summary.save_backup = None if args.no_save_backup else self.backup_save()
         hook, loader = self.hook_files()
@@ -1407,6 +1453,17 @@ class Run:
             self.reporter.stage("install", "running", "the police cars, through the car manager")
             car_manager.main(["install", str(police / "packages"), "--game", str(game)])
             extra = f" and {len(list((police / 'packages').glob('*.dsfcar')))} police cars"
+        for variant_id in ("supersnake", "jack"):  # the Super Snakes (--super-snakes), or the ones the game had before this install
+            folder = (getattr(self, "variant_builds", {}) or {}).get(variant_id) or self.variant_dir(variant_id)
+            if (getattr(args, "super_snakes", False) or variant_id in had_variants) and (folder / "packages").is_dir():
+                from dsfforza.build import car_manager
+
+                self.reporter.stage("install", "running", f"{variant_id}, through the car manager")
+                car_manager.main(["install", str(folder / "packages"), "--game", str(game)])
+                extra += f" and the {variant_id} car"
+            elif variant_id in had_variants and not getattr(args, "super_snakes", False):
+                log(f"install: the game had the {variant_id} car, and there is no build of it to put it back from: run `{command_name()} --super-snakes`")
+                extra += f" (the {variant_id} car it had is gone: run it with --super-snakes)"
         if args.felony_patches:
             self.reporter.stage("install", "running", "the Felony Rework patches")
             changed = felonypatch.apply(game)
@@ -1651,6 +1708,12 @@ def build_parser() -> argparse.ArgumentParser:
         "install them: they are in the garage and the felony rework's pursuit pools, not in the traffic",
     )
     build.add_argument(
+        "--super-snakes",
+        action="store_true",
+        help="also build and install the Shelby GT500 Super Snake and Jack Rourke's Super Snake (into <out>-supersnake and <out>-jack): garage cars of "
+        "their own, made from the GT500's files with their own badges, side stripes, engines and top speeds (convert/variants.py)",
+    )
+    build.add_argument(
         "--agencies",
         action="store_true",
         help=argparse.SUPPRESS,  # disabled for now: the CHP/FBI liveries are not finished (every police car is SFPD)
@@ -1717,6 +1780,7 @@ MENU_FLAGS = (
     ("--no-write-profile", "don't mark garage cars owned in the save"),
     ("--no-download", "download nothing (vgmstream, DriverNGHook, the ASI loader)"),
     ("--police", f"also build and install the SFPD police cars ({_police_count()} cars; pursuit pools of the felony rework)"),
+    ("--super-snakes", "also build and install the Shelby GT500 Super Snake and Jack Rourke's Super Snake as garage cars"),
     ("--felony-patches", "with --police: patch the original Felony Rework with the SFPD pursuit system (needs it installed)"),
     ("--traffic-mix", "spread the Forza cars through the interesting-vehicle lists, dealt again every 10 minutes"),
     ("--skip-hook", "don't install DriverNGHook or an ASI loader"),

@@ -1,0 +1,60 @@
+"""Cars made from another car's Forza files: the Shelby GT500 Super Snakes (research/custom-cars.md).
+
+A variant is built like the car it comes from (`port_car --variant ID`, `port_batch build --variant ID`, `install --super-snakes`) with its own name,
+engine, mass and top speed, the Super Snake's badges (super_snake.py) and the side stripe design of stripe_text.py; it is a garage car, `<id>.<game>.<media>`
+as a package, beside the civilian GT500. The SFPD Super Snake is the police build of the GT500 (port_car.POLICE_*), not this.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+KG_PER_LB = 0.45359
+
+
+@dataclass(frozen=True)
+class Variant:
+    id: str
+    media: str  # the Forza car it is built from (lower case)
+    name: str  # the garage name
+    torque: float  # engine torque factor (VO3D p18): power over the GT500's 550 hp
+    extra_kg: float  # mass added to the GT500's
+    top_speed: float  # mph the handling is fitted to
+    stripe_variant: str  # stripe_text's side stripe design
+    stripe_colour: tuple[int, int, int]  # the stripes' colour
+    white_body: bool = False  # the body paint is a flat white (not the player's colour)
+    badges: bool = True  # super_snake.apply: the Super Snake's badges in place of the stock cobras
+
+
+VARIANTS = {
+    "supersnake": Variant(
+        "supersnake",
+        "for_shelbygt500_10",
+        "Ford Shelby GT500 Super Snake (2010)",
+        750 / 550,
+        20 * KG_PER_LB,
+        211.0,
+        "supersnake",
+        (240, 240, 240),
+    ),
+    "jack": Variant(
+        "jack",
+        "for_shelbygt500_10",
+        "Ford Shelby GT500 Super Snake (Jack Rourke)",
+        850 / 550,
+        40 * KG_PER_LB,
+        235.0,
+        "jack",
+        (59, 59, 64),
+        white_body=True,
+    ),
+}
+
+
+def get(variant_id: str | None) -> Variant | None:
+    if not variant_id:
+        return None
+    try:
+        return VARIANTS[variant_id]
+    except KeyError:
+        raise SystemExit(f"--variant: no variant {variant_id!r} (one of {', '.join(VARIANTS)})") from None

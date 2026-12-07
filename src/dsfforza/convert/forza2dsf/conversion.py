@@ -82,6 +82,7 @@ class ConvertOptions:
     livery_atlas: tuple[int, int] | None = (1024, 1024)
     # An SFPD police version (police.py): a black body, white doors, a roof lightbar.
     police: str | None = None  # the kind (police.KINDS)
+    variant: str | None = None  # a car made from this one's files (convert/variants.py): the Super Snakes
     agencies: bool = False  # regular cars CHP, interceptors FBI (police.agency_of); off: every police car is SFPD
     atlas_size: tuple[int, int] | None = None
     swatch_trims: bool = False
@@ -157,6 +158,11 @@ def convert(
     in place; leaves read from `stream` unless already edited. With
     opts.cockpit and the interior (kind 1) entry, the interior is rebuilt from
     the car's cockpit carbin too. Returns a report."""
+
+    from dsfforza.convert import stripe_text, variants
+
+    variant = variants.get(opts.variant)
+    stripe_text.ACTIVE = variant.stripe_variant if variant else None  # (the stripe mask every atlas read of this conversion gets)
 
     # The turn maps Forza z to -z, so the wheelbase midpoint (Forza z = mid_z, see
     # CarDims) lands at -mid_z + dz = axle_mid.
@@ -310,6 +316,10 @@ def convert(
         banner = _glass.banner_share(car.folder.name)
         if banner:  # a sun banner over the windscreen's top, in the colour of the car's own (glass.windscreen_banner)
             car = dataclasses.replace(car, body=_glass.banner_strip(car.body))
+        if variant and variant.badges:  # the Super Snake's badges in place of the stock cobras (super_snake.py)
+            from dsfforza.convert import super_snake
+
+            car = dataclasses.replace(car, body=super_snake.apply(car.body))
         if not opts.police:  # a layer of the paint that stays one colour (livery.FIXED_LAYERS)
             body, fixed = livery.fixed_layers(car.body, car.name)
             if fixed:
@@ -326,7 +336,7 @@ def convert(
                 report["decals"] = opts.decals
                 log(f"race-livery decals: {marked} subsections")
             gamedb = paint.find_gamedb(car.folder)
-            stripe_rgb = stripes.stripe_colour(gamedb, car.name) if gamedb else None
+            stripe_rgb = variant.stripe_colour if variant else stripes.stripe_colour(gamedb, car.name) if gamedb else None
             if stripe_rgb:
                 body, found = stripes.add_stripes(car.body, fm.AtlasCache(car.folder), stripe_rgb, lods=decal_lods)
                 if found:
@@ -334,6 +344,11 @@ def convert(
                     report["stripes"] = {"colour": "%02X%02X%02X" % stripe_rgb, "subsections": found}
                     report["decals"] = opts.decals
                     log("racing stripes: " + ", ".join(f"{k} {v}" for k, v in sorted(found.items())))
+        if variant and variant.white_body:  # Jack Rourke's car is always white: a flat white over all the paint, the stripes on top
+            from dsfforza.convert import super_snake
+
+            car = dataclasses.replace(car, body=super_snake.whiten_body(car.body))
+            log("variant: the body paint is a flat white")
         # A factory race livery printed in the body atlas: the paint subsections drawn from the
         # car's own atlas (livery.bake_paint). No geometry, so it is not part of the decal budget.
         if opts.police:

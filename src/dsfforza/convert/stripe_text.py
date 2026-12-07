@@ -31,6 +31,7 @@ SLOPE = 0.0336  # |dy/dx| of the stripes' centre lines
 X0, X1 = 806, 1534  # the stripes' ends in u (front, rear)
 HI = 8  # supersampling
 
+ACTIVE: str | None = None  # the variant a car being built wears whatever its media (convert/variants.py): set by the conversion
 AUTO: dict[str, str] = {}  # media -> variant applied by AtlasCache (none: only the stock car's finer atlas, FINE_MASK)
 FINE_MASK = {"for_shelbygt500_10"}  # media whose stripe mask is read from the 2048 atlas
 
@@ -211,7 +212,7 @@ def fine_mask(media: str, family: str) -> bool:
 
 def patched(media: str, family: str, width: int, height: int, rgba: bytes, variant: str | None = None):
     """`rgba` with the variant's lettering (default: AUTO's for `media`) in the nodamage atlas's alpha; unchanged for others."""
-    variant = variant or AUTO.get(media.lower())
+    variant = variant or ACTIVE or AUTO.get(media.lower())
     if variant is None or family != "nodamage":
         return rgba
     px = np.frombuffer(bytes(rgba), np.uint8).reshape(height, width, 4).copy()

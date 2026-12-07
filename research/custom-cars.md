@@ -1,4 +1,4 @@
-# Custom cars (planned, not built)
+# Custom cars (built by `install --super-snakes`: the stripes, badges, name, engine, mass, top speed and, for Jack's, the white body; the rest still previews)
 
 Two cars built on the FM4 Ford Shelby GT500 (2010, `FOR_ShelbyGT500_10`), each with its own model ID (the build's IDs are
 full: free them first, see the car manager's `ids`). The build has no mechanism for a derived car yet.

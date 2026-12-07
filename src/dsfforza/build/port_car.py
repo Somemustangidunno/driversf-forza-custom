@@ -249,7 +249,8 @@ def car_entry(
     """One car's record in the manifest's "cars" (port_car and port_batch)."""
     return {
         "media": media,
-        "name": POLICE_RENAMES.get(media.lower(), display_name(media, year)) if "police_boost" in report else display_name(media, year),
+        "name": (report.get("variant") or {}).get("name")
+        or (POLICE_RENAMES.get(media.lower(), display_name(media, year)) if "police_boost" in report else display_name(media, year)),
         "year": year,
         "game": source.game,
         "games_available": games,
@@ -951,6 +952,7 @@ def build_car(
             livery_atlas=_livery.LIVERY_ATLASES[livery_level],
             police=getattr(args, "police", None),
             agencies=getattr(args, "agencies", False),
+            variant=getattr(args, "variant", None),
             blur_materials=dsf_materials.shared_macos(stream, entries, dsf_materials.SPOKE_DISC_MATERIALS),
             full_only=probe,
         )
@@ -966,6 +968,10 @@ def build_car(
         if getattr(args, "police", None):
             report["police_boost"] = police_boost(
                 stream, clones[0], log, ((report.get("handling") or {}).get("top_speed") or {}).get("target"), car.name
+            )
+        if getattr(args, "variant", None):
+            report["variant"] = variant_tune(
+                stream, clones[0], log, getattr(args, "variant"), ((report.get("handling") or {}).get("top_speed") or {}).get("target")
             )
         if not getattr(args, "no_settle", False):  # on the final VO3D
             report["placement"]["settle"] = forza2dsf.settle_wheels(stream, clones[0], log)
@@ -1098,6 +1104,30 @@ def police_boost(stream, full, log, top_speed_mph: float | None = None, media: s
     vo3d_entry.payload = handling.VO3D(vo3d.spool_id, params, vo3d.version).build()
     log(f"  police: stats boosted {done}")
     return done
+
+
+def variant_tune(stream, full, log, variant_id: str, top_speed_mph: float | None = None) -> dict:
+    """A variant's engine, mass and top speed (convert/variants.py): the torque and mass of the VO3D, then the handling fitted again to the
+    variant's top speed (handling_sim.fit_top_speed). Returns {"id", "name", the changes}."""
+    from dsfforza.convert import variants
+
+    v = variants.get(variant_id)
+    vo3d_entry = child(child(full, "NONR"), "VO3D")
+    vo3d = handling.VO3D.parse(payload(stream, vo3d_entry))
+    params = dict(vo3d.params)
+    done = {}
+    if 18 in params:
+        params[18] = params[18] * v.torque
+        done["torque"] = round(v.torque, 3)
+    if 0 in params:
+        params[0] += v.extra_kg
+        done["extra_kg"] = round(v.extra_kg, 2)
+    from dsfforza.build import handling_sim
+
+    params, done["top_speed_fit"] = handling_sim.fit_top_speed(params, v.top_speed)
+    vo3d_entry.payload = handling.VO3D(vo3d.spool_id, params, vo3d.version).build()
+    log(f"  variant {v.id}: {done}")
+    return {"id": v.id, "name": v.name, **done}
 
 
 def apply_handling(
@@ -1501,6 +1531,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="bind windscreen/rear-window glass to the host's glass-panel records, like vanilla "
         "glass (default: the chassis; untested in game)",
+    )
+    parser.add_argument(
+        "--variant",
+        choices=("supersnake", "jack"),
+        help="a car made from this one's files (convert/variants.py): the Shelby GT500 Super Snake or Jack Rourke's, with its own name, stripes, badges and stats",
     )
     parser.add_argument(
         "--police",

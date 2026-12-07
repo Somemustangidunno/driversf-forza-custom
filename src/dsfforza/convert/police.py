@@ -592,19 +592,20 @@ def _adaptive(poly, within, exclude, in_mask, out_mask, whites, rest):
     whites.extend(pieces)
 
 
-def whiten(sections, pick, rgb=WHITE, exclude=(), within=None, technique="dsf_paintpanel", lods=None, kinds=("textured",)):
+def whiten(sections, pick, rgb=WHITE, exclude=(), within=None, technique="dsf_paintpanel", lods=None, kinds=("textured",), skip=None):
     """`sections` with the body-paint triangles that `pick(section, sub, pool, triangles)` selects moved to a flat
     `rgb` subsection: it returns (triangle indices, planes to cut them to or ()), or None to leave the
     subsection. Cut pieces keep the paint's vertices where whole. `within` (convex regions, see _regions): the white is
     cut to them; `exclude`: regions it is cut out of (what is inside stays paint); `lods`: only those LODs; `kinds`: the paint materials taken (a coarse LOD may tile it). Returns (sections, triangles moved)."""
     name = technique if technique == "dsf_paintpanel" else panel_name(rgb, technique)  # paint-material grey (forza2dsf.PANEL_UV)
+    skip = NO_WHITE if skip is None else skip  # (sections that keep their paint: the default is the police car's)
     moved = 0
     out = []
     big = (within is not None and len(within) > MASK_MIN_REGIONS) or (exclude and len(exclude) > MASK_MIN_REGIONS)
     in_mask = _Mask(within) if big and within else None  # (both pictures when either shape is a brush livery's: the cut works from them)
     out_mask = _Mask(exclude) if big and exclude else None
     for section in sections:
-        if section.name.lower().startswith(NO_WHITE):  # the mirrors, the spoiler (a wing is body-coloured paint too), the lids and the bumpers keep their paint
+        if section.name.lower().startswith(skip):  # the mirrors, the spoiler (a wing is body-coloured paint too), the lids and the bumpers keep their paint
             out.append(section)
             continue
         pools = {False: list(section.lod_vertices), True: list(section.lod0_vertices)}

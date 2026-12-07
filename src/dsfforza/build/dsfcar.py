@@ -426,9 +426,10 @@ def read(path: Path) -> tuple[dict, bytes, dict[str, bytes]]:
 # --- from a port_batch build ------------------------------------------------------------------
 
 
-def key_of(game: str, media: str, police: bool = False) -> str:
-    """<source>.<game>.<media>: a police version (police.py) is `police.<game>.<media>`, beside the civilian car."""
-    return f"{'police' if police else 'forza'}.{game.lower()}.{media}"
+def key_of(game: str, media: str, police: bool = False, variant: str | None = None) -> str:
+    """<source>.<game>.<media>: a police version (police.py) is `police.<game>.<media>`, a variant (convert/variants.py) `<variant>.<game>.<media>`,
+    beside the civilian car."""
+    return f"{'police' if police else variant or 'forza'}.{game.lower()}.{media}"
 
 
 def _png_bytes(image) -> bytes:
@@ -517,7 +518,7 @@ def pack(build: Path, media: list[str], out_dir: Path, version: int = 1, isos=No
         manifest = {
             "format": FORMAT,
             "format_version": FORMAT_VERSION,
-            "key": key_of(car["game"], car["media"], bool(car.get("police"))),
+            "key": key_of(car["game"], car["media"], bool(car.get("police")), (car.get("variant") or {}).get("id")),
             "version": version,
             "car": {"file": CAR, "sha256": "", "model_id": model_id, "host": car["host"]},
             "names": {

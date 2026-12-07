@@ -213,6 +213,20 @@ def badge_sections(sections, lods):
     return out
 
 
+def whiten_body(sections):
+    """`sections` with all the body paint a flat white (Jack Rourke's car is never another colour): every paint triangle, mirrors and bumpers too,
+    on a flat cell (police.whiten with nothing left out); the stripes are drawn over it."""
+    out, _ = police.whiten(
+        sections,
+        lambda section, sub, pool, tris: (set(range(len(tris))), ()),
+        rgb=police.WHITE,
+        technique="dsf_panel",
+        kinds=("textured", "tiling"),
+        skip=(),
+    )
+    return out
+
+
 def apply(sections):
     """`sections` with the Super Snake's badges in place of the stock cobras."""
     lods = {sub.lod for s in sections for sub in s.subsections}
