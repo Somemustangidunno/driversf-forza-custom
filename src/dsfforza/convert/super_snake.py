@@ -40,7 +40,7 @@ BADGES = (
     ("badge_bars.png", "grille", (0.29, 0.49, -2.27), (-1, 0, 0), (0, 0, -1), _H * 917 / 570, _H, "bumperFaSnake"),  # the grille (seen from the front -x is right)
     ("badge_bars.png", "fender", (-0.93, 0.50, -0.88), (0, 0, 1), (-1, 0, 0), 0.10, 0.062, "snakeFender"),  # the fender on the -x side (read towards +z)
     ("badge_bars.png", "fender", (0.93, 0.50, -0.88), (0, 0, -1), (1, 0, 0), 0.10, 0.062, "snakeFender"),  # the fender on the +x side
-    ("badge_rear.png", "boot", (0.0, 0.7419, 2.30), (1, 0, 0), (0, 0, 1), 0.112 * 1.3, 0.112 * 1.3, "trunkSnake"),  # the boot badge's face, over the stock badge's own (ring kept)
+    ("badge_rear.png", "boot", (0.0, 0.7419, 2.30), (1, 0, 0), (0, 0, 1), 0.112, 0.112, "trunkSnake"),  # the boot badge's face, over the stock badge's own (ring kept)
 )
 
 
@@ -305,64 +305,43 @@ def whiten_body(sections):
     return out
 
 
-BOOT_SCALE = 1.3  # the boot badge's ring and its face, in the plane of the lid (the stock ring is about 18 cm: the real one reads larger on the car)
 LETTER_LIFT = 0.008  # m: the SHELBY letters stand this far out of the lid, over a stripe laid across them (cutout.STRIPE_LIFT is 4 mm)
-BOOT_CENTRE = (0.0, 0.7419, 2.30)
 
 
-def _boot_relief(sections, over_stripe: bool):
-    """`sections` with the boot lid's stock badge (the ring and dish: |x| < 10 cm and below y 0.83) enlarged by BOOT_SCALE in the lid's plane about the
-    badge's centre, and, with `over_stripe`, the SHELBY letters (the rest of the lid's emblems) lifted LETTER_LIFT off the lid so that a stripe
-    laid across them does not hide them. Each goes in a section of its own (the vertices of a section are shared by all its subsections)."""
+def _lift_lettering(sections):
+    """`sections` with the SHELBY letters of the boot lid (the trunk's emblems apart from the badge: |x| < 10 cm and below y 0.83) lifted LETTER_LIFT
+    off the lid so that a stripe laid across them does not hide them; they go in a section of their own (the vertices of a section are shared by all
+    its subsections). The badge itself stays as the stock car has it."""
     out, extra = [], []
-    centre = np.asarray(BOOT_CENTRE, float)
     for section in sections:
         if section.name != "trunk":
             out.append(section)
             continue
-        kept, parts = [], {"ring": ([], []), "letters": ([], [])}  # kind -> (vertices, subsections)
+        kept, verts, subs = [], [], []
         for sub in section.subsections:
             if sub.material not in ("emblem", "badge") or not sub.triangles():
                 kept.append(sub)
                 continue
             pool = section.vertices_for(sub)
-            rest, split = [], {"ring": [], "letters": []}
+            rest, letters = [], []
             for t in sub.triangles():
                 c = np.mean([pool[i].position for i in t], axis=0)
-                kind = "ring" if abs(c[0]) < 0.10 and c[1] < 0.83 else "letters"
-                (split[kind] if kind == "ring" or over_stripe else rest).append(t)
+                (rest if abs(c[0]) < 0.10 and c[1] < 0.83 else letters).append(t)
             if rest:
                 kept.append(dataclasses.replace(sub, index_type=4, indices=[i for t in rest for i in t]))
-            for kind, tris in split.items():
-                if not tris:
-                    continue
-                verts, subs = parts[kind]
+            if letters:
                 index, idx = {}, []
-                for t in tris:
+                for t in letters:
                     for i in t:
                         if i not in index:
                             index[i] = len(verts)
-                            verts.append(pool[i])
+                            v = pool[i]
+                            verts.append(dataclasses.replace(v, position=tuple(float(p + LETTER_LIFT * n) for p, n in zip(v.position, v.normal, strict=True))))
                         idx.append(index[i])
                 subs.append(dataclasses.replace(sub, index_type=4, indices=idx))
         out.append(dataclasses.replace(section, subsections=kept))
-        for kind, (verts, subs) in parts.items():
-            if not subs:
-                continue
-            normal = np.mean([v.normal for v in verts], axis=0)
-            normal /= np.linalg.norm(normal)
-            up = np.cross(normal, (1.0, 0.0, 0.0))
-            up /= np.linalg.norm(up)
-            moved = []
-            for v in verts:
-                d = np.asarray(v.position, float) - centre
-                if kind == "ring":  # in the lid's plane: across (x) and along it (up), the height off the lid unchanged
-                    d = BOOT_SCALE * (d[0] * np.array([1.0, 0, 0]) + (d @ up) * up) + (d @ normal) * normal
-                else:
-                    d = d + LETTER_LIFT * np.asarray(v.normal, float)
-                moved.append(dataclasses.replace(v, position=tuple(float(x) for x in centre + d)))
-            new_subs = [dataclasses.replace(sub, indices=list(sub.indices)) for sub in subs]
-            extra.append(dataclasses.replace(section, name="trunkSnake" + kind.title(), lod_vertices=moved, lod0_vertices=moved, subsections=new_subs))
+        if subs:
+            extra.append(dataclasses.replace(section, name="trunkSnakeLetters", lod_vertices=verts, lod0_vertices=verts, subsections=subs))
     return [*out, *extra]
 
 
@@ -370,4 +349,4 @@ def apply(sections, lettering_over_stripe: bool = False):
     """`sections` with the Super Snake's badges in place of the stock cobras; `lettering_over_stripe`: a stripe is laid across the boot lid."""
     lods = {sub.lod for s in sections for sub in s.subsections}
     new = badge_sections(sections, lods)
-    return [*_boot_relief(_without_stock(sections), lettering_over_stripe), *new]
+    return [*(_lift_lettering(_without_stock(sections)) if lettering_over_stripe else _without_stock(sections)), *new]

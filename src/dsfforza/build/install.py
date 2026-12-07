@@ -1311,6 +1311,11 @@ class Run:
                 from dsfforza.build import car_manager
 
                 self.reporter.stage("install", "running", f"{variant_id}, through the car manager")
+                # (a variant that had another media name before, convert/variants.py media_out: its earlier package goes)
+                new = {p.name.removesuffix(".dsfcar") for p in (folder / "packages").glob("*.dsfcar")}
+                gone = sorted(d.name for d in (game / "dsfcars" / "cars").glob(f"{variant_id}.*") if d.is_dir() and d.name not in new)
+                if gone:
+                    car_manager.main(["remove", "--game", str(game), *gone])
                 car_manager.main(["install", str(folder / "packages"), "--game", str(game)])
                 extra += f" and the {variant_id} car"
             elif variant_id in had_variants and not getattr(args, "super_snakes", False):

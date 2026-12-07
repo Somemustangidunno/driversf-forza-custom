@@ -29,6 +29,8 @@ class Variant:
     wheel_dark: float | None = None  # the rims' light texels scaled by this (dsf_materials.WHEEL_LIGHT_DARKEN): black wheels
     wheel_zip: str | None = None  # another car's wheel archive (media/wheels/<wheel_zip>.zip on the disc): TSW_Hockenheim_R
     black_front: bool = False  # the lower front panel a flat black (super_snake.black_front)
+    media_out: str = ""  # the garage car's own media name (package key, picture, ID): the files it is made from keep the GT500's
+    plate: str = "SUPER SNAKE"  # added to the model name of the HUD's nameplate (SHELBY GT500 ...)
 
 
 VARIANTS = {
@@ -41,11 +43,12 @@ VARIANTS = {
         211.0,
         "supersnake",
         (240, 240, 240),
+        media_out="FOR_ShelbyGT500Super_10",
     ),
     "jack": Variant(
         "jack",
         "for_shelbygt500_10",
-        "Ford Shelby GT500 Super Snake (Jack Rourke)",
+        "Ford Shelby GT500 Super Snake BAD ASP (Jack Rourke)",
         850 / 550,
         40 * KG_PER_LB,
         235.0,
@@ -57,6 +60,8 @@ VARIANTS = {
         wheel_zip="TSW_Hockenheim_R",
         wheel_dark=0.12,
         black_front=True,
+        media_out="FOR_ShelbyGT500SuperASP_10",
+        plate="SUPER SNAKE BAD ASP",
     ),
 }
 

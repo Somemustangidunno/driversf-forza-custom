@@ -48,6 +48,7 @@ import zipfile
 from pathlib import Path
 
 from dsfforza.build import _fs
+from dsfforza.convert import variants
 from dsfforza.formats.chnk import read_chunk
 from dsfforza.formats.vehicles import VSCT_RECORD
 
@@ -496,8 +497,12 @@ def pack(build: Path, media: list[str], out_dir: Path, version: int = 1, isos=No
     written = []
     for car in chosen:
         t = texts[car["media"]]
-        if "Super Snake" in car["name"] and "SUPER SNAKE" not in t["model"].upper():  # a variant or the cop car named for it: the HUD name reads so too
+        variant = variants.VARIANTS.get((car.get("variant") or {}).get("id"))
+        if variant:  # a variant (convert/variants.py): its own media name and nameplate text
+            t = {**t, "model": f"{t['model']} {variant.plate}"}
+        elif "Super Snake" in car["name"]:  # the cop car named for it: the HUD name reads so too
             t = {**t, "model": f"{t['model']} SUPER SNAKE"}
+        shown = variant.media_out if variant and variant.media_out else car["media"]  # (the picture is the build's own: its media is the source's)
         group = gui.dsf_make(t["make"], texts[car["media"]]["model"])
         art = logo(group) or logo(t["make"]) or gui.maker_badge(group)
         images = {BADGE: _png_bytes(gui.badge_glyph(art)), PLATE: _png_bytes(gui.nameplate(t["model"]))}
@@ -521,7 +526,7 @@ def pack(build: Path, media: list[str], out_dir: Path, version: int = 1, isos=No
         manifest = {
             "format": FORMAT,
             "format_version": FORMAT_VERSION,
-            "key": key_of(car["game"], car["media"], bool(car.get("police")), (car.get("variant") or {}).get("id")),
+            "key": key_of(car["game"], shown, bool(car.get("police")), (car.get("variant") or {}).get("id")),
             "version": version,
             "car": {"file": CAR, "sha256": "", "model_id": model_id, "host": car["host"]},
             "names": {
@@ -534,7 +539,7 @@ def pack(build: Path, media: list[str], out_dir: Path, version: int = 1, isos=No
             },
             "garage": {k.lower(): v for k, v in bars.items() if k.lower() in GARAGE_KEYS},
             "requires": list(PIPELINE_REQUIRES),
-            "source": {"pipeline": "dsfforza", "game": car["game"], "media": car["media"]},
+            "source": {"pipeline": "dsfforza", "game": car["game"], "media": shown},
         }
         if car.get("police"):
             manifest["police"] = car["police"].get("kind", "regular")  # police.KINDS: in the garage, not in the traffic, in the pursuit pools
