@@ -162,7 +162,20 @@ def convert(
     from dsfforza.convert import stripe_text, variants
 
     variant = variants.get(opts.variant)
+    if variant and (variant.parts_add or variant.parts_drop):  # the variant's upgrade parts: Forza's own sections of them, in place of the stock ones
+        import dataclasses as _dc
+
+        by_name = {s.name: s for s in car.sections}
+        keep = {s.name: s for s in car.body}
+        for n in variant.parts_drop:
+            keep.pop(n, None)
+        for n in variant.parts_add:
+            if n in by_name:
+                keep[n] = by_name[n]
+        car = _dc.replace(car, body=list(keep.values()))
+        log("variant parts: " + ", ".join(sorted({*variant.parts_add} & set(by_name))) + " in, " + ", ".join(variant.parts_drop) + " out")
     stripe_text.ACTIVE = variant.stripe_variant if variant else None  # (the stripe mask every atlas read of this conversion gets)
+    stripe_text.SECTIONS = car.body if variant else None  # (and the body the jack variant's 3D decals are laid on)
 
     # The turn maps Forza z to -z, so the wheelbase midpoint (Forza z = mid_z, see
     # CarDims) lands at -mid_z + dz = axle_mid.
@@ -344,6 +357,10 @@ def convert(
                     report["stripes"] = {"colour": "%02X%02X%02X" % stripe_rgb, "subsections": found}
                     report["decals"] = opts.decals
                     log("racing stripes: " + ", ".join(f"{k} {v}" for k, v in sorted(found.items())))
+        if variant and variant.black_front:  # the lower front panel a flat black (before the white takes the rest of the paint)
+            from dsfforza.convert import super_snake
+
+            car = dataclasses.replace(car, body=super_snake.black_front(car.body))
         if variant and variant.white_body:  # Jack Rourke's car is always white: a flat white over all the paint, the stripes on top
             from dsfforza.convert import super_snake
 
@@ -408,7 +425,7 @@ def convert(
         from dsfforza.convert import police as _police
 
         # light rims darkened for the cars that have a "wheel_dark" setting (the Viper's white plates between the spokes)
-        dsf_materials.WHEEL_LIGHT_DARKEN = _police.base_tweaks(car.name).get("wheel_dark")
+        dsf_materials.WHEEL_LIGHT_DARKEN = (variant.wheel_dark if variant and variant.wheel_dark else None) or _police.base_tweaks(car.name).get("wheel_dark")
         tex_full, tex_ext = dsf_materials.prepare(
             stream,
             full,

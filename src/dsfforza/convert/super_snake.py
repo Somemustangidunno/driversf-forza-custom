@@ -213,6 +213,21 @@ def badge_sections(sections, lods):
     return out
 
 
+def black_front(sections):
+    """`sections` with the lower front panel (Jack Rourke's car: the bumper's paint below 40 cm between -0.5 and 0.5 across) a flat black: whole paint
+    triangles of the front bumper cut to that box, on a flat cell."""
+    planes = ((1, 0.40, False), (0, 0.5, False), (0, -0.5, True))  # y below 0.40, x between -0.5 and 0.5 (police.whiten's cut planes)
+
+    def pick(section, sub, pool, tris):
+        if not tris or section.name != "bumperFa":
+            return None
+        near = {k for k, t in enumerate(tris) if np.mean([pool[i].position[1] for i in t]) < 0.55 and abs(np.mean([pool[i].position[0] for i in t])) < 0.7}
+        return (near, planes) if near else None
+
+    out, _ = police.whiten(sections, pick, rgb=(24, 24, 26), technique="dsf_panel", kinds=("textured", "tiling"), skip=())
+    return out
+
+
 def whiten_body(sections):
     """`sections` with all the body paint a flat white (Jack Rourke's car is never another colour): every paint triangle, mirrors and bumpers too,
     on a flat cell (police.whiten with nothing left out); the stripes are drawn over it."""

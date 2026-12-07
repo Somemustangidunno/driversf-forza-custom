@@ -24,6 +24,10 @@ class Variant:
     stripe_colour: tuple[int, int, int]  # the stripes' colour
     white_body: bool = False  # the body paint is a flat white (not the player's colour)
     badges: bool = True  # super_snake.apply: the Super Snake's badges in place of the stock cobras
+    parts_add: tuple[str, ...] = ()  # Forza model sections of an upgrade variant added (hoodd: the Ford hood)
+    parts_drop: tuple[str, ...] = ()  # and the stock ones they replace (hooda)
+    wheel_dark: float | None = None  # the rims' light texels scaled by this (dsf_materials.WHEEL_LIGHT_DARKEN): black wheels
+    black_front: bool = False  # the lower front panel a flat black (super_snake.black_front)
 
 
 VARIANTS = {
@@ -47,6 +51,10 @@ VARIANTS = {
         "jack",
         (59, 59, 64),
         white_body=True,
+        parts_add=("hoodd", "skirtLb", "skirtRb"),  # the Ford street hood and the thin skirts
+        parts_drop=("hooda",),
+        wheel_dark=0.12,
+        black_front=True,
     ),
 }
 

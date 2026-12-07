@@ -31,6 +31,7 @@ SLOPE = 0.0336  # |dy/dx| of the stripes' centre lines
 X0, X1 = 806, 1534  # the stripes' ends in u (front, rear)
 HI = 8  # supersampling
 
+SECTIONS = None  # the body sections the jack variant's 3D decals are laid on (set by the conversion with ACTIVE)
 ACTIVE: str | None = None  # the variant a car being built wears whatever its media (convert/variants.py): set by the conversion
 AUTO: dict[str, str] = {}  # media -> variant applied by AtlasCache (none: only the stock car's finer atlas, FINE_MASK)
 FINE_MASK = {"for_shelbygt500_10"}  # media whose stripe mask is read from the 2048 atlas
@@ -220,6 +221,8 @@ def patched(media: str, family: str, width: int, height: int, rgba: bytes, varia
     if (width, height) != (ATLAS, ATLAS):
         a = np.asarray(Image.fromarray(a).resize((ATLAS, ATLAS), Image.NEAREST))
     a = apply(a, variant)
+    if variant == "jack" and SECTIONS is not None:  # the centre stripes and decals, laid on the paint triangles' own texels
+        a = jack_3d(a, SECTIONS)
     if (width, height) != (ATLAS, ATLAS):
         a = np.asarray(Image.fromarray(a).resize((width, height), Image.BOX))
     px[..., 3] = a
