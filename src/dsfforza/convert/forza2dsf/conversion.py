@@ -360,7 +360,7 @@ def convert(
         if variant and variant.black_front:  # the lower front panel a flat black (before the white takes the rest of the paint)
             from dsfforza.convert import super_snake
 
-            car = dataclasses.replace(car, body=super_snake.black_front(car.body))
+            car = dataclasses.replace(car, body=super_snake.front_panel(car.body))
         if variant and variant.white_body:  # Jack Rourke's car is always white: a flat white over all the paint, the stripes on top
             from dsfforza.convert import super_snake
 

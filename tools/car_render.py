@@ -298,7 +298,7 @@ def shade(scene: Scene, ids, ba, bb, cam, paint, stripe, extra=None):
     return np.clip(out, 0, 255).astype(np.uint8)
 
 
-def render(media: str, views, out_dir: Path, paint, stripe, add=(), drop=(), rim=(60, 60, 64), scale=320, extra=None, tag="", variant=None, skip=None, banner=False, lod=1, snake=False):
+def render(media: str, views, out_dir: Path, paint, stripe, add=(), drop=(), rim=(60, 60, 64), scale=320, extra=None, tag="", variant=None, skip=None, banner=False, lod=1, snake=False, jack=False):
     car = forza2dsf.load_car(Path(f"out/cache/fm4/{media}") if Path(f"out/cache/fm4/{media}").exists() else Path(f"out/cache/fh1/{media}"), media.lower())
     sections = pick_sections(car, add, drop)
     if banner:  # the converter's windscreen sun banner (glass.windscreen_banner), as the conversion applies it
@@ -311,6 +311,10 @@ def render(media: str, views, out_dir: Path, paint, stripe, add=(), drop=(), rim
         from dsfforza.convert import super_snake
 
         sections = super_snake.apply(sections)
+    if jack:  # the converter's own steps for Jack Rourke's car (convert/variants.py): the black front panel with its lettering, the white body
+        from dsfforza.convert import super_snake
+
+        sections = super_snake.whiten_body(super_snake.front_panel(sections))
     scene = Scene(car, sections, rim, variant, skip, lod)
     nose = np.mean([v.position[2] for s in car.sections if s.name == "bumperFa" for sub in s.subsections if sub.lod == 1 for v in s.vertices_for(sub)])
     front_sign = 1.0 if nose > 0 else -1.0

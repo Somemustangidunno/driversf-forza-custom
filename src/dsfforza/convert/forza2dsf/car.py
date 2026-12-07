@@ -112,7 +112,7 @@ def sane_wheel_lods(wheel):
     ]
 
 
-def load_car(folder: Path, name: str) -> ForzaCar:
+def load_car(folder: Path, name: str, wheel_archive: bool = False) -> ForzaCar:
     """The car's main carbin. The wheel is its `wheel` section; without one, the
     vanilla variant of a `wheela`/`wheelb` pair (the Minis), else the `wheel` section
     of the wheel archive's carbin (Ferrari 360 and Dino, Gallardo 05, Esperante,
@@ -129,6 +129,11 @@ def load_car(folder: Path, name: str) -> ForzaCar:
     wheel = [s for s in sections if s.name == "wheel"]
     if not wheel:
         wheel = [s for s in vanilla if re.fullmatch(r"wheel[a-z]", s.name)]
+    if wheel_archive:  # a variant's own wheels (convert/variants.py wheel_zip): the wheel archive's model, not the main carbin's
+        archive = find_file(folder, WHEEL_CARBIN)
+        own = [s for s in carbin.parse(archive.read_bytes()) if s.name == "wheel"] if archive is not None else []
+        if _has_tyre(own):
+            wheel = own
     if not _has_tyre(wheel):
         archive = find_file(folder, WHEEL_CARBIN)
         if archive is not None:

@@ -1233,6 +1233,7 @@ class Run:
             self.reporter.stage("build", "running", variant.name + (" (reusing the earlier build)" if sources else ""))
             argv = ["build", "--out", str(dirs.staging), "--dsf", str(self.vanilla_archive), "--gui", "--packages", "--variant", variant.id]
             argv += ["--id-policy", "asi", "--root-limit", str(ASI_ROOT_LIMIT), "--wide-glyphs", "--car", variant.media + "@fm4"]
+            argv += ["--cache", str(self.variant_dir(variant.id) / "cache")]  # (its own extraction: a variant's wheels or files must not reach the civilian car's)
             for iso in self.isos:
                 argv += ["--iso", str(iso)]
             for source in sources:

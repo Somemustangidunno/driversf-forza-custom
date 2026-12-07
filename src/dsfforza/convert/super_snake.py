@@ -228,6 +228,69 @@ def black_front(sections):
     return out
 
 
+FRONT_TEXT_COLOUR = (150, 150, 156)  # the lettering on the black panel: a mid grey (a flat cell: the stripe colour is the car's one, dark grey)
+FRONT_TEXT_X0, FRONT_TEXT_WIDTH, FRONT_TEXT_TOP = -0.03, 0.44, 0.345  # m: from -x (the viewer in front reads -x as right), the lettering's width, its top edge
+FRONT_TEXT_PX = 330  # texels across the lettering (1.3 mm each)
+
+
+def _front_text_image() -> Image.Image:
+    """"NEED FOR SPEED" with the NFS mark after it (the photographed lettering is wide and airy: letters spaced, a little wide), white on black."""
+    from PIL import ImageDraw, ImageFont
+
+    # the Need for Speed font (NFS by JLTV, dafont.com/nfs-font.font: kept out of the repository, its licence is the author's); italic bold Arial without it
+    nfs_font = ART / "NFS_by_JLTV.ttf"
+    font = ImageFont.truetype(str(nfs_font) if nfs_font.exists() else "C:/Windows/Fonts/arialbi.ttf", 100)
+    track = 34  # px added after every letter, at 100 px
+    x, glyphs = 0, []
+    for ch in "NEED FOR SPEED":
+        glyphs.append((ch, x))
+        x += font.getlength(ch) + (track if ch != " " else track * 0.6)
+    img = Image.new("L", (int(x) + 260, 150), 0)
+    draw = ImageDraw.Draw(img)
+    for ch, gx in glyphs:
+        draw.text((gx, 10), ch, font=font, fill=255)
+    text = img.crop(img.getbbox())
+    text = text.resize((int(text.width * 1.18), text.height), Image.LANCZOS)
+    mark = Image.open(ART / "nfs.png").convert("L")
+    mark = mark.resize((int(text.height * 1.1 * mark.width / mark.height), int(text.height * 1.1)), Image.LANCZOS)
+    out = Image.new("L", (text.width + 40 + mark.width, int(text.height * 1.1)), 0)
+    out.paste(text, (0, int((out.height - text.height) / 2)))
+    out.paste(mark, (text.width + 40, 0), mark)
+    return out
+
+
+def front_text(sections):
+    """A section of the lettering on the front panel as flat grey triangles lifted off the bumper (like the badges); [] if it cannot be placed."""
+    corners, normals = _surface_triangles(sections)
+    img = _front_text_image()
+    img = img.resize((FRONT_TEXT_PX, max(1, round(img.height * FRONT_TEXT_PX / img.width))), Image.LANCZOS)
+    mask = np.asarray(img) > 100
+    height = FRONT_TEXT_WIDTH * img.height / img.width
+    tris, _ = cutout.mask_triangles(mask.tolist(), 0.0, 0.0, TOLERANCE)
+    outward = np.array([0.0, 0.0, -1.0])
+    out_tris = []
+    for t in tris:
+        px = np.array(t, float)
+        xy = np.stack([FRONT_TEXT_X0 - px[:, 0] / img.width * FRONT_TEXT_WIDTH, FRONT_TEXT_TOP - px[:, 1] / img.height * height], axis=1)
+        z = _surface_at(corners, normals, outward, [0, 1], xy, -2.27) - LIFT
+        a, b, c = (np.array([x, y, zz]) for (x, y), zz in zip(xy, z))
+        n = np.cross(b - a, c - a)
+        if np.linalg.norm(n) < 1e-12:
+            continue
+        if n @ outward < 0:
+            b, c = c, b
+        out_tris.append(((tuple(a), tuple(b), tuple(c)), tuple(outward)))
+    lods = {sub.lod for s in sections for sub in s.subsections}
+    section = police._grouped_section("bumperFaText", {FRONT_TEXT_COLOUR: out_tris}, lods, sections, lambda lod: lod in LODS) if out_tris else None
+    return [section] if section is not None else []
+
+
+def front_panel(sections):
+    """The lower front panel of Jack Rourke's car: black (black_front) with "NEED FOR SPEED" on it in grey."""
+    sections = black_front(sections)
+    return [*sections, *front_text(sections)]
+
+
 def whiten_body(sections):
     """`sections` with all the body paint a flat white (Jack Rourke's car is never another colour): every paint triangle, mirrors and bumpers too,
     on a flat cell (police.whiten with nothing left out); the stripes are drawn over it."""

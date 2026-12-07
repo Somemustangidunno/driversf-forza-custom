@@ -437,13 +437,13 @@ def wheel_source(source: Source, media: str) -> tuple[str, str]:
     return f"{base}/wheels/{media}.zip", ""
 
 
-def extract_wheel(source: Source, media: str, cache: Path, log=print) -> list[str]:
+def extract_wheel(source: Source, media: str, cache: Path, log=print, wheel_zip: str | None = None) -> list[str]:
     """Put the car's wheel texture (WHEEL_FILES) into its cache folder, beside the
     car files; its own stamp, so caches made before stay valid. Returns the files
     written (cached: the stamp's list; none if the car has no wheel archive)."""
     folder = cache / source.game.lower() / media
     stamp = folder / WHEEL_STAMP
-    path, prefix = wheel_source(source, media)
+    path, prefix = wheel_source(source, wheel_zip or media)  # (a variant's own wheel archive: media/wheels/<wheel_zip>.zip)
     try:
         old = json.loads(stamp.read_text())
     except (OSError, ValueError):
@@ -463,7 +463,7 @@ def extract_wheel(source: Source, media: str, cache: Path, log=print) -> list[st
                 archive = ForzaZip(image.open(image.find(path)))
             except KeyError:
                 archive = None
-        wanted = {w.format(name=media).lower(): WHEEL_RENAME.get(w, w).lower() for w in WHEEL_FILES}
+        wanted = {w.format(name=wheel_zip or media).lower(): WHEEL_RENAME.get(w, w).lower() for w in WHEEL_FILES}
         for info in archive.entries() if archive is not None else []:
             name = info.filename.replace("\\", "/")
             if info.is_dir() or not name.lower().startswith(prefix) or name[len(prefix) :].lower() not in wanted:
@@ -1351,12 +1351,15 @@ def prepare_car(args, source: Source, media: str, isos, log=print) -> PreparedCa
     and pick its hosts. Shared by main and every port_batch worker."""
     folder = extract_car(source, media, args.cache, log)
     # rim textures (forza_materials.WHEEL), and the wheel for cars whose main carbin has none
-    extract_wheel(source, media, args.cache, log)
+    from dsfforza.convert import variants as _variants
+
+    _variant = _variants.get(getattr(args, "variant", None))
+    extract_wheel(source, media, args.cache, log, wheel_zip=_variant.wheel_zip if _variant else None)
     extract_brakes(source, media, args.cache, log)  # brake rotors behind the spokes
     extract_colour_settings(source, media, args.cache, log)  # per-colour paint (paint.colour_settings)
     if not args.no_cockpit and extract_dash(source, media, args.cache, log):  # cockpit digital displays
         extract_dash_media(isos, source.game, args.cache)
-    car = forza2dsf.load_car(folder, media)
+    car = forza2dsf.load_car(folder, media, wheel_archive=bool(_variant and _variant.wheel_zip))
     # Wheelbase and its midpoint (car_dims), the cockpit eye point and the handling: the
     # disc gamedb for a disc car, FM4's with the DLC packs' rows for a DLC car (fm4_dlc)
     from dsfforza.build import fm4_dlc
