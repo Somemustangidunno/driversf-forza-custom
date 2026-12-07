@@ -913,9 +913,11 @@ def build_car(
         sound_report = None
         if sound is not None and sound != host:
             sound_report = clone_vehicle.copy_sound(stream, entries, clones[0], sound, spool_id)
+        # a variant is built in a batch of its own, so it can have the ID its sibling has: its atlas and materials must not share their UIDs
+        uid_name = f"{car.name}+{args.variant}" if getattr(args, "variant", None) else car.name
         renewed = 0
         if not args.share_host_uids:
-            renewed = len(clone_vehicle.renew_uids(stream, clones, uid_prefix("renew", car.name, spool_id)))
+            renewed = len(clone_vehicle.renew_uids(stream, clones, uid_prefix("renew", uid_name, spool_id)))
         opts = forza2dsf.ConvertOptions(
             lods=lods,
             shadow_lod=shadow,
@@ -923,7 +925,7 @@ def build_car(
             keep_host_materials=True,
             textures=None if args.textures == "none" else args.textures,
             merge_submodels=True,
-            uid_seed=uid_prefix("geometry", car.name, spool_id),
+            uid_seed=uid_prefix("geometry", uid_name, spool_id),
             cockpit=use_cockpit,
             chase_cabin=not args.no_chase_cabin and use_cockpit,
             exterior_check=lambda vehc: check_entry(vehc, 2, nonr_limit, limits)[1],

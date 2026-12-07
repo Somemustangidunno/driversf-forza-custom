@@ -324,7 +324,7 @@ def convert(
         if variant and variant.badges:  # the Super Snake's badges in place of the stock cobras (super_snake.py)
             from dsfforza.convert import super_snake
 
-            car = dataclasses.replace(car, body=super_snake.apply(car.body))
+            car = dataclasses.replace(car, body=super_snake.apply(car.body, lettering_over_stripe=variant.stripe_variant == "jack"))
         if not opts.police:  # a layer of the paint that stays one colour (livery.FIXED_LAYERS)
             body, fixed = livery.fixed_layers(car.body, car.name)
             if fixed:
@@ -721,6 +721,11 @@ def convert(
         body_sections = car.body
         if cabin_sections:
             body_sections = [sec for sec in car.body if sec.name.lower() not in LOD1_CABIN]
+            # the sun banner (glass.banner_strip) is a strip of the main carbin's own interior section, which the cockpit's cabin replaces: it stays
+            for sec in car.body:
+                strip = [sub for sub in sec.subsections if sub.material == "interior_banner"]
+                if sec.name.lower() == "interior" and strip:
+                    body_sections = [*body_sections, dataclasses.replace(sec, subsections=strip)]
         # Clean exterior entry: body in part 0, the wheel in the part(s) the wheel records'
         # LOD links name (the last part on the Desanne).
         ext_builder = Builder(seed[:3] + bytes([seed[3] ^ 0xFF]), layout=layout)

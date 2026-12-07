@@ -496,7 +496,9 @@ def pack(build: Path, media: list[str], out_dir: Path, version: int = 1, isos=No
     written = []
     for car in chosen:
         t = texts[car["media"]]
-        group = gui.dsf_make(t["make"], t["model"])
+        if "Super Snake" in car["name"] and "SUPER SNAKE" not in t["model"].upper():  # a variant or the cop car named for it: the HUD name reads so too
+            t = {**t, "model": f"{t['model']} SUPER SNAKE"}
+        group = gui.dsf_make(t["make"], texts[car["media"]]["model"])
         art = logo(group) or logo(t["make"]) or gui.maker_badge(group)
         images = {BADGE: _png_bytes(gui.badge_glyph(art)), PLATE: _png_bytes(gui.nameplate(t["model"]))}
         picture = build / "pack" / "pictures" / f"dsfforza_{car['media'].lower()}.dds"

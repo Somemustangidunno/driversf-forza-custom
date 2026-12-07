@@ -119,6 +119,13 @@ def _image(data: bytes, kind: str):
     return image
 
 
+def picture_name(key: str, media: str) -> str:
+    """The garage picture's name for a car package key (<kind>.<game>.<media>): "dsfforza_<media>", with the kind before the media for a police
+    version or a variant (register.lua's hudEntry makes the same name)."""
+    kind = key.split(".")[0]
+    return f"dsfforza_{'' if kind == 'forza' else kind + '_'}{media.lower()}"
+
+
 def plan(cars: list[dict], strings: dict[int, str], used_codes: set[int], used_strings: set[int], *, emblem: set[int]):
     """({id: hud.lua entry}, {code: glyph Image}, {string ID: text}, {picture name: DDS}).
     `emblem`: the IDs whose garage card shows the emblem (GarageEmblem)."""
@@ -155,8 +162,8 @@ def plan(cars: list[dict], strings: dict[int, str], used_codes: set[int], used_s
             if model in plate_codes:
                 entry["ModelGlyph"] = plate_codes[model]
         if (folder / "picture.dds").exists():
-            # a police version has its own picture: the civilian car it is made from keeps its own
-            name = f"dsfforza_{'police_' if car['manifest'].get('police') else ''}{media.lower()}"
+            # a police version or a variant (convert/variants.py) has its own picture: the civilian car it is made from keeps its own
+            name = picture_name(car["key"], media)
             pictures[name] = (folder / "picture.dds").read_bytes()
             entry["Picture1"] = name
         if car["id"] in emblem:
