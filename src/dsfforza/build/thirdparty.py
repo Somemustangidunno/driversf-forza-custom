@@ -7,12 +7,10 @@ Nothing of these is in the repo or the release zip.
 
 - vgmstream (decodes Forza's XMA engine sound; src/dsfforza/formats/forza_audio.py looks
   for out/tools-dl/vgmstream/vgmstream-cli.exe): unpacked there.
-- DriverNGHook 0.7.2 (runs the Lua that registers the cars) and the Ultimate ASI Loader
-  (loads DriverNGHook and dsfcars.asi): tools/install.ps1 copies them into the game
-  folder (src/dsfforza/build/install.py passes them as -HookArchive and -AsiLoader).
-  DriverNGHook's .7z is unpacked here (src/dsfforza/formats/sevenzip.py), not by
-  install.ps1's tar.exe: Windows builds whose tar has no liblzma stopped the install with
-  "tar.exe: LZMA codec is unsupported".
+- DriverNGHook 0.7.2-fix1 (runs the Lua that registers the cars) and the Ultimate ASI Loader
+  (loads DriverNGHook and dsfcars.asi): `install_ops.py` copies them into the game folder.
+  DriverNGHook's .7z is unpacked here (src/dsfforza/formats/sevenzip.py) using Python's
+  lzma module rather than Windows tar.exe (some builds lack liblzma).
 
 A copy that is already there with the pinned hash (out/tools-dl, or a developer's
 _ref/downloads) is used without a download.
@@ -32,6 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from dsfforza import REPO
+from dsfforza.build import _fs
 
 TOOLS_DL = REPO / "out" / "tools-dl"
 
@@ -63,12 +62,11 @@ TOOLS = {
     ),
     "dnghook": Tool(
         "DriverNGHook",
-        "0.7.2",
-        "https://github.com/ReHamster/DriverNGToolkit/releases/download/0.7.2/DNGHook_072.7z",
-        "C2AE54B0A7F0FD2D00CBCFE9ED721017F8BA84D1FEC618D53FC99F4C78BC3056",
-        "dnghook-0.7.2",
+        "0.7.2-fix1",
+        "https://github.com/xob0t/DriverNGToolkit/releases/download/0.7.2-fix1/DNGHook_0.7.2-fix1.7z",
+        "79DA804B9D0AA490A9A009DC757D6C6A7548DF6EB726B7AAB37E63AD6B04E62F",
+        "dnghook-0.7.2-fix1",
         unpack="plugins/DriverNGHook.asi",
-        also=("_ref/downloads/dnghook-0.7.2/DNGHook_072.7z",),
     ),
     "asi-loader": Tool(
         "Ultimate ASI Loader (Win32)",
@@ -96,11 +94,7 @@ def open_url(url: str):
 
 
 def file_sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with Path(path).open("rb") as handle:
-        while block := handle.read(1 << 20):
-            digest.update(block)
-    return digest.hexdigest().upper()
+    return _fs.sha256_file(path).upper()
 
 
 def archive_path(tool: Tool, root: Path = TOOLS_DL) -> Path:

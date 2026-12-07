@@ -589,6 +589,12 @@ def game_discs(isos: list[Path] | None = None) -> dict[str, Path]:
     return out
 
 
+def first_disc(isos: list[Path] | None, game: str) -> Path | None:
+    """game_discs(isos).get(game): `game`'s disc 1 (or its only disc)."""
+    game = game.upper()
+    return next((d.path for d in identify_all(isos) if d.game == game and d.disc <= 1), None)
+
+
 def discs_of(isos: list[Path] | None, game: str) -> list[Path]:
     """Every disc image of `game` ("FH1"/"fm4"), disc 1 first."""
     game = game.upper()

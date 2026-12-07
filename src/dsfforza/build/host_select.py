@@ -39,6 +39,7 @@ The survey of the vanilla archive is cached in out/cache/host-survey.json.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import functools
 import hashlib
 import json
@@ -496,10 +497,10 @@ def survey(
     hosts = _survey(dsf, lua if lua and lua.exists() else None)
     if cache:
         # Atomic: port_batch workers (and other builds sharing out/cache) read it meanwhile.
-        from dsfforza.build.port_car import write_atomic
+        from dsfforza.build._fs import write_atomic
 
         cache.parent.mkdir(parents=True, exist_ok=True)
-        write_atomic(cache, json.dumps({"key": key, "hosts": hosts}, indent=0).encode())
+        write_atomic(cache, json.dumps({"key": key, "hosts": hosts}, indent=0).encode(), keep_if_locked=True)
     return hosts
 
 
@@ -728,7 +729,7 @@ def forza_info(
     model = norm("".join(parts[1:-1]) if len(parts) > 2 else (parts[1] if len(parts) > 1 else ""))
     make = MAKE_NAMES.get(make_code, make_code.lower())
     if row is None:
-        b = _forza_body(None, model, None, make_code=make_code)
+        b = _forza_body(None, model, make_code=make_code)
         return ForzaInfo(
             media,
             game or "?",
@@ -770,7 +771,7 @@ def forza_info(
             length = body["PristineBoundingBoxMaxZ"] - body["PristineBoundingBoxMinZ"]
             height = body["PristineBoundingBoxMaxY"] - body["PristineBoundingBoxMinY"]
     fb = row.get("FamilyBodyID")
-    b = _forza_body(fb, model, engine, make_code=make_code, year=year, mass=mass, length=length, height=height)
+    b = _forza_body(fb, model, make_code=make_code, mass=mass, length=length)
     if b in ("bus", "truck") and engine.aspiration == "turbo":  # Forza has no fuel field; trucks and buses are diesel
         engine.aspiration = "diesel"
     doors = None
@@ -795,12 +796,9 @@ DEFAULT_DOORS = {"sedan": 4, "suv": 4, "wagon": 4, "coupe": 2, "convertible": 2,
 def _forza_body(
     family,
     model: str,
-    engine: Engine | None,
     make_code: str = "",
-    year=None,
     mass: float | None = None,
     length: float | None = None,
-    height: float | None = None,
 ) -> str:
     """Body class from the media name, gamedb FamilyBodyID and the body's size (Data_Car
     CurbWeight, Data_CarBody pristine bounding box)."""
@@ -850,17 +848,27 @@ DOORS_MEMO = REPO / "out" / "cache" / "carbin-doors.json"
 
 
 def door_key(folder: Path, media: str, body: str) -> str:
-    """The door memo's key for a car's door count."""
-    return f"{os.path.normcase(os.path.realpath(folder))}|{media}|{body}"
+    """The door memo's key for a car's door count: the car's folder with the name, size and
+    time stamp of each carbin in it (what _carbin_doors reads, forza2dsf.load_car: the
+    extraction cache is shared by every worktree, and one may extract the car again), its
+    media name and body class."""
+    stamps = []
+    with contextlib.suppress(OSError):
+        for entry in os.scandir(folder):
+            if entry.name.lower().endswith(".carbin"):
+                st = entry.stat()
+                stamps.append(f"{entry.name}:{st.st_size}:{st.st_mtime_ns}")
+    stamp = hashlib.sha256("|".join(sorted(stamps)).encode("utf-8", "surrogateescape")).hexdigest()[:16]
+    return f"{os.path.normcase(os.path.realpath(folder))}|{media}|{body}|{stamp}"
 
 
 def door_memo():
-    """The door counts port_batch's plan keeps between runs (fingerprint.Memo; a full
-    roster's take minutes to measure). Call save() on it when done. Workers don't use it:
-    they measure the car anyway, and the memo file would be an input of their fingerprint."""
-    from dsfforza.build import fingerprint
+    """The door counts port_batch's plan keeps between runs under the builder version
+    (builder_version.Memo; a full roster's take minutes to measure). Call save() on it when
+    done. Workers don't use it: they measure the car anyway."""
+    from dsfforza.build import builder_version
 
-    return fingerprint.Memo(DOORS_MEMO)
+    return builder_version.Memo(DOORS_MEMO)
 
 
 @functools.lru_cache(maxsize=32)  # forza_info asks up to three times per car (host, sound, same vehicle)

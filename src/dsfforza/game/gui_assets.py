@@ -51,7 +51,8 @@ from pathlib import Path
 import numpy as np
 
 from dsfforza import REPO
-from dsfforza.formats import chnk
+from dsfforza.formats import chnk, xds
+from dsfforza.formats import dds as dds_fmt
 from dsfforza.formats.vehicle_mesh import child, payload
 from dsfforza.game import game_paths
 
@@ -376,12 +377,6 @@ class ForzaUI:
             self.image.close()
         if self.fallback is not None:
             self.fallback[0].close()
-
-
-def write_png(path: Path, width: int, height: int, rgba) -> None:
-    from dsfforza.formats import xds
-
-    xds.write_png(path, width, height, bytearray(rgba))
 
 
 # --- RGBA image helpers (bytearray, row-major) ----------------------------------------
@@ -957,8 +952,6 @@ def vanilla_picture_names() -> list[str]:
 
 def vanilla_pictures(gui: Path | None = None) -> list[Image]:
     gui = gui or vanilla_file("Install/gui.sp")
-    from dsfforza.convert import dsf_materials as dm
-
     out = []
     with gui.open("rb") as stream:
         root = chnk.read_chunk(stream, 0)
@@ -966,7 +959,7 @@ def vanilla_pictures(gui: Path | None = None) -> list[Image]:
             dds = find_picture(stream, root, name)
             if dds is None:
                 continue
-            w, h, px = dm.decode_dds(dds)
+            w, h, px = dds_fmt.decode_dds(dds)
             if (w, h) == PICTURE_SIZE:
                 out.append(Image(w, h, px))
     return out
@@ -1047,10 +1040,10 @@ def vanilla_backdrop(gui: Path | None = None) -> Image:
                 t = 1.0
             img.px[o : o + 4] = bytes([int(img.px[o + c] * (1 - t) + mean[c] * t) for c in range(3)] + [255])
     # Atomic: out/cache is shared by every worktree's builds.
-    from dsfforza.build.port_car import write_atomic
+    from dsfforza.build._fs import write_atomic
 
     CACHE.mkdir(parents=True, exist_ok=True)
-    write_atomic(cached, bytes(img.px))
+    write_atomic(cached, bytes(img.px), keep_if_locked=True)
     return img
 
 
@@ -1129,28 +1122,12 @@ def preview_rgba(picture: Image) -> bytearray:
 
 def picture_dds(img: Image, template: bytes | None = None) -> bytes:
     """512 x 256 DXT5 without mips, header like the vanilla pictures'."""
-    from dsfforza.convert import dsf_materials as dm
-
-    dds = bytearray(dm.dds_file(img.px, img.w, img.h, 1, template))
+    dds = bytearray(dds_fmt.dds_file(img.px, img.w, img.h, 1, template))
     struct.pack_into("<I", dds, 28, 0)  # vanilla pictures: mip count 0
     return bytes(dds)
 
 
 # --- software render of a converted car (car_render.py) ---------------------------------
-
-_ROOTS: dict = {}
-
-
-def _root_entries(archive: Path, stream) -> list:
-    """The archive's root entries, read once per file version (render_car runs once per
-    car, and a batch archive is a few GB)."""
-    st = archive.stat()
-    key = (str(archive.resolve()), st.st_size, st.st_mtime_ns)
-    if key not in _ROOTS:
-        _ROOTS.clear()
-        _ROOTS[key] = chnk.read_chunk(stream, 0).entries
-    return _ROOTS[key]
-
 
 RENDER_SIZE = (1000, 560)  # about 2.4 x the car's size in the picture: the fit averages it down
 
@@ -1223,13 +1200,11 @@ def picture_tone(picture: Image, backdrop: Image) -> dict[str, float]:
 
 
 def read_picture(gui: Path, name: str) -> Image | None:
-    from dsfforza.convert import dsf_materials as dm
-
     with gui.open("rb") as stream:
         dds = find_picture(stream, chnk.read_chunk(stream, 0), name)
     if dds is None:
         return None
-    return Image(*dm.decode_dds(dds))
+    return Image(*dds_fmt.decode_dds(dds))
 
 
 def _vanilla_score(target):
@@ -1293,9 +1268,7 @@ def fit_cameras(manifest: Path | None = None, names: list[str] | None = None, lo
             for name in names or vanilla_picture_names():
                 dds = find_picture(stream, root, name)
                 if dds is not None and name in spool:
-                    from dsfforza.convert import dsf_materials as dm
-
-                    jobs.append((name, spool[name], Image(*dm.decode_dds(dds))))
+                    jobs.append((name, spool[name], Image(*dds_fmt.decode_dds(dds))))
         for name, sid, picture in jobs:
             scene = car_render.load_scene(archive, sid, interior=False)
             score, cam = car_render.fit_camera(scene, _vanilla_score(vanilla_car_mask(picture, backdrop)))
@@ -1351,8 +1324,6 @@ def measure_layout(names: list[str] | None = None, log=print) -> dict:
     "Picture layout"): per picture the best 1:1 match of each glyph in the left strip and the
     cell corner it implies (the match less the record's offsets); the medians of the matches
     under LAYOUT_MATCH. And how well a badge box predicts the vanilla badges' sizes."""
-    from dsfforza.convert import dsf_materials as dm
-
     sheet, records = glyph_images()
     px = sheet.array()
     by_picture: dict[str, tuple[int, int]] = {}
@@ -1367,7 +1338,7 @@ def measure_layout(names: list[str] | None = None, log=print) -> dict:
             dds = find_picture(stream, root, name) if name in by_picture else None
             if dds is None:
                 continue
-            w, h, data = dm.decode_dds(dds)
+            w, h, data = dds_fmt.decode_dds(dds)
             picture = np.frombuffer(bytes(data), np.uint8).reshape(h, w, 4)
             for kind, code, region in zip(
                 ("badge", "plate"), by_picture[name], ((0, 20, 150, 200), (0, 100, 150, 220))
@@ -1465,8 +1436,6 @@ def glyph_images(fonts: Path | None = None) -> tuple[Image, dict]:
     fonts = fonts or vanilla_file("media/Fonts.fchunk")
     """The vehicles_font texture pages stacked top to bottom (page order), and
     the glyph records (y within its page)."""
-    from dsfforza.convert import dsf_materials as dm
-
     with fonts.open("rb") as stream:
         root = chnk.read_chunk(stream, 0)
         _, pk = font_package(stream, root)
@@ -1477,7 +1446,7 @@ def glyph_images(fonts: Path | None = None) -> tuple[Image, dict]:
             if t.tag == "TEXC"
         }
     pages = struct.unpack_from("<I", fntd, 0)[0]
-    images = [Image(*dm.decode_dds(textures[fntd[0x20 + 16 * p : 0x28 + 16 * p]])) for p in range(pages)]
+    images = [Image(*dds_fmt.decode_dds(textures[fntd[0x20 + 16 * p : 0x28 + 16 * p]])) for p in range(pages)]
     sheet = Image(max(i.w for i in images), sum(i.h for i in images))
     y = 0
     for img in images:
@@ -1533,10 +1502,8 @@ def _font_uid(n: int, used: set) -> bytes:
 
 def _dxt5_sparse(img: Image) -> bytes:
     """DXT5 of an image that is mostly transparent: empty 4 x 4 blocks get one
-    precomputed block, the rest dsf_materials.encode_dxt5."""
-    from dsfforza.convert import dsf_materials as dm
-
-    empty = dm.encode_dxt5(bytes(64), 4, 4)
+    precomputed block, the rest dds.encode_dxt5."""
+    empty = dds_fmt.encode_dxt5(bytes(64), 4, 4)
     out = bytearray()
     w = img.w
     for by in range(0, img.h, 4):
@@ -1545,7 +1512,7 @@ def _dxt5_sparse(img: Image) -> bytes:
             if not any(r[3::4].count(0) != 4 for r in rows):
                 out += empty
             else:
-                out += dm.encode_dxt5(b"".join(rows), 4, 4)
+                out += dds_fmt.encode_dxt5(b"".join(rows), 4, 4)
     return bytes(out)
 
 
@@ -1580,8 +1547,6 @@ def add_glyphs(fonts: Path, out: Path, glyphs: dict[int, Image], textures: dict[
     in the font's DRSP with its UID in MDID and in FNTD's page table.
     `textures` ({u64 UID: DDS}, e.g. the garage card emblem) ride along as
     more TEXCs in the DRSP (in MDID, not in FNTD)."""
-    from dsfforza.convert import dsf_materials as dm
-
     with fonts.open("rb") as stream:
         root = chnk.read_chunk(stream, 0)
         index, pk = font_package(stream, root)
@@ -1635,11 +1600,11 @@ def add_glyphs(fonts: Path, out: Path, glyphs: dict[int, Image], textures: dict[
                 CELL,
                 0,
             ]
-        new_dds = bytearray(dds[: dm.DDS_HEADER_SIZE])
+        new_dds = bytearray(dds[: dds_fmt.DDS_HEADER_SIZE])
         struct.pack_into("<I", new_dds, 12, new_height)
         struct.pack_into("<I", new_dds, 20, width * new_height)  # linear size (DXT5: 1 byte per texel)
-        new_dds += dds[dm.DDS_HEADER_SIZE : dm.DDS_HEADER_SIZE + width * height]
-        new_dds += dm.encode_dxt5(extra.px, width, extra.h)
+        new_dds += dds[dds_fmt.DDS_HEADER_SIZE : dds_fmt.DDS_HEADER_SIZE + width * height]
+        new_dds += dds_fmt.encode_dxt5(extra.px, width, extra.h)
         dxtc.payload = bytes(new_dds)
     else:
         placed0 = {}
@@ -1669,7 +1634,7 @@ def add_glyphs(fonts: Path, out: Path, glyphs: dict[int, Image], textures: dict[
         for n, sheet in enumerate(sheets):
             uid = _font_uid(n, used_uids)
             used_uids.add(uid)
-            page_dds = bytearray(dds[: dm.DDS_HEADER_SIZE])
+            page_dds = bytearray(dds[: dds_fmt.DDS_HEADER_SIZE])
             struct.pack_into("<I", page_dds, 12, new_height)
             struct.pack_into("<I", page_dds, 20, width * new_height)
             page_dds += _dxt5_sparse(sheet)
@@ -2162,19 +2127,14 @@ def plan_wide_glyphs(
     return entries, glyphs, notes
 
 
-_RECORDING: dict = {}  # a render process's fingerprint.Recorder (build(record=...))
 _PICTURE: dict = {}  # a render process's backdrop and DDS template (_start_render_process)
 
 
-def _start_render_process(record: bool, backdrop=None, template: bytes | None = None) -> None:
+def _start_render_process(backdrop=None, template: bytes | None = None) -> None:
     """A render process: one BLAS thread (one_blas_thread), the backdrop and template its
-    pictures are made on, recording when `record`."""
+    pictures are made on."""
     one_blas_thread()
     _PICTURE.update(backdrop=backdrop, template=template)
-    if record:
-        from dsfforza.build import fingerprint
-
-        _RECORDING["recorder"] = fingerprint.Recorder().start()
 
 
 def one_blas_thread():
@@ -2195,18 +2155,13 @@ def finish_picture(image: Image, logo, plate, backdrop: Image, template: bytes |
     dds = picture_dds(picture, template)
     png.parent.mkdir(parents=True, exist_ok=True)
     png.unlink(missing_ok=True)  # maybe a hard link to an earlier build's
-    write_png(png, picture.w, picture.h, preview_rgba(picture))
+    xds.write_png(png, picture.w, picture.h, preview_rgba(picture))
     return dds
-
-
-def _recorded(result):
-    """A task's result, with what its process read and ran since its last task when recording."""
-    return (result, _RECORDING["recorder"].drain()) if "recorder" in _RECORDING else result
 
 
 def _plate_task(key: tuple):
     """In a render process: a nameplate (text_plate's key)."""
-    return _recorded(_text_plate(*key))
+    return _text_plate(*key)
 
 
 def _logo_task(isos: list[Path] | None, make: str):
@@ -2214,7 +2169,7 @@ def _logo_task(isos: list[Path] | None, make: str):
     if "ui" not in _PICTURE:
         _PICTURE["ui"] = ForzaUI.of(isos)
     ui = _PICTURE["ui"]
-    return _recorded(logo_image(ui, make.title()) or logo_image(ui, make))
+    return logo_image(ui, make.title()) or logo_image(ui, make)
 
 
 def picture_plate_keys(text: str) -> list[tuple]:
@@ -2230,10 +2185,9 @@ def picture_plate_keys(text: str) -> list[tuple]:
 
 
 def _picture_task(archive: Path, spool_id: int, logo, plate, png: Path):
-    """In a render process: render_car and finish_picture; with recording, also what the
-    process read and ran since its last task."""
+    """In a render process: render_car and finish_picture."""
     image = render_car(archive, spool_id)
-    return _recorded(finish_picture(image, logo, plate, _PICTURE["backdrop"], _PICTURE["template"], png))
+    return finish_picture(image, logo, plate, _PICTURE["backdrop"], _PICTURE["template"], png)
 
 
 class _Renders:
@@ -2242,9 +2196,7 @@ class _Renders:
     renders the car and finishes the picture (finish_picture: the DDS returned, the
     preview written). submit() hands them every car at once, its logo and nameplate drawn
     here, so they render while build() draws the HUD's plates. With jobs 1 (or a car not
-    foreseen, e.g. an empty thumbnail) build() makes the picture itself. `record` (a
-    list): the processes record what they read and run (fingerprint.Recorder.drain
-    records appended to it)."""
+    foreseen, e.g. an empty thumbnail) build() makes the picture itself."""
 
     def __init__(
         self,
@@ -2254,11 +2206,10 @@ class _Renders:
         jobs: int,
         thumbnails: bool = False,
         cached: set | frozenset = frozenset(),
-        record: list | None = None,
         backdrop: Image | None = None,
         template: bytes | None = None,
     ):
-        self.archive_of, self.futures, self.pool, self.record = archive_of, {}, None, record
+        self.archive_of, self.futures, self.pool = archive_of, {}, None
         self.order = []  # the cars (manifest entries) that will need a render
         if jobs > 1:
             for car in cars:
@@ -2277,7 +2228,7 @@ class _Renders:
                 "garage pictures",
                 RENDER_RAM,
                 initializer=_start_render_process,
-                initargs=(record is not None, backdrop, template),
+                initargs=(backdrop, template),
             )
 
     def prefetch(self, plate_keys, makes, isos) -> tuple[dict, dict]:
@@ -2288,9 +2239,6 @@ class _Renders:
         plate_keys, makes = list(dict.fromkeys(plate_keys)), list(dict.fromkeys(makes))
         plates = list(self.pool.map(_plate_task, plate_keys, chunksize=8))
         logos = list(self.pool.map(_logo_task, [isos] * len(makes), makes))
-        if self.record is not None:  # (result, what the process read and ran)
-            self.record.extend(d for _, d in plates + logos)
-            plates, logos = [r for r, _ in plates], [r for r, _ in logos]
         return dict(zip(plate_keys, plates, strict=True)), dict(zip(makes, logos, strict=True))
 
     def submit(self, parts, png) -> None:
@@ -2309,11 +2257,7 @@ class _Renders:
         future = self.futures.pop(sid, None)
         if future is None:
             return None
-        if self.record is None:
-            return future.result()
-        dds, drained = future.result()
-        self.record.append(drained)
-        return dds
+        return future.result()
 
     def close(self) -> None:
         if self.pool is not None:
@@ -2345,7 +2289,6 @@ def _build(
     thumbnails: bool = False,
     isos: list[Path] | None = None,
     cache=None,
-    record: list | None = None,
 ) -> dict:
     """Garage pictures, HUD glyphs and dsfcars\\hud.lua for the cars of a
     src/dsfforza/build/port_car.py manifest. Writes out_dir/gui.sp, out_dir/Fonts.fchunk,
@@ -2366,8 +2309,7 @@ def _build(
     (port_batch.Shards, when the cars don't fit in one archive).
     `cache` (src/dsfforza/build/pack_reuse.py's PictureCache): a car's picture and
     preview from an earlier build when its inputs are the same (get), else made and
-    handed to it (put). `record` (a list): the render processes' share of the pack
-    fingerprint (_Renders)."""
+    handed to it (put)."""
     import json
 
     data = json.loads(Path(manifest).read_text())
@@ -2444,7 +2386,7 @@ def _build(
         archive_of = where.__getitem__
     else:
         archive_of = lambda _sid: archive  # noqa: E731 - the one archive of every car
-    renders = _Renders(archive_of, data["cars"], ui, jobs, thumbnails, set(cached), record, backdrop, template)
+    renders = _Renders(archive_of, data["cars"], ui, jobs, thumbnails, set(cached), backdrop, template)
     # The pictures' nameplates and the logos, drawn in the render processes first.
     wanted = [k for t in texts.values() for k in picture_plate_keys(t["model"]) if k not in _TEXT_PLATES]
     logo_makes = [m for t in texts.values() for m in (t["dsf_make"], t["make"]) if m not in logo_cache]
@@ -2507,8 +2449,7 @@ def _build(
         entry[EMBLEM_FIELD] = 1  # Forza logo instead of the SF disc on the garage card (dsfcars.asi)
         hud[sid] = entry
         if cache is not None:
-            preview = (out_dir / f"{name}.png").read_bytes()
-            cache.put(car, {"text": t, "thumbnails": thumbnails}, pictures[name], preview, source)
+            cache.put(car, {"text": t, "thumbnails": thumbnails}, pictures[name], source)
         report[media] = {"spool_id": sid, "picture": name, "picture_source": source, **entry}
         wide_text = "".join(f", {k} {entry[k]:#x}" for k in ("ManufacturerGlyph", "ModelGlyph") if k in entry)
         log(
@@ -2519,12 +2460,12 @@ def _build(
     emblem, emblem_img = emblem_dds(ui, template)
     ui.close()
     out_dir.mkdir(parents=True, exist_ok=True)
-    write_png(out_dir / "garage_emblem.png", emblem_img.w, emblem_img.h, emblem_img.px)
+    xds.write_png(out_dir / "garage_emblem.png", emblem_img.w, emblem_img.h, emblem_img.px)
     report["_gui"] = add_pictures(gui, out_dir / "gui.sp", pictures, root_limit=root_limit)
     # Fonts.fchunk: new glyphs, plus the garage card emblem texture (always).
     report["_fonts"] = add_glyphs(fonts, out_dir / "Fonts.fchunk", glyphs, {FORZA_LOGO_UID: emblem})
     sheet, _records = glyph_images(out_dir / "Fonts.fchunk")
-    write_png(out_dir / "vehicles_font.png", sheet.w, sheet.h, sheet.px)
+    xds.write_png(out_dir / "vehicles_font.png", sheet.w, sheet.h, sheet.px)
     # Plain-text maker and model names don't show in the garage: give them new
     # string IDs in copies of every installed language's global.fchunk (the
     # English text for all of them).
@@ -2613,7 +2554,7 @@ def glyph_test(out_dir: Path, ids: list[int], plates: int = 400, badges: int = 4
     out_dir.mkdir(parents=True, exist_ok=True)
     report = add_glyphs(fonts, out_dir / "Fonts.fchunk", glyphs)
     sheet, records = glyph_images(out_dir / "Fonts.fchunk")
-    write_png(out_dir / "vehicles_font.png", sheet.w, sheet.h, sheet.px)
+    xds.write_png(out_dir / "vehicles_font.png", sheet.w, sheet.h, sheet.px)
     hud = {}
     for i, sid in enumerate(ids):
         b, p = badges - 1 - (i % badges), plates - 1 - i * max(1, plates // max(1, len(ids)))
@@ -2725,15 +2666,13 @@ def main(argv: list[str] | None = None) -> None:
         report = glyph_test(args.out, [int(i) for i in args.ids.split(",") if i], args.plates, args.badges)
         print(__import__("json").dumps(report, indent=1))
     elif args.cmd == "extract":
-        from dsfforza.convert import dsf_materials as dm
-
         args.gui = args.gui or vanilla_file("Install/gui.sp")
         with args.gui.open("rb") as stream:
             dds = find_picture(stream, chnk.read_chunk(stream, 0), args.name)
         if dds is None:
             raise SystemExit(f"{args.name}: not in {args.gui}")
-        w, h, px = dm.decode_dds(dds)
-        write_png(args.png, w, h, px)
+        w, h, px = dds_fmt.decode_dds(dds)
+        xds.write_png(args.png, w, h, px)
     elif args.cmd == "layout":
         import json
 

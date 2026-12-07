@@ -18,7 +18,6 @@ plugin/dsfcars.asi (src/dsfforza/build/install.py).
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import subprocess
 import sys
@@ -26,6 +25,7 @@ import zipfile
 from pathlib import Path
 
 from dsfforza import REPO
+from dsfforza.build import _fs
 
 FILES = (
     "install.cmd",
@@ -74,7 +74,7 @@ def select(files: list[str]) -> list[str]:
 
 
 def sha256(path: Path) -> str:
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest().upper()
+    return _fs.sha256_file(path).upper()
 
 
 def commit(repo: Path = REPO) -> str:
@@ -106,6 +106,7 @@ def build_zip(asi: Path, version: str, out_dir: Path, repo: Path = REPO, files: 
         z.write(repo / "tools" / "asi" / "dsfcars.ini", f"{name}/plugin/dsfcars.ini")
         z.writestr(f"{name}/plugin/dsfcars.build.json", json.dumps(stamp, indent=1) + "\n")
         z.writestr(f"{name}/assets/PUT-YOUR-FORZA-ISOS-HERE.txt", ASSETS_NOTE.replace("\n", "\r\n"))
+        # The builder version a player's builds reuse cars by (builder_version.read: its first word).
         z.writestr(f"{name}/VERSION", f"{version} {stamp['commit']}\n")
     return target
 

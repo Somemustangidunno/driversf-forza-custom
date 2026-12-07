@@ -17,7 +17,6 @@ from dsfforza.convert.forza2dsf.entry import (
     REAR_PART_RADIUS,
     REAR_PART_WIDTH,
     HostWheels,
-    fill_empty_parts,
     fit_wheel_collision,
     host_wheels,
     lights_template,
@@ -58,21 +57,16 @@ class ConvertOptions:
     exterior_lod: int = 1
     host_axle_mid: float | None = None  # None: from the host's wheel table (Desanne 0.1155)
     skip_full: bool = False
-    skip_exterior: bool = False
     # Only the full entry, as the whole conversion leaves it: no exterior entry and no
     # interior conversion (the cockpit's edits of the full entry's UPVH and VO3D stay), for
     # a size check before the rest is converted (port_car's LOD retries).
     full_only: bool = False
-    no_hubs: bool = False
     keep_host_materials: bool = False
-    fill_empty_parts: bool = False
-    keep_host_geometry: bool = False
-    no_wheel: bool = False
     # A host with one wheel part for both axles gets a rear wheel part (split_rear_wheel) when
     # the rear tyre differs from the front (REAR_PART_RADIUS, REAR_PART_WIDTH).
     split_rear_wheel: bool = True
     empty_other_parts: bool = False
-    textures: str | None = None  # None, "replace" or "clone"
+    textures: str | None = None  # None or "replace"
     # Race-livery decals and racing stripes (livery.py, stripes.py): geometry on the car's own
     # texture, the first detail to go when the car is over the size limits (port_car): 2 on
     # both entries, 1 on the exterior entry (the car the player drives) only, 0 none.
@@ -85,7 +79,6 @@ class ConvertOptions:
     variant: str | None = None  # a car made from this one's files (convert/variants.py): the Super Snakes
     agencies: bool = False  # regular cars CHP, interceptors FBI (police.agency_of); off: every police car is SFPD
     atlas_size: tuple[int, int] | None = None
-    swatch_trims: bool = False
     merge_submodels: bool = False
     uid_seed: bytes | None = None  # 4 bytes; random when None
     # Interior entry (N+1000) from <car>_cockpit.carbin, steering wheel hinge,
@@ -204,7 +197,6 @@ def convert(
     rear_split = None
     if (
         opts.split_rear_wheel
-        and not opts.no_wheel
         and not any(axle == "rear" for axle in hw.axles.values())
         and (
             abs(dims.radius * (fits["rear"][1] - fits["front"][1])) > REAR_PART_RADIUS
@@ -271,7 +263,7 @@ def convert(
             + ", ".join(f"{a} -> {b}" for a, b in sorted(swapped.items()) if a != b)
         )
     blur_disc = None
-    if opts.wheel_blur and not opts.no_wheel:
+    if opts.wheel_blur:
         import dataclasses
 
         blur_disc = wheel_blur_section(car.wheel, set(swapped.values()), dims.tyre_centre)
@@ -418,9 +410,8 @@ def convert(
                     for k, v in sorted(art.items())
                 )
             )
-        wheels = None
-        if not opts.no_wheel:  # the wheel LODs add_geometry will draw (wheel_lod)
-            wheels = (car.wheel, {wheel_lod(car.wheel, lod) for lod in [*opts.lods.values(), opts.exterior_lod]})
+        # the wheel LODs add_geometry will draw (wheel_lod)
+        wheels = (car.wheel, {wheel_lod(car.wheel, lod) for lod in [*opts.lods.values(), opts.exterior_lod]})
         dsf_materials.WHEEL_LIGHT_DARKEN = None
         from dsfforza.convert import police as _police
 
@@ -436,7 +427,6 @@ def convert(
             mode=opts.textures,
             # a livery printed in the body atlas needs the sharper atlas (livery.LIVERY_ATLAS)
             size=opts.atlas_size or (opts.livery_atlas if report.get("livery_paint") else None),
-            swatch_trims=opts.swatch_trims,
             log=log,
             interior_vehc=interior,
             uid_seed=seed,
@@ -654,17 +644,16 @@ def convert(
                     glass_links=links,
                     lamps=lamps,
                 )
-            if not opts.no_wheel:
-                for wheel_part in hw.full_parts:  # Desanne: part 31; 33 hosts split front/rear
-                    part_lods.setdefault(wheel_part, {})[mask] = add_geometry(
-                        builder,
-                        wheel_sections(0, wheel_part, lod, finest=mask == min(opts.lods)),
-                        lod,
-                        place,
-                        wheel=True,
-                        wheel_fit=part_fit(0, wheel_part),
-                        textures=tex_full,
-                    )
+            for wheel_part in hw.full_parts:  # Desanne: part 31; 33 hosts split front/rear
+                part_lods.setdefault(wheel_part, {})[mask] = add_geometry(
+                    builder,
+                    wheel_sections(0, wheel_part, lod, finest=mask == min(opts.lods)),
+                    lod,
+                    place,
+                    wheel=True,
+                    wheel_fit=part_fit(0, wheel_part),
+                    textures=tex_full,
+                )
         part_lods[0][SHADOW_MASK] = add_geometry(
             builder,
             car.body,
@@ -680,37 +669,29 @@ def convert(
         nonr = child(full, "NONR")
         modl = child(nonr, "MODL")
         host_modl = payload(stream, modl)
-        if opts.fill_empty_parts:
-            log(f"filled {fill_empty_parts(builder, host_modl, part_lods)} emptied part LODs")
         rebuild_drsp(
             stream,
             child(child(full, "MDXN"), "DRSP"),
             builder,
             keep_host_materials=opts.keep_host_materials or bool(opts.textures),
-            keep_host_geometry=opts.keep_host_geometry,
         )
-        modl.payload = rebuild_modl(
-            host_modl, part_lods, keep_other_parts=opts.keep_host_geometry and not opts.empty_other_parts
+        modl.payload = rebuild_modl(host_modl, part_lods)
+        upvh = child(nonr, "UPVH")
+        upvh.payload, hubs = patch_hubs(
+            payload(stream, upvh),
+            axle_mid + dims.wheelbase / 2,
+            axle_mid - dims.wheelbase / 2,
+            half_track,
+            hw.hub_y,
+            rear_half_track,
+            rear_hub_y,
         )
-        hubs = 0
-        if not opts.no_hubs:
-            upvh = child(nonr, "UPVH")
-            upvh.payload, hubs = patch_hubs(
-                payload(stream, upvh),
-                axle_mid + dims.wheelbase / 2,
-                axle_mid - dims.wheelbase / 2,
-                half_track,
-                hw.hub_y,
-                rear_half_track,
-                rear_hub_y,
-            )
-            if not opts.no_wheel:
-                rear_size = (dims.radius * rear_fit[1], dims.tyre_width * rear_fit[0])
-                upvh.payload, sized = fit_wheel_collision(upvh.payload, (front_radius, front_width), rear_size)
-                log(
-                    f"wheel collision cylinders: {sized} sized to the tyres (front r {front_radius:.3f} "
-                    f"w {front_width:.3f}, rear r {rear_size[0]:.3f} w {rear_size[1]:.3f})"
-                )
+        rear_size = (dims.radius * rear_fit[1], dims.tyre_width * rear_fit[0])
+        upvh.payload, sized = fit_wheel_collision(upvh.payload, (front_radius, front_width), rear_size)
+        log(
+            f"wheel collision cylinders: {sized} sized to the tyres (front r {front_radius:.3f} "
+            f"w {front_width:.3f}, rear r {rear_size[0]:.3f} w {rear_size[1]:.3f})"
+        )
         if lamps is not None:
             upvh = child(nonr, "UPVH")
             upvh.payload = lamps.patch_upvh(payload(stream, upvh))
@@ -847,7 +828,7 @@ def convert(
 
     chase = None
     exterior_first = not (opts.chase_cabin and cf is not None and cf.lod0_atlases and not opts.full_only)
-    if not opts.skip_exterior and not opts.full_only and exterior_first:
+    if not opts.full_only and exterior_first:
         build_exterior()
 
     if cf is not None:
@@ -957,7 +938,7 @@ def convert(
             "hierarchy": hier,
             "interior": interior_report,
         }
-    if not opts.skip_exterior and not opts.full_only and not exterior_first:
+    if not opts.full_only and not exterior_first:
         build_exterior_with_cabin(chase)  # after the interior: its cabin's atlas is planned there
     if not opts.skip_full:
         # The Bonnet camera: in front of the Forza windscreen, where vanilla cars have it
@@ -1004,7 +985,7 @@ def convert(
         stream,
         full,
         interior if cf is not None and not opts.full_only else None,
-        None if opts.skip_exterior or opts.full_only else exterior,
+        None if opts.full_only else exterior,
         seed,
         log=log,
         full_rebuilt=not opts.skip_full,

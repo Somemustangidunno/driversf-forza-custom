@@ -5,9 +5,9 @@ from __future__ import annotations
 
 import math
 import struct
-from dataclasses import dataclass
 
-from dsfforza.convert.forza2dsf.materials import GLASS, POSITION_SCALE
+from dsfforza.convert.dsf_common import GLASS, Placement  # noqa: F401 - Placement re-exported for forza2dsf.__init__
+from dsfforza.convert.forza2dsf.materials import POSITION_SCALE
 from dsfforza.formats.chnk import Entry
 from dsfforza.formats.vehicle_mesh import child, payload
 
@@ -116,20 +116,13 @@ def vertex_sky(vertex, pool, normal_dsf) -> float:
 # img/fix3-m5-cockpit.png), then sat in the black block (no glass in states
 # 0-2, stretched shard streaks in 3), then in a 10 x 10 texel smear patch
 # (uniform in states 0-2, gone in 3: no cracks ever showed from the cockpit).
-# With glass_rect=INTERIOR_GLASS_RECT add_geometry now rebuilds each window in
-# the vanilla layout (glass.InteriorGlass). Exterior and full-entry glass no
-# longer squash Forza's UVs into GLASS_RECT: with glass_rect=GLASS_RECT
+# With glass_rect=INTERIOR_GLASS_RECT add_geometry rebuilds each window in
+# the vanilla layout (glass.InteriorGlass). With glass_rect=GLASS_RECT
 # add_geometry maps each window by its shape onto its panel slot (windscreen,
 # rear window, side glass; src/dsfforza/convert/glass.py), so the cracks and the shattered
 # hole of each damage state line up with the window.
 GLASS_RECT = (0.14, 0.98, 0.004, 0.12)  # exterior/full: selects the slot mapping
 INTERIOR_GLASS_RECT = (0.0664, 0.0859, 0.0371, 0.0469)  # interior: selects glass.InteriorGlass (vanilla layout)
-
-
-def glass_uv(uv, rect: tuple[float, float, float, float] = GLASS_RECT) -> tuple[float, float]:
-    u = min(1.0, max(0.0, uv[0]))
-    v = min(1.0, max(0.0, uv[1]))
-    return rect[0] + (rect[1] - rect[0]) * u, rect[2] + (rect[3] - rect[2]) * v
 
 
 def host_glass_links(stream, vehc: Entry, glass: tuple = (GLASS,)) -> dict[str, bytes]:
@@ -234,27 +227,3 @@ def interior_glass_skin(dmg, car, opts) -> dict[str, bytes]:
         if name.lower().startswith("lexan"):
             skin.setdefault("glass" + name[5:], skin[name])
     return skin
-
-
-@dataclass
-class Placement:
-    """Forza body space to the host's: a 180-degree turn about y, then a
-    translation. Both use +y up, but Forza's front is at -z (370Z headlights
-    and front bumper at z = -2.0) and DSF's at +z (Desanne front hubs at
-    z = +1.583). Without the turn the car drives backwards (runs
-    20261022-002224 and -004928 show the 370Z's nose facing the chase
-    camera). The turn is a proper rotation, so triangle winding is kept."""
-
-    dy: float
-    dz: float
-
-    def point(self, p) -> tuple[float, float, float]:
-        return (-p[0], p[1] + self.dy, -p[2] + self.dz)
-
-    def forza(self, p) -> tuple[float, float, float]:
-        """point's inverse: a host-space point in Forza body space."""
-        return (-p[0], p[1] - self.dy, -(p[2] - self.dz))
-
-    @staticmethod
-    def normal(n) -> tuple[float, float, float]:
-        return (-n[0], n[1], -n[2])

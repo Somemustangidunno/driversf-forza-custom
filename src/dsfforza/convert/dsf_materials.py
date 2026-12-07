@@ -20,10 +20,9 @@ This module:
   DSF atlas (`Texturing`), with solid cells for colour swatches and for the
   plain paint texel;
 - encodes it as DXT5 with mips (`encode_dxt5`, `dds_file`);
-- installs it: by default it replaces the host TEXC's DDS and keeps every
-  UID, so the host materials of all three entries pick it up
-  (`install_full`, `install_exterior`); `mode="clone"` adds a new TEXC and
-  clones the two materials instead;
+- installs it: replaces the host TEXC's DDS and keeps every UID, so the
+  host materials of all three entries pick it up (`install_full`,
+  `install_exterior`);
 - renders a textured preview of a VEHC entry (`preview`).
 
     uv run dsff dsf_materials atlas out/fh1/NIS_370Z_10 --png out/atlas.png
@@ -45,13 +44,26 @@ from pathlib import Path
 import numpy as np
 
 from dsfforza.convert import forza_materials as fm
-from dsfforza.formats.chnk import Entry
-from dsfforza.formats.vehicle_mesh import child, payload
+from dsfforza.formats.chnk import Entry, child, leaf_bytes
+from dsfforza.formats.dds import (  # noqa: F401 - re-exported for callers/tests
+    DDS_HEADER_SIZE,
+    DEFAULT_MIPS,
+    _alpha_blocks,
+    _blocks,
+    _colour_blocks,
+    _encode_reusing,
+    dds_file,
+    dds_header,
+    dds_size,
+    decode_dds,
+    downsample,
+    encode_dxt1,
+    encode_dxt5,
+)
+from dsfforza.formats.vehicle_mesh import payload
 
-DDS_HEADER_SIZE = 128
 # The Desanne's chassis texture: DXT5, 4 mip levels, and its plain paint texel.
 DEFAULT_SIZE = (512, 512)
-DEFAULT_MIPS = 4
 # Paint UV0 does not sample the vehicle's texture: both paint materials
 # (GLOBAL_Chassis, GLOBAL_Chassis_LOD1) sample the shared SSIC texture
 # 00122b73d1fa1227, a 1024 x 512 atlas of masks and parts, and 57 to 91% of
@@ -231,13 +243,13 @@ def fm4_order(colour: np.ndarray, uvs: np.ndarray, dark: np.ndarray) -> np.ndarr
     glow by the texel colour, BrakeColor x L (research/forza-lenses-re.md), so the texel's linear
     red; texels only the no-glow techniques' triangles (`dark`, FM4_NO_GLOW: reflectors, head lamp
     bowls the plan lights with a tail) sample come last."""
-    from dsfforza.convert import lenses
+    from dsfforza.convert import _geom
 
     h, w = colour.shape[:2]
     order = ((colour[..., 0] / 255 + 0.055) / 1.055) ** 2.4
     glowing = np.zeros((h, w), bool)
     sampled = np.zeros((h, w), bool)
-    ix, iy, _, at = lenses._texels_many(uvs * (w, h))
+    ix, iy, _, at = _geom.texels_many(uvs * (w, h))
     owner = np.repeat(np.arange(len(uvs)), np.diff(at))
     ok = (ix >= 0) & (ix < w) & (iy >= 0) & (iy < h)
     sampled[iy[ok], ix[ok]] = True
@@ -651,204 +663,6 @@ def merge_gloss(counts: dict[GlossMaterial, int], limit: int = GLOSS_MAX_MATERIA
         return d + (a.bias - b.bias) ** 2 + (a.fresnel_power != b.fresnel_power)
 
     return {m: m if m in kept else min(kept, key=lambda k: (distance(m, k), k)) for m in counts}
-
-
-# --- DXT5 ------------------------------------------------------------------------
-
-
-def _blocks(rgba: bytes | bytearray, width: int, height: int):
-    """RGBA8 (width, height multiples of 4) as (blocks, 16 texels, 4) int64, blocks row-major."""
-    px = np.frombuffer(bytes(rgba), dtype=np.uint8, count=width * height * 4).reshape(height // 4, 4, width // 4, 4, 4)
-    return px.transpose(0, 2, 1, 3, 4).reshape(-1, 16, 4).astype(np.int64)
-
-
-def _colour_blocks(px) -> np.ndarray:
-    """DXT1 colour blocks (px: (blocks, 16, 3) ints): (blocks, 8) uint8, the same bytes as the
-    per-block reference in tests/test_speed_dds.py. The covariance sums are exact (multiples of 1/256), so their order doesn't matter."""
-    lo, hi = px.min(axis=1), px.max(axis=1)
-    axis = (hi - lo).argmax(axis=1)  # the first widest channel, as max(range(3), key=...)
-    mean = px.sum(axis=1) / 16
-    rows = np.arange(len(px))
-    centred = px - mean[:, None, :]
-    cov = (centred[rows, :, axis][:, :, None] * centred).sum(axis=1)  # (blocks, 3)
-    flip = (cov < 0) & (np.arange(3)[None, :] != axis[:, None])
-    e0, e1 = np.where(flip, lo, hi), np.where(flip, hi, lo)
-    inset = (e0 - e1) / 16
-    e0 = np.clip(np.rint(e0 - inset), 0, 255).astype(np.int64)  # round(): half to even, as np.rint
-    e1 = np.clip(np.rint(e1 + inset), 0, 255).astype(np.int64)
-
-    def q565(e):
-        return (e[:, 0] * 31 + 127) // 255 << 11 | (e[:, 1] * 63 + 127) // 255 << 5 | (e[:, 2] * 31 + 127) // 255
-
-    def x565(c):
-        r, g, b = (c >> 11) & 31, (c >> 5) & 63, c & 31
-        return np.stack(((r << 3) | (r >> 2), (g << 2) | (g >> 4), (b << 3) | (b >> 2)), axis=1)
-
-    c0, c1 = q565(e0), q565(e1)
-    c0, c1 = np.maximum(c0, c1), np.minimum(c0, c1)
-    p0, p1 = x565(c0), x565(c1)
-    pal = np.stack((p0, p1, (2 * p0 + p1) // 3, (p0 + 2 * p1) // 3), axis=1)  # (blocks, 4, 3)
-    dist = ((px[:, :, None, :] - pal[:, None, :, :]) ** 2).sum(axis=3)  # (blocks, 16, 4)
-    best = dist.argmin(axis=2)  # the first nearest, as min(range(4), key=...)
-    bits = (best << (2 * np.arange(16))).sum(axis=1)
-    bits = np.where(c0 == c1, 0, bits)
-    out = np.zeros((len(px), 8), dtype=np.uint8)
-    for k, (value, size) in enumerate(((c0, 2), (c1, 2), (bits, 4))):
-        at = (0, 2, 4)[k]
-        for i in range(size):
-            out[:, at + i] = (value >> (8 * i)) & 0xFF
-    return out
-
-
-def _alpha_blocks(alpha) -> np.ndarray:
-    """DXT5 alpha blocks (alpha: (blocks, 16) ints): (blocks, 8) uint8, the same bytes as the
-    per-block reference in tests/test_speed_dds.py."""
-    a0, a1 = alpha.max(axis=1), alpha.min(axis=1)
-    k = np.arange(1, 7)
-    pal = np.concatenate((a0[:, None], a1[:, None], ((7 - k) * a0[:, None] + k * a1[:, None]) // 7), axis=1)
-    best = np.abs(alpha[:, :, None] - pal[:, None, :]).argmin(axis=2)  # the first nearest
-    bits = (best << (3 * np.arange(16))).sum(axis=1)
-    bits = np.where(a0 == a1, 0, bits)
-    out = np.zeros((len(alpha), 8), dtype=np.uint8)
-    out[:, 0], out[:, 1] = a0, a1
-    for i in range(6):
-        out[:, 2 + i] = (bits >> (8 * i)) & 0xFF
-    return out
-
-
-def encode_dxt5(rgba: bytes | bytearray, width: int, height: int) -> bytes:
-    """Encode RGBA8 (width, height multiples of 4) as DXT5 blocks, row-major
-    (an alpha block and a colour block each)."""
-    px = _blocks(rgba, width, height)
-    return np.concatenate((_alpha_blocks(px[:, :, 3]), _colour_blocks(px[:, :, :3])), axis=1).tobytes()
-
-
-def encode_dxt1(rgba: bytes | bytearray, width: int, height: int) -> bytes:
-    """Encode RGB of RGBA8 as opaque DXT1 blocks (four-colour mode only;
-    alpha is dropped). Vanilla interior entries ship DXT1 textures too."""
-    return _colour_blocks(_blocks(rgba, width, height)[:, :, :3]).tobytes()
-
-
-def downsample(rgba: bytes | bytearray, width: int, height: int) -> tuple[bytearray, int, int]:
-    """2x2 box filter."""
-    w2, h2 = max(1, width // 2), max(1, height // 2)
-    if width < 2 or height < 2:  # a one-texel row or column: the texel loop as it was
-        out = bytearray(w2 * h2 * 4)
-        for y in range(h2):
-            r0, r1 = (2 * y) * width * 4, (2 * y + 1) * width * 4
-            for x in range(w2):
-                a, b = r0 + 8 * x, r1 + 8 * x
-                o = (y * w2 + x) * 4
-                for c in range(4):
-                    out[o + c] = (rgba[a + c] + rgba[a + 4 + c] + rgba[b + c] + rgba[b + 4 + c] + 2) // 4
-        return out, w2, h2
-    px = np.frombuffer(bytes(rgba), dtype=np.uint8, count=width * height * 4).reshape(height, width, 4)
-    px = px[: 2 * h2, : 2 * w2].astype(np.int64)
-    out = (px[0::2, 0::2] + px[0::2, 1::2] + px[1::2, 0::2] + px[1::2, 1::2] + 2) // 4
-    return bytearray(out.astype(np.uint8).tobytes()), w2, h2
-
-
-def dds_header(width: int, height: int, mips: int, template: bytes | None = None, fourcc: bytes = b"DXT5") -> bytes:
-    """A DXT5 (or DXT1) DDS header; copies `template` (e.g. the host texture's)
-    and patches the size fields, so flags and caps match what the game ships."""
-    if template is not None and template[:4] == b"DDS " and template[84:88] in (b"DXT5", b"DXT1"):
-        h = bytearray(template[:DDS_HEADER_SIZE])
-    else:
-        h = bytearray(
-            struct.pack(
-                "<4s7I44s2I4s5I5I",
-                b"DDS ",
-                124,
-                0xA1007,
-                0,
-                0,
-                0,
-                0,
-                0,
-                bytes(44),
-                32,
-                0x4,
-                b"DXT5",
-                0,
-                0,
-                0,
-                0,
-                0,
-                0x401008,
-                0,
-                0,
-                0,
-                0,
-            )
-        )
-    linear = width * height // (2 if fourcc == b"DXT1" else 1)  # DXT1: half a byte per texel
-    struct.pack_into("<IIII", h, 12, height, width, linear, 0)
-    struct.pack_into("<I", h, 28, mips)
-    h[84:88] = fourcc
-    return bytes(h)
-
-
-def dds_file(
-    rgba: bytes | bytearray,
-    width: int,
-    height: int,
-    mips: int = DEFAULT_MIPS,
-    template: bytes | None = None,
-    fourcc: bytes = b"DXT5",
-    reuse: dict | None = None,
-) -> bytes:
-    """DXT5 (or DXT1) DDS with `mips` levels (top level included), box-filtered.
-    reuse: a dict kept between calls (Texturing.dds): each level's texels and blocks, so a
-    texture drawn again with a few texels changed encodes only the 4 x 4 blocks that changed
-    (each block's encoding depends on its own texels only)."""
-    encode = encode_dxt1 if fourcc == b"DXT1" else encode_dxt5
-    levels, level = [], (rgba, width, height)
-    for n in range(mips):
-        levels.append(encode(*level) if reuse is None else _encode_reusing(reuse, n, level, fourcc))
-        if n + 1 < mips:
-            level = downsample(*level)
-            if level[1] < 4 or level[2] < 4:
-                mips = n + 1
-                break
-    return dds_header(width, height, mips, template, fourcc) + b"".join(levels[:mips])
-
-
-def _encode_reusing(reuse: dict, n: int, level, fourcc: bytes) -> bytes:
-    """dds_file's level n (rgba, width, height) encoded as encode_dxt5 / encode_dxt1 would, from
-    the blocks reuse holds for the same level where their texels are the same."""
-    rgba, width, height = level
-    texels = bytes(rgba[: width * height * 4])
-    key = (n, width, height, fourcc)
-    prev = reuse.get(key)
-    if prev is None:
-        data = encode_dxt1(texels, width, height) if fourcc == b"DXT1" else encode_dxt5(texels, width, height)
-    else:
-        shape = (height // 4, 4, width // 4, 4, 4)
-        new = np.frombuffer(texels, dtype=np.uint8).reshape(shape)
-        changed = (new != np.frombuffer(prev[0], dtype=np.uint8).reshape(shape)).any(axis=(1, 3, 4)).reshape(-1)
-        if not changed.any():
-            data = prev[1]
-        else:
-            blocks = np.frombuffer(prev[1], dtype=np.uint8).reshape(len(changed), -1).copy()
-            px = new.transpose(0, 2, 1, 3, 4).reshape(-1, 16, 4)[changed].astype(np.int64)
-            if fourcc == b"DXT1":
-                blocks[changed] = _colour_blocks(px[:, :, :3])
-            else:
-                blocks[changed] = np.concatenate((_alpha_blocks(px[:, :, 3]), _colour_blocks(px[:, :, :3])), axis=1)
-            data = blocks.tobytes()
-    reuse[key] = (texels, data)
-    return data
-
-
-def dds_size(width: int, height: int, mips: int) -> int:
-    return DDS_HEADER_SIZE + sum(max(4, width >> n) * max(4, height >> n) for n in range(mips))
-
-
-def decode_dds(dds: bytes) -> tuple[int, int, bytearray]:
-    from dsfforza.formats import xds
-
-    height, width = struct.unpack_from("<II", dds, 12)
-    return width, height, xds.decode_rgba(dds[DDS_HEADER_SIZE:], width, height, dds[84:88])
 
 
 # --- atlas layout -------------------------------------------------------------------
@@ -1407,7 +1221,6 @@ class Texturing:
     car_dir: Path
     size: tuple[int, int] = DEFAULT_SIZE
     mips: int = DEFAULT_MIPS
-    swatch_trims: bool = False  # give swatch trims (black, frame...) their Forza colour
     plain: tuple[int, int, int, int] = DEFAULT_PLAIN
     # A race livery drawn from the atlas (livery.bake_paint): the colour of the paint-through texels
     # (white, alpha 0: Forza lets the paint show there), the car's own first factory colour.
@@ -1838,12 +1651,12 @@ class Texturing:
                 )
         if all(k == 1.0 for k in triangles):
             return scales
-        from dsfforza.convert import trim_art
+        from dsfforza.convert import _geom
 
         label = np.full((h, w), -1, dtype=np.int64)
         order = sorted(triangles, key=lambda k: -len(triangles[k]))  # the fewer triangles drawn last, on top
         for n, k in enumerate(order):
-            ys, xs, _ = trim_art.triangles_cells((h, w), np.array(triangles[k], dtype=np.float64).reshape(-1, 3, 2))
+            ys, xs, _ = _geom.triangles_cells((h, w), np.array(triangles[k], dtype=np.float64).reshape(-1, 3, 2))
             label[ys, xs] = n
         covered = label[label >= 0]
         base = int(np.bincount(covered).argmax()) if len(covered) else 0
@@ -2223,7 +2036,7 @@ class Texturing:
     def _uses_atlas(self, m: fm.SubMaterial) -> bool:
         if m.family is None or m.family not in self.families:
             return False
-        return m.role == fm.TEXTURED or (self.swatch_trims and m.role == fm.TRIM and m.kind == "swatch")
+        return m.role == fm.TEXTURED
 
     def _pack(self) -> None:
         width, height = self.size
@@ -2590,12 +2403,12 @@ class Texturing:
             return {}
         uvs, ids, _ = tris
         (rows, cols), _, _, _ = view
-        from dsfforza.convert import lenses
+        from dsfforza.convert import _geom
 
         sw, sh, src = self.atlases.get(fm.LIGHTS)
         colour = np.frombuffer(bytes(src), np.uint8).reshape(sh, sw, 4)
         texel_lamp = np.full((sh, sw), -1)
-        ex, ey, _, at = lenses._texels_many(uvs * (sw, sh))
+        ex, ey, _, at = _geom.texels_many(uvs * (sw, sh))
         for n in range(len(ids)):
             ix, iy = ex[at[n] : at[n + 1]], ey[at[n] : at[n + 1]]
             ok = (ix >= 0) & (ix < sw) & (iy >= 0) & (iy < sh)
@@ -2832,9 +2645,7 @@ def parse_marp(data: bytes) -> Param:
     return Param(data[:32].split(b"\0", 1)[0].decode("latin-1"), data[32:48], struct.unpack_from("<I", data, 48)[0])
 
 
-def current(stream, entry: Entry) -> bytes:
-    """An entry's edited payload if it has one, else its bytes in the source."""
-    return entry.payload if entry.payload is not None else payload(stream, entry)
+current = leaf_bytes
 
 
 def material_info(stream, maco: Entry) -> dict:
@@ -2944,7 +2755,7 @@ def add_gloss(stream, drsp: Entry, lights: Entry, gloss: list, prefix: bytes, te
     return out
 
 
-def texture_entry(stream, texc: Entry, dds: bytes, new_uid: bytes | None = None) -> Entry:
+def texture_entry(texc: Entry, dds: bytes, new_uid: bytes | None = None) -> Entry:
     """Copy of a TEXC holding `dds` (and `new_uid`, if given)."""
     e = copy.deepcopy(texc)
     child(e, "DXTC").payload = dds
@@ -2990,26 +2801,21 @@ def install_full(
     stream,
     drsp: Entry,
     dds: bytes,
-    mode: str = "replace",
-    uid_seed: bytes = b"\x00\x12\xfe\xed",
     gloss: list | None = None,
     gloss_prefix: bytes = b"\x00\x00\x5a\x3c",
     blur: tuple[Entry, bytes] | None = None,
 ) -> Installed:
     """Install the atlas in a full (kind 0) entry's DRSP, in place.
 
-    replace: the host TEXC that the Chassis/Lights materials sample gets the
-             new DDS; every UID stays (exterior/interior references and the
-             paint overlay keep working). The entry's size grows by the
-             difference in DDS size only.
-    clone:   a new TEXC (new UID) and copies of the Chassis and Lights
-             materials (new UIDs) pointing at it are added; the host's stay.
+    The host TEXC that the Chassis/Lights materials sample gets the new DDS;
+    every UID stays (exterior/interior references and the paint overlay keep
+    working). The entry's size grows by the difference in DDS size only.
     gloss:   GlossMaterials (Texturing.gloss_materials): copies of the Lights
              material, UIDs from `gloss_prefix` (add_gloss), kinds "gloss<n>".
     blur:    (shared SpokeDisc MACO, UID): its copy sampling the atlas, kind
              WHEEL_BLUR_MAT (blur_disc_material).
     """
-    installed = _install_full(stream, drsp, dds, mode, uid_seed, gloss, gloss_prefix)
+    installed = _install_full(stream, drsp, dds, gloss, gloss_prefix)
     return _with_blur(stream, drsp, installed, blur)
 
 
@@ -3021,7 +2827,7 @@ def _with_blur(stream, drsp: Entry, installed: Installed, blur: tuple[Entry, byt
     return installed
 
 
-def _install_full(stream, drsp, dds, mode, uid_seed, gloss, gloss_prefix) -> Installed:
+def _install_full(stream, drsp, dds, gloss, gloss_prefix) -> Installed:
     found = host_materials(stream, drsp)
     if set(found) != {CHASSIS, LIGHTS_MAT}:
         raise ValueError(f"host entry needs a Chassis and a Lights material, found {sorted(found)}")
@@ -3029,79 +2835,48 @@ def _install_full(stream, drsp, dds, mode, uid_seed, gloss, gloss_prefix) -> Ins
     host_tex = next(iter(found[CHASSIS][1]["textures"]))
     if host_tex not in texcs:
         raise ValueError(f"chassis texture {host_tex.hex()} not in this entry")
-    if mode == "replace":
-        child(texcs[host_tex], "DXTC").payload = dds
-        installed = Installed(
-            {k: v[1]["uid"] for k, v in found.items()}, host_tex, {v[1]["uid"]: STRIDES[k] for k, v in found.items()}
-        )
-        return _with_gloss(installed, add_gloss(stream, drsp, found[LIGHTS_MAT][0], gloss or [], gloss_prefix))
-    if mode != "clone":
-        raise ValueError(mode)
-    new_tex = uid_seed + b"\x00\x00\x00\x01"
-    new_mats = {CHASSIS: uid_seed + b"\x00\x00\x00\x02", LIGHTS_MAT: uid_seed + b"\x00\x00\x00\x03"}
-    kids = list(drsp.children)
-    last_tex = max(i for i, e in enumerate(kids) if e.tag == "TEXC")
-    kids.insert(last_tex + 1, texture_entry(stream, texcs[host_tex], dds, new_tex))
-    last_mat = max(i for i, e in enumerate(kids) if e.tag == "MACO")
-    for n, kind in enumerate((CHASSIS, LIGHTS_MAT)):
-        kids.insert(last_mat + 1 + n, retarget_material(stream, found[kind][0], {host_tex: new_tex}, new_mats[kind]))
-    drsp.children = kids
-    installed = Installed(new_mats, new_tex, {new_mats[k]: STRIDES[k] for k in new_mats})
-    textures = {host_tex: new_tex}
-    return _with_gloss(installed, add_gloss(stream, drsp, found[LIGHTS_MAT][0], gloss or [], gloss_prefix, textures))
+    child(texcs[host_tex], "DXTC").payload = dds
+    installed = Installed(
+        {k: v[1]["uid"] for k, v in found.items()}, host_tex, {v[1]["uid"]: STRIDES[k] for k, v in found.items()}
+    )
+    return _with_gloss(installed, add_gloss(stream, drsp, found[LIGHTS_MAT][0], gloss or [], gloss_prefix))
 
 
 def install_exterior(
     stream,
     drsp: Entry,
     full: Installed,
-    mode: str = "replace",
-    uid_seed: bytes = b"\x00\x12\xfe\xee",
     fallback: list[Entry] | None = None,
     gloss: list | None = None,
     gloss_prefix: bytes = b"\x00\x00\x5a\xc3",
     blur: tuple[Entry, bytes] | None = None,
 ) -> Installed:
     """Use the clean exterior (kind 2) entry's own Chassis/Lights materials;
-    they sample the full entry's TEXC by UID. In clone mode, copies pointing
-    at the new texture are added.
+    they sample the full entry's TEXC by UID.
 
     Most vanilla vehicles define one or both of their exterior's _LOD1
     materials in the interior or the full entry instead (the Desanne and 370Z
     keep both in the exterior); the `fallback` DRSPs (interior, full) are
     searched for the missing *_LOD1 ones, which the exterior then uses by
     UID, as vanilla exteriors do. blur: as for install_full (the _LOD1 SpokeDisc)."""
-    installed = _install_exterior(stream, drsp, full, mode, uid_seed, fallback, gloss, gloss_prefix)
+    installed = _install_exterior(stream, drsp, full, fallback, gloss, gloss_prefix)
     return _with_blur(stream, drsp, installed, blur)
 
 
-def _install_exterior(stream, drsp, full, mode, uid_seed, fallback, gloss, gloss_prefix) -> Installed:
+def _install_exterior(stream, drsp, full, fallback, gloss, gloss_prefix) -> Installed:
     found = host_materials(stream, drsp)
     for other in fallback or []:
         for kind, value in host_materials(stream, other, lod1=True).items():
             found.setdefault(kind, value)
     if set(found) != {CHASSIS, LIGHTS_MAT}:
         raise ValueError(f"exterior entry needs a Chassis and a Lights material, found {sorted(found)}")
-    lights_tex = next(iter(found[LIGHTS_MAT][1]["textures"]), None)
-    remap = {lights_tex: full.texture} if lights_tex is not None and mode != "replace" else {}
-    gloss_uids = add_gloss(stream, drsp, found[LIGHTS_MAT][0], gloss or [], gloss_prefix, remap)
-    if mode == "replace":
-        installed = Installed(
-            {k: v[1]["uid"] for k, v in found.items()},
-            full.texture,
-            {v[1]["uid"]: STRIDES[k] for k, v in found.items()},
-        )
-        return _with_gloss(installed, gloss_uids)
-    new_mats = {CHASSIS: uid_seed + b"\x00\x00\x00\x02", LIGHTS_MAT: uid_seed + b"\x00\x00\x00\x03"}
-    kids = list(drsp.children)
-    last_mat = max(i for i, e in enumerate(kids) if e.tag == "MACO")
-    for n, kind in enumerate((CHASSIS, LIGHTS_MAT)):
-        old_tex = next(iter(found[kind][1]["textures"]))
-        kids.insert(
-            last_mat + 1 + n, retarget_material(stream, found[kind][0], {old_tex: full.texture}, new_mats[kind])
-        )
-    drsp.children = kids
-    return _with_gloss(Installed(new_mats, full.texture, {new_mats[k]: STRIDES[k] for k in new_mats}), gloss_uids)
+    gloss_uids = add_gloss(stream, drsp, found[LIGHTS_MAT][0], gloss or [], gloss_prefix)
+    installed = Installed(
+        {k: v[1]["uid"] for k, v in found.items()},
+        full.texture,
+        {v[1]["uid"]: STRIDES[k] for k, v in found.items()},
+    )
+    return _with_gloss(installed, gloss_uids)
 
 
 def host_texture(stream, drsp: Entry) -> bytes | None:
@@ -3174,10 +2949,8 @@ def prepare(
     car_dir: Path,
     sections,
     lods,
-    mode: str = "replace",
     size: tuple[int, int] | None = None,
     mips: int | None = None,
-    swatch_trims: bool = False,
     log=print,
     interior_vehc: Entry | None = None,
     wheels=None,
@@ -3190,7 +2963,7 @@ def prepare(
     entry (and its clean exterior entry). Call before rebuilding the DRSPs,
     and keep the entries' TEXC/MACO (forza2dsf.rebuild_drsp with
     keep_host_materials=True). Atlas size and mip count default to the host
-    chassis texture's, so replace mode leaves the entry size unchanged.
+    chassis texture's, leaving the entry size unchanged.
     wheels: (wheel sections, LODs), see Texturing.plan. blur_materials: the shared
     SpokeDisc MACOs (shared_macos(SPOKE_DISC_MATERIALS)); with them the wheel's blur disc
     samples Forza's spinning-wheel picture (Texturing.plan(wheel_blur=True)). rotor_fits:
@@ -3210,7 +2983,6 @@ def prepare(
         Path(car_dir),
         size=size,
         mips=mips,
-        swatch_trims=swatch_trims,
         plain=plain,
         paint_through=paint_through,
         rotor_fits=dict(rotor_fits or {}),
@@ -3240,7 +3012,6 @@ def prepare(
         stream,
         full_drsp,
         dds,
-        mode,
         gloss=t.gloss_materials,
         gloss_prefix=seed[:3] + bytes([seed[3] ^ 0x3C]),
         blur=blur(0, 0x5B),
@@ -3262,16 +3033,12 @@ def prepare(
             stream,
             child(child(exterior_vehc, "MDXN"), "DRSP"),
             full,
-            mode,
             fallback=fallback,
             gloss=t.gloss_materials,
             gloss_prefix=seed[:3] + bytes([seed[3] ^ 0xC3]),
             blur=blur(1, 0xB5),
         )
-    log(
-        f"{t.summary()}; {mode}: texture {full.texture.hex()}, DDS {len(dds):#x} bytes "
-        f"(host {len(host) if host else 0:#x})"
-    )
+    log(f"{t.summary()}; texture {full.texture.hex()}, DDS {len(dds):#x} bytes (host {len(host) if host else 0:#x})")
     return Binding(t, full), (Binding(t, ext) if ext else None)
 
 
@@ -3410,7 +3177,6 @@ def main(argv: list[str] | None = None) -> None:
     a.add_argument("--lods", default="1,2,3,4,5")
     a.add_argument("--size", default="512x512")
     a.add_argument("--mips", type=int, default=DEFAULT_MIPS)
-    a.add_argument("--swatch-trims", action="store_true")
     a.add_argument("--png", type=Path, help="RGB preview")
     a.add_argument("--dds", type=Path)
     p = sub.add_parser("preview", help="render a VEHC entry with its textures")
@@ -3427,7 +3193,7 @@ def main(argv: list[str] | None = None) -> None:
 
         sections = carbin.parse((args.car / (args.carbin or f"{args.car.name}.carbin")).read_bytes())
         w, h = (int(x) for x in args.size.split("x"))
-        t = Texturing(args.car, size=(w, h), mips=args.mips, swatch_trims=args.swatch_trims)
+        t = Texturing(args.car, size=(w, h), mips=args.mips)
         t.plan(sections, {int(x) for x in args.lods.split(",")})
         print(t.summary())
         rgba = t.render()

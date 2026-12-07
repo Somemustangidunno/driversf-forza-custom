@@ -296,6 +296,7 @@ def convert_interior(
     from dsfforza.convert import dsf_materials as dm
     from dsfforza.convert import forza2dsf
     from dsfforza.formats.chnk import entry_size
+    from dsfforza.formats.dds import DEFAULT_MIPS
     from dsfforza.formats.vehicle_mesh import child
 
     # layout: the conversion's material layouts (forza2dsf.convert's), plus the interior's.
@@ -309,7 +310,7 @@ def convert_interior(
     )
     host_dds = dm.current(stream, child(texc, "DXTC"))
     height, width = struct.unpack_from("<II", host_dds, 12)
-    mips = struct.unpack_from("<I", host_dds, 28)[0] or dm.DEFAULT_MIPS
+    mips = struct.unpack_from("<I", host_dds, 28)[0] or DEFAULT_MIPS
     modl = child(child(interior, "NONR"), "MODL")
     host_modl = dm.current(stream, modl)
 
@@ -527,9 +528,7 @@ def convert_interior(
 
             plan = cf.digital_plan
             tex_uid, mat_uid = builder.new_uid(), builder.new_uid()
-            drsp.children.append(
-                dm.texture_entry(stream, texc, dd.dxt5_dds(plan.width, plan.height, plan.rgba), tex_uid)
-            )
+            drsp.children.append(dm.texture_entry(texc, dd.dxt5_dds(plan.width, plan.height, plan.rgba), tex_uid))
             drsp.children.append(
                 dm.retarget_material(stream, dd.vanilla_material(stream), {dd.VANILLA_TEXTURE: tex_uid}, mat_uid)
             )

@@ -82,6 +82,7 @@ from typing import BinaryIO
 
 from dsfforza import REPO
 from dsfforza.build import (
+    _fs,
     clone_vehicle,
     gentle,
     handling,
@@ -98,6 +99,12 @@ from dsfforza.formats.forzazip import ForzaZip
 from dsfforza.formats.vehicle_mesh import child, payload
 from dsfforza.formats.xiso import XIso
 from dsfforza.game import game_paths
+
+
+def write_atomic(path: Path | str, data: bytes | str) -> None:
+    """Atomic cache write (keeps the existing copy if another worker holds it open)."""
+    _fs.write_atomic(path, data, keep_if_locked=True)
+
 
 GAME_PREFERENCE = ("FH1", "FM4", "FH2")
 # FH1's traffic cars (the PT Cruiser, Taurus SHO, Leaf, Prius, Beetle ...) are low-detail versions, a third to a half of the size of the
@@ -626,14 +633,12 @@ def extract_dash_media(isos: list[Path], game: str, cache: Path) -> Path | None:
     target = cache / game.lower() / DASH_MEDIA
     if (target / "done").exists():
         return target
-    from dsfforza.build.forza_roster import TITLES, xex_title
+    from dsfforza.build.forza_roster import discs_of
 
     found = set()
-    for iso in isos:
+    for iso in discs_of(isos, game):  # by default.xex, disc 1 first
         image = XIso(iso)
         try:
-            if TITLES.get(xex_title(image)[0]) != game:
-                continue
             for path, member, sub in DASH_MEDIA_ZIPS:
                 if path in found:
                     continue
@@ -685,23 +690,6 @@ def extract_gamedb(isos: list[Path], game: str, cache: Path) -> Path | None:
         finally:
             image.close()
     return None
-
-
-def write_atomic(path: Path, data: bytes) -> None:
-    """Write a cache file under a temporary name, then rename it into place, so a
-    reader in another process (parallel builds share out/cache) never sees half of
-    it. If the file is open elsewhere (Windows can't replace it then) the existing
-    copy, from the same source, stays."""
-    temp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    try:
-        temp.write_bytes(data)
-        try:
-            Path(temp).replace(path)
-        except PermissionError:
-            if not path.exists():
-                raise
-    finally:
-        temp.unlink(missing_ok=True)
 
 
 # --- building ---------------------------------------------------------------------

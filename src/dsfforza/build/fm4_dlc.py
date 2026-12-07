@@ -161,7 +161,7 @@ def merged_gamedb(
 ) -> Path | None:
     """`game`'s merged gamedb for its `packs` (default: that game's packages()), written when
     missing; None without packs of that game or without the game's disc gamedb."""
-    from dsfforza.build import port_car
+    from dsfforza.build import _fs, port_car
 
     game = game.upper()
     packs = packages(game=game) if packs is None else [p for p in packs if p.game == game]
@@ -177,7 +177,7 @@ def merged_gamedb(
     patches = [p for pack in packs for p in patch_files(pack)]
     counts = merge(disc, patches, target)
     stamp = {"game": game, "disc": str(disc), "packs": [p.name for p in packs], "patches": counts}
-    port_car.write_atomic(folder / "merge.json", json.dumps(stamp, indent=1).encode())
+    _fs.write_atomic(folder / "merge.json", json.dumps(stamp, indent=1).encode(), keep_if_locked=True)
     log(f"{game} gamedb with {len(packs)} DLC packs: {sum(counts.values())} rows from {len(counts)} patches -> {target}")
     return target
 

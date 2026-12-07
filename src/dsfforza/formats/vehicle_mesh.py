@@ -25,11 +25,12 @@ import argparse
 import math
 import struct
 import sys
-import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from dsfforza.formats.chnk import Entry, read_chunk
+from dsfforza.formats.chnk import Entry, child, leaf_bytes, read_chunk
+
+payload = leaf_bytes
 
 POSITION_SCALE = 1 / 4096
 # VDCL type code -> (struct format per component, bytes per component)
@@ -117,18 +118,6 @@ def parse_modl(data: bytes, submodels: list[SubModel]) -> list[Part]:
             lods.append(Lod(mask, subs, extra))
         parts.append(Part(uid, box, lods, trailer))
     return parts
-
-
-def payload(stream, entry: Entry) -> bytes:
-    """A leaf's bytes: its edited payload if one was set, else the source file's."""
-    if entry.payload is not None:
-        return entry.payload
-    stream.seek(entry.offset)
-    return stream.read(entry.size)
-
-
-def child(entry: Entry, tag: str) -> Entry:
-    return next(c for c in entry.children if c.tag == tag)
 
 
 def parse_vdcl(data: bytes) -> list[VertexElement]:
@@ -232,17 +221,9 @@ def write_obj(mesh: Mesh, path: Path, uv_semantic: int | None, submodels: list[S
 
 
 def write_png(path: Path, width: int, height: int, pixels: bytearray) -> None:
-    rows = b"".join(b"\0" + bytes(pixels[y * width * 3 : (y + 1) * width * 3]) for y in range(height))
+    from PIL import Image
 
-    def chunk(tag, data):
-        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
-
-    path.write_bytes(
-        b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
-        + chunk(b"IDAT", zlib.compress(rows, 6))
-        + chunk(b"IEND", b"")
-    )
+    Image.frombytes("RGB", (width, height), bytes(pixels)).save(path, format="PNG")
 
 
 def render(mesh: Mesh, path: Path, submodels: list[SubModel], size: int = 360) -> None:

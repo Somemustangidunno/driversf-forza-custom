@@ -52,8 +52,7 @@ from pathlib import Path
 import numpy as np
 
 from dsfforza import REPO
-from dsfforza.formats.chnk import Entry, entry_size
-from dsfforza.formats.vehicle_mesh import child, payload
+from dsfforza.formats.chnk import Entry, child, entry_size, leaf_bytes
 
 MAX_COLOURS = 14  # the largest vanilla palette; TODO(fit, #528): no engine limit cited
 
@@ -181,8 +180,7 @@ def set_marp(data: bytes, value) -> bytes:
     return data[:32] + raw + data[48:]
 
 
-def _current(stream, e: Entry) -> bytes:
-    return e.payload if e.payload is not None else payload(stream, e)
+_current = leaf_bytes
 
 
 def spsp_params(stream, spsp: Entry) -> dict:
@@ -262,9 +260,9 @@ LA_REF = 0.2
 
 # The colour grade: ClearDay's 16^3 A8R8G8B8 volume in the game's media/SfxMisc.fchunk, the
 # DDS after the chunk with GRADE_UID; without the game, the fit across channels from dumped
-# frame pairs (tools/re/paint_grade.json, within 10 / 255 of it on the grey axis).
+# frame pairs (src/dsfforza/data/paint_grade.json, within 10 / 255 of it on the grey axis).
 GRADE_UID = bytes.fromhex("0012e109a4d88c2d")
-GRADE_FIT = REPO / "tools" / "re" / "paint_grade.json"
+GRADE_FIT = REPO / "src" / "dsfforza" / "data" / "paint_grade.json"
 
 
 @functools.cache
