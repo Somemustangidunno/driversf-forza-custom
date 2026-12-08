@@ -66,6 +66,15 @@ VARIANTS = {
 }
 
 
+def plate_model(car: dict, model: str) -> str:
+    """The model name a car's nameplate and garage picture read: a variant's plate text after the model's, and a car named for the Super Snake
+    (the cop GT500) that too."""
+    variant = VARIANTS.get((car.get("variant") or {}).get("id"))
+    if variant:
+        return f"{model} {variant.plate}"
+    return f"{model} SUPER SNAKE" if "Super Snake" in car.get("name", "") else model
+
+
 def get(variant_id: str | None) -> Variant | None:
     if not variant_id:
         return None

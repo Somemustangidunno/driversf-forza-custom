@@ -1283,7 +1283,7 @@ class Run:
             from dsfforza.build import car_manager
 
             car_manager.main(
-                ["traffic", "iv", "on", "--mix", "on", "--rotate", str(args.traffic_mix), "--game", str(game)]
+                ["--game", str(game), "traffic", "iv", "on", "--mix", "on", "--rotate", str(args.traffic_mix)]
             )
         try:  # the top speeds of the cars, for the felony rework's fast-car rule (a car that reaches 190 mph)
             from dsfforza.build import topspeeds

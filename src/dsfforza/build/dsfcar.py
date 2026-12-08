@@ -498,10 +498,7 @@ def pack(build: Path, media: list[str], out_dir: Path, version: int = 1, isos=No
     for car in chosen:
         t = texts[car["media"]]
         variant = variants.VARIANTS.get((car.get("variant") or {}).get("id"))
-        if variant:  # a variant (convert/variants.py): its own media name and nameplate text
-            t = {**t, "model": f"{t['model']} {variant.plate}"}
-        elif "Super Snake" in car["name"]:  # the cop car named for it: the HUD name reads so too
-            t = {**t, "model": f"{t['model']} SUPER SNAKE"}
+        t = {**t, "model": variants.plate_model(car, t["model"])}  # a variant's or the Super Snake cop's own nameplate text
         shown = variant.media_out if variant and variant.media_out else car["media"]  # (the picture is the build's own: its media is the source's)
         group = gui.dsf_make(t["make"], texts[car["media"]]["model"])
         art = logo(group) or logo(t["make"]) or gui.maker_badge(group)

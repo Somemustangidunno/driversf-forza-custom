@@ -1,0 +1,7 @@
+{
+  "patch": 8,
+  "title": "Rear badge at the stock GT500's own size (Super Snake, Jack's car, the cop), the Super Snakes' garage pictures read their own names, replay-guard fifth site",
+  "cars": [],
+  "police": ["for_shelbygt500_10"],
+  "notes": "Built 2026-12-08 after patch 7's install; NOT checked in the game. The boot badge is the whole round badge sized from the stock GT500's own badge triangles (super_snake.stock_badge_diameter, 187 mm), not the face only. The garage picture's baked nameplate reads SHELBY GT500 SUPER SNAKE (BAD ASP for Jack's) through variants.plate_model. Update with `install --update-cars --patch-log 8 --police --super-snakes` (the GT500 cop and both Super Snakes are rebuilt; no Forza car changed). The game's plugins/dsf_replayguard.asi also changed (a null vehicle in the replay entry loop at 0x74c6d3): nothing to rebuild."
+}

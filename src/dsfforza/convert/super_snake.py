@@ -30,7 +30,7 @@ ATLAS = 2048  # the GT500's `nodamage_lod0` atlas, the one the converter reads f
 # The free pocket of that atlas (352 x 264 texels at (1560, 1488): where the stock cobras' own texels were, 96% of the rest is used), as (x, y, width,
 # height) in its texels: each badge at about 0.8 to 0.9 mm a texel (the art's own detail is about that)
 # the black face of the boot badge in badge_rear.png (720 px square, turned level): centre and radius, measured
-FACE_CENTRE, FACE_RADIUS = (379, 398), 186
+FACE_CENTRE, FACE_RADIUS = (360, 360), 352  # (the whole round badge, ring included: its outer edge)
 POCKET = {"boot": (1568, 1496, 192, 192), "grille": (1768, 1496, 136, 84), "fender": (1768, 1588, 136, 84)}
 
 # art file, atlas rectangle, centre, right, outward axis, width, height (m), section name (the damage plan's rule on its name,
@@ -40,7 +40,7 @@ BADGES = (
     ("badge_bars.png", "grille", (0.29, 0.49, -2.27), (-1, 0, 0), (0, 0, -1), _H * 917 / 570, _H, "bumperFaSnake"),  # the grille (seen from the front -x is right)
     ("badge_bars.png", "fender", (-0.93, 0.50, -0.88), (0, 0, 1), (-1, 0, 0), 0.10, 0.062, "snakeFender"),  # the fender on the -x side (read towards +z)
     ("badge_bars.png", "fender", (0.93, 0.50, -0.88), (0, 0, -1), (1, 0, 0), 0.10, 0.062, "snakeFender"),  # the fender on the +x side
-    ("badge_rear.png", "boot", (0.0, 0.7419, 2.30), (1, 0, 0), (0, 0, 1), 0.112, 0.112, "trunkSnake"),  # the boot badge's face, over the stock badge's own (ring kept)
+    ("badge_rear.png", "boot", (0.0, 0.7419, 2.30), (1, 0, 0), (0, 0, 1), 0.0, 0.0, "trunkSnake"),  # the whole boot badge over the stock one: its size is the stock badge's own (stock_badge_diameter)
 )
 
 
@@ -169,12 +169,33 @@ def patch_atlas(media: str, family: str, width: int, height: int, rgba):
     return bytearray(px.tobytes())
 
 
+def stock_badge_diameter(sections, centre) -> float | None:
+    """The stock boot badge's diameter (m), from the GT500's own triangles: the trunk's emblem and badge triangles lying wholly within 12 cm of `centre` (x, y),
+    the SHELBY letters being further off."""
+    reach = 0.0
+    for section in sections:
+        if section.name != "trunk":
+            continue
+        for sub in section.subsections:
+            if sub.material not in ("emblem", "badge"):
+                continue
+            pool = section.vertices_for(sub)
+            for t in sub.triangles():
+                pts = np.array([pool[i].position for i in t])
+                away = np.hypot(*(pts[:, :2] - np.asarray(centre[:2])).T)
+                if away.max() < 0.12:
+                    reach = max(reach, float(away.max()))
+    return 2 * reach or None
+
+
 def badge_sections(sections, lods):
     """The Super Snake's badges as sections (one per name in BADGES): textured triangles along each badge's outline, UVs in the atlas pocket,
     positions on the surface of `sections` (the stock badges still in: they are part of the surface the new ones are fitted to)."""
     corners, normals = _surface_triangles(sections)
     built: dict[str, list] = {}
     for file, key, centre, right, outward, w, h, name in BADGES:
+        if key == "boot" and not w:  # the stock badge's own size
+            w = h = stock_badge_diameter(sections, centre) or 0.182
         right, outward = np.asarray(right, float), np.asarray(outward, float)
         axis = int(np.argmax(np.abs(outward)))
         plane = [i for i in range(3) if i != axis]

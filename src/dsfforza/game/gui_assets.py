@@ -2337,6 +2337,10 @@ def _build(
     for media, text in names.items():
         if media in texts:
             texts[media]["model"] = text.upper()
+    from dsfforza.convert import variants
+
+    for car in data["cars"]:  # a variant's (the Super Snakes') nameplate and picture read its own name
+        texts[car["media"]]["model"] = variants.plate_model(car, texts[car["media"]]["model"])
     logo_cache: dict = {}
     if cache is not None:  # nameplates and logos an earlier build made (pack_reuse.PictureCache.images)
         for key, image in cache.images().items():
