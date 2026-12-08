@@ -1561,8 +1561,8 @@ index bdac0d4..b0785b3 100644
 +-- game's replay recorder before (felonyPolicePatrols, above), so FelonyRework_forzaSuspectLoadedOnly = true keeps it to cars that are
 +-- already loaded (a model that is not loaded and not requested makes the game spawn Tanner's car in its place).
 +FelonyRework_forzaSuspectWeight = 0.3
-+FelonyRework_forzaSuspectSample = 6
-+FelonyRework_forzaSuspectLoadedOnly = false
++FelonyRework_forzaSuspectSample = 0  -- 0: none; the game crashed in AddModelType with these (0x684fc0, 0x73b4da) even when loaded
++FelonyRework_forzaSuspectLoadedOnly = true
 +function FelonyRework_forzaSuspectCars()
 +  local list = {}
 +  local ok = pcall(function()
