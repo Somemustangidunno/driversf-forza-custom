@@ -1,0 +1,11 @@
+{
+  "patch": 10,
+  "title": "The 2010 GT500 (and its cop and Super Snakes) keep their badges: the converter read the 2048 lod0 atlas whose badge art is blank",
+  "cars": [
+    "FOR_ShelbyGT500_10"
+  ],
+  "police": [
+    "for_shelbygt500_10"
+  ],
+  "notes": "Built 2026-12-08 after patch 9's install; NOT checked in the game. Update with `install --update-cars --patch-log 10 --police --super-snakes`. Cause: stripe_text.FINE_MASK made AtlasCache.get read the 2010 GT500's 2048 `nodamage_lod0` atlas for everything, but that texture has the badge art (the round boot badge, the grille and bonnet badges) blank (alpha 0), so dsf_materials/cutout dropped every badge triangle: the boot badge was gone on the GT500, its cop and both Super Snakes (patch 9 only removed the overlay that had hidden it). AtlasCache.get now reads the normal 1024 atlas; only AtlasCache.stripe_mask reads the 2048 one (the stripe mask and its lettering stay as fine as before)."
+}

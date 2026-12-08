@@ -915,7 +915,7 @@ class AtlasCache:
                 from dsfforza.convert import stripe_text  # redrawn lettering in a car's stripe mask (the GT500's side stripe)
 
                 # (the lettering is 15 texels high in the 1024 atlas the converter reads; the car's own 2048 one has it twice as fine)
-                width, height, rgba = _decoded(texture_path(self.car_dir, family, self.lod0 or stripe_text.fine_mask(self.car_dir.name, family)))
+                width, height, rgba = _decoded(texture_path(self.car_dir, family, self.lod0))  # (the 2048 lod0 atlas of a FINE_MASK car has no badge art: only stripe_mask reads it)
 
                 from dsfforza.convert import super_snake  # the Super Snake's badge artwork in a free pocket of the GT500's atlas
 
@@ -929,7 +929,11 @@ class AtlasCache:
         if key not in self._cache:
             from dsfforza.convert import stripe_text
 
-            width, height, rgba = self.get(family)
+            if stripe_text.fine_mask(self.car_dir.name, family):  # the lettering is drawn in the 2048 lod0 atlas's texels (its badges are blank: get() has them)
+                width, height, rgba = _decoded(texture_path(self.car_dir, family, True))
+                rgba = stripe_text.patched(self.car_dir.name, family, width, height, bytearray(rgba))
+            else:
+                width, height, rgba = self.get(family)
             self._cache[key] = stripe_text.hires_mask(self.car_dir.name, family, width, height, rgba) or (width, height, rgba)
         return self._cache[key]
 
