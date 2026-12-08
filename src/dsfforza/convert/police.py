@@ -602,11 +602,11 @@ def _wound_like(work, base, ref, j):
     return (base[0], base[j], base[j + 1])
 
 
-def whiten(sections, pick, rgb=WHITE, exclude=(), within=None, technique="dsf_paintpanel", lods=None, kinds=("textured",), skip=None):
+def whiten(sections, pick, rgb=WHITE, exclude=(), within=None, technique="dsf_paintpanel", lods=None, kinds=("textured",), skip=None, materials=None):
     """`sections` with the body-paint triangles that `pick(section, sub, pool, triangles)` selects moved to a flat
     `rgb` subsection: it returns (triangle indices, planes to cut them to or ()), or None to leave the
     subsection. Cut pieces keep the paint's vertices where whole. `within` (convex regions, see _regions): the white is
-    cut to them; `exclude`: regions it is cut out of (what is inside stays paint); `lods`: only those LODs; `kinds`: the paint materials taken (a coarse LOD may tile it). Returns (sections, triangles moved)."""
+    cut to them; `exclude`: regions it is cut out of (what is inside stays paint); `lods`: only those LODs; `kinds`: the paint materials taken (a coarse LOD may tile it); `materials`: these trim materials instead of the paint (a car whose livery shape covers its black door strips). Returns (sections, triangles moved)."""
     name = technique if technique == "dsf_paintpanel" else panel_name(rgb, technique)  # paint-material grey (forza2dsf.PANEL_UV)
     skip = NO_WHITE if skip is None else skip  # (sections that keep their paint: the default is the police car's)
     moved = 0
@@ -622,7 +622,7 @@ def whiten(sections, pick, rgb=WHITE, exclude=(), within=None, technique="dsf_pa
         subs, extra = [], []
         for sub in section.subsections:
             m = fm.resolve(section, sub)
-            if m.role != fm.PAINT or m.family != fm.NODAMAGE or m.kind not in kinds or (lods is not None and sub.lod not in lods):
+            if (m.role != fm.PAINT if materials is None else sub.material not in materials) or m.family != fm.NODAMAGE or m.kind not in kinds or (lods is not None and sub.lod not in lods):
                 subs.append(sub)
                 continue
             pool = pools[sub.lod == 0]
@@ -1145,6 +1145,10 @@ def paint_doors_roof(sections, frame, kind, tweaks=None):
         sections, doors = whiten(sections, fill_pick(frame, shape), exclude=clear, within=_regions(frame, shape), lods=own)
         sections, more = _fill_white(sections, frame, tweaks.get("fill", ()), tweaks.get("clear", ()), clear, own)
         doors += more
+        if tweaks.get("trim_white"):  # the door's black strips inside the shape (trim materials, not paint) are white too
+            shapes = [shape, *[b for b in tweaks.get("fill", ()) if not b.get("snap")]]
+            sections, more = whiten(sections, fill_pick(frame, shapes), exclude=clear, within=[r for b in shapes for r in _regions(frame, b)], lods=own, materials=tuple(tweaks["trim_white"]))
+            doors += more
         roof = 0
         if kind == "regular" and not tweaks.get("no_roof"):
             sections, roof = whiten(sections, roof_pick(frame, tweaks.get("roof_drop", 0.12), tweaks.get("roof_facing", ROOF_FACING), tweaks.get("roof_wide", 0.05), tweaks.get("roof_level"), tweaks.get("roof_groove", GROOVE)), exclude=clear)
