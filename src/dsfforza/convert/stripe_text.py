@@ -341,12 +341,9 @@ def _centre_stripes(alpha: np.ndarray, sections) -> None:
             if n.startswith("hood"):
                 z = p[:, 2]
                 inner, side = ax < BAND, (ax > BAND + PIN_GAP) & (ax < BAND + PIN_GAP + PIN)
-                front_edge = HOOD_VENT[0] - 0.015
-                rect = inner & (z < front_edge) & (z > HOOD_RECT_END)
-                loop = (side & (z < front_edge) & (z > HOOD_RECT_END - PIN_GAP - PIN)) | (
-                    (ax < BAND + PIN_GAP + PIN) & (z < HOOD_RECT_END - PIN_GAP) & (z > HOOD_RECT_END - PIN_GAP - PIN)
-                )
-                value = np.where(z > HOOD_VENT[1], value, np.where(rect | loop, 255, 0)).astype(np.uint8)
+                # the band runs unbroken over the vent (its dark plate lies on top) to the nose, and ends in a pinstripe cap
+                cap = (ax < BAND + PIN_GAP + PIN) & (z <= HOOD_RECT_END) & (z > HOOD_RECT_END - PIN_GAP - PIN)
+                value = np.where(z > HOOD_RECT_END, value, np.where(cap, 255, 0)).astype(np.uint8)
         alpha[iy[zone], ix[zone]] = value[zone]
 
 
