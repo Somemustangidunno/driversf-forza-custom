@@ -1047,6 +1047,9 @@ class Run:
         if args.no_reuse:
             argv += ["--no-store"]
         argv += ["--jobs", str(args.jobs), "--verify-reuse", "0", "--verify-mismatch", "rebuild"]
+        if args.update_cars is not None and sources:  # an update: the police cars the patch logs name, the others as they are
+            names = patchlog.police_of(args.patch_log) if args.patch_log else patchlog.police_of(since=self.build_level(sources))
+            argv += ["--trust-code", "--rebuild-where", f"media.lower() in {names!r}" if names else "False"]
         build_args = port_batch.build_parser().parse_args(argv)
         build_args.dsf = game_paths.vanilla(build_args.dsf, quiet=True)
         build_args.progress = self.reporter.event

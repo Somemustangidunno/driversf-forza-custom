@@ -1,0 +1,11 @@
+{
+  "patch": 9,
+  "title": "Super Snakes keep the stock GT500 rear badge and get finer side lettering (twice the mask resolution); the 2013 FH1 GT500 gets its twin stripes",
+  "cars": [
+    "FOR_ShelbyGT500_13"
+  ],
+  "police": [
+    "for_shelbygt500_10"
+  ],
+  "notes": "Built 2026-12-08 after patch 8's install; NOT checked in the game. Update with `install --update-cars --patch-log 9 --police --super-snakes`: the one civilian car, the GT500 cop and the two Super Snakes are rebuilt, nothing else (the police build now keeps the police cars the logs do not name: it passes --trust-code and --rebuild-where like the main build). The Super Snake variants and the GT500 cop no longer replace the boot badge (super_snake.BADGES has the grille and the fenders only). The variants' side stripe is cut from a mask twice as fine as the atlas (stripe_text.hires_mask, AtlasCache.stripe_mask) so the small Super Snake lettering keeps its strokes. The FOR_ShelbyGT500_13 (FH1) atlas has no stripe mask at all: stripe_text.AUTO lays twin stripes on the hood, roof, boot lid, wing and the rear bumper's top by position (twin_3d)."
+}

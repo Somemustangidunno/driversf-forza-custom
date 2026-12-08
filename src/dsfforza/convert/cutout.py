@@ -529,7 +529,7 @@ def cut_alpha_tested(sections, atlases: fm.AtlasCache, lods=None, classifier=fm.
                 subs.append(sub)
                 continue
             try:
-                width, height, rgba = atlases.get(m.family)
+                width, height, rgba = atlases.stripe_mask(m.family) if stripe else atlases.get(m.family)
             except (FileNotFoundError, OSError):
                 subs.append(sub)
                 continue

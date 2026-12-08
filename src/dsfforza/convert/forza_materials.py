@@ -923,6 +923,16 @@ class AtlasCache:
                 self._cache[family] = (width, height, bytearray(super_snake.patch_atlas(self.car_dir.name, family, width, height, rgba)))
         return self._cache[family]
 
+    def stripe_mask(self, family: str) -> tuple[int, int, bytearray]:
+        """The atlas the stripe masks are read from (stripes.py, cutout.py): a variant's side lettering is finer than the atlas (stripe_text.hires_mask)."""
+        key = ("stripe", family)
+        if key not in self._cache:
+            from dsfforza.convert import stripe_text
+
+            width, height, rgba = self.get(family)
+            self._cache[key] = stripe_text.hires_mask(self.car_dir.name, family, width, height, rgba) or (width, height, rgba)
+        return self._cache[key]
+
 
 _DECODED: dict = {}  # (path, size, mtime) -> (width, height, RGBA bytes), most recent last
 DECODED_KEEP = 8  # textures kept decoded (a car's exterior, wheel and cockpit atlases)

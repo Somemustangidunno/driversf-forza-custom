@@ -51,6 +51,12 @@ def cars_of(patches, folder: Path = DIR) -> list[str]:
     return sorted({str(c).lower() for log in logs(folder) if log["patch"] in set(patches) for c in log.get("cars", [])})
 
 
+def police_of(patches=None, since: int = 0, folder: Path = DIR) -> list[str]:
+    """The police cars (`police` of the logs) of exactly these patch logs, else of every log above `since`, sorted."""
+    want = (lambda n: n in set(patches)) if patches else (lambda n: n > since)
+    return sorted({str(c).lower() for log in logs(folder) if want(log["patch"]) for c in log.get("police", [])})
+
+
 def level_after(level: int, applied, folder: Path = DIR) -> int:
     """The patch level of a build at `level` once the logs `applied` are in it: the logs above the level in order,
     as far as every one of them is applied (a gap stops it: the build still lacks that log's cars)."""

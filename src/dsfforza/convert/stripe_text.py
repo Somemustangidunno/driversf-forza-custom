@@ -33,7 +33,8 @@ HI = 8  # supersampling
 
 SECTIONS = None  # the body sections the jack variant's 3D decals are laid on (set by the conversion with ACTIVE)
 ACTIVE: str | None = None  # the variant a car being built wears whatever its media (convert/variants.py): set by the conversion
-AUTO: dict[str, str] = {}  # media -> variant applied by AtlasCache (none: only the stock car's finer atlas, FINE_MASK)
+AUTO: dict[str, str] = {"for_shelbygt500_13": "twin"}  # media -> variant applied by AtlasCache (none: only the stock car's finer atlas, FINE_MASK)
+# ("twin": the 2013 GT500 (FH1) has no stripe in its atlas, as the game paints them from its colour data: the twin stripes are laid on by position)
 FINE_MASK = {"for_shelbygt500_10"}  # media whose stripe mask is read from the 2048 atlas
 
 ASSETS = Path(__file__).resolve().parents[3] / "assets" / "stripe_text"
@@ -152,15 +153,17 @@ class Canvas:
             oy = (j + 0.5) * height / H - height / 2
             self.points.append((int(np.floor(cx + ox)), int(np.floor(cy + oy - ox * slope))))
 
-    def result(self) -> np.ndarray:
+    def result(self, scale: int = 1) -> np.ndarray:
+        """The strip's mask, `scale` times as fine as the atlas (the canvas is HI times as fine: averaged down by HI / scale)."""
         img = self.img.transpose(Image.ROTATE_180) if self.s.flip else self.img
-        low = np.asarray(img.resize((img.width // HI, img.height // HI), Image.BOX), np.uint8).copy()
+        step = HI // scale
+        low = np.asarray(img.resize((img.width // step, img.height // step), Image.BOX), np.uint8).copy()
         h, w = low.shape
         for px, py in self.points:  # (canvas texels; the canvas is turned 180 degrees into the mask on the other side)
             if self.s.flip:
-                px, py = w - 1 - px, h - 1 - py
-            if 0 <= px < w and 0 <= py < h:
-                low[py, px] = 0
+                px, py = w // scale - 1 - px, h // scale - 1 - py
+            if 0 <= px < w // scale and 0 <= py < h // scale:
+                low[py * scale : (py + 1) * scale, px * scale : (px + 1) * scale] = 0
         return low
 
 
@@ -195,14 +198,19 @@ def _lay_out(c: Canvas, variant: str) -> None:
         c.nfs_mark(rear - 57.5 if towards_rear > 0 else rear + 32.5, 19, 1.5)  # (the solid mark; outline=True draws the outline version of the close photograph, kept)
 
 
-def apply(alpha: np.ndarray, variant: str) -> np.ndarray:
-    """`alpha` (2048 x 2048 uint8) with both side stripes' lettering redrawn."""
+HIRES = 2  # the finer mask of a variant's stripes (hires_mask): this many times the atlas's texels, for the lettering's thin strokes
+
+
+def apply(alpha: np.ndarray, variant: str, fine: dict | None = None) -> np.ndarray:
+    """`alpha` (2048 x 2048 uint8) with both side stripes' lettering redrawn; `fine` (a dict) receives each strip's box -> its mask HIRES times as fine."""
     out = alpha.copy()
     for strip in STRIPS:
         c = Canvas(strip, alpha)
         _lay_out(c, variant)
         x0, y0, x1, y1 = strip.box
         out[y0:y1, x0:x1] = c.result()
+        if fine is not None:
+            fine[strip.box] = c.result(HIRES)
     return out
 
 
@@ -220,13 +228,40 @@ def patched(media: str, family: str, width: int, height: int, rgba: bytes, varia
     a = px[..., 3]
     if (width, height) != (ATLAS, ATLAS):
         a = np.asarray(Image.fromarray(a).resize((ATLAS, ATLAS), Image.NEAREST))
-    a = apply(a, variant)
+    fine: dict = {}
+    if variant == "twin":
+        if SECTIONS is None:
+            return rgba
+        a = twin_3d(a, SECTIONS)
+        px[..., 3] = np.asarray(Image.fromarray(a).resize((width, height), Image.BOX)) if (width, height) != (ATLAS, ATLAS) else a
+        return bytearray(px.tobytes())
+    a = apply(a, variant, fine)
     if variant == "jack" and SECTIONS is not None:  # the centre stripes and decals, laid on the paint triangles' own texels
         a = jack_3d(a, SECTIONS)
+    FINE[(media.lower(), family)] = (a, fine)
     if (width, height) != (ATLAS, ATLAS):
         a = np.asarray(Image.fromarray(a).resize((width, height), Image.BOX))
     px[..., 3] = a
     return bytearray(px.tobytes())
+
+
+FINE: dict = {}  # (media, family) -> (the variant's 2048 mask, {strip box: its finer mask}) of the last `patched`
+
+
+def hires_mask(media: str, family: str, width: int, height: int, rgba) -> tuple[int, int, bytearray] | None:
+    """The stripe mask a variant's side lettering is cut from (stripes.py, cutout.py), HIRES times as fine as the atlas: the atlas's texels (2.6 mm) are
+    about as wide as the strokes of the small "Super Snake" lettering. None where the car has none (the atlas as it is is then the mask)."""
+    got = FINE.get((media.lower(), family))
+    if got is None or (width, height) != (ATLAS, ATLAS):
+        return None
+    a, fine = got
+    big = np.asarray(Image.fromarray(a).resize((ATLAS * HIRES, ATLAS * HIRES), Image.BICUBIC), np.uint8).copy()
+    for (x0, y0, x1, y1), m in fine.items():
+        big[y0 * HIRES : y1 * HIRES, x0 * HIRES : x1 * HIRES] = m
+    px = np.frombuffer(bytes(rgba), np.uint8).reshape(height, width, 4)
+    out = np.repeat(np.repeat(px, HIRES, axis=0), HIRES, axis=1).copy()
+    out[..., 3] = big
+    return ATLAS * HIRES, ATLAS * HIRES, bytearray(out.tobytes())
 
 
 # --- the rest of Jack Rourke's car (photographs): stripes and decals laid on the body in 3D ------------------------------------------
@@ -313,6 +348,31 @@ def _centre_stripes(alpha: np.ndarray, sections) -> None:
                 )
                 value = np.where(z > HOOD_VENT[1], value, np.where(rect | loop, 255, 0)).astype(np.uint8)
         alpha[iy[zone], ix[zone]] = value[zone]
+
+
+TWIN = (0.025, 0.32)  # m: |x| of each of a car's twin stripes (the 2010 GT500's own, on the hood, roof, boot lid and wing)
+
+
+def twin_3d(alpha: np.ndarray, sections) -> np.ndarray:
+    """`alpha` with the twin centre stripes laid on the body paint triangles' own texels (the roof of the body, the hood, boot lid, wing and
+    the rear bumper's top), as the stock 2010 GT500's are."""
+    out = alpha.copy()
+    for name, uv, pos in _paint_triangles(sections):
+        n = name.lower()
+        if not n.startswith(("hood", "trunk", "wing", "bumperr", "body")):
+            continue
+        hit = _texels(uv, pos)
+        if hit is None:
+            continue
+        ix, iy, p = hit
+        ax = np.abs(p[:, 0])
+        zone = ax < 0.45
+        if n.startswith("body"):
+            zone &= p[:, 1] > 1.0
+        if n.startswith("bumperr"):
+            zone &= p[:, 1] > 0.40
+        out[iy[zone], ix[zone]] = np.where((ax > TWIN[0]) & (ax < TWIN[1]), 255, 0).astype(np.uint8)[zone]
+    return out
 
 
 def _decal(alpha: np.ndarray, sections, want, anchor, right, tile: Image.Image, width: float, height: float, value: int) -> None:

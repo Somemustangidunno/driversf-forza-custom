@@ -122,7 +122,7 @@ def add_stripes(sections, atlases: fm.AtlasCache, rgb: tuple[int, int, int], lod
     """`sections` with a `dsf_stripe~RRGGBB` sibling beside every body-paint subsection that
     reaches the stripe mask (at `lods`, None: all). Returns (sections, report)."""
     try:
-        width, height, rgba = atlases.get(fm.NODAMAGE)
+        width, height, rgba = atlases.stripe_mask(fm.NODAMAGE)
     except (FileNotFoundError, OSError):
         return sections, {}
     alpha = np.frombuffer(rgba, dtype=np.uint8)[3::4].reshape(height, width)

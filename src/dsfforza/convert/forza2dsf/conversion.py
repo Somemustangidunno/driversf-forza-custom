@@ -168,7 +168,7 @@ def convert(
         car = _dc.replace(car, body=list(keep.values()))
         log("variant parts: " + ", ".join(sorted({*variant.parts_add} & set(by_name))) + " in, " + ", ".join(variant.parts_drop) + " out")
     stripe_text.ACTIVE = variant.stripe_variant if variant else None  # (the stripe mask every atlas read of this conversion gets)
-    stripe_text.SECTIONS = car.body if variant else None  # (and the body the jack variant's 3D decals are laid on)
+    stripe_text.SECTIONS = car.body if variant or stripe_text.AUTO.get(car.folder.name.lower()) else None  # (and the body the variant's 3D stripes and decals are laid on)
 
     # The turn maps Forza z to -z, so the wheelbase midpoint (Forza z = mid_z, see
     # CarDims) lands at -mid_z + dz = axle_mid.
