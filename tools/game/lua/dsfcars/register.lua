@@ -380,10 +380,10 @@ local function hudEntry(id, car)
 		return nil
 	end
 	local picture = hud.Picture1
-	-- (a police version or a variant has its kind before the media: car.key "<kind>.<game>.<media>")
-	local kind = car.key and string.match(car.key, "^([^.]+)%.") or (car.police and "police" or "forza")
-	if car.media and type(picture) == "string" and string.sub(picture, 1, 9) == "dsfforza_"
-		and picture ~= "dsfforza_" .. (kind ~= "forza" and (kind .. "_") or "") .. string.lower(car.media) then
+	-- (a police version or a variant has its kind before the media: "dsfforza_police_<media>", "dsfforza_supersnake_<media>")
+	local media = car.media and string.lower(car.media)
+	if media and type(picture) == "string" and string.sub(picture, 1, 9) == "dsfforza_"
+		and picture ~= "dsfforza_" .. media and string.sub(picture, -(#media + 1)) ~= "_" .. media then
 		log(string.format("id %d: hud.lua entry is for %s, not %s (another build's hud.lua); not used", id,
 			string.sub(picture, 10), tostring(car.media)))
 		return nil
