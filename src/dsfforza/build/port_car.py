@@ -807,7 +807,8 @@ def forza_sound_plan(
         + (f"; {forza['et_substitute']}" if forza.get("et_substitute") else "")
     )
     plan = engine_sound.Plan(
-        stream, entries, media, game, spool_id, forza, templates, index["reserved"], etype, info.engine.text(), log
+        stream, entries, media, game, spool_id, forza, templates, index["reserved"], etype, info.engine.text(), log,
+        kind=getattr(args, "variant", None) or ("police" if getattr(args, "police", None) else ""),
     )
     return plan, {"ok": False, "reason": "not built"}
 

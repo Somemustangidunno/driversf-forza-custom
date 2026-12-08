@@ -1474,7 +1474,9 @@ class Plan:
         engine: int | None,
         engine_text: str,
         log=print,
+        kind: str = "",
     ):
+        self.kind = kind  # "police" or a variant's id: salts the Wwise IDs, so that cars built from one media and spool ID (the two Super Snakes: ID 1 each) don't share a bank
         self.stream, self.entries = stream, entries
         self.media, self.game, self.spool_id = media, game.lower(), spool_id
         self.forza, self.templates, self.reserved = forza, templates, reserved
@@ -1511,7 +1513,7 @@ class Plan:
                     self.forza,
                     namespace=self.spool_id,
                     reserved=self.reserved,
-                    tag=f"dsfforza:{template}",
+                    tag=f"dsfforza:{template}" + (f":{self.kind}" if self.kind else ""),
                     max_seconds=seconds,
                     engine=self.engine,
                     bank_name=f"dsfforza_{self.game}_{self.media}",
