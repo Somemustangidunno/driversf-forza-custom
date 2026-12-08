@@ -1128,6 +1128,20 @@ def _thin_lods(sections):
     return {lod for lod, n in paint.items() if lod > 1 and n >= 300 and white.get(lod, 0) < THIN_WHITE * (n + white.get(lod, 0))}
 
 
+TRIM_FACING = 0.0  # (trim is picked even when it only half faces the side: a handle recess, a seal)
+TRIM_WHITE = ("matte_colors", "black", "misc", "frame")  # the trim materials a drawn white shape takes along (the door's handle, strips and edges)
+
+
+def _trim_white(sections, frame, shapes, clear, own, tweaks):
+    """The trim triangles (not paint: handles, strips, door edges) inside the livery file's drawn white shapes made white too, as the shape is drawn
+    ("trim_white" in the car's entry sets the materials; [] turns it off). Returns (sections, triangles moved)."""
+    materials = tuple(tweaks.get("trim_white", TRIM_WHITE))
+    shapes = [b for b in shapes if not b.get("snap")]
+    if not materials or not shapes:
+        return sections, 0
+    return whiten(sections, fill_pick(frame, shapes, TRIM_FACING), exclude=clear, within=[r for b in shapes for r in _regions(frame, b)], lods=own, materials=materials)
+
+
 def paint_doors_roof(sections, frame, kind, tweaks=None):
     seeds = frame["door_seeds"] if "suv" in kind else frame["door_seeds"][:1]  # the first door only, but an SUV's both
     own = sorted({sub.lod for s in sections for sub in s.subsections} - set(FOLLOW_LODS))  # (the LODs the door finder and the shapes work on; the LODs in FOLLOW_LODS copy the finest's white)
@@ -1145,10 +1159,8 @@ def paint_doors_roof(sections, frame, kind, tweaks=None):
         sections, doors = whiten(sections, fill_pick(frame, shape), exclude=clear, within=_regions(frame, shape), lods=own)
         sections, more = _fill_white(sections, frame, tweaks.get("fill", ()), tweaks.get("clear", ()), clear, own)
         doors += more
-        if tweaks.get("trim_white"):  # the door's black strips inside the shape (trim materials, not paint) are white too
-            shapes = [shape, *[b for b in tweaks.get("fill", ()) if not b.get("snap")]]
-            sections, more = whiten(sections, fill_pick(frame, shapes), exclude=clear, within=[r for b in shapes for r in _regions(frame, b)], lods=own, materials=tuple(tweaks["trim_white"]))
-            doors += more
+        sections, more = _trim_white(sections, frame, [shape, *tweaks.get("fill", ())], clear, own, tweaks)
+        doors += more
         roof = 0
         if kind == "regular" and not tweaks.get("no_roof"):
             sections, roof = whiten(sections, roof_pick(frame, tweaks.get("roof_drop", 0.12), tweaks.get("roof_facing", ROOF_FACING), tweaks.get("roof_wide", 0.05), tweaks.get("roof_level"), tweaks.get("roof_groove", GROOVE)), exclude=clear)
@@ -1177,6 +1189,8 @@ def paint_doors_roof(sections, frame, kind, tweaks=None):
         sections, more = whiten(sections, door_pick(frame, seeds, frozenset(), None, islands=False), exclude=clear, lods=own)
         doors += more
     sections, more = _fill_white(sections, frame, tweaks.get("fill", ()), tweaks.get("clear", ()), clear, own)
+    doors += more
+    sections, more = _trim_white(sections, frame, tweaks.get("fill", ()), clear, own, tweaks)
     doors += more
     roof = 0
     if kind == "regular" and not tweaks.get("no_roof"):  # the roof stays black on an interceptor, and on an SUV
