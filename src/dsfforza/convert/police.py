@@ -592,6 +592,16 @@ def _adaptive(poly, within, exclude, in_mask, out_mask, whites, rest):
     whites.extend(pieces)
 
 
+def _wound_like(work, base, ref, j):
+    """The triangle (base[0], base[j], base[j + 1]) of a cut piece, its corners swapped where its facing is the reverse of the source triangle `ref`'s
+    (the cut keeps no handedness: on the car's other side the pieces came out turned round, and a game culls a back face: a hole in the door)."""
+    a, b, c = (np.asarray(work[i].position, float) for i in (base[0], base[j], base[j + 1]))
+    r0, r1, r2 = (np.asarray(v.position, float) for v in ref)
+    if np.cross(b - a, c - a) @ np.cross(r1 - r0, r2 - r0) < 0:
+        return (base[0], base[j + 1], base[j])
+    return (base[0], base[j], base[j + 1])
+
+
 def whiten(sections, pick, rgb=WHITE, exclude=(), within=None, technique="dsf_paintpanel", lods=None, kinds=("textured",), skip=None):
     """`sections` with the body-paint triangles that `pick(section, sub, pool, triangles)` selects moved to a flat
     `rgb` subsection: it returns (triangle indices, planes to cut them to or ()), or None to leave the
@@ -649,7 +659,7 @@ def whiten(sections, pick, rgb=WHITE, exclude=(), within=None, technique="dsf_pa
                                 work.append(v)
                                 base.append(len(work) - 1)
                             for j in range(1, len(base) - 1):
-                                target.append((base[0], base[j], base[j + 1]))
+                                target.append(_wound_like(work, base, [pool[i] for i in tri], j))
                         continue
                     if whole and not planes and (within is not None or exclude):
                         inside = (within is None or _centroid_in(within, poly)) and not (exclude and _centroid_in(exclude, poly))
@@ -695,7 +705,7 @@ def whiten(sections, pick, rgb=WHITE, exclude=(), within=None, technique="dsf_pa
                             work.append(v)
                             base.append(len(work) - 1)
                         for j in range(1, len(base) - 1):
-                            target.append((base[0], base[j], base[j + 1]))
+                            target.append(_wound_like(work, base, [pool[i] for i in tri], j))
                 if whole or sub.lod < CUT_LOD_MIN or len(keep) + len(take) <= CUT_GROWTH * len(tris) + 40:  # (else too many pieces: this LOD takes whole triangles)
                     pool[:] = work
                     break
