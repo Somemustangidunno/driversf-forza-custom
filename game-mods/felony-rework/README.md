@@ -49,6 +49,8 @@ switches, `FelonyRework_dismissDespawn = false`: destroying dismissed cops crash
 
 ## Notes
 
+- **Playing as a cop is a work in progress**: the pools and the scanner lines are built for the player as the suspect; cop mode (the scanner's cop chatter and music, takeovers, the mod menu's suspect spawner) is only lightly tested. See `research/cop-mode.md`.
+
 - `dsfcars.ini` needs `vehicle_slots` of 45 or more for the resident pot (`police cars resident in the mission pot` in
   `Driver.log`); more cars in the pot than slots hangs the loading screen.
 - This is tested by playing it, not by an automated test; read `Driver.log`.

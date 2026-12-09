@@ -1,5 +1,7 @@
 # Playing as a cop: what the felony rework and the scanner do there, and what to port
 
+> **Work in progress.** Playing as a cop is not finished: the scanner's cop-mode chatter and music, the takeovers (none is triggered in cop mode yet) and the mod menu's Random Suspect and Suspect by ID are only lightly tested.
+
 Read from the game's scripts (`felony_chase.lua`, `felony_suspiciousvehiclemanager.lua`) and the felony rework's
 (`felonyrework.lua`, `felonybackupmanager.lua`, `roadblocks.lua`). Nothing here was run in the game: it is what the code says.
 
