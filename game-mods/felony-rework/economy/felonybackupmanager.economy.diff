@@ -1,5 +1,5 @@
 diff --git a/E:/Claude/scratch-cover/econ-orig/felonybackupmanager.lua b/E:/Driver San Francisco/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-index d7b0f9a..9aa6674 100644
+index d7b0f9a..325aff2 100644
 --- a/E:/Claude/scratch-cover/econ-orig/felonybackupmanager.lua
 +++ b/E:/Driver San Francisco/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua	
 @@ -318,13 +318,21 @@ scannerTakeoverRaised = false
@@ -11,8 +11,9 @@ index d7b0f9a..9aa6674 100644
  scannerStateRuleDone = false
  scannerStateDue = nil              -- when the state units take effect (the felony score goes up to level 3)
 -FelonyRework_stateDelay = {12, 18}  -- s (from, to) after the chase starts until the level rises to 3 and the state units are sent
+-FelonyRework_stateMph = 175       -- a car that can reach this much (mph) draws the state units: the level rises to 3 after FelonyRework_stateDelay
 +FelonyRework_stateDelay = {15, 22}  -- s (from, to) after the chase starts until the level rises to 3 and the state units are sent
- FelonyRework_stateMph = 175       -- a car that can reach this much (mph) draws the state units: the level rises to 3 after FelonyRework_stateDelay
++FelonyRework_stateMph = 190       -- a car that can reach this much (mph) draws the state units: the level rises to 3 after FelonyRework_stateDelay
  FelonyRework_stateScore = 6500    -- (felony_getaway.heat3Score, read when used) the felony score level 3 starts at (felony_getaway.lua)
  FelonyRework_takeoverScore = 10000  -- (felony_getaway.heat4Score, read when used) the felony score level 4 starts at
 +-- A takeover caused by the player's speed raises the felony score past the start of its level, this share of the way to the next level's start
@@ -73,3 +74,42 @@ index d7b0f9a..9aa6674 100644
      if car and car.gameVehicle then
        cars[#cars + 1] = car.gameVehicle
      end
+@@ -657,6 +672,8 @@ FelonyRework_crossModel = 265
+ FelonyRework_crossFromLevel = 4
+ FelonyRework_crossGiveUpSeconds = 90   -- no one has joined in this time (the chase is full): try again after FelonyRework_crossRetrySeconds
+ FelonyRework_crossRetrySeconds = 30
++FelonyRework_crossWaitSeconds = 60     -- Cross is not sent until this long after the felony reached the level he comes at (the feds' takeover first, he after)
++crossEligibleAt = {}                   -- level -> when the felony first reached it (the wait counts from there)
+ crossUsed = {}
+ crossArmed = false
+ crossArmedLevel = nil
+@@ -710,6 +727,7 @@ function FelonyRework_crossStep()
+       crossVehicle, crossArmed, crossArmedLevel, crossRetryAt = nil, false, nil, nil
+       crossUsed = {}
+     end
++    crossEligibleAt = {}
+     return
+   end
+   local heat = FelonyRework_pursuitLevel()
+@@ -751,7 +769,11 @@ function FelonyRework_crossStep()
+   -- the feds having taken over (scannerTakeoverRaised: an interceptor or SWAT truck near the suspect, and the felony score taken up to level 4)
+   -- count as level 4 whatever the level reads at that moment, or Cross stayed away from a pursuit the feds took over
+   local crossHeat = scannerTakeoverRaised and math.max(heat, FelonyRework_crossFromLevel) or heat
+-  if crossHeat >= FelonyRework_crossFromLevel and not crossUsed[crossHeat] and (crossRetryAt == nil or g_NetworkTime >= crossRetryAt)
++  if crossHeat >= FelonyRework_crossFromLevel then
++    crossEligibleAt[crossHeat] = crossEligibleAt[crossHeat] or g_NetworkTime
++  end
++  local crossWaited = crossEligibleAt[crossHeat] ~= nil and g_NetworkTime - crossEligibleAt[crossHeat] >= FelonyRework_crossWaitSeconds
++  if crossWaited and crossHeat >= FelonyRework_crossFromLevel and not crossUsed[crossHeat] and (crossRetryAt == nil or g_NetworkTime >= crossRetryAt)
+      and not FelonyRework_isGetawaySearchingActive() then
+     pcall(FelonyRework_requestSpecial, FelonyRework_crossModel)
+     if TrafficSpooler.IsMissionVehicleLoaded(FelonyRework_crossModel) then
+@@ -762,7 +784,7 @@ function FelonyRework_crossStep()
+       crossWaitAt = g_NetworkTime
+       print(string.format("[Scanner] cross waiting: level %s, the model is not loaded yet", tostring(crossHeat)))
+     end
+-  elseif crossHeat >= FelonyRework_crossFromLevel and not crossUsed[crossHeat] and (crossWaitAt == nil or g_NetworkTime - crossWaitAt >= 15) then
++  elseif crossWaited and crossHeat >= FelonyRework_crossFromLevel and not crossUsed[crossHeat] and (crossWaitAt == nil or g_NetworkTime - crossWaitAt >= 15) then
+     crossWaitAt = g_NetworkTime
+     print(string.format("[Scanner] cross waiting: level %s, retry in %.0f s, searching %s", tostring(crossHeat),
+       math.max(0, (crossRetryAt or 0) - g_NetworkTime), tostring(FelonyRework_isGetawaySearchingActive())))
