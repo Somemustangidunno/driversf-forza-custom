@@ -226,11 +226,17 @@ def patched(ctx, family: str, width: int, height: int, rgba: bytes):
     if (width, height) != (ATLAS, ATLAS):
         a = np.asarray(Image.fromarray(a).resize((ATLAS, ATLAS), Image.NEAREST))
     fine: dict = {}
-    if variant == "twin":
+    if variant == "copy2010":
         if ctx.body is None:
             return rgba
-        a = twin_3d(a, ctx.body)
-        px[..., 3] = np.asarray(Image.fromarray(a).resize((width, height), Image.BOX)) if (width, height) != (ATLAS, ATLAS) else a
+        # drawn HIRES times finer than the atlas, so that the lettering keeps its strokes (hires_mask takes the whole of it)
+        big = np.asarray(Image.fromarray(a).resize((ATLAS * HIRES, ATLAS * HIRES), Image.NEAREST))
+        big = copy_2010_3d(big, ctx.body, HIRES)
+        a = np.asarray(Image.fromarray(big).resize((ATLAS, ATLAS), Image.BOX))
+        ctx.fine[family] = (a, {(0, 0, ATLAS, ATLAS): big})
+        if (width, height) != (ATLAS, ATLAS):
+            a = np.asarray(Image.fromarray(a).resize((width, height), Image.BOX))
+        px[..., 3] = a
         return bytearray(px.tobytes())
     a = apply(a, variant, fine)
     if variant == "jack" and ctx.body is not None:  # the centre stripes and decals, laid on the paint triangles' own texels
@@ -246,14 +252,15 @@ def hires_mask(ctx, family: str, width: int, height: int, rgba) -> tuple[int, in
     """The stripe mask a variant's side lettering is cut from (stripes.py, cutout.py), HIRES times as fine as the atlas: the atlas's texels (2.6 mm) are
     about as wide as the strokes of the small "Super Snake" lettering. None where the car has none (the atlas as it is is then the mask)."""
     got = ctx.fine.get(family)
-    if got is None or (width, height) != (ATLAS, ATLAS):
+    if got is None or width != height or (ATLAS * HIRES) % width:  # (an atlas of 1024 or 2048: its texels repeat to the finer size)
         return None
     a, fine = got
     big = np.asarray(Image.fromarray(a).resize((ATLAS * HIRES, ATLAS * HIRES), Image.BICUBIC), np.uint8).copy()
     for (x0, y0, x1, y1), m in fine.items():
         big[y0 * HIRES : y1 * HIRES, x0 * HIRES : x1 * HIRES] = m
     px = np.frombuffer(bytes(rgba), np.uint8).reshape(height, width, 4)
-    out = np.repeat(np.repeat(px, HIRES, axis=0), HIRES, axis=1).copy()
+    rep = ATLAS * HIRES // width
+    out = np.repeat(np.repeat(px, rep, axis=0), rep, axis=1).copy()
     out[..., 3] = big
     return ATLAS * HIRES, ATLAS * HIRES, bytearray(out.tobytes())
 
@@ -281,10 +288,10 @@ def _paint_triangles(sections, lod: int = 1):
                 )
 
 
-def _texels(uv: np.ndarray, pos: np.ndarray):
-    """Atlas texels (ix, iy) inside the triangle with the body point under each."""
+def _texels(uv: np.ndarray, pos: np.ndarray, size: int = ATLAS):
+    """Atlas texels (ix, iy) inside the triangle with the body point under each (`uv` in texels of a `size` atlas)."""
     lo = np.maximum(np.floor(uv.min(0)).astype(int), 0)
-    hi = np.minimum(np.ceil(uv.max(0)).astype(int), ATLAS - 1)
+    hi = np.minimum(np.ceil(uv.max(0)).astype(int), size - 1)
     if hi[0] < lo[0] or hi[1] < lo[1]:
         return None
     gx, gy = np.meshgrid(np.arange(lo[0], hi[0] + 1), np.arange(lo[1], hi[1] + 1))
@@ -341,28 +348,73 @@ def _centre_stripes(alpha: np.ndarray, sections) -> None:
         alpha[iy[zone], ix[zone]] = value[zone]
 
 
-TWIN = (0.025, 0.32)  # m: |x| of each of a car's twin stripes (the 2010 GT500's own, on the hood, roof, boot lid and wing)
+# The 2010 GT500's stripe design as five views of its body (tools/make_gt500_views.py): a pixel is 0 (no texel there), 1 (paint) or 2 (stripe) at
+# VIEW_RES metres, the outermost body texel of the 2010 that faces the view. copy_2010_3d lays it on another car by position.
+VIEW_RES = 0.0027
+VIEW_EXTENT = {"x": (-1.1, 1.1), "y": (-0.1, 1.35), "z": (-2.7, 2.5)}  # Forza metres
+VIEW_AXES = {"side_p": ("y", "z"), "side_n": ("y", "z"), "top": ("z", "x"), "front": ("y", "x"), "rear": ("y", "x")}  # (rows, columns)
+VIEWS_FILE = ASSETS / "gt500_10_views.npz"
 
 
-def twin_3d(alpha: np.ndarray, sections) -> np.ndarray:
-    """`alpha` with the twin centre stripes laid on the body paint triangles' own texels (the roof of the body, the hood, boot lid, wing and
-    the rear bumper's top), as the stock 2010 GT500's are."""
+def view_shape(key: str) -> tuple[int, int]:
+    return tuple(int((VIEW_EXTENT[a][1] - VIEW_EXTENT[a][0]) / VIEW_RES) + 1 for a in VIEW_AXES[key])
+
+
+def view_of(normal: np.ndarray) -> str | None:
+    """The view a surface facing `normal` (unit) is on: the side it faces, the roof, the nose, the tail (none: it faces none of them squarely)."""
+    nx, ny, nz = normal
+    if nx > 0.5:
+        return "side_p"
+    if nx < -0.5:
+        return "side_n"
+    if ny > 0.5:
+        return "top"
+    if nz < -0.5:
+        return "front"
+    if nz > 0.5:
+        return "rear"
+    return None
+
+
+def view_pixels(key: str, p: np.ndarray):
+    """(rows, columns, depth, inside) of body points `p` (N, 3) on the view `key`; the greater depth is the outer surface."""
+    axis = {"x": 0, "y": 1, "z": 2}
+    ra, ca = VIEW_AXES[key]
+    rows = np.floor((p[:, axis[ra]] - VIEW_EXTENT[ra][0]) / VIEW_RES).astype(int)
+    cols = np.floor((p[:, axis[ca]] - VIEW_EXTENT[ca][0]) / VIEW_RES).astype(int)
+    depth = {"side_p": p[:, 0], "side_n": -p[:, 0], "top": p[:, 1], "front": -p[:, 2], "rear": p[:, 2]}[key]
+    h, w = view_shape(key)
+    return rows, cols, depth, (rows >= 0) & (rows < h) & (cols >= 0) & (cols < w)
+
+
+_VIEWS: dict = {}
+
+
+def copy_2010_3d(alpha: np.ndarray, sections, scale: int = 1) -> np.ndarray:
+    """`alpha` with the 2010 GT500's stripe design (racing stripes front to back, the side stripes with their GT500 lettering, the nose and tail
+    pieces) on the body paint triangles' own texels: each texel takes the value of the 2010's body at the same place (the views above).
+    `alpha` may be `scale` times finer than the atlas."""
+    if not _VIEWS:
+        with np.load(VIEWS_FILE) as f:
+            _VIEWS.update({k: f[k] for k in f.files})
     out = alpha.copy()
     for name, uv, pos in _paint_triangles(sections):
-        n = name.lower()
-        if not n.startswith(("hood", "trunk", "wing", "bumperr", "body")):
-            continue
-        hit = _texels(uv, pos)
+        hit = _texels(uv * scale, pos, ATLAS * scale)
         if hit is None:
             continue
+        normal = np.cross(pos[1] - pos[0], pos[2] - pos[0])
+        norm = np.linalg.norm(normal)
+        key = view_of(normal / norm) if norm > 1e-12 else None
+        if key is None:
+            continue
         ix, iy, p = hit
-        ax = np.abs(p[:, 0])
-        zone = ax < 0.45
-        if n.startswith("body"):
-            zone &= p[:, 1] > 1.0
-        if n.startswith("bumperr"):
-            zone &= p[:, 1] > 0.40
-        out[iy[zone], ix[zone]] = np.where((ax > TWIN[0]) & (ax < TWIN[1]), 255, 0).astype(np.uint8)[zone]
+        rows, cols, _, inside = view_pixels(key, p)
+        v = np.zeros(len(p), np.uint8)
+        v[inside] = _VIEWS[key][rows[inside], cols[inside]]
+        if name.lower().startswith("bumperr"):  # (the 2010's tail pieces: the top of the bumper only, its diffuser is another shape on the 2013)
+            v[p[:, 1] < 0.40] = 0
+        known = v > 0
+        out[iy[known], ix[known]] = np.where(v[known] == 2, 255, 0).astype(np.uint8)
     return out
 
 

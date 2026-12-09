@@ -1,7 +1,9 @@
 {
   "patch": 11,
-  "title": "Engine sound: the Super Snake and Jack's car (and police cars sharing a spool ID with a civilian car) no longer share one Wwise bank",
-  "cars": [],
+  "title": "Engine sound: the Super Snake and Jack's car (and police cars sharing a spool ID with a civilian car) no longer share one Wwise bank; the 2013 GT500 wears the 2010's stripe design",
+  "cars": [
+    "FOR_ShelbyGT500_13"
+  ],
   "police": [
     "aud_rs6_09",
     "aud_ttrs_10",
@@ -81,5 +83,5 @@
     "pag_zondacinque_09",
     "bmw_m3gts_10"
   ],
-  "notes": "Built 2026-12-09 after patch 10's install; NOT checked in the game. Update with `install --update-cars --patch-log 11 --police --super-snakes`. Cause: engine_sound.fresh_ids made the bank/media IDs from (spool ID << 22) | FNV(template, old ID); the two Super Snakes are built one at a time, both as spool ID 1 from the same media and template, so both got the identical bank (007f00a6) and the game kept only one engine sound. Police cars (spool IDs 1..77) shared IDs with civilian cars the same way (e.g. the Challenger Hemi cop and the Cuda). Plan now takes `kind` (the variant id, or \"police\") into the hash tag. Civilian cars keep their IDs. Also: dsf_replayguard.asi has a sixth guard (0x8ce9c0, null `this` in the 'state is 3' helper)."
+  "notes": "Built 2026-12-09 after patch 10's install; NOT checked in the game. Update with `install --update-cars --patch-log 11 --police --super-snakes`. Cause: engine_sound.fresh_ids made the bank/media IDs from (spool ID << 22) | FNV(template, old ID); the two Super Snakes are built one at a time, both as spool ID 1 from the same media and template, so both got the identical bank (007f00a6) and the game kept only one engine sound. Police cars (spool IDs 1..77) shared IDs with civilian cars the same way (e.g. the Challenger Hemi cop and the Cuda). Plan now takes `kind` (the variant id, or \"police\") into the hash tag. Civilian cars keep their IDs. Also: dsf_replayguard.asi has a sixth guard (0x8ce9c0, null `this` in the 'state is 3' helper). The 2013 FH1 GT500 now has exactly the 2010's stripe design (stripe_text.copy_2010_3d: the 2010's stripe mask as five views of its body, assets/stripe_text/gt500_10_views.npz made by tools/make_gt500_views.py, laid on the 2013's paint texels by position at twice the atlas resolution): the racing stripes front to back with the nose pieces, the side stripes with their GT500 lettering (stripe colour is still the 2013's own silver, stripes.py). Also a refactor with no change to the plain 2010, the cop, the Super Snake, the 2007 GT500 or other cars (identical build hashes): convert/designs.py holds one record per GT500 look (plain, cop, Super Snake, Jack, 2013) instead of stripe_text's module state and the media-name sets; Jack's cockpit atlas no longer gets the exterior design's stripes. Correction to patch 10's notes: keeping the 2010 GT500's mirrors whole did NOT fix its right mirror (still swinging round the door in game); the entry stays only for upstream parity, the cause is open."
 }
