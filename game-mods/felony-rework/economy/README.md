@@ -10,3 +10,19 @@ Diffs of the edits made to the installed scripts (not applied by `install.cmd`; 
 A pursuit's payout is felony score x the level's multiplier (1.5 to 10) x the pursuit multiplier.
 - The takeover delays (`FelonyRework_takeoverDelay` 11 to 18 s for the feds, `FelonyRework_stateDelay` 15 to 22 s for the state units) now count from the start of felony level 1, not from the start of the getaway: the warning phase before it could outlast them, so the takeover came the second the felony began.
 - State units come for a car that reaches 190 mph (`FelonyRework_stateMph`), the feds for one that reaches 220 mph (`FAST_MPH` in `topspeeds.py`, written to `topspeeds.lua`): the police cars are faster since patch 12. Cross is not sent until 60 s after the felony reached his level (`FelonyRework_crossWaitSeconds`), so he comes after the feds, not with them.
+
+## Chasers' hold-back (patch 12 follow-up; `felony_getaway.lua`)
+
+When you are the suspect the chasers alternate an attack wave and a follow phase. Per felony level:
+
+| Level | Attack wave | Cooldown (follow phase) | Follow distance, attack | Follow distance, follow phase |
+|---|---|---|---|---|
+| 1 | none | none | 8 m | 20 m |
+| 2 | 40 s | 25 to 50 s | 6 m | 14 m |
+| 3 | 55 s | 16 to 36 s | 4 m | 10 m |
+| 4 | 70 s | 14 to 22 s | 3 m | 8 m |
+| 5 | 95 s | 8 to 15 s | 2 m | 6 m |
+| 6 | 120 s | 4 to 8 s | 2 m | 5 m |
+
+Before: attack 0/35/45/45/60/60 s, cooldown 9999/30-60/20-45/20-30/10-20/5-10 s, attack distance 20/15/10/10/5/5 m, follow phase 35 m at every level.
+Damaged units (60% damage or more) and heavy vehicles follow half as far again (`FelonyRework_followDistance(true)`).
