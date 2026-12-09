@@ -1,0 +1,51 @@
+diff --git a/E:/Claude/scratch-cover/rb-orig/roadblocks.lua b/E:/Driver San Francisco/Common/UserLuaScripts/felonyrework/roadblocks.lua
+index ea407b3..58c2847 100644
+--- a/E:/Claude/scratch-cover/rb-orig/roadblocks.lua
++++ b/E:/Driver San Francisco/Common/UserLuaScripts/felonyrework/roadblocks.lua	
+@@ -62,6 +62,14 @@ roadblockCopsDismissing = false
+ roadblockCopDismissDelay = 0
+ validCopModel = nil
+ FelonyRework_felonyRoadBlockVehicles = {}
++-- "[Scanner] roadblock car id=ID model=N": one line per car of a roadblock as it is built (the id is the one the collision lines carry), so the scanner
++-- knows a hit on that very car is the roadblock hit, whether or not the car is a chaser.
++function FelonyRework_logRoadblockCar(car)
++  pcall(function()
++    local gv = car.gameVehicle or car
++    print(string.format("[Scanner] roadblock car id=%s model=%s", scannerCarId(gv), tostring(gv.model_id or car.model_id)))
++  end)
++end
+ FelonyRework_rbAnnounceSeconds = 8  -- how long the radio has to ask for and answer a roadblock before it is built
+ FelonyRework_rbDueAt = nil
+ FelonyRework_rbRoll = nil
+@@ -179,6 +187,7 @@ function FelonyRework_spawnFelonyRoadblock()
+ 		 roadblockCarRight1:teleport(matrix)
+ 		 -- roadblockCarRight1:lockEmergencyBrakes()
+ 		 table.insert(FelonyRework_felonyRoadBlockVehicles, roadblockCarRight1)
++		 FelonyRework_logRoadblockCar(roadblockCarRight1)
+ 	   end
+      -- local scriptVehicle = vehicleManager.takeOwnership({
+           -- gameVehicle = gameVehicle
+@@ -221,6 +230,7 @@ function FelonyRework_spawnFelonyRoadblock()
+ 		 -- roadblockCarRight2:lockEmergencyBrakes()
+ 		 felonyRoadblockPosition = roadblockCarRight2.position
+ 		 table.insert(FelonyRework_felonyRoadBlockVehicles, roadblockCarRight2)
++		 FelonyRework_logRoadblockCar(roadblockCarRight2)
+ 	   end
+      -- local scriptVehicle = vehicleManager.takeOwnership({
+          -- gameVehicle = gameVehicle
+@@ -262,6 +272,7 @@ function FelonyRework_spawnFelonyRoadblock()
+ 		 -- roadblockCarLeft1:lockEmergencyBrakes()
+ 		 GameVehicleResource.ClearAreaOfVehicles(roadblockCarLeft1.position, 50)
+ 		 table.insert(FelonyRework_felonyRoadBlockVehicles, roadblockCarLeft1)
++		 FelonyRework_logRoadblockCar(roadblockCarLeft1)
+ 	   end
+      -- local scriptVehicle = vehicleManager.takeOwnership({
+           -- gameVehicle = gameVehicle
+@@ -303,6 +314,7 @@ function FelonyRework_spawnFelonyRoadblock()
+ 	     roadblockCarLeft2:teleport(matrix)
+ 		 -- roadblockCarLeft2:lockEmergencyBrakes()
+ 		 table.insert(FelonyRework_felonyRoadBlockVehicles, roadblockCarLeft2)
++		 FelonyRework_logRoadblockCar(roadblockCarLeft2)
+ 	   end
+      -- local scriptVehicle = vehicleManager.takeOwnership({
+          -- gameVehicle = gameVehicle

@@ -1,0 +1,16 @@
+diff --git a/E:/Claude/scratch-cover/rb-orig/felonybackupmanager.lua b/E:/Driver San Francisco/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
+index bd37238..46b364d 100644
+--- a/E:/Claude/scratch-cover/rb-orig/felonybackupmanager.lua
++++ b/E:/Driver San Francisco/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua	
+@@ -511,9 +511,10 @@ function FelonyRework_scannerStunts(gv)
+ end
+ 
+ -- the game vehicles of the roadblock that is up
++-- every car the roadblock built (roadblockCarRight1 and the others keep only the last car of their call)
+ function FelonyRework_roadblockCars()
+   local cars = {}
+-  for _, car in ipairs({roadblockCarRight1, roadblockCarRight2, roadblockCarLeft1, roadblockCarLeft2}) do
++  for _, car in ipairs(FelonyRework_felonyRoadBlockVehicles or {}) do
+     if car and car.gameVehicle then
+       cars[#cars + 1] = car.gameVehicle
+     end
