@@ -1,5 +1,5 @@
 diff --git a/E:/Claude/scratch-cover/econ-orig/felonybackupmanager.lua b/E:/Driver San Francisco/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-index d7b0f9a..bd37238 100644
+index d7b0f9a..1100dfd 100644
 --- a/E:/Claude/scratch-cover/econ-orig/felonybackupmanager.lua
 +++ b/E:/Driver San Francisco/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua	
 @@ -325,6 +325,14 @@ FelonyRework_stateDelay = {12, 18}  -- s (from, to) after the chase starts until
@@ -37,3 +37,30 @@ index d7b0f9a..bd37238 100644
      if score < target then
        felony_feedback.felonyHUDTable.value = target
        print(string.format("[Scanner] takeover raises the felony score %.0f -> %.0f (level 4)", score, target))
+@@ -397,8 +407,12 @@ function FelonyRework_scannerStunts(gv)
+   -- already there): the state units at level 3 against a car that can reach FelonyRework_stateMph, the feds at level 4 against one that
+   -- outruns the regular police cars; the pool then deals them
+   if Getaway.IsAGetawayActive() then
+-    scannerChaseStartAt = scannerChaseStartAt or g_NetworkTime
+-    if not scannerStateRuleDone and not scannerTakeoverRaised then
++    -- the clock of the takeover delays starts when the felony does (level 1), not when the getaway does: the warning phase before it (the
++    -- traffic stop, the speeding timer) can last longer than the delays, and the takeover came the second the felony began
++    if scannerChaseStartAt == nil and (felony_getaway.getCurrentHeatLevel() or 0) >= 1 then
++      scannerChaseStartAt = g_NetworkTime
++    end
++    if scannerChaseStartAt ~= nil and not scannerStateRuleDone and not scannerTakeoverRaised then
+       if FelonyRework_playerIsFast() then
+         scannerFedDue = scannerFedDue or (scannerChaseStartAt + FelonyRework_takeoverDelay[1]
+           + math.random() * (FelonyRework_takeoverDelay[2] - FelonyRework_takeoverDelay[1]))
+@@ -501,9 +515,10 @@ function FelonyRework_scannerStunts(gv)
+ end
+ 
+ -- the game vehicles of the roadblock that is up
++-- every car the roadblock built (roadblockCarRight1 and the others keep only the last car of their call)
+ function FelonyRework_roadblockCars()
+   local cars = {}
+-  for _, car in ipairs({roadblockCarRight1, roadblockCarRight2, roadblockCarLeft1, roadblockCarLeft2}) do
++  for _, car in ipairs(FelonyRework_felonyRoadBlockVehicles or {}) do
+     if car and car.gameVehicle then
+       cars[#cars + 1] = car.gameVehicle
+     end
