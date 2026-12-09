@@ -1,0 +1,37 @@
+diff --git a/E:/Claude/scratch-cover/rb-orig/crimewatch.beforeescape.lua b/E:/Driver San Francisco/Common/UserLuaScripts/felonyrework/crimewatch.lua
+index 18a4cac..2552eda 100644
+--- a/E:/Claude/scratch-cover/rb-orig/crimewatch.beforeescape.lua
++++ b/E:/Driver San Francisco/Common/UserLuaScripts/felonyrework/crimewatch.lua	
+@@ -894,7 +894,10 @@ function FelonyRework_escapeNeedsRepair(gameVehicle)
+   FelonyRework_repairModel = gameVehicle.model_id
+   -- what the escape is about to change: the felony score (it decides the level) and the willpower it pays out
+   FelonyRework_preScore = felony_feedback.felonyHUDTable.value
+-  FelonyRework_preReward = math.floor((felony_feedback.felonyHUDTable.value or 0) * (felony_getaway.heatMultiplier or 0))
++  -- what the escape pays now (felony_getaway.escaped: the partial share) and what a full escape pays later; nothing in a mission
++  local payout = localPlayer:getTaskObject() and 0 or (felony_feedback.felonyHUDTable.value or 0) * (felony_getaway.heatMultiplier or 0) * (FelonyRework_pursuitPayMultiplier or 1)
++  FelonyRework_preReward = math.floor(payout * (FelonyRework_partialEscapeShare or 1))
++  FelonyRework_fullBonus = math.floor(payout * (FelonyRework_fullEscapeBonus or 0))
+   FelonyRework_repairPending = true
+   FelonyRework_repairVehicle = gameVehicle
+   FelonyRework_repairSeenIdle = false
+@@ -945,12 +948,19 @@ function FelonyRework_repairDone(how)
+   FelonyRework_repairPending = false
+   FelonyRework_repairVehicle = nil
+   FelonyRework_repairPromptAt = nil
++  local bonus = 0
+   if how == "repaired" or how == "repair ended" then
+     FelonyRework_clearReportedOffenderGameVehicle()
+     FelonyRework_clearStoredOffenderGameVehicle()
++    bonus = FelonyRework_fullBonus or 0  -- a full escape pays its bonus on top of the part the escape paid
++    if bonus > 0 then
++      pcall(function() scoreSystem.willpowerReward(bonus, "copChase") end)
++      print(string.format("[Scanner] full escape pays %d", bonus))
++    end
+   end
++  FelonyRework_fullBonus = nil
+   if how == "repaired" then
+-    repairPrompt("FULLY ESCAPED", 4)
++    repairPrompt(bonus > 0 and ("FULLY ESCAPED +" .. tostring(bonus) .. "%S") or "FULLY ESCAPED", 4)
+     OneShotSound.Play("HUD_Gen_Positive", false)
+   end
+   print("[Scanner] " .. how)

@@ -1,8 +1,8 @@
 diff --git a/E:/Claude/scratch-cover/econ-orig/felonybackupmanager.lua b/E:/Driver San Francisco/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-index d7b0f9a..325aff2 100644
+index d7b0f9a..a0983ae 100644
 --- a/E:/Claude/scratch-cover/econ-orig/felonybackupmanager.lua
 +++ b/E:/Driver San Francisco/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua	
-@@ -318,13 +318,21 @@ scannerTakeoverRaised = false
+@@ -318,13 +318,26 @@ scannerTakeoverRaised = false
  scannerChaseStartAt = nil          -- when the chase was first seen running
  scannerFedDue = nil                -- when the feds take effect (the felony score goes up to level 4)
  FelonyRework_takeoverLevel = 4     -- the felony level the feds take over at (the interceptor class joins from it against a car that outruns the regular cars)
@@ -24,10 +24,15 @@ index d7b0f9a..325aff2 100644
 +FelonyRework_pursuitPayMultiplier = 5
 +FelonyRework_bustedPayMultiplier = 2
 +FelonyRework_fineDivisor = 1000
++-- An escape pays in two parts: the moment of the escape pays partialEscapeShare of the chase's payout (felony score x level multiplier x pursuitPayMultiplier),
++-- and repairing the car (or a garage visit: "fully escaped") pays fullEscapeBonus times that payout on top. (Spotted again before the repair: the escape
++-- is undone and the first part is taken back.) Together 0.5 + 1.5 = twice what the escape alone used to pay.
++FelonyRework_partialEscapeShare = 0.5
++FelonyRework_fullEscapeBonus = 1.5
  scannerRolled = false
  scannerTurns = {}
  scannerTurnPrintAt = nil
-@@ -352,7 +360,8 @@ local function scannerRaiseToState()
+@@ -352,7 +365,8 @@ local function scannerRaiseToState()
    unifiedPoolAt = nil  -- the cop pool is picked again (all kinds, no longer only regular cars)
    pcall(function()
      local score = felony_feedback.felonyHUDTable.value or 0
@@ -37,7 +42,7 @@ index d7b0f9a..325aff2 100644
      if score < target then
        felony_feedback.felonyHUDTable.value = target
        print(string.format("[Scanner] state rule raises the felony score %.0f -> %.0f (level 3)", score, target))
-@@ -368,7 +377,8 @@ local function scannerRaiseToFeds()
+@@ -368,7 +382,8 @@ local function scannerRaiseToFeds()
    unifiedPoolAt = nil
    pcall(function()
      local score = felony_feedback.felonyHUDTable.value or 0
@@ -47,7 +52,7 @@ index d7b0f9a..325aff2 100644
      if score < target then
        felony_feedback.felonyHUDTable.value = target
        print(string.format("[Scanner] takeover raises the felony score %.0f -> %.0f (level 4)", score, target))
-@@ -397,8 +407,12 @@ function FelonyRework_scannerStunts(gv)
+@@ -397,8 +412,12 @@ function FelonyRework_scannerStunts(gv)
    -- already there): the state units at level 3 against a car that can reach FelonyRework_stateMph, the feds at level 4 against one that
    -- outruns the regular police cars; the pool then deals them
    if Getaway.IsAGetawayActive() then
@@ -62,7 +67,7 @@ index d7b0f9a..325aff2 100644
        if FelonyRework_playerIsFast() then
          scannerFedDue = scannerFedDue or (scannerChaseStartAt + FelonyRework_takeoverDelay[1]
            + math.random() * (FelonyRework_takeoverDelay[2] - FelonyRework_takeoverDelay[1]))
-@@ -501,9 +515,10 @@ function FelonyRework_scannerStunts(gv)
+@@ -501,9 +520,10 @@ function FelonyRework_scannerStunts(gv)
  end
  
  -- the game vehicles of the roadblock that is up
@@ -74,7 +79,7 @@ index d7b0f9a..325aff2 100644
      if car and car.gameVehicle then
        cars[#cars + 1] = car.gameVehicle
      end
-@@ -657,6 +672,8 @@ FelonyRework_crossModel = 265
+@@ -657,6 +677,8 @@ FelonyRework_crossModel = 265
  FelonyRework_crossFromLevel = 4
  FelonyRework_crossGiveUpSeconds = 90   -- no one has joined in this time (the chase is full): try again after FelonyRework_crossRetrySeconds
  FelonyRework_crossRetrySeconds = 30
@@ -83,7 +88,7 @@ index d7b0f9a..325aff2 100644
  crossUsed = {}
  crossArmed = false
  crossArmedLevel = nil
-@@ -710,6 +727,7 @@ function FelonyRework_crossStep()
+@@ -710,6 +732,7 @@ function FelonyRework_crossStep()
        crossVehicle, crossArmed, crossArmedLevel, crossRetryAt = nil, false, nil, nil
        crossUsed = {}
      end
@@ -91,7 +96,7 @@ index d7b0f9a..325aff2 100644
      return
    end
    local heat = FelonyRework_pursuitLevel()
-@@ -751,7 +769,11 @@ function FelonyRework_crossStep()
+@@ -751,7 +774,11 @@ function FelonyRework_crossStep()
    -- the feds having taken over (scannerTakeoverRaised: an interceptor or SWAT truck near the suspect, and the felony score taken up to level 4)
    -- count as level 4 whatever the level reads at that moment, or Cross stayed away from a pursuit the feds took over
    local crossHeat = scannerTakeoverRaised and math.max(heat, FelonyRework_crossFromLevel) or heat
@@ -104,7 +109,7 @@ index d7b0f9a..325aff2 100644
       and not FelonyRework_isGetawaySearchingActive() then
      pcall(FelonyRework_requestSpecial, FelonyRework_crossModel)
      if TrafficSpooler.IsMissionVehicleLoaded(FelonyRework_crossModel) then
-@@ -762,7 +784,7 @@ function FelonyRework_crossStep()
+@@ -762,7 +789,7 @@ function FelonyRework_crossStep()
        crossWaitAt = g_NetworkTime
        print(string.format("[Scanner] cross waiting: level %s, the model is not loaded yet", tostring(crossHeat)))
      end

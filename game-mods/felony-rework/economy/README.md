@@ -26,3 +26,10 @@ When you are the suspect the chasers alternate an attack wave and a follow phase
 
 Before: attack 0/35/45/45/60/60 s, cooldown 9999/30-60/20-45/20-30/10-20/5-10 s, attack distance 20/15/10/10/5/5 m, follow phase 35 m at every level.
 Damaged units (60% damage or more) and heavy vehicles follow half as far again (`FelonyRework_followDistance(true)`).
+
+## Escapes pay in two parts
+
+The escape itself pays `FelonyRework_partialEscapeShare` (0.5) of the chase's payout (felony score x level multiplier x `FelonyRework_pursuitPayMultiplier`);
+repairing the car, or a garage visit ("fully escaped"), pays `FelonyRework_fullEscapeBonus` (1.5) times that payout on top: 2x the old escape payout in all.
+Spotted again before the repair: the escape is undone and the part it paid is taken back (the undo used the unmultiplied payout until now: the x5 stayed).
+(`crimewatch.escape.diff`: crimewatch.lua; the other two files' diffs are the ones above.)
