@@ -18,10 +18,10 @@ When you are the suspect the chasers alternate an attack wave and a follow phase
 | Level | Attack wave | Cooldown (follow phase) | Follow distance, attack | Follow distance, follow phase |
 |---|---|---|---|---|
 | 1 | none | none | 8 m | 20 m |
-| 2 | 40 s | 25 to 50 s | 6 m | 14 m |
-| 3 | 55 s | 16 to 36 s | 4 m | 10 m |
-| 4 | 70 s | 14 to 22 s | 3 m | 8 m |
-| 5 | 95 s | 8 to 15 s | 2 m | 6 m |
+| 2 | 30 s | 25 to 50 s | 6 m | 14 m |
+| 3 | 45 s | 16 to 36 s | 4 m | 10 m |
+| 4 | 60 s | 14 to 22 s | 3 m | 8 m |
+| 5 | 90 s | 8 to 15 s | 2 m | 6 m |
 | 6 | 120 s | 4 to 8 s | 2 m | 5 m |
 
 Before: attack 0/35/45/45/60/60 s, cooldown 9999/30-60/20-45/20-30/10-20/5-10 s, attack distance 20/15/10/10/5/5 m, follow phase 35 m at every level.

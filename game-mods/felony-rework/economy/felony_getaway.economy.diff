@@ -1,5 +1,5 @@
 diff --git a/E:/Claude/scratch-cover/econ-orig/felony_getaway.lua b/E:/Driver San Francisco/Common/LuaScripts/gamelogic/felony/felony_getaway.lua
-index 2f40adf..c101182 100644
+index 2f40adf..4acf81e 100644
 --- a/E:/Claude/scratch-cover/econ-orig/felony_getaway.lua
 +++ b/E:/Driver San Francisco/Common/LuaScripts/gamelogic/felony/felony_getaway.lua	
 @@ -250,13 +250,13 @@ function getawayCrimeCheckList()
@@ -101,11 +101,11 @@ index 2f40adf..c101182 100644
            getawayChaserAttackCooldown = false
          end
 -		chaserAttackingTime = 35
-+		chaserAttackingTime = 40
++		chaserAttackingTime = 30
  	  elseif getCurrentHeatLevel() == 3 then
  	    -- getawayChaserFollowParams = {}
  	    -- getawayChaserFollowParams.groupFollowMinDistance = 10
-@@ -2169,17 +2177,17 @@ function getawayCopTacticsManager()
+@@ -2169,14 +2177,14 @@ function getawayCopTacticsManager()
  	    getawayChaserTakedownParams.groupTakeDownEnableFollowBehind = true
  	    getawayChaserTakedownParams.groupTakeDownFollowInFront = false
  	    getawayChaserTakedownParams.groupTakeDownFollowOnTop = false
@@ -121,11 +121,7 @@ index 2f40adf..c101182 100644
 +        if g_NetworkTime - getawayChaserAttackCooldownTimer >= math.random(16,36) then
            getawayChaserAttackCooldown = false
          end
--		chaserAttackingTime = 45
-+		chaserAttackingTime = 55
- 	  elseif getCurrentHeatLevel() == 4 then
- 	    -- getawayChaserFollowParams = {}
- 	    -- getawayChaserFollowParams.groupFollowMinDistance = 10
+ 		chaserAttackingTime = 45
 @@ -2195,17 +2203,17 @@ function getawayCopTacticsManager()
  	    getawayChaserTakedownParams.groupTakeDownEnableFollowBehind = true
  	    getawayChaserTakedownParams.groupTakeDownFollowInFront = false
@@ -143,7 +139,7 @@ index 2f40adf..c101182 100644
            getawayChaserAttackCooldown = false
          end
 -		chaserAttackingTime = 45
-+		chaserAttackingTime = 70
++		chaserAttackingTime = 60
  	  elseif getCurrentHeatLevel() == 5 then
  	    -- getawayChaserFollowParams = {}
  	    -- getawayChaserFollowParams.groupFollowMinDistance = 5
@@ -164,7 +160,7 @@ index 2f40adf..c101182 100644
            getawayChaserAttackCooldown = false
          end
 -		chaserAttackingTime = 60
-+		chaserAttackingTime = 95
++		chaserAttackingTime = 90
  	  elseif getCurrentHeatLevel() == 6 then
  	    -- getawayChaserFollowParams = {}
  	    -- getawayChaserFollowParams.groupFollowMinDistance = 5
@@ -206,7 +202,7 @@ index 2f40adf..c101182 100644
          getawayChaserAttackCooldown = false
        end
 -	  chaserAttackingTime = 30
-+	  chaserAttackingTime = 40
++	  chaserAttackingTime = 45
  	end
      if not getawayChaserAttacking and not getawayChaserAttackCooldown then
        for i, vehicle in ipairs(getawayChasers) do
