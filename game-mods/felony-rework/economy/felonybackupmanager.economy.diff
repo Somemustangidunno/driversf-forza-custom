@@ -1,8 +1,38 @@
 diff --git a/E:/Claude/scratch-cover/econ-orig/felonybackupmanager.lua b/E:/Driver San Francisco/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-index d7b0f9a..6624bd0 100644
+index d7b0f9a..e7ab874 100644
 --- a/E:/Claude/scratch-cover/econ-orig/felonybackupmanager.lua
 +++ b/E:/Driver San Francisco/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua	
-@@ -318,13 +318,26 @@ scannerTakeoverRaised = false
+@@ -279,12 +279,16 @@ local function scannerState()
+     return
+   end
+   local chasers = scannerChasers()
+-  local nearest, nearCar = -1, nil
++  local nearest, nearCar, fastestChaser = -1, nil, 0
+   for i = 1, #chasers do
+     local ok, d = pcall(FelonyRework_getDistanceBetweenGameVehicles, chasers[i], gv)
+     if ok and d ~= nil and (nearest < 0 or d < nearest) then
+       nearest, nearCar = d, chasers[i]
+     end
++    local okSpeed, chaserSpeed = pcall(function() return chasers[i].speed end)
++    if okSpeed and type(chaserSpeed) == "number" and chaserSpeed > fastestChaser then
++      fastestChaser = chaserSpeed  -- (m/s: to see whether the units stop at some speed)
++    end
+   end
+   -- the distance to the closest roadblock car (-1 when none) and whether a cutscene is running
+   local rb = -1
+@@ -294,9 +298,9 @@ local function scannerState()
+       rb = d
+     end
+   end
+-  print(string.format("[Scanner] state heat=%s speed=%.1f damage=%.2f chasers=%d nearest=%.0f heading=%.2f rb=%.0f cut=%d near=%s nearmodel=%s",
++  print(string.format("[Scanner] state heat=%s speed=%.1f damage=%.2f chasers=%d nearest=%.0f heading=%.2f rb=%.0f cut=%d near=%s nearmodel=%s chaserspeed=%.1f",
+     tostring(FelonyRework_pursuitLevel()), gv.speed or 0, gv.damage or 0, #chasers, nearest, gv.heading or 0, rb,
+-    localPlayer.inCutsceneOrIcam and 1 or 0, nearCar and scannerCarId(nearCar) or "0", nearCar and tostring(nearCar.model_id) or "0"))
++    localPlayer.inCutsceneOrIcam and 1 or 0, nearCar and scannerCarId(nearCar) or "0", nearCar and tostring(nearCar.model_id) or "0", fastestChaser))
+ end
+ 
+ -- "[Scanner] unit model=N kind=..." once per car model that chases (kind: corvette, swat, interceptor, regular, base), and
+@@ -318,13 +322,26 @@ scannerTakeoverRaised = false
  scannerChaseStartAt = nil          -- when the chase was first seen running
  scannerFedDue = nil                -- when the feds take effect (the felony score goes up to level 4)
  FelonyRework_takeoverLevel = 4     -- the felony level the feds take over at (the interceptor class joins from it against a car that outruns the regular cars)
@@ -32,7 +62,7 @@ index d7b0f9a..6624bd0 100644
  scannerRolled = false
  scannerTurns = {}
  scannerTurnPrintAt = nil
-@@ -352,7 +365,8 @@ local function scannerRaiseToState()
+@@ -352,7 +369,8 @@ local function scannerRaiseToState()
    unifiedPoolAt = nil  -- the cop pool is picked again (all kinds, no longer only regular cars)
    pcall(function()
      local score = felony_feedback.felonyHUDTable.value or 0
@@ -42,7 +72,7 @@ index d7b0f9a..6624bd0 100644
      if score < target then
        felony_feedback.felonyHUDTable.value = target
        print(string.format("[Scanner] state rule raises the felony score %.0f -> %.0f (level 3)", score, target))
-@@ -368,7 +382,8 @@ local function scannerRaiseToFeds()
+@@ -368,7 +386,8 @@ local function scannerRaiseToFeds()
    unifiedPoolAt = nil
    pcall(function()
      local score = felony_feedback.felonyHUDTable.value or 0
@@ -52,7 +82,7 @@ index d7b0f9a..6624bd0 100644
      if score < target then
        felony_feedback.felonyHUDTable.value = target
        print(string.format("[Scanner] takeover raises the felony score %.0f -> %.0f (level 4)", score, target))
-@@ -397,8 +412,12 @@ function FelonyRework_scannerStunts(gv)
+@@ -397,8 +416,12 @@ function FelonyRework_scannerStunts(gv)
    -- already there): the state units at level 3 against a car that can reach FelonyRework_stateMph, the feds at level 4 against one that
    -- outruns the regular police cars; the pool then deals them
    if Getaway.IsAGetawayActive() then
@@ -67,7 +97,7 @@ index d7b0f9a..6624bd0 100644
        if FelonyRework_playerIsFast() then
          scannerFedDue = scannerFedDue or (scannerChaseStartAt + FelonyRework_takeoverDelay[1]
            + math.random() * (FelonyRework_takeoverDelay[2] - FelonyRework_takeoverDelay[1]))
-@@ -501,9 +520,10 @@ function FelonyRework_scannerStunts(gv)
+@@ -501,9 +524,10 @@ function FelonyRework_scannerStunts(gv)
  end
  
  -- the game vehicles of the roadblock that is up
@@ -79,7 +109,7 @@ index d7b0f9a..6624bd0 100644
      if car and car.gameVehicle then
        cars[#cars + 1] = car.gameVehicle
      end
-@@ -657,6 +677,8 @@ FelonyRework_crossModel = 265
+@@ -657,6 +681,8 @@ FelonyRework_crossModel = 265
  FelonyRework_crossFromLevel = 4
  FelonyRework_crossGiveUpSeconds = 90   -- no one has joined in this time (the chase is full): try again after FelonyRework_crossRetrySeconds
  FelonyRework_crossRetrySeconds = 30
@@ -88,7 +118,7 @@ index d7b0f9a..6624bd0 100644
  crossUsed = {}
  crossArmed = false
  crossArmedLevel = nil
-@@ -710,6 +732,7 @@ function FelonyRework_crossStep()
+@@ -710,6 +736,7 @@ function FelonyRework_crossStep()
        crossVehicle, crossArmed, crossArmedLevel, crossRetryAt = nil, false, nil, nil
        crossUsed = {}
      end
@@ -96,7 +126,7 @@ index d7b0f9a..6624bd0 100644
      return
    end
    local heat = FelonyRework_pursuitLevel()
-@@ -751,7 +774,11 @@ function FelonyRework_crossStep()
+@@ -751,7 +778,11 @@ function FelonyRework_crossStep()
    -- the feds having taken over (scannerTakeoverRaised: an interceptor or SWAT truck near the suspect, and the felony score taken up to level 4)
    -- count as level 4 whatever the level reads at that moment, or Cross stayed away from a pursuit the feds took over
    local crossHeat = scannerTakeoverRaised and math.max(heat, FelonyRework_crossFromLevel) or heat
@@ -109,7 +139,7 @@ index d7b0f9a..6624bd0 100644
       and not FelonyRework_isGetawaySearchingActive() then
      pcall(FelonyRework_requestSpecial, FelonyRework_crossModel)
      if TrafficSpooler.IsMissionVehicleLoaded(FelonyRework_crossModel) then
-@@ -762,7 +789,7 @@ function FelonyRework_crossStep()
+@@ -762,7 +793,7 @@ function FelonyRework_crossStep()
        crossWaitAt = g_NetworkTime
        print(string.format("[Scanner] cross waiting: level %s, the model is not loaded yet", tostring(crossHeat)))
      end
@@ -118,7 +148,7 @@ index d7b0f9a..6624bd0 100644
      crossWaitAt = g_NetworkTime
      print(string.format("[Scanner] cross waiting: level %s, retry in %.0f s, searching %s", tostring(crossHeat),
        math.max(0, (crossRetryAt or 0) - g_NetworkTime), tostring(FelonyRework_isGetawaySearchingActive())))
-@@ -1667,11 +1694,30 @@ function FelonyRework_policePatrols()
+@@ -1667,11 +1698,30 @@ function FelonyRework_policePatrols()
    FelonyRework_policePool(1)
  end
  
