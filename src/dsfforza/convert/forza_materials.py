@@ -923,7 +923,7 @@ class AtlasCache:
 
                 from dsfforza.convert import super_snake  # the Super Snake's badge artwork in a free pocket of the GT500's atlas
 
-                rgba = stripe_text.patched(self.ctx, family, width, height, rgba)
+                rgba = stripe_text.patched(self.ctx, family, width, height, rgba, self.car_dir)
                 self._cache[family] = (width, height, bytearray(super_snake.patch_atlas(self.ctx.design, family, width, height, rgba)))
         return self._cache[family]
 
@@ -935,7 +935,7 @@ class AtlasCache:
 
             if stripe_text.fine_mask(self.ctx.design, family):  # the lettering is drawn in the 2048 lod0 atlas's texels (its badges are blank: get() has them)
                 width, height, rgba = _decoded(texture_path(self.car_dir, family, True))
-                rgba = stripe_text.patched(self.ctx, family, width, height, bytearray(rgba))
+                rgba = stripe_text.patched(self.ctx, family, width, height, bytearray(rgba), self.car_dir)
             else:
                 width, height, rgba = self.get(family)
             self._cache[key] = stripe_text.hires_mask(self.ctx, family, width, height, rgba) or (width, height, rgba)

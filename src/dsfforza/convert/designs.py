@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 class Design:
     id: str
     media: str = ""  # the Forza car the files are (lower case); "" for cars without a design of their own
-    stripe: str | None = None  # the side stripe design stripe_text draws into the nodamage mask: "supersnake", "jack" or "copy2010" (the 2010 GT500's design laid on by position: the 2013 has none of its own) (none: the stock mask)
+    stripe: str | None = None  # the side stripe design stripe_text draws into the nodamage mask: "supersnake", "jack", "gtx1" (stripe_text.LETTERED: the lettering redrawn from the finer atlas) or "copy2010" (the 2010 GT500's design laid on by position: the 2013 has none of its own) (none: the stock mask)
     fine_mask: bool = False  # the stripe mask is read from the 2048 `nodamage_lod0` atlas (its lettering is finer); the other textures from the 1024 one
     badges: bool = False  # the Super Snake's badge art goes into the atlas's free pocket (super_snake.patch_atlas)
     mirror_whole: bool = False  # the mirrors stay whole in a crash (damage plan: no foot of the mirror left on the door). The DB9's: the part of its mirror that touches the body is a stalk root
@@ -52,9 +52,11 @@ DESIGNS = {
         Design("jack", _GT500, stripe="jack", fine_mask=True, badges=True, mirror_whole=True),
         Design("gt500_13", "for_shelbygt500_13", stripe="copy2010"),
         Design("db9", "ast_db9_05", mirror_whole=True),
+        Design("gtx1", "for_gtx1_06", stripe="gtx1"),
+        Design("ford_gt", "for_gt_05", stripe="ford_gt", fine_mask=True),
     )
 }
-_PLAIN_OF = {d.media: d for d in DESIGNS.values() if d.id in ("gt500", "gt500_13", "db9")}
+_PLAIN_OF = {d.media: d for d in DESIGNS.values() if d.id in ("gt500", "gt500_13", "db9", "gtx1", "ford_gt")}
 
 
 def resolve(media: str, variant: str | None = None, police: bool | str | None = None) -> Design:

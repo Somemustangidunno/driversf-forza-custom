@@ -143,3 +143,77 @@ def add_stripes(sections, atlases: fm.AtlasCache, rgb: tuple[int, int, int], lod
                 report[section.name] = report.get(section.name, 0) + 1
         out.append(dataclasses.replace(section, subsections=[*section.subsections, *extra]) if extra else section)
     return out, report
+
+
+# --- badges and lettering over a stripe ---------------------------------------------------------------------------------------------------
+
+MARK_MATERIALS = ("emblem", "badge")  # the car's own badges and lettering: geometry standing a few mm off the paint
+MARK_LIFT = 0.008  # m: a mark under a stripe stands this far out of the paint (the stripe lies cutout.STRIPE_LIFT, 4 mm, off it)
+MARK_REACH = 0.02  # m: a mark triangle this close to a paint triangle under the mask is under the stripe
+
+
+def _covered(sections, atlases: fm.AtlasCache, lods) -> dict[int, np.ndarray]:
+    """{lod: centroids (n, 3) of the body-paint triangles whose centre is under the stripe mask}."""
+    width, height, rgba = atlases.stripe_mask(fm.NODAMAGE)
+    alpha = np.frombuffer(rgba, dtype=np.uint8)[3::4].reshape(height, width)
+    out: dict[int, list] = {}
+    for section in sections:
+        for sub in section.subsections:
+            if sub.material.startswith(TECHNIQUE) or (lods is not None and sub.lod not in lods):
+                continue
+            m = fm.resolve(section, sub)
+            if m.role != fm.PAINT or m.family != fm.NODAMAGE or m.kind != "textured":
+                continue
+            pool = section.vertices_for(sub)
+            for t in sub.triangles():
+                uv = np.mean([m.uv(pool[i].uv0) for i in t], axis=0)
+                x, y = int(np.clip(uv[0] * width, 0, width - 1)), int(np.clip(uv[1] * height, 0, height - 1))
+                if alpha[y, x] >= 128:
+                    out.setdefault(sub.lod, []).append(np.mean([pool[i].position for i in t], axis=0))
+    return {lod: np.array(c, dtype=float) for lod, c in out.items()}
+
+
+def lift_marks(sections, atlases: fm.AtlasCache, lods=None):
+    """`sections` with the badges and lettering (MARK_MATERIALS) that lie under a racing stripe lifted MARK_LIFT off the paint, so that the stripe laid
+    across them does not hide them (the Mustangs' SHELBY on the boot lid, the Ford GT's front lettering; in Forza they are geometry over the painted
+    stripe). The lifted triangles go in a section of their own (a section's vertices are shared by all its subsections), named after the section
+    and `Marks`; the rest of the mark stays as it is."""
+    try:
+        covered = _covered(sections, atlases, lods)
+    except (FileNotFoundError, OSError):
+        return sections
+    if not covered:
+        return sections
+    out, extra = [], []
+    for section in sections:
+        kept, verts, subs, changed = [], [], [], False
+        for sub in section.subsections:
+            under = covered.get(sub.lod)
+            if sub.material not in MARK_MATERIALS or under is None or not sub.triangles():
+                kept.append(sub)
+                continue
+            pool = section.vertices_for(sub)
+            rest, lifted = [], []
+            for t in sub.triangles():
+                c = np.mean([pool[i].position for i in t], axis=0)
+                (lifted if np.linalg.norm(under - c, axis=1).min() < MARK_REACH else rest).append(t)
+            if not lifted:
+                kept.append(sub)
+                continue
+            changed = True
+            if rest:
+                kept.append(dataclasses.replace(sub, index_type=4, indices=[i for t in rest for i in t]))
+            index, idx = {}, []
+            for t in lifted:
+                for i in t:
+                    if i not in index:
+                        index[i] = len(verts)
+                        v = pool[i]
+                        verts.append(dataclasses.replace(v, position=tuple(float(p + MARK_LIFT * n) for p, n in zip(v.position, v.normal, strict=True))))
+                    idx.append(index[i])
+            subs.append(dataclasses.replace(sub, index_type=4, indices=idx))
+        out.append(dataclasses.replace(section, subsections=kept) if changed else section)
+        if subs:
+            extra.append(dataclasses.replace(section, name=section.name + "Marks", lod_vertices=verts, lod0_vertices=verts, subsections=subs))
+    return [*out, *extra]
+

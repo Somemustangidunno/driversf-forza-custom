@@ -351,10 +351,8 @@ def convert(
                     report["stripes"] = {"colour": "%02X%02X%02X" % stripe_rgb, "subsections": found}
                     report["decals"] = opts.decals
                     log("racing stripes: " + ", ".join(f"{k} {v}" for k, v in sorted(found.items())))
-                    if any(k.startswith("trunk") for k in found) and not (variant and variant.stripe_variant == "jack"):
-                        from dsfforza.convert import super_snake  # the boot lid's SHELBY letters stand out of a stripe laid across them (Jack's car lifted them already)
-
-                        car = dataclasses.replace(car, body=super_snake._lift_lettering(car.body))
+                    if not (variant and variant.stripe_variant == "jack"):  # badges and lettering stand out of a stripe laid across them (Jack's car lifted them already)
+                        car = dataclasses.replace(car, body=stripes.lift_marks(car.body, fm.AtlasCache(car.folder, ctx=ctx), lods=decal_lods))
         if variant and variant.black_front:  # the lower front panel a flat black (before the white takes the rest of the paint)
             from dsfforza.convert import super_snake
 

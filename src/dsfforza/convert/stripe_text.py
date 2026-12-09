@@ -216,13 +216,15 @@ def fine_mask(design, family: str) -> bool:
     return family == "nodamage" and design.fine_mask
 
 
-def patched(ctx, family: str, width: int, height: int, rgba: bytes):
+def patched(ctx, family: str, width: int, height: int, rgba: bytes, folder: Path | None = None):
     """`rgba` with the context's stripe design (designs.Design.stripe) in the nodamage atlas's alpha; unchanged for designs without one."""
     variant = ctx.design.stripe
     if variant is None or family != "nodamage":
         return rgba
     px = np.frombuffer(bytes(rgba), np.uint8).reshape(height, width, 4).copy()
     a = px[..., 3]
+    if variant in LETTERED:
+        return _lettered(ctx, family, px, LETTERED[variant], folder)
     if (width, height) != (ATLAS, ATLAS):
         a = np.asarray(Image.fromarray(a).resize((ATLAS, ATLAS), Image.NEAREST))
     fine: dict = {}
@@ -243,6 +245,65 @@ def patched(ctx, family: str, width: int, height: int, rgba: bytes):
         a = jack_3d(a, ctx.body)
     ctx.fine[family] = (a, fine)
     if (width, height) != (ATLAS, ATLAS):
+        a = np.asarray(Image.fromarray(a).resize((width, height), Image.BOX))
+    px[..., 3] = a
+    return bytearray(px.tobytes())
+
+
+@dataclass(frozen=True)
+class Lettering:
+    """A car's side lettering redrawn from its finer atlas. `text` are the lettering's places in the 1024 atlas (x0, y0, x1, y1 in its texels, and whether
+    the mask reads it turned half a round there: the car's other side); `src` the same lettering, turned a quarter round, in the 2048 `nodamage_lod0`
+    atlas (rows y0..y1, columns x0..x1 in its pixels), where it has a good three times the pixels. It is cut out, turned clockwise and set into each of
+    `text` and a texel around it at HIRES times the 2048 atlas's texels. `fine`: the car's 2048 atlas has the layout of the 1024 one at twice the size
+    (its stripe mask is read from it, designs.Design.fine_mask) and has the lettering's places blank; else the 2048 layout is another, and the 1024
+    mask is kept, smoothly enlarged."""
+
+    text: tuple
+    src: tuple
+    fine: bool = False
+
+
+LETTERED = {
+    # "FORD GTX1": a plate on the Ford GTX1's rocker, one place in the atlas (FH1 files)
+    "gtx1": Lettering((((0, 118, 205, 138), False),), (1070, 978, 1133, 1623)),
+    # "FORD GT" in the Ford GT's side stripes: one place per side (FH1 files)
+    "ford_gt": Lettering((((326, 366, 418, 378), True), ((326, 954, 418, 966), False)), (1965, 1398, 2037, 2041), fine=True),
+}
+
+
+def _lettered(ctx, family: str, px: np.ndarray, spec: Lettering, folder: Path | None):
+    """`px` with the lettering redrawn from the 2048 atlas (Lettering); the finer lettering goes to ctx.fine for hires_mask. Unchanged when the 2048
+    atlas is not there or the atlas `px` is not the one the spec reads (a `fine` car's 1024 one)."""
+    from dsfforza.convert import forza_materials as fm
+
+    height, width = px.shape[:2]
+    if folder is None or width != height or ATLAS % width or (spec.fine and width != ATLAS):
+        return bytearray(px.tobytes())
+    try:
+        w2, h2, rgba2 = fm._decoded(fm.texture_path(folder, family, True))
+    except FileNotFoundError:
+        return bytearray(px.tobytes())
+    if (w2, h2) != (ATLAS, ATLAS):
+        return bytearray(px.tobytes())
+    src_alpha = np.frombuffer(bytes(rgba2), np.uint8).reshape(h2, w2, 4)[..., 3]
+    a = np.asarray(Image.fromarray(px[..., 3]).resize((ATLAS, ATLAS), Image.BICUBIC)).copy()
+    k = ATLAS // 1024  # 2048 texels per 1024 texel
+    sx0, sy0, sx1, sy1 = spec.src
+    fine: dict = {}
+    for (tx0, ty0, tx1, ty1), flip in spec.text:
+        m = max(1, round((sy1 - sy0) / (tx1 - tx0)))  # source pixels in a texel of the 1024 atlas: the margin of one
+        left = 1 if tx0 > 0 else 0  # (the lettering may start at the atlas's edge: no margin there)
+        box = ((tx0 - left) * k, (ty0 - 1) * k, (tx1 + 1) * k, (ty1 + 1) * k)  # in the 2048 atlas's texels
+        # the source's rows are y (along the lettering, its start at the bottom) and columns x (across it)
+        crop = src_alpha[sy0 - m : sy1 + left * m, sx0 - m : sx1 + m]
+        crop = np.rot90(crop, k=1 if flip else -1)  # clockwise: reads left to right (turned half a round on the other side)
+        size = ((box[2] - box[0]) * HIRES, (box[3] - box[1]) * HIRES)
+        big = np.asarray(Image.fromarray(np.ascontiguousarray(crop)).resize(size, Image.BICUBIC))
+        a[box[1] : box[3], box[0] : box[2]] = np.asarray(Image.fromarray(big).resize((box[2] - box[0], box[3] - box[1]), Image.BOX))
+        fine[box] = big
+    ctx.fine[family] = (a, fine)
+    if width != ATLAS:
         a = np.asarray(Image.fromarray(a).resize((width, height), Image.BOX))
     px[..., 3] = a
     return bytearray(px.tobytes())
