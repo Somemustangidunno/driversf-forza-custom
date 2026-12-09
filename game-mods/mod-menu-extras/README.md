@@ -1,3 +1,3 @@
 # Mod menu extras
 
-Diff of the user mod menu (`Common/UserLuaScripts/mo_mods.lua`, World Tools): **Random Suspect** (a loaded drivable car at the zap cursor, handed to the suspicious vehicle logic) and **Moods Weather** (cycles the Moods Rework ambient moods). Apply by hand; not tested in the game.
+Diff of the user mod menu (`Common/UserLuaScripts/mo_mods.lua`, World Tools): **Random Suspect** (a random Forza civilian car), **Suspect by ID** (steps through the drivable cars; the names are in `suspect_ids.txt`, made by `tools/car_id_table.py`) and **Moods Weather** (cycles the Moods Rework ambient moods). The spawner hands the car to the game's suspicious vehicle logic. Apply by hand; not tested in the game.
