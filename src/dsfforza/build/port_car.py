@@ -1065,16 +1065,31 @@ def build_car(
 # limit, 368/369 tyre grip and stiffness (kept with the heavier car). Patch 6: torque 1.08 -> 1.18, top speed 1.04 -> 1.15,
 # mass 1.08 -> 1.16 (a little sturdier: there is no durability setting but the mass), grip 1.05 -> 1.12.
 POLICE_BOOST = {0: 1.16, 18: 1.18, 160: 1.15, 368: 1.12, 369: 1.12}
-# Patch 12: on top of that, by class (the kind in tools/batches/police.txt), so the units keep up with the cars of their class (a Super Snake at 235 mph
-# left every regular car and half the interceptors behind): an extra torque factor (acceleration) and a flat mph added to the boosted top speed.
-# The patrol-style cars a little, the sports cars (the interceptors) more.
+# Patch 12: on top of that, by class (the kind in tools/batches/police.txt; the open-top cars are sports cars), so the units keep up with the cars of
+# their class (a Super Snake at 235 mph left every regular car and half the interceptors behind). Per class: (extra torque factor, flat mph added to the
+# boosted top speed, a floor mph, the share of the gap below the floor that is closed). A car under its class's floor gets a bigger lift (and torque in
+# proportion), but never reaches the floor, so the order inside a class stays as Forza had it (an M3 GTS stays behind an F430).
 POLICE_CLASS = {
-    "regular": (1.06, 10),
-    "suv": (1.06, 10),
-    "noroof": (1.10, 15),
-    "interceptor-suv": (1.10, 10),
-    "interceptor": (1.15, 20),
+    "regular": (1.06, 10, 205, 0.5),
+    "suv": (1.10, 15, 200, 0.7),
+    "interceptor-suv": (1.15, 25, 225, 0.8),  # the Raptor and the Cayenne
+    "noroof": (1.15, 20, 235, 0.6),
+    "interceptor": (1.15, 15, 245, 0.7),
 }
+POLICE_CAR = {  # a car that needs its own: the Explorer is the slowest; the X5 M is a sports SUV
+    "for_explorer_10": (1.20, 20, 185, 0.8),
+    "bmw_x5m_11": (1.15, 20, 225, 0.7),
+}
+LIFT_TORQUE = 0.6  # a lifted car's extra torque: its lift (as a ratio) x this
+
+
+def police_class_tune(media: str, kind: str, top_speed_mph: float) -> tuple[float, float]:
+    """(extra torque factor, the top speed in mph the car is fitted to) of a police car of this class (POLICE_CLASS): its Forza top speed with the
+    patch 6 boost and the class's flat mph, lifted toward the class floor."""
+    torque, flat, floor, share = POLICE_CAR.get(media.lower()) or POLICE_CLASS.get(kind) or (1.0, 0, 0, 0.0)
+    plain = top_speed_mph * POLICE_BOOST[160] + flat
+    target = plain + share * max(0.0, floor - plain)
+    return min(torque * (1 + LIFT_TORQUE * (target / plain - 1)), 1.6), target
 
 
 def police_boost(stream, full, log, top_speed_mph: float | None = None, media: str = "", kind: str = "") -> dict:
@@ -1086,8 +1101,10 @@ def police_boost(stream, full, log, top_speed_mph: float | None = None, media: s
     done = {}
     cop = designs.cop(media)
     tune = {18: cop.torque} if cop else {}  # engine torque
-    extra_torque, extra_mph = POLICE_CLASS.get(kind, (1.0, 0))
-    tune[18] = tune.get(18, 1.0) * extra_torque
+    fit_mph = None
+    if top_speed_mph:
+        extra_torque, fit_mph = police_class_tune(media, kind, top_speed_mph)
+        tune[18] = tune.get(18, 1.0) * extra_torque
     top_speed_mph = cop.top_speed if cop else top_speed_mph
     for pid, factor in POLICE_BOOST.items():
         if pid in params:
@@ -1100,7 +1117,7 @@ def police_boost(stream, full, log, top_speed_mph: float | None = None, media: s
     if top_speed_mph:
         from dsfforza.build import handling_sim
 
-        params, done["top_speed_fit"] = handling_sim.fit_top_speed(params, top_speed_mph * POLICE_BOOST[160] + extra_mph)
+        params, done["top_speed_fit"] = handling_sim.fit_top_speed(params, fit_mph)
     vo3d_entry.payload = handling.VO3D(vo3d.spool_id, params, vo3d.version).build()
     log(f"  police: stats boosted {done}")
     return done
