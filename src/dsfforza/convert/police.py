@@ -1196,6 +1196,11 @@ def paint_doors_roof(sections, frame, kind, tweaks=None):
     if kind == "regular" and not tweaks.get("no_roof"):  # the roof stays black on an interceptor, and on an SUV
         sections, roof = whiten(sections, roof_pick(frame, tweaks.get("roof_drop", 0.12), tweaks.get("roof_facing", ROOF_FACING), tweaks.get("roof_wide", 0.05), tweaks.get("roof_level"), tweaks.get("roof_groove", GROOVE)), exclude=clear)
     sections, more = follow_finest(sections, frame)
+    if not tweaks.get("door_box") and (bare := _thin_lods(sections) & set(FOLLOW_LODS)):
+        # a LOD that copies LOD 1's white and took none of it (its triangles are so big none is half inside: the SL65's LOD 3, a black car from a few
+        # metres): the door box takes it, as it takes the other coarse LODs
+        sections, extra = whiten(sections, door_pick(frame, seeds, frozenset(), None, islands=False), exclude=clear, lods=bare, kinds=("textured", "tiling"))
+        more += extra
     return sections, doors + more, roof
 
 

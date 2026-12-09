@@ -48,6 +48,11 @@ def forza_speeds(build: Path, vanilla: dict[int, float] | None = None) -> dict[s
             out[media] = round(float(target), 1)
         elif media and vanilla and report.get("ok") and report.get("host") in vanilla:
             out[media] = vanilla[report["host"]]
+    from dsfforza.convert.variants import VARIANTS  # the Super Snakes are garage cars of their own media name (no work/ report under it)
+
+    for variant in VARIANTS.values():
+        if variant.media_out:
+            out[variant.media_out] = round(variant.top_speed, 1)
     return out
 
 
