@@ -1,8 +1,17 @@
 diff --git a/E:/Claude/scratch-cover/econ-orig/felonybackupmanager.lua b/E:/Driver San Francisco/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-index d7b0f9a..189ab85 100644
+index d7b0f9a..9aa6674 100644
 --- a/E:/Claude/scratch-cover/econ-orig/felonybackupmanager.lua
 +++ b/E:/Driver San Francisco/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua	
-@@ -325,6 +325,14 @@ FelonyRework_stateDelay = {12, 18}  -- s (from, to) after the chase starts until
+@@ -318,13 +318,21 @@ scannerTakeoverRaised = false
+ scannerChaseStartAt = nil          -- when the chase was first seen running
+ scannerFedDue = nil                -- when the feds take effect (the felony score goes up to level 4)
+ FelonyRework_takeoverLevel = 4     -- the felony level the feds take over at (the interceptor class joins from it against a car that outruns the regular cars)
+-FelonyRework_takeoverDelay = {8, 14}  -- s (from, to) after the chase starts until the level rises to 4 and the federal units are sent: sooner than the state units (FelonyRework_stateDelay), not at once
++FelonyRework_takeoverDelay = {11, 18}  -- s (from, to) after the chase starts until the level rises to 4 and the federal units are sent: sooner than the state units (FelonyRework_stateDelay), not at once
+ scannerStateRuleDone = false
+ scannerStateDue = nil              -- when the state units take effect (the felony score goes up to level 3)
+-FelonyRework_stateDelay = {12, 18}  -- s (from, to) after the chase starts until the level rises to 3 and the state units are sent
++FelonyRework_stateDelay = {15, 22}  -- s (from, to) after the chase starts until the level rises to 3 and the state units are sent
  FelonyRework_stateMph = 175       -- a car that can reach this much (mph) draws the state units: the level rises to 3 after FelonyRework_stateDelay
  FelonyRework_stateScore = 6500    -- (felony_getaway.heat3Score, read when used) the felony score level 3 starts at (felony_getaway.lua)
  FelonyRework_takeoverScore = 10000  -- (felony_getaway.heat4Score, read when used) the felony score level 4 starts at

@@ -8,4 +8,4 @@ Diffs of the edits made to the installed scripts (not applied by `install.cmd`; 
   `FelonyRework_takeoverFraction` (0.5) of the way to the next level: state units 6500 -> 8250, feds 10000 -> 20000.
 
 A pursuit's payout is felony score x the level's multiplier (1.5 to 10) x the pursuit multiplier.
-- The takeover delays (`FelonyRework_takeoverDelay` 8 to 14 s for the feds, `FelonyRework_stateDelay` 12 to 18 s for the state units) now count from the start of felony level 1, not from the start of the getaway: the warning phase before it could outlast them, so the takeover came the second the felony began.
+- The takeover delays (`FelonyRework_takeoverDelay` 11 to 18 s for the feds, `FelonyRework_stateDelay` 15 to 22 s for the state units) now count from the start of felony level 1, not from the start of the getaway: the warning phase before it could outlast them, so the takeover came the second the felony began.
