@@ -152,7 +152,7 @@ def convert(
     opts.cockpit and the interior (kind 1) entry, the interior is rebuilt from
     the car's cockpit carbin too. Returns a report."""
 
-    from dsfforza.convert import stripe_text, variants
+    from dsfforza.convert import designs, variants
 
     variant = variants.get(opts.variant)
     if variant and (variant.parts_add or variant.parts_drop):  # the variant's upgrade parts: Forza's own sections of them, in place of the stock ones
@@ -167,8 +167,10 @@ def convert(
                 keep[n] = by_name[n]
         car = _dc.replace(car, body=list(keep.values()))
         log("variant parts: " + ", ".join(sorted({*variant.parts_add} & set(by_name))) + " in, " + ", ".join(variant.parts_drop) + " out")
-    stripe_text.ACTIVE = variant.stripe_variant if variant else None  # (the stripe mask every atlas read of this conversion gets)
-    stripe_text.SECTIONS = car.body if variant or stripe_text.AUTO.get(car.folder.name.lower()) else None  # (and the body the variant's 3D stripes and decals are laid on)
+    # The design this build wears (convert/designs.py) and the body its 3D stripes and decals are laid on (the variants' and the 2013 GT500's: set here, before the
+    # parts above are the only change to it); every atlas read of this conversion takes the context.
+    design = designs.resolve(car.folder.name, opts.variant, opts.police)
+    ctx = designs.Context(design, car.body if design.stripe else None)
 
     # The turn maps Forza z to -z, so the wheelbase midpoint (Forza z = mid_z, see
     # CarDims) lands at -mid_z + dz = axle_mid.
@@ -343,7 +345,7 @@ def convert(
             gamedb = paint.find_gamedb(car.folder)
             stripe_rgb = variant.stripe_colour if variant else stripes.stripe_colour(gamedb, car.name) if gamedb else None
             if stripe_rgb:
-                body, found = stripes.add_stripes(car.body, fm.AtlasCache(car.folder), stripe_rgb, lods=decal_lods)
+                body, found = stripes.add_stripes(car.body, fm.AtlasCache(car.folder, ctx=ctx), stripe_rgb, lods=decal_lods)
                 if found:
                     car = dataclasses.replace(car, body=body)
                     report["stripes"] = {"colour": "%02X%02X%02X" % stripe_rgb, "subsections": found}
@@ -369,7 +371,7 @@ def convert(
 
             from dsfforza.convert import super_snake  # (the GT500 cop is the Super Snake: its badges; no stripes: a police version has none)
 
-            if super_snake.applies(car.name, opts.police):
+            if design.badges:
                 car = dataclasses.replace(car, body=super_snake.apply(car.body))
             tw = police.tweaks_for(car.name)
             body, found = police.apply(car.body, kind=opts.police, tweaks=tw, agency=police.agency_of(opts.police, tw) if opts.agencies else None)
@@ -382,7 +384,7 @@ def convert(
         livery_db = paint.find_gamedb(car.folder)
         livery_colour = None
         if not opts.police and livery.race_livery(livery_db, car.name):  # (a police version is plain black)
-            body, baked = livery.bake_paint(car.body, fm.AtlasCache(car.folder), lods=lods)
+            body, baked = livery.bake_paint(car.body, fm.AtlasCache(car.folder, ctx=ctx), lods=lods)
             if baked:
                 car = dataclasses.replace(car, body=body)
                 report["livery_paint"] = {"subsections": baked}
@@ -391,7 +393,7 @@ def convert(
                 log(f"race livery drawn from the body atlas: {baked} paint subsections")
         # Alpha-tested badges as geometry: DSF's Chassis material has no alpha test,
         # so a badge quad drew its whole rectangle (src/dsfforza/convert/cutout.py).
-        body, cut = cutout.cut_alpha_tested(car.body, fm.AtlasCache(car.folder), lods=lods)
+        body, cut = cutout.cut_alpha_tested(car.body, fm.AtlasCache(car.folder, ctx=ctx), lods=lods)
         if cut:
             car = dataclasses.replace(car, body=body)
             report["cutout"] = {k: {**v, "area": round(v["area"], 5)} for k, v in cut.items()}
@@ -403,7 +405,7 @@ def convert(
         # detail (the Cougar Eliminator's grille bars) to the atlas, flat mid-grey ones to
         # a colour cell, bare metal (the Veyron's scoops) to the shared chrome: the shared
         # trim draws them all as one dark texel (src/dsfforza/convert/trim_art.py).
-        body, art = trim_art.split_trim_art(car.body, fm.AtlasCache(car.folder), lods=lods)
+        body, art = trim_art.split_trim_art(car.body, fm.AtlasCache(car.folder, ctx=ctx), lods=lods)
         if art:
             car = dataclasses.replace(car, body=body)
             report["trim_art"] = {k: {**v, "area": round(v["area"], 5)} for k, v in art.items()}
@@ -438,6 +440,7 @@ def convert(
             paint_through=livery_colour,
             # the fit each axle's rotor is drawn with (wheel_sections), for the blur ramp (#596)
             rotor_fits={"front": (*fits["front"], *dims.tyre_centre), "rear": (*rear_fit, *dims.tyre_centre)},
+            ctx=ctx,
         )
         layout.update(tex_full.layout)
         layout.update(tex_ext.layout)
@@ -574,7 +577,7 @@ def convert(
         if tex_full is not None:
             from dsfforza.convert import forza_materials as fm
 
-            texel = lights.texel_sampler(fm.AtlasCache(car.folder))
+            texel = lights.texel_sampler(fm.AtlasCache(car.folder, ctx=ctx))
             # What the car is drawn with (lenses baked): red rear texels light with red lamps.
             seen = lights.seen_sampler(tex_full.texturing.atlases)
         fh1 = car.game == "FH1"  # the carbin's section version; FH1's lamp states say which tail lamps brake only
@@ -622,6 +625,7 @@ def convert(
             log=log,
             interior=interior,
             engine=damage.engine_placement(car.name, opts.gamedbs, car.folder),
+            mirror_whole=design.mirror_whole,
         )
         report["damage"] = dmg.report
 

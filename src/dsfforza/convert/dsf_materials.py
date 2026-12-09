@@ -1260,6 +1260,7 @@ class Texturing:
     scale: dict = field(default_factory=dict)  # family -> DSF texels per source texel
     src_sizes: dict = field(default_factory=dict)
     atlases: fm.AtlasCache | None = None
+    ctx: object | None = None  # the conversion's designs.Context, for the atlases it reads (fm.AtlasCache)
     atlas_subs: set = field(default_factory=set)  # id(sub) with triangles in the atlas
     dropped: set = field(default_factory=set)  # (id(sub), triangle index) cut out by alpha
     cutout: set = field(default_factory=set)  # id(sub) entirely cut out by alpha
@@ -1322,7 +1323,7 @@ class Texturing:
         (forza2dsf.wheel_blur_section, among the wheel sections) samples Forza's
         spinning-wheel picture (fm.WHEEL_BLUR) through the atlas when the car folder
         has it (WHEEL_BLUR_MAT); else it keeps the shared disc."""
-        self.atlases = fm.AtlasCache(self.car_dir, lod0=self.lod0)
+        self.atlases = fm.AtlasCache(self.car_dir, lod0=self.lod0, ctx=self.ctx)
         if self.paint_through is not None:
             # a livery printed in the body atlas: the artwork takes the atlas area the lamps' texels would
             self.weights[fm.LIGHTS] = min(self.weights[fm.LIGHTS], LIVERY_LIGHTS_WEIGHT)
@@ -2958,6 +2959,7 @@ def prepare(
     blur_materials: dict | None = None,
     paint_through: tuple[int, int, int] | None = None,
     rotor_fits: dict | None = None,
+    ctx=None,
 ) -> tuple[Binding, Binding | None]:
     """Plan and encode the car's atlas and install it in a host vehicle's full
     entry (and its clean exterior entry). Call before rebuilding the DRSPs,
@@ -2986,6 +2988,7 @@ def prepare(
         plain=plain,
         paint_through=paint_through,
         rotor_fits=dict(rotor_fits or {}),
+        ctx=ctx,
     )
     blur_materials = blur_materials or {}
     t.plan(sections, set(lods), wheels=wheels, wheel_blur=all(u in blur_materials for u in SPOKE_DISC_MATERIALS))

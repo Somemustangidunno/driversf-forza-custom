@@ -93,6 +93,7 @@ from dsfforza.convert import (
     dsf_materials,
     forza2dsf,
 )
+from dsfforza.convert import designs
 from dsfforza.convert import forza_materials as fm
 from dsfforza.formats.chnk import ENTRY_LIMIT, entry_size, layout, read_chunk, write_chunk
 from dsfforza.formats.forzazip import ForzaZip
@@ -234,12 +235,7 @@ def display_name(media: str, year: int | None) -> str:
     return f"{make} {model}".strip() + (f" ({year})" if year else "")
 
 
-# Police versions that are a different model of their Forza car: the garage name (the Super Snake is the 2010 GT500
-# with 750 hp instead of 550, research/custom-cars.md) and the extra stat factors on top of POLICE_BOOST.
-POLICE_RENAMES = {"for_shelbygt500_10": "Ford Shelby GT500 Super Snake (2010)"}
-POLICE_TUNE = {"for_shelbygt500_10": {18: 750 / 550}}  # engine torque: 550 -> 750 hp
-POLICE_TOP_SPEED = {"for_shelbygt500_10": 211.0}  # mph before the police boost: the Super Snake (725 hp reaches 200 in NFS; this has 750), not the GT500's 198
-POLICE_EXTRA_KG = {"for_shelbygt500_10": 20 * 0.45359}  # the Super Snake is about 20 lb heavier than the GT500
+# Police versions that are a different model of their Forza car (the Super Snake cop): designs.cop, its garage name and stat factors on top of POLICE_BOOST.
 
 
 def car_entry(
@@ -257,7 +253,7 @@ def car_entry(
     return {
         "media": media,
         "name": (report.get("variant") or {}).get("name")
-        or (POLICE_RENAMES.get(media.lower(), display_name(media, year)) if "police_boost" in report else display_name(media, year)),
+        or ((designs.cop(media).garage_name if designs.cop(media) else display_name(media, year)) if "police_boost" in report else display_name(media, year)),
         "year": year,
         "game": source.game,
         "games_available": games,
@@ -1078,16 +1074,17 @@ def police_boost(stream, full, log, top_speed_mph: float | None = None, media: s
     vo3d = handling.VO3D.parse(payload(stream, vo3d_entry))
     params = dict(vo3d.params)
     done = {}
-    tune = POLICE_TUNE.get(media.lower(), {})
-    top_speed_mph = POLICE_TOP_SPEED.get(media.lower(), top_speed_mph)
+    cop = designs.cop(media)
+    tune = {18: cop.torque} if cop else {}  # engine torque
+    top_speed_mph = cop.top_speed if cop else top_speed_mph
     for pid, factor in POLICE_BOOST.items():
         if pid in params:
             factor *= tune.get(pid, 1.0)
             params[pid] = params[pid] * factor
             done[pid] = round(factor, 3)
-    if 0 in params and media.lower() in POLICE_EXTRA_KG:
-        params[0] += POLICE_EXTRA_KG[media.lower()]
-        done["extra_kg"] = round(POLICE_EXTRA_KG[media.lower()], 2)
+    if 0 in params and cop:
+        params[0] += cop.extra_kg
+        done["extra_kg"] = round(cop.extra_kg, 2)
     if top_speed_mph:
         from dsfforza.build import handling_sim
 

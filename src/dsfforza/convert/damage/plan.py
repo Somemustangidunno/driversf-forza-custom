@@ -19,7 +19,6 @@ from dsfforza.convert.damage.core import (
     MAX_HINGE_MOVE,
     MIRROR_BASE,
     MIRROR_BASE_MAX,
-    MIRROR_WHOLE,
     MIRRORS,
     MOUNT_REACH,
     MOUNT_TOUCH,
@@ -116,13 +115,16 @@ class DamagePlan:
         log=print,
         interior=None,
         engine: str | None = None,
+        mirror_whole: bool | None = None,
     ):
-        from dsfforza.convert import forza2dsf
+        from dsfforza.convert import designs, forza2dsf
 
         self.f2d = forza2dsf
         self.opts = opts or DamageOptions()
         self.place = place
         self.car = car
+        # the mirrors stay whole in a crash (the design's: designs.Design.mirror_whole; none given: the car's plain design)
+        self.mirror_whole = designs.resolve(car.name).mirror_whole if mirror_whole is None else mirror_whole
         self.log = log
         nonr = child(full, "NONR")
         self.upvh = payload(stream, child(nonr, "UPVH"))
@@ -787,7 +789,7 @@ class DamagePlan:
         panel (the body panel with the most mirror vertices within MOUNT_TOUCH, else the
         nearest within MOUNT_REACH, as _mirror_mount does on the host); a mirror that is
         mostly base (MIRROR_BASE_MAX) is flush with the body and stays whole."""
-        if self.car.name.lower() in MIRROR_WHOLE:
+        if self.mirror_whole:
             return
         mount_roles = BODY + (4, 5)
         mirrors: dict = defaultdict(list)  # mirror panel -> [(key, section name, corners)]

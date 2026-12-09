@@ -75,9 +75,9 @@ class Scene:
             try:
                 w, h, px = self.atlases.get(fam)
                 if self.variant and fam == fm.NODAMAGE:
-                    from dsfforza.convert import stripe_text
+                    from dsfforza.convert import designs, stripe_text
 
-                    px = stripe_text.patched(self.car.name, fam, w, h, px, self.variant)
+                    px = stripe_text.patched(designs.Context(designs.resolve(self.car.name, self.variant)), fam, w, h, px)
                     if self.variant == "jack":
                         arr = np.frombuffer(bytes(px), np.uint8).reshape(h, w, 4).copy()
                         arr[..., 3] = stripe_text.jack_3d(arr[..., 3], self.sections)

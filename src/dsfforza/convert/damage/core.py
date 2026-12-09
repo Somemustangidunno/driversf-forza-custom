@@ -90,11 +90,7 @@ MOUNT_TOUCH = 0.02  # m; mirror points this close to a panel's count towards it 
 MOUNT_REACH = 0.06  # m; no panel touched: the nearest one within this is the mount
 MIRROR_BASE = 0.03  # m; mirror triangles wholly this close to the mount's panel are its base: they stay on it
 MIRROR_BASE_MAX = 0.5  # the base is at most this share of the mirror's triangles (more: flush with the body)
-# Cars whose mirror stays whole: the part of it that touches the body is a stalk root that points up (the DB9's 12 triangles at a slant),
-# which hung in the air where the mirror had come off. The mirror leaves with all of it (media name, lower case).
-# The 2010 GT500 (and its cop and Super Snakes) too: with the base left on the door its right mirror swung round the middle of the door in a crash
-# (the upstream build, which has no base split, is fine).
-MIRROR_WHOLE = frozenset({"ast_db9_05", "for_shelbygt500_10"})
+# (the cars whose mirror stays whole: designs.Design.mirror_whole)
 # Vertex positions are int16 in 1/4096 m (forza2dsf.POSITION_SCALE); the w
 # component (baked sky term) uses the same scale, 4096 = 1.
 POSITION_UNITS = 4096

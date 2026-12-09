@@ -5,7 +5,7 @@ forza_materials.AtlasCache) and each badge is a few triangles along the art's ou
 So the lettering stays readable: the DSF atlas packer takes the pocket's regions like any other texture the car uses.
 
 Only the badges: no stripes (a police build has none: conversion's `not opts.police` guard) and no paint change. The SFPD GT500 is the Super Snake
-by name and stats (port_car.POLICE_RENAMES / POLICE_TUNE) and by this; the plain GT500 keeps its cobras.
+by name and stats (designs.Design copsnake) and by this; the plain GT500 keeps its cobras.
 """
 
 from __future__ import annotations
@@ -21,7 +21,6 @@ from dsfforza.convert import police
 from dsfforza.formats import carbin
 
 ART = REPO / "assets" / "stripe_text"
-MEDIA = {"for_shelbygt500_10"}  # the GT500 (2010): the police build of it is the Super Snake
 LODS = (1, 2)  # the LODs the badges are on (smaller than a texel on the coarser ones)
 LIFT = 0.004  # m off the surface
 TOLERANCE = 0.8  # texels: how far a badge's outline may be simplified
@@ -41,10 +40,6 @@ BADGES = (
     ("badge_bars.png", "fender", (-0.93, 0.50, -0.88), (0, 0, 1), (-1, 0, 0), 0.10, 0.062, "snakeFender"),  # the fender on the -x side (read towards +z)
     ("badge_bars.png", "fender", (0.93, 0.50, -0.88), (0, 0, -1), (1, 0, 0), 0.10, 0.062, "snakeFender"),  # the fender on the +x side
 )
-
-
-def applies(media: str, police_kind) -> bool:
-    return bool(police_kind) and media.lower() in MEDIA
 
 
 def _stock(section: str, material: str, centroid) -> bool:
@@ -150,10 +145,10 @@ def _filled(art: Image.Image, radius: int = 6) -> np.ndarray:
     return np.concatenate([out, np.full(out.shape[:2] + (1,), 255, np.float32)], axis=2).astype(np.uint8)
 
 
-def patch_atlas(media: str, family: str, width: int, height: int, rgba):
-    """`rgba` (the car's atlas) with the Super Snake's badge artwork in its free pocket (forza_materials.AtlasCache.get). A car whose geometry
-    does not use the pocket is unaffected by it. Other cars and families: unchanged."""
-    if family != "nodamage" or media.lower() not in MEDIA:
+def patch_atlas(design, family: str, width: int, height: int, rgba):
+    """`rgba` (the car's atlas) with the Super Snake's badge artwork in its free pocket (forza_materials.AtlasCache.get). The designs without badges (designs.Design.badges: the plain GT500 and
+    the other cars) and the other families: unchanged."""
+    if family != "nodamage" or not design.badges:
         return rgba
     scale = width / ATLAS
     px = np.frombuffer(bytes(rgba), np.uint8).reshape(height, width, 4).copy()

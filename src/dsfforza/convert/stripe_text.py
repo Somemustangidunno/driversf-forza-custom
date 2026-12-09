@@ -31,11 +31,8 @@ SLOPE = 0.0336  # |dy/dx| of the stripes' centre lines
 X0, X1 = 806, 1534  # the stripes' ends in u (front, rear)
 HI = 8  # supersampling
 
-SECTIONS = None  # the body sections the jack variant's 3D decals are laid on (set by the conversion with ACTIVE)
-ACTIVE: str | None = None  # the variant a car being built wears whatever its media (convert/variants.py): set by the conversion
-AUTO: dict[str, str] = {"for_shelbygt500_13": "twin"}  # media -> variant applied by AtlasCache (none: only the stock car's finer atlas, FINE_MASK)
-# ("twin": the 2013 GT500 (FH1) has no stripe in its atlas, as the game paints them from its colour data: the twin stripes are laid on by position)
-FINE_MASK = {"for_shelbygt500_10"}  # media whose stripe mask is read from the 2048 atlas
+# (which car wears which design, and whether its stripe mask is read from the 2048 atlas: convert/designs.py; "twin": the 2013 GT500 (FH1) has no stripe
+# in its atlas, as the game paints them from its colour data: the twin stripes are laid on by position)
 
 ASSETS = Path(__file__).resolve().parents[3] / "assets" / "stripe_text"
 
@@ -214,14 +211,14 @@ def apply(alpha: np.ndarray, variant: str, fine: dict | None = None) -> np.ndarr
     return out
 
 
-def fine_mask(media: str, family: str) -> bool:
-    """Whether the car's stripe mask is read from its 2048 `nodamage_lod0` atlas (the lettering is drawn in that one's texels)."""
-    return family == "nodamage" and media.lower() in FINE_MASK
+def fine_mask(design, family: str) -> bool:
+    """Whether the design's stripe mask is read from the car's 2048 `nodamage_lod0` atlas (the lettering is drawn in that one's texels)."""
+    return family == "nodamage" and design.fine_mask
 
 
-def patched(media: str, family: str, width: int, height: int, rgba: bytes, variant: str | None = None):
-    """`rgba` with the variant's lettering (default: AUTO's for `media`) in the nodamage atlas's alpha; unchanged for others."""
-    variant = variant or ACTIVE or AUTO.get(media.lower())
+def patched(ctx, family: str, width: int, height: int, rgba: bytes):
+    """`rgba` with the context's stripe design (designs.Design.stripe) in the nodamage atlas's alpha; unchanged for designs without one."""
+    variant = ctx.design.stripe
     if variant is None or family != "nodamage":
         return rgba
     px = np.frombuffer(bytes(rgba), np.uint8).reshape(height, width, 4).copy()
@@ -230,28 +227,25 @@ def patched(media: str, family: str, width: int, height: int, rgba: bytes, varia
         a = np.asarray(Image.fromarray(a).resize((ATLAS, ATLAS), Image.NEAREST))
     fine: dict = {}
     if variant == "twin":
-        if SECTIONS is None:
+        if ctx.body is None:
             return rgba
-        a = twin_3d(a, SECTIONS)
+        a = twin_3d(a, ctx.body)
         px[..., 3] = np.asarray(Image.fromarray(a).resize((width, height), Image.BOX)) if (width, height) != (ATLAS, ATLAS) else a
         return bytearray(px.tobytes())
     a = apply(a, variant, fine)
-    if variant == "jack" and SECTIONS is not None:  # the centre stripes and decals, laid on the paint triangles' own texels
-        a = jack_3d(a, SECTIONS)
-    FINE[(media.lower(), family)] = (a, fine)
+    if variant == "jack" and ctx.body is not None:  # the centre stripes and decals, laid on the paint triangles' own texels
+        a = jack_3d(a, ctx.body)
+    ctx.fine[family] = (a, fine)
     if (width, height) != (ATLAS, ATLAS):
         a = np.asarray(Image.fromarray(a).resize((width, height), Image.BOX))
     px[..., 3] = a
     return bytearray(px.tobytes())
 
 
-FINE: dict = {}  # (media, family) -> (the variant's 2048 mask, {strip box: its finer mask}) of the last `patched`
-
-
-def hires_mask(media: str, family: str, width: int, height: int, rgba) -> tuple[int, int, bytearray] | None:
+def hires_mask(ctx, family: str, width: int, height: int, rgba) -> tuple[int, int, bytearray] | None:
     """The stripe mask a variant's side lettering is cut from (stripes.py, cutout.py), HIRES times as fine as the atlas: the atlas's texels (2.6 mm) are
     about as wide as the strokes of the small "Super Snake" lettering. None where the car has none (the atlas as it is is then the mask)."""
-    got = FINE.get((media.lower(), family))
+    got = ctx.fine.get(family)
     if got is None or (width, height) != (ATLAS, ATLAS):
         return None
     a, fine = got
