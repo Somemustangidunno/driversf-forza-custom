@@ -1,5 +1,5 @@
 diff --git a/E:/Claude/scratch-cover/econ-orig/felonybackupmanager.lua b/E:/Driver San Francisco/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-index d7b0f9a..a0983ae 100644
+index d7b0f9a..6624bd0 100644
 --- a/E:/Claude/scratch-cover/econ-orig/felonybackupmanager.lua
 +++ b/E:/Driver San Francisco/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua	
 @@ -318,13 +318,26 @@ scannerTakeoverRaised = false
@@ -118,3 +118,34 @@ index d7b0f9a..a0983ae 100644
      crossWaitAt = g_NetworkTime
      print(string.format("[Scanner] cross waiting: level %s, retry in %.0f s, searching %s", tostring(crossHeat),
        math.max(0, (crossRetryAt or 0) - g_NetworkTime), tostring(FelonyRework_isGetawaySearchingActive())))
+@@ -1667,11 +1694,30 @@ function FelonyRework_policePatrols()
+   FelonyRework_policePool(1)
+ end
+ 
++-- "[Patrol] cops in the world": the police cars the game has out in the world (not in a pursuit), the game's own patrol cars and ours, when the
++-- set changes and at most every 60 s: to see whether the Forza patrols are ever out there.
++patrolSeenLast, patrolSeenAt = nil, nil
+ function FelonyRework_policeDrivers()
+   local ok, known = pcall(function() return vehicleManager and vehicleManager.vehiclesByGameVehicle end)
+   if ok and type(known) == "table" then
++    local vanilla, forza = {}, {}
+     for gameVehicle in pairs(known) do
+       FelonyRework_copDriver(gameVehicle)
++      local model = gameVehicle.model_id
++      if model and FelonyRework_tableContainsValue(FelonyRework_vanillaPatrol, model) then
++        table.insert(vanilla, model)
++      elseif model and FelonyRework_isForzaPoliceModel(model) then
++        table.insert(forza, model)
++      end
++    end
++    if not Getaway.IsAGetawayActive() and not Chase.IsAChaseActive() then
++      table.sort(vanilla)
++      table.sort(forza)
++      local summary = string.format("game's own %d (%s), Forza %d (%s)", #vanilla, table.concat(vanilla, ","), #forza, table.concat(forza, ","))
++      if summary ~= patrolSeenLast and (patrolSeenAt == nil or g_NetworkTime - patrolSeenAt >= 60) then
++        patrolSeenLast, patrolSeenAt = summary, g_NetworkTime
++        print("[Patrol] cops in the world: " .. summary)
++      end
+     end
+   end
+ end

@@ -33,3 +33,4 @@ The escape itself pays `FelonyRework_partialEscapeShare` (0.5) of the chase's pa
 repairing the car, or a garage visit ("fully escaped"), pays `FelonyRework_fullEscapeBonus` (1.5) times that payout on top: 2x the old escape payout in all.
 Spotted again before the repair: the escape is undone and the part it paid is taken back (the undo used the unmultiplied payout until now: the x5 stayed).
 (`crimewatch.escape.diff`: crimewatch.lua; the other two files' diffs are the ones above.)
+- `[Patrol] cops in the world: game's own N (...), Forza M (...)` is logged outside pursuits (felonybackupmanager.lua, FelonyRework_policeDrivers): the police cars the script knows of, to see whether the Forza street patrols are ever out there.
