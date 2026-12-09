@@ -954,7 +954,7 @@ def build_car(
             )
         if getattr(args, "police", None):
             report["police_boost"] = police_boost(
-                stream, clones[0], log, ((report.get("handling") or {}).get("top_speed") or {}).get("target"), car.name
+                stream, clones[0], log, ((report.get("handling") or {}).get("top_speed") or {}).get("target"), car.name, args.police
             )
         if getattr(args, "variant", None):
             report["variant"] = variant_tune(
@@ -1065,9 +1065,19 @@ def build_car(
 # limit, 368/369 tyre grip and stiffness (kept with the heavier car). Patch 6: torque 1.08 -> 1.18, top speed 1.04 -> 1.15,
 # mass 1.08 -> 1.16 (a little sturdier: there is no durability setting but the mass), grip 1.05 -> 1.12.
 POLICE_BOOST = {0: 1.16, 18: 1.18, 160: 1.15, 368: 1.12, 369: 1.12}
+# Patch 12: on top of that, by class (the kind in tools/batches/police.txt), so the units keep up with the cars of their class (a Super Snake at 235 mph
+# left every regular car and half the interceptors behind): an extra torque factor (acceleration) and a flat mph added to the boosted top speed.
+# The patrol-style cars a little, the sports cars (the interceptors) more.
+POLICE_CLASS = {
+    "regular": (1.06, 10),
+    "suv": (1.06, 10),
+    "noroof": (1.10, 15),
+    "interceptor-suv": (1.10, 10),
+    "interceptor": (1.15, 20),
+}
 
 
-def police_boost(stream, full, log, top_speed_mph: float | None = None, media: str = "") -> dict:
+def police_boost(stream, full, log, top_speed_mph: float | None = None, media: str = "", kind: str = "") -> dict:
     """The police stat boost (POLICE_BOOST). top_speed_mph: the Forza car's top speed the handling was fitted to: the car is
     fitted again to POLICE_BOOST[160] times it, so the extra governor speed is a speed it can reach (handling_sim)."""
     vo3d_entry = child(child(full, "NONR"), "VO3D")
@@ -1076,6 +1086,8 @@ def police_boost(stream, full, log, top_speed_mph: float | None = None, media: s
     done = {}
     cop = designs.cop(media)
     tune = {18: cop.torque} if cop else {}  # engine torque
+    extra_torque, extra_mph = POLICE_CLASS.get(kind, (1.0, 0))
+    tune[18] = tune.get(18, 1.0) * extra_torque
     top_speed_mph = cop.top_speed if cop else top_speed_mph
     for pid, factor in POLICE_BOOST.items():
         if pid in params:
@@ -1088,7 +1100,7 @@ def police_boost(stream, full, log, top_speed_mph: float | None = None, media: s
     if top_speed_mph:
         from dsfforza.build import handling_sim
 
-        params, done["top_speed_fit"] = handling_sim.fit_top_speed(params, top_speed_mph * POLICE_BOOST[160])
+        params, done["top_speed_fit"] = handling_sim.fit_top_speed(params, top_speed_mph * POLICE_BOOST[160] + extra_mph)
     vo3d_entry.payload = handling.VO3D(vo3d.spool_id, params, vo3d.version).build()
     log(f"  police: stats boosted {done}")
     return done

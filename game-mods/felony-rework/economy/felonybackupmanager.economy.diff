@@ -1,0 +1,39 @@
+diff --git a/E:/Claude/scratch-cover/econ-orig/felonybackupmanager.lua b/E:/Driver San Francisco/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
+index d7b0f9a..bd37238 100644
+--- a/E:/Claude/scratch-cover/econ-orig/felonybackupmanager.lua
++++ b/E:/Driver San Francisco/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua	
+@@ -325,6 +325,14 @@ FelonyRework_stateDelay = {12, 18}  -- s (from, to) after the chase starts until
+ FelonyRework_stateMph = 175       -- a car that can reach this much (mph) draws the state units: the level rises to 3 after FelonyRework_stateDelay
+ FelonyRework_stateScore = 6500    -- (felony_getaway.heat3Score, read when used) the felony score level 3 starts at (felony_getaway.lua)
+ FelonyRework_takeoverScore = 10000  -- (felony_getaway.heat4Score, read when used) the felony score level 4 starts at
++-- A takeover caused by the player's speed raises the felony score past the start of its level, this share of the way to the next level's start
++-- (state units: 6500 -> 10000 gives 8250; feds: 10000 -> 30000 gives 20000), so the chase pays above the level it was sent for, below the next.
++FelonyRework_takeoverFraction = 0.5
++-- Willpower: the end of a chase pays (felony score x level multiplier) x pursuitPayMultiplier; a bust takes it x bustedPayMultiplier; a traffic stop
++-- fine is willpower / fineDivisor, at most 10000 (felony_getaway.lua maxTicketCost: reached at 10 million willpower).
++FelonyRework_pursuitPayMultiplier = 5
++FelonyRework_bustedPayMultiplier = 5
++FelonyRework_fineDivisor = 1000
+ scannerRolled = false
+ scannerTurns = {}
+ scannerTurnPrintAt = nil
+@@ -352,7 +360,8 @@ local function scannerRaiseToState()
+   unifiedPoolAt = nil  -- the cop pool is picked again (all kinds, no longer only regular cars)
+   pcall(function()
+     local score = felony_feedback.felonyHUDTable.value or 0
+-    local target = felony_getaway.heat3Score or FelonyRework_stateScore
++    local lo, hi = felony_getaway.heat3Score or FelonyRework_stateScore, felony_getaway.heat4Score or FelonyRework_takeoverScore
++    local target = lo + (hi - lo) * FelonyRework_takeoverFraction
+     if score < target then
+       felony_feedback.felonyHUDTable.value = target
+       print(string.format("[Scanner] state rule raises the felony score %.0f -> %.0f (level 3)", score, target))
+@@ -368,7 +377,8 @@ local function scannerRaiseToFeds()
+   unifiedPoolAt = nil
+   pcall(function()
+     local score = felony_feedback.felonyHUDTable.value or 0
+-    local target = felony_getaway.heat4Score or FelonyRework_takeoverScore
++    local lo, hi = felony_getaway.heat4Score or FelonyRework_takeoverScore, felony_getaway.heat5Score or (FelonyRework_takeoverScore * 3)
++    local target = lo + (hi - lo) * FelonyRework_takeoverFraction
+     if score < target then
+       felony_feedback.felonyHUDTable.value = target
+       print(string.format("[Scanner] takeover raises the felony score %.0f -> %.0f (level 4)", score, target))

@@ -1,0 +1,10 @@
+# Felony Rework economy (2026-12-09)
+
+Diffs of the edits made to the installed scripts (not applied by `install.cmd`; apply by hand over the files the Felony Rework install leaves):
+
+- `felony_getaway.economy.diff` (`Common/LuaScripts/gamelogic/felony/felony_getaway.lua`): traffic stop fine = willpower / `FelonyRework_fineDivisor` (1000), at most 10000
+  (the cap is reached at 10 million willpower); a pursuit pays x `FelonyRework_pursuitPayMultiplier` (5); a bust takes x `FelonyRework_bustedPayMultiplier` (5), both bust paths.
+- `felonybackupmanager.economy.diff` (`Common/UserLuaScripts/felonyrework/felonybackupmanager.lua`): the settings above, and a speed-caused takeover raises the felony score
+  `FelonyRework_takeoverFraction` (0.5) of the way to the next level: state units 6500 -> 8250, feds 10000 -> 20000.
+
+A pursuit's payout is felony score x the level's multiplier (1.5 to 10) x the pursuit multiplier.

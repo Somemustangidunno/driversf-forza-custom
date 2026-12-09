@@ -1,0 +1,53 @@
+diff --git a/E:/Claude/scratch-cover/econ-orig/felony_getaway.lua b/E:/Driver San Francisco/Common/LuaScripts/gamelogic/felony/felony_getaway.lua
+index 2f40adf..3c0fe64 100644
+--- a/E:/Claude/scratch-cover/econ-orig/felony_getaway.lua
++++ b/E:/Driver San Francisco/Common/LuaScripts/gamelogic/felony/felony_getaway.lua	
+@@ -250,13 +250,13 @@ function getawayCrimeCheckList()
+   end
+ end
+ offenseAmount = 6
+-maxTicketCost = 100000  -- the most a traffic stop fine can be (willpower)
++maxTicketCost = 10000  -- the most a traffic stop fine can be (willpower); reached at 10 million willpower (felony_rework.FelonyRework_fineDivisor)
+ function felonyTicket()
+   if felony_rework.FelonyRework_noFine then  -- spotted again before the repair was done: no fine to pay
+     return
+   end
+   -- ticketCost = ProfileSettings.GetWillpower() / 10.00
+-    ticketCost = math.min(offenseAmount + ProfileSettings.GetWillpower() / 5.00, maxTicketCost)  -- a traffic stop fine is capped
++    ticketCost = math.min(offenseAmount + ProfileSettings.GetWillpower() / (felony_rework.FelonyRework_fineDivisor or 1000.00), maxTicketCost)  -- a traffic stop fine is capped
+   feedbackSystem.menusMaster.blockHintButton(true)
+   local primaryFineParams = {
+     prompt = tostring(math.ceil(ticketCost)) .. tostring("%S"),
+@@ -1213,8 +1213,8 @@ function escaped(getawayGameVehicle)
+     iCamActivationTableInput(iCamParams)
+     -- scoreSystem.willpowerReward(felony_feedback.felonyHUDTable.value * heatMultiplier, "copChase")
+     progressionSystem.saveGame("escaped the cops in a freedrive felony")
+-    local reward = (feedbackSystem.menusMaster.setWillpowerComma(felony_feedback.felonyHUDTable.value * heatMultiplier))
+-	scoreSystem.willpowerReward((felony_feedback.felonyHUDTable.value * heatMultiplier), "copChase")
++    local reward = (feedbackSystem.menusMaster.setWillpowerComma(felony_feedback.felonyHUDTable.value * heatMultiplier * (felony_rework.FelonyRework_pursuitPayMultiplier or 1)))
++	scoreSystem.willpowerReward((felony_feedback.felonyHUDTable.value * heatMultiplier * (felony_rework.FelonyRework_pursuitPayMultiplier or 1)), "copChase")
+ 	print(reward)
+     feedbackSystem.menusMaster.secondaryTextPromptParam({
+       prompt = "+" .. tostring(reward) .. tostring("%S"),
+@@ -1461,8 +1461,8 @@ function busted(getawayGameVehicle)
+       priority = 1,
+       delayTime = 3
+     })
+-	local reward = (-math.floor(felony_feedback.felonyHUDTable.value * heatMultiplier))
+-	scoreSystem.willpowerReward((-math.floor(felony_feedback.felonyHUDTable.value * heatMultiplier)), "copChase")
++	local reward = (-math.floor(felony_feedback.felonyHUDTable.value * heatMultiplier * (felony_rework.FelonyRework_bustedPayMultiplier or 1)))
++	scoreSystem.willpowerReward((-math.floor(felony_feedback.felonyHUDTable.value * heatMultiplier * (felony_rework.FelonyRework_bustedPayMultiplier or 1))), "copChase")
+ 	print(reward)
+ 	progressionSystem.saveGame("got busted by cops in freedrive felony")
+     feedbackSystem.menusMaster.secondaryTextPromptParam({
+@@ -1523,8 +1523,8 @@ function wrecked(getawayGameVehicle)
+     iCamActivationTableInput(iCamParams2)
+     -- scoreSystem.willpowerReward(- felony_feedback.felonyHUDTable.value/2, "copChase")
+     -- local reward = feedbackSystem.menusMaster.setWillpowerComma(- felony_feedback.felonyHUDTable.value/2)
+-	local reward = (-math.floor(felony_feedback.felonyHUDTable.value * heatMultiplier))
+-	scoreSystem.willpowerReward((-math.floor(felony_feedback.felonyHUDTable.value * heatMultiplier)), "copChase")
++	local reward = (-math.floor(felony_feedback.felonyHUDTable.value * heatMultiplier * (felony_rework.FelonyRework_bustedPayMultiplier or 1)))
++	scoreSystem.willpowerReward((-math.floor(felony_feedback.felonyHUDTable.value * heatMultiplier * (felony_rework.FelonyRework_bustedPayMultiplier or 1))), "copChase")
+ 	print(reward)
+ 	progressionSystem.saveGame("got wrecked in freedrive felony")
+     feedbackSystem.menusMaster.secondaryTextPromptParam({
