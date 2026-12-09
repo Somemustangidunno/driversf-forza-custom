@@ -1047,6 +1047,26 @@ local function addPolicePot()
 		end
 		table.insert(pots["All chapters"], id)
 	end
+	-- A pinned pot: dsfcars\police_pot.lua, `return { 985, 999, ... }`, is the pot of every session until the file is removed (the cars of a
+	-- showcase kept from one session to the next); the ids that are not police cars of the installed packages are left out.
+	local found, pinned = false, nil
+	pcall(function() found, pinned = user_open("dsfcars\\police_pot.lua") end)
+	if found and type(pinned) == "table" then
+		local inPool = {}
+		for _, kind in ipairs({ "regular", "sports", "interceptor" }) do
+			for _, id in ipairs(pool[kind] or {}) do inPool[id] = true end
+		end
+		local kept = {}
+		for _, id in ipairs(pinned) do
+			if inPool[id] then add(id); table.insert(kept, id) end
+		end
+		if #kept > 0 then
+			for _, id in ipairs(POLICE_POT.extra) do add(id) end
+			log("police cars resident in the mission pot (pinned, dsfcars\\police_pot.lua): " .. table.concat(kept, ","))
+			return
+		end
+		log("dsfcars\\police_pot.lua has no police car of the installed packages: a random pot")
+	end
 	pcall(function() math.randomseed(os.time()) end)
 	local chosen, left = {}, {}
 	local function kindList(kind)

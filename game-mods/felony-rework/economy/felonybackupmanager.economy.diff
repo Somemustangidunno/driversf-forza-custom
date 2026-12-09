@@ -1,5 +1,5 @@
 diff --git a/E:/Claude/scratch-cover/econ-orig/felonybackupmanager.lua b/E:/Driver San Francisco/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-index d7b0f9a..1100dfd 100644
+index d7b0f9a..189ab85 100644
 --- a/E:/Claude/scratch-cover/econ-orig/felonybackupmanager.lua
 +++ b/E:/Driver San Francisco/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua	
 @@ -325,6 +325,14 @@ FelonyRework_stateDelay = {12, 18}  -- s (from, to) after the chase starts until
@@ -12,7 +12,7 @@ index d7b0f9a..1100dfd 100644
 +-- Willpower: the end of a chase pays (felony score x level multiplier) x pursuitPayMultiplier; a bust takes it x bustedPayMultiplier; a traffic stop
 +-- fine is willpower / fineDivisor, at most 10000 (felony_getaway.lua maxTicketCost: reached at 10 million willpower).
 +FelonyRework_pursuitPayMultiplier = 5
-+FelonyRework_bustedPayMultiplier = 5
++FelonyRework_bustedPayMultiplier = 2
 +FelonyRework_fineDivisor = 1000
  scannerRolled = false
  scannerTurns = {}
