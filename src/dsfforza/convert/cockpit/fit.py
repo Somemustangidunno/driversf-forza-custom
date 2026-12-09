@@ -133,10 +133,12 @@ def fit(
     offset, eye_source = eye_offset(name, gamedbs)
     mirrors = {}
     for s in static.values():
-        for tech, side in (("mirrorLeft", "left"), ("mirrorRight", "right")):
-            pts = section_points(s, {tech})
-            if pts:
-                mirrors[side] = _mean(pts)
+        # The side is the glass's position (Forza -x = left), not its material's name: the 2010 GT500's mirrorL and mirrorR both
+        # use mirrorRight, which left the right mirror at the left one's place and the left one with none.
+        pts = section_points(s, {"mirrorLeft", "mirrorRight"})
+        if pts:
+            at = _mean(pts)
+            mirrors["left" if at[0] < 0 else "right"] = at
     ticks = gauge_ticks(folder)
     calibration = {f: calibrate_gauge(g, ticks.get(f)) for f, g in gauges.items() if f in GAUGE_IDS}
     faces = 0
