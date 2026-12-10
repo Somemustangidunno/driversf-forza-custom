@@ -1207,6 +1207,8 @@ def plan(
             continue
         if end == "rear" and not p.surface.lower().startswith(MOUNT_SECTIONS):
             p.surface = _mount_section(tris, p) or p.surface
+        if chosen.get("panel"):  # by hand: the plate goes with this panel's damage rule (damage/host.py), whatever section it lies on
+            p.surface = chosen["panel"]
         lod_depths(p, car_body, sorted(lods), place, by_lod)
         plates.append(p)
         report[end] = {
@@ -1400,7 +1402,8 @@ NO_FRONT_PLATE = frozenset(
 # {"height": plate centre above the ground in m (the real car's), "no_recess": True to skip the
 # car's own recesses (a grille or lamp surround taken for a plate recess), "at": [s, y] the plate's
 # centre across the car and up (the surface under it is read, as for the host-position fallback),
-# "scale": the plate's size against the host's, "out": m further towards the viewer}. See plate_placement().
+# "scale": the plate's size against the host's, "out": m further towards the viewer, "panel": "chassis" to give the plate the chassis' damage
+# panel (the Veyron's whole rear is the chassis; its plate went with the host's rear bumper panel, which holds nothing else)}. See plate_placement().
 PLATE_PLACEMENT: dict = {'acu_tsx_10': {'front': {'at': [0.0, 0.0906]}},
  'alf_155_92': {'rear': {'at': [0.0, 0.122]}},
  'alf_brerati_09': {'front': {'at': [0.0, -0.0086]}},
@@ -1416,6 +1419,8 @@ PLATE_PLACEMENT: dict = {'acu_tsx_10': {'front': {'at': [0.0, 0.0906]}},
  'bmw_z4design_08': {'rear': {'no_recess': True}},
  'bmw_z4mcoupe_08': {'rear': {'at': [0.0, -0.1523]}},
  'bug_eb110ss_92': {'rear': {'at': [0.0, 0.3834], 'scale': 0.91}},
+ 'bug_veyron_09': {'rear': {'panel': 'chassis'}},
+ 'bug_veyronss_11': {'rear': {'panel': 'chassis'}},
  'che_camaroz28_69': {'front': {'at': [0.0, 0.2061]}},
  'dod_challengersrt8392_12': {'front': {'at': [0.0, -0.2324]}, 'rear': {'at': [0.0, -0.205]}},
  'dod_challengersrt8_09': {'front': {'at': [0.0, -0.2324]}, 'rear': {'at': [0.0, -0.205]}},

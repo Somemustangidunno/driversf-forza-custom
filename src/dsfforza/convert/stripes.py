@@ -150,7 +150,7 @@ def add_stripes(sections, atlases: fm.AtlasCache, rgb: tuple[int, int, int], lod
 
 MARK_MATERIALS = ("emblem", "badge")  # the car's own badges and lettering: geometry standing a few mm off the paint
 MARK_LIFT = 0.008  # m: a mark under a stripe stands this far out of the paint (the stripe lies cutout.STRIPE_LIFT, 4 mm, off it)
-MARK_REACH = 0.02  # m: a mark triangle this close to a paint triangle under the mask is under the stripe
+MARK_REACH = 0.06  # m: a mark triangle this close to a paint triangle under the mask is under the stripe
 
 
 def _covered(sections, atlases: fm.AtlasCache, lods) -> dict[int, np.ndarray]:

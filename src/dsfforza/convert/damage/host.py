@@ -145,6 +145,8 @@ def section_rule(name: str) -> tuple[str, tuple]:
     # Vanilla windscreens are on the glass record, which doesn't crush.
     n = glass_name(name)
     plate = re.fullmatch(r"(.*)_plate_(front|rear)", n)
+    if plate and plate.group(1) == "chassis":  # PLATE_PLACEMENT "panel": the plate stays with the body behind it
+        return "fixed", (38,)
     if plate:
         # Licence plates (src/dsfforza/convert/plates.py): the panel of the section they sit
         # on (bumper, boot lid), whole: one panel per plate, like vanilla. On a
