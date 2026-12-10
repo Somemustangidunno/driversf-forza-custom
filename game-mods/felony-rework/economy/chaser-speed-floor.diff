@@ -1,0 +1,24 @@
+--- scratch-cover/econ-orig/felony_getaway.lua.bak-before-rbmax	2026-12-10 10:18:12.178639000 +0200
++++ "E:/Driver San Francisco/Common/LuaScripts/gamelogic/felony/felony_getaway.lua"	2026-12-10 10:18:12.314033900 +0200
+@@ -2304,8 +2304,8 @@
+ 		local getawayChaserFollowParams = {}
+ 		local traits = {}
+ 		ActiveLifeAI.setPlayerRBGameVehicle(vehicle, localPlayer.primaryFelony.getawayGameVehicle)
+-		traits.rubberBandMaxVelocity = vehicle.topSpeed * 3.5
+-        traits.rubberBandMinVelocity = vehicle.topSpeed * 3.5 -- * traits.rubberBandMinVelocityTopSpeedFraction
++		traits.rubberBandMaxVelocity = math.max(vehicle.topSpeed * 3.5, 140)
++        traits.rubberBandMinVelocity = math.max(vehicle.topSpeed * 3.5, 140) -- * traits.rubberBandMinVelocityTopSpeedFraction
+ 		ActiveLifeAI.setPersonalityTraits(vehicle, traits)
+ 	    if felony_rework.getawayHeavyVehicle then
+ 		  if vehicle.model_id == 118 or vehicle.model_id == 280 then
+@@ -2358,8 +2358,8 @@
+ 		local getawayChaserFollowParams = {}
+ 		local traits = {}
+ 		ActiveLifeAI.setPlayerRBGameVehicle(vehicle, localPlayer.primaryFelony.getawayGameVehicle)
+-		traits.rubberBandMaxVelocity = vehicle.topSpeed * 3.5
+-        traits.rubberBandMinVelocity = vehicle.topSpeed * 3.5 -- * traits.rubberBandMinVelocityTopSpeedFraction
++		traits.rubberBandMaxVelocity = math.max(vehicle.topSpeed * 3.5, 140)
++        traits.rubberBandMinVelocity = math.max(vehicle.topSpeed * 3.5, 140) -- * traits.rubberBandMinVelocityTopSpeedFraction
+ 		ActiveLifeAI.setPlayerRBGameVehicle(vehicle, localPlayer.primaryFelony.gameVehicle)
+ 	    if felony_rework.getawayHeavyVehicle then
+ 		  if vehicle.model_id == 118 or vehicle.model_id == 280 then
