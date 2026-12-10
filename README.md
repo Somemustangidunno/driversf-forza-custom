@@ -24,7 +24,7 @@ the Shelby GT500 Super Snake and Jack Rourke's Super Snake, built from the 2010 
 - Playing as a cop is **still a work in progress**
   (`research/cop-mode.md`).
   
-**Police scanner & Music** : [driversf-felonyscanner](https://github.com/Somemustangidunno/driversf-felonyscanner) 
+**Police scanner & Music** : [driversf-felony-scanner](https://github.com/Somemustangidunno/driversf-felony-scanner) 
 Submod of this, reads `Driver.log` and plays chatter and pursuit music. Its pursuit lines come from the `[Scanner]` log lines these patches
 write.
 More info on it's repo.
