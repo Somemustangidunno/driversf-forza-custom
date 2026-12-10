@@ -35,3 +35,12 @@ Spotted again before the repair: the escape is undone and the part it paid is ta
 (`crimewatch.escape.diff`: crimewatch.lua; the other two files' diffs are the ones above.)
 - `[Patrol] cops in the world: game's own N (...), Forza M (...)` is logged outside pursuits (felonybackupmanager.lua, FelonyRework_policeDrivers): the police cars the script knows of, to see whether the Forza street patrols are ever out there.
 - The `[Scanner] state` line carries `chaserspeed=` (m/s: the fastest chaser) next to `speed=` (the suspect), to see whether the units top out at some speed.
+
+## Chaser speed assist (experimental)
+
+The engine holds every chaser at about 70 m/s (157 world mph, 203 on the speedometer); the player's boost stops at the same
+speed (207 on the speedometer). `desiredSpeed`, `rubberBandMaxVelocity` and `topSpeedLimit` do not move it, and the cause is
+not found in `Driver.exe` yet (the VO3D governor p160 is read at +0x2be0 of the physics parameters; the camera clamps to 160;
+neither is it). `FelonyRework_chaserSpeedAssist` (felonybackupmanager.lua, 15 calls a second) pushes a chaser that is over
+62 m/s and slower than the suspect up by 0.4 m/s a call, to at most its own `topSpeed` or 103 % of the suspect. Set
+`FelonyRework_chaserAssist = false` to turn it off. `chaser-speed-assist.diff` has the change.
