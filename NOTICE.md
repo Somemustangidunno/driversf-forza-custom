@@ -16,8 +16,7 @@ ASI Loader, vgmstream, unluac, Ghidra, Capstone) apply to this fork unchanged.
   its readme). You install that mod yourself, then apply the patches. Ask its author before redistributing a patched
   copy.
 - **The chatter and music** of the companion scanner (recordings from the Unit Vehicles addon for Garry's Mod): the
-  scanner reads them from a folder you point it at. They are not part of any repository here and must not be added to one
-  without their authors' permission.
+  scanner reads them from a folder you point it at. They are on google drive in the scanner repo.
 
 ## Added by this fork
 
