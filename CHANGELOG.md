@@ -55,7 +55,7 @@ Police liveries: the Dodge Charger R/T 1969's white roof reaches down its slopin
 
 Police liveries: the Buick GSX's white roof runs down its C-pillars to a clean line at the window corner instead of a ragged stair of triangles (new roof tweaks roof_level, an exact height cut, and roof_groove; its roof_drop, roof_facing and roof_wide are widened too).
 
-Felony rework: air support. While dsf-scanner's helicopter is on station (it writes airsupport.txt in felonyrework/), the cops' felony radius is 1.5 times larger (FelonyRework_airSupportWatch sends the widened settings with Chase.SetSettings / Getaway.SetSettings, and back to normal when it leaves). Not tested in the game: whether the engine takes new settings mid-pursuit is unknown.
+Felony rework: air support. While driversf-felonyscanner's helicopter is on station (it writes airsupport.txt in felonyrework/), the cops' felony radius is 1.5 times larger (FelonyRework_airSupportWatch sends the widened settings with Chase.SetSettings / Getaway.SetSettings, and back to normal when it leaves). Not tested in the game: whether the engine takes new settings mid-pursuit is unknown.
 
 Livery editor: with a brush tool and the mouse button held down, an arrow key drags the brush one cell that way.
 

@@ -1,4 +1,4 @@
-# driversf-forza, SFPD edition
+# driversf-forza-custom (the SFPD edition of driversf-forza)
 
 A fork of [xob0t/driversf-forza](https://github.com/xob0t/driversf-forza) (v0.3.1) that adds the cars from your
 own Forza Horizon and Forza Motorsport 4 discs to Driver: San Francisco on PC, and goes further on the police side:
@@ -64,7 +64,7 @@ a Moods Rework weather switch), a retry fix for RealismMod, and the crash guard 
 **Crash guard** (`game-mods/replay-guard/`): a small plugin that stops seven null-pointer crashes of `Driver.exe` 1.04
 found while testing. Installed by `install.cmd` by default (`--no-crash-guard` skips it).
 
-**Police scanner** (a separate project): [dsf-scanner](https://github.com/Somemustangidunno/dsf-scanner) reads `Driver.log`
+**Police scanner** (a separate project): [driversf-felonyscanner](https://github.com/Somemustangidunno/driversf-felonyscanner) reads `Driver.log`
 and plays the dispatch chatter and the pursuit music. Its pursuit lines come from the `[Scanner]` log lines these patches
 write.
 

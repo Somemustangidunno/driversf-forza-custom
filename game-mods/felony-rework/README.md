@@ -10,7 +10,7 @@ it). They give it the SFPD fork's pursuit system:
   so a pursuit never loads a model;
 - regular cars that fall behind are **dismissed** (they stop chasing and drive off; `FelonyRework_dismissRegulars`);
 - roadblock cars get a **cop driver**; the pursuit's traffic is thinned for the police cars' slots;
-- the `[Scanner]` and census lines in `Driver.log` that [dsf-scanner](https://github.com/Somemustangidunno/dsf-scanner) reads.
+- the `[Scanner]` and census lines in `Driver.log` that [driversf-felonyscanner](https://github.com/Somemustangidunno/driversf-felonyscanner) reads.
 
 ## Apply
 
