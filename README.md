@@ -51,7 +51,7 @@ don't run the installer while the game is open, it won't like that
 
 Credits and what is not included: [NOTICE.md](NOTICE.md).
 
-Playtested extensively in freeroam, but not in missions. Some issue may come from the main mod itself rather than the fork.
+Playtested extensively in freeroam, but not in missions. Some issues may come from the main mod itself rather than the fork.
 
 # driversf-forza (upstream README)
 
