@@ -43,6 +43,7 @@ def colour_of(name: str) -> tuple[int, int, int, int]:
 # stripes and hash marks (grey on six paints, white on five, red, silver); the Audi R8's side blades are black like the other Audis' (the
 # database says silver, and the blade and the wing came out white)
 STRIPE_COLOUR_CARS = {
+    "bug_veyron_09": (14, 14, 15),  # (forza_materials.INVERTED_STRIPE_CARS: the black part is the fixed one)
     "che_corvettegs_10": (255, 255, 255),
     "che_corvettegsc_10": (255, 255, 255),
     "aud_r8_08": (14, 14, 15),

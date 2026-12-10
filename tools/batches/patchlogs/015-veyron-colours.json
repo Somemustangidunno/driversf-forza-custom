@@ -1,0 +1,9 @@
+{
+ "patch": 15,
+ "title": "Bugatti Veyron 16.4: the colours the other way round (the red sides take the paint, the black part is fixed); crash guard site H; speed uncap patches the boost table",
+ "cars": [
+  "bug_veyron_09"
+ ],
+ "police": [],
+ "notes": "Built 2026-12-11; NOT checked in the game. forza_materials.INVERTED_STRIPE_CARS: the Veyron 16.4's stripe mask (alpha of the nodamage atlas) is read inverted, stripes.STRIPE_COLOUR_CARS gives the stripe black: before, the sides were a fixed red stripe and the paint went on the black centre. The Super Sport (FH1: body tiling + body_2, no stripe in the database) is not changed. Install: `install --update-cars --patch-log 15 --plain`."
+}
