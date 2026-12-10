@@ -1,8 +1,9 @@
 # driversf-forza, SFPD edition
 
-A fork of [xob0t/driversf-forza](https://github.com/xob0t/driversf-forza) (v0.3.0) that adds the cars from your
+A fork of [xob0t/driversf-forza](https://github.com/xob0t/driversf-forza) (v0.3.1) that adds the cars from your
 own Forza Horizon and Forza Motorsport 4 discs to Driver: San Francisco on PC, and goes further on the police side:
-**51 SFPD police cars** built from those cars, a felony system that deals them out by felony level, and the
+**77 SFPD police cars** built from those cars, a felony system that deals them out by felony level (with a reworked
+economy, takeovers and chase tactics), two Super Snake garage cars, an optional speed uncap for `Driver.exe`, and the
 car-building changes that came with them. It is a fork in its own right: it installs and builds by itself, no
 updater and no patch over the upstream release.
 
@@ -11,31 +12,64 @@ The cars are built on your PC from your discs. This project ships no game, no Fo
 ## What the fork adds
 
 **SFPD police cars** (`install.cmd --police`; the list is `tools/batches/police.txt`)
-- Fifty-one police versions of the ported cars, in the game's own black and white: grey door and roof panels, the star
-  badge, the roof lightbar and a push bar on the common patrol cars.
-- The door and roof panels, and the racing stripes of other cars, are drawn on the game's shared paint material, so they
-  scratch and dent like the paint itself.
-- A small stat boost for police cars (speed, acceleration, a little more crash strength).
+- 77 police versions of the ported cars in the game's own black and white: grey door and roof panels, the star badge,
+  the roof lightbar and a push bar on the common patrol cars. 10 are everyday patrol cars, 28 sports cars, 39
+  interceptors; each pool has an SUV or two (Explorer, X5 M, Q7, Raptor, Cayenne).
+- Per-class stat buffs so the units keep up with the cars they chase: a torque and top-speed lift per class (regular,
+  SUV, interceptor SUV, open-top, interceptor) with a floor for the slow cars, which keeps the order inside a class (an M3
+  GTS still stays under an F430 Scuderia). The governor, mass and grip get the fork's earlier small boost as well.
+- The door and roof panels, and the racing stripes of other cars, are drawn on the game's shared paint material, so
+  they scratch and dent like the paint itself.
 - A livery editor (`tools/livery_editor.py`) and per-car tweaks (`tools/batches/police-livery.json`).
 
-**Felony system** (`game-mods/felony-rework/`, for the Felony Rework mod; patches, not the mod)
-- Police cars deal by felony level: patrol cars and Forza regular cars at levels 1 to 4, interceptors, the Corvette and
-  the SWAT truck from level 5, or from level 1 against a player car the regular cars cannot keep up with.
-- The police cars stay loaded in the chapter's mission pot, so no model is loaded in the middle of a pursuit.
-- Regular cars that fall behind are dismissed, roadblock cars get cop drivers, and the log carries the lines the
-  companion [dsf-scanner](https://github.com/) (police-scanner chatter and pursuit music) reads.
+**Garage cars** (`install.cmd --super-snakes`): the Shelby GT500 Super Snake and Jack Rourke's Super Snake, built from
+the GT500 with their own badges, side stripes, engines and top speeds.
+
+**Felony system** (`game-mods/felony-rework/`, patches for the Felony Rework mod, not the mod itself)
+- Police cars are dealt by felony level out of one pool: patrol cars and Forza regular cars at levels 1 to 4, the
+  interceptor class (Forza interceptors, the Corvette, the SWAT truck) from level 5, or from level 1 against a player
+  car the regular cars cannot keep up with.
+- The police cars are **resident** in the chapter's mission pot (a different set each session, at least one SUV of each
+  pool, or a list of your own in `dsfcars\police_pot.lua`), so no model is loaded in the middle of a pursuit.
+- Chasers alternate attack waves and a follow phase; the waves get longer and the follow distance shorter with the
+  felony level (30 s at level 2 to 120 s at level 6).
+- Speed takeovers: state units come for a car that reaches 190 mph, the feds at 220 mph, with delays that count from the
+  start of the level and a wait of a minute before Cross can arrive. A speed takeover pays between the two levels.
+- A reworked economy: fines capped at 10,000 (reached at 10 million willpower), a pursuit pays five times as much, a bust
+  takes more, and an escape pays in two parts (half when you lose the cops, the rest when you repair the car, with the
+  willpower in the game's own willpower box).
+- Roadblock cars get cop drivers; regular cars that fall behind are dismissed; the log carries the lines the companion
+  police-scanner reads (see below). The files are in `game-mods/felony-rework/` (`patches/` is applied by
+  `install.cmd --police --felony-patches`; `economy/` holds the later edits as diffs, with their own README).
+- Playing as a cop is **still a work in progress**: the chatter and the state / fed takeovers are not done for it
+  (`research/cop-mode.md`).
+
+**Speed uncap** (`install.cmd --uncap-speed`, close the game first)
+- Patches `Driver.exe` (a copy is kept; `--uninstall` puts it back). It lifts two engine limits: the player's **boost**,
+  which stopped at 207 mph on the speedometer, and the speed of **every AI car in a pursuit, the NPC traffic as well as the
+  cops**, which was held at 157 mph (world) whatever the car's own top speed. Both now stop at 300 mph (world), about
+  387 on the speedometer. It is an edit of the exe, not a plugin: a reinstall or an update of the game's files removes
+  it, and the installer applies it again with the option. (`src/dsfforza/build/speedpatch.py`.)
+- The units may spin out in corners at these speeds: the AI does not slow for them.
+
+**Other game mods in `game-mods/`**: mod-menu extras (a random Forza suspect, a suspect by car ID with a table of the IDs,
+a Moods Rework weather switch), a retry fix for RealismMod, and the crash guard below.
 
 **Car building**
 - Top speed fitted to Forza's (`handling_sim.fit_top_speed`), more grip for race cars, rear windows that stay on the
-  body, active spoilers on hosts that have one, sharper stripe and decal edges, an opaque sun banner on the Ferrari
-  F430 GT and the McLaren F1 GTR.
-- Race liveries and racing stripes, hand-placed number plates, Forza Horizon 2 cars, engine-sound fixes.
-- The full list, patch by patch: [CHANGELOG.md](CHANGELOG.md) and `tools/batches/patchlogs/`.
+  body, active spoilers on hosts that have one, sharper stripe and decal edges and HUD badges, engine-sound fixes with a
+  per-car loudness table, hand-placed number plates, race liveries and racing stripes, Forza Horizon 2 cars.
+- The full list, patch by patch: [CHANGELOG.md](CHANGELOG.md) and `tools/batches/patchlogs/` (patch 13 is the latest).
 
-**Crash guard** (`tools/replayguard/`): a small plugin that stops three null-pointer crashes of `Driver.exe` 1.04 found
-while testing.
+**Crash guard** (`game-mods/replay-guard/`): a small plugin that stops seven null-pointer crashes of `Driver.exe` 1.04
+found while testing. Not installed by `install.cmd`: copy `dsf_replayguard.asi` to `<game>\plugins\` by hand.
 
-Credits and what is not included: [NOTICE.md](NOTICE.md).
+**Police scanner** (a separate project): [dsf-scanner](https://github.com/Somemustangidunno/dsf-scanner) reads `Driver.log`
+and plays the dispatch chatter and the pursuit music. Its pursuit lines come from the `[Scanner]` log lines these patches
+write.
+
+Most of this was tested by playing, not by an automated test; the speed uncap, the chaser speed assist and the newest
+patches are the least tested. Credits and what is not included: [NOTICE.md](NOTICE.md).
 
 ---
 
@@ -121,4 +155,4 @@ screenshot and the car's name ([what is in it](INSTALL.md#reporting-a-bug)).
 [MIT](LICENSE). The game files and Forza assets are not covered and are not
 included.
 
-Developers: see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+Developers: see `research/` for the notes and `CHANGELOG.md` for the history.
