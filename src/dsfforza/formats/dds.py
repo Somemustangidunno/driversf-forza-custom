@@ -77,6 +77,77 @@ def encode_dxt5(rgba: bytes | bytearray, width: int, height: int) -> bytes:
     return np.concatenate((_alpha_blocks(px[:, :, 3]), _colour_blocks(px[:, :, :3])), axis=1).tobytes()
 
 
+def _colour_blocks_hq(px, opaque) -> np.ndarray:
+    """DXT1 colour blocks like _colour_blocks, refined for small, saturated, anti-aliased art (a logo on a glyph page): the texels
+    with no alpha do not count, and the two end points are fitted by least squares to the indices they get, a few rounds, the
+    best (least error over the counted texels) kept. px: (blocks, 16, 3) ints, opaque: (blocks, 16) bool."""
+    count = np.maximum(opaque.sum(axis=1), 1)
+    mean = (px * opaque[:, :, None]).sum(axis=1) / count[:, None]
+    flat = np.where(opaque[:, :, None], px, np.rint(mean)[:, None, :].astype(px.dtype))  # transparent texels take the mean
+    weight = opaque.astype(np.float64)
+    best_bytes = _colour_blocks(flat)
+
+    def decode(blocks):
+        c0 = blocks[:, 0].astype(np.int64) | blocks[:, 1].astype(np.int64) << 8
+        c1 = blocks[:, 2].astype(np.int64) | blocks[:, 3].astype(np.int64) << 8
+
+        def x565(c):
+            r, g, b = (c >> 11) & 31, (c >> 5) & 63, c & 31
+            return np.stack(((r << 3) | (r >> 2), (g << 2) | (g >> 4), (b << 3) | (b >> 2)), axis=1)
+
+        p0, p1 = x565(c0), x565(c1)
+        return np.stack((p0, p1, (2 * p0 + p1) // 3, (p0 + 2 * p1) // 3), axis=1)
+
+    def error(pal):
+        dist = ((flat[:, :, None, :] - pal[:, None, :, :]) ** 2).sum(axis=3)
+        return (dist.min(axis=2) * weight).sum(axis=1), dist.argmin(axis=2)
+
+    best_err, idx = error(decode(best_bytes))
+    share = np.array([1.0, 0.0, 2 / 3, 1 / 3])
+    for _ in range(6):
+        a = share[idx] * weight  # the weight of end point 0 in each texel
+        b = (1 - share[idx]) * weight
+        aa, bb, ab = (a * a).sum(axis=1), (b * b).sum(axis=1), (a * b).sum(axis=1)
+        det = aa * bb - ab * ab
+        ok = np.abs(det) > 1e-9
+        safe = np.where(ok, det, 1.0)
+        ax = np.einsum("bn,bnc->bc", a, flat.astype(np.float64))
+        bx = np.einsum("bn,bnc->bc", b, flat.astype(np.float64))
+        e0 = (bb[:, None] * ax - ab[:, None] * bx) / safe[:, None]
+        e1 = (aa[:, None] * bx - ab[:, None] * ax) / safe[:, None]
+        e0 = np.clip(np.rint(np.where(ok[:, None], e0, mean)), 0, 255).astype(np.int64)
+        e1 = np.clip(np.rint(np.where(ok[:, None], e1, mean)), 0, 255).astype(np.int64)
+
+        def q565(e):
+            return (e[:, 0] * 31 + 127) // 255 << 11 | (e[:, 1] * 63 + 127) // 255 << 5 | (e[:, 2] * 31 + 127) // 255
+
+        c0, c1 = q565(e0), q565(e1)
+        c0, c1 = np.maximum(c0, c1), np.minimum(c0, c1)
+        cand = np.zeros((len(px), 8), dtype=np.uint8)
+        for k, v in enumerate((c0, c1)):
+            cand[:, 2 * k] = v & 0xFF
+            cand[:, 2 * k + 1] = v >> 8
+        pal = decode(cand)
+        err, new_idx = error(pal)
+        # the index bits, in the order of the (c0 >= c1) palette used above
+        bits = (new_idx << (2 * np.arange(16))).sum(axis=1)
+        bits = np.where(c0 == c1, 0, bits)
+        for i in range(4):
+            cand[:, 4 + i] = (bits >> (8 * i)) & 0xFF
+        better = err < best_err
+        best_bytes = np.where(better[:, None], cand, best_bytes)
+        best_err = np.where(better, err, best_err)
+        idx = np.where(better[:, None], new_idx, idx)
+    return best_bytes
+
+
+def encode_dxt5_hq(rgba: bytes | bytearray, width: int, height: int) -> bytes:
+    """encode_dxt5 for art with soft, saturated edges (glyphs): colour from _colour_blocks_hq, alpha as encode_dxt5."""
+    px = _blocks(rgba, width, height)
+    return np.concatenate((_alpha_blocks(px[:, :, 3]), _colour_blocks_hq(px[:, :, :3], px[:, :, 3] > 0)), axis=1).tobytes()
+
+
+
 def encode_dxt1(rgba: bytes | bytearray, width: int, height: int) -> bytes:
     """Encode RGB of RGBA8 as opaque DXT1 blocks (four-colour mode only;
     alpha is dropped). Vanilla interior entries ship DXT1 textures too."""

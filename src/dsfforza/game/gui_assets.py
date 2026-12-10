@@ -1502,18 +1502,15 @@ def _font_uid(n: int, used: set) -> bytes:
 
 def _dxt5_sparse(img: Image) -> bytes:
     """DXT5 of an image that is mostly transparent: empty 4 x 4 blocks get one
-    precomputed block, the rest dds.encode_dxt5."""
+    precomputed block, the rest dds.encode_dxt5_hq (a logo's saturated edges block up under encode_dxt5)."""
     empty = dds_fmt.encode_dxt5(bytes(64), 4, 4)
-    out = bytearray()
-    w = img.w
-    for by in range(0, img.h, 4):
-        for bx in range(0, w, 4):
-            rows = [img.px[((by + y) * w + bx) * 4 : ((by + y) * w + bx + 4) * 4] for y in range(4)]
-            if not any(r[3::4].count(0) != 4 for r in rows):
-                out += empty
-            else:
-                out += dds_fmt.encode_dxt5(b"".join(rows), 4, 4)
-    return bytes(out)
+    px = img.array().reshape(img.h // 4, 4, img.w // 4, 4, 4).transpose(0, 2, 1, 3, 4).reshape(-1, 16, 4)
+    used = (px[:, :, 3] > 0).any(axis=1)
+    out = np.frombuffer(empty, dtype=np.uint8)[None, :].repeat(len(px), axis=0)
+    if used.any():
+        strip = np.ascontiguousarray(px[used].reshape(-1, 4, 4)).astype(np.uint8)  # the blocks stacked: a 4 wide image
+        out[used] = np.frombuffer(dds_fmt.encode_dxt5_hq(strip.tobytes(), 4, 4 * int(used.sum())), dtype=np.uint8).reshape(-1, 16)
+    return out.tobytes()
 
 
 def _shelf_pack(fitted: dict[int, Image], width: int, height: int | None, top: int = 1):
@@ -1604,7 +1601,7 @@ def add_glyphs(fonts: Path, out: Path, glyphs: dict[int, Image], textures: dict[
         struct.pack_into("<I", new_dds, 12, new_height)
         struct.pack_into("<I", new_dds, 20, width * new_height)  # linear size (DXT5: 1 byte per texel)
         new_dds += dds[dds_fmt.DDS_HEADER_SIZE : dds_fmt.DDS_HEADER_SIZE + width * height]
-        new_dds += dds_fmt.encode_dxt5(extra.px, width, extra.h)
+        new_dds += dds_fmt.encode_dxt5_hq(extra.px, width, extra.h)
         dxtc.payload = bytes(new_dds)
     else:
         placed0 = {}
