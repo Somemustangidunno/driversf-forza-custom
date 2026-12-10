@@ -40,7 +40,7 @@ the GT500 with their own badges, side stripes, engines and top speeds.
   willpower in the game's own willpower box).
 - Roadblock cars get cop drivers; regular cars that fall behind are dismissed; the log carries the lines the companion
   police-scanner reads (see below). The files are in `game-mods/felony-rework/` (`patches/` is applied by
-  `install.cmd --police --felony-patches`; `economy/` holds the later edits as diffs, with their own README).
+  `install.cmd --police --felony-patches` and holds all of it; `economy/README.md` lists the numbers).
 - Playing as a cop is **still a work in progress**: the chatter and the state / fed takeovers are not done for it
   (`research/cop-mode.md`).
 

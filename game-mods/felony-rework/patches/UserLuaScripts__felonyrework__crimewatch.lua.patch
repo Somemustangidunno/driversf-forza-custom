@@ -1,7 +1,7 @@
 diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaScripts/felonyrework/crimewatch.lua
 --- a/Common/UserLuaScripts/felonyrework/crimewatch.lua
 +++ b/Common/UserLuaScripts/felonyrework/crimewatch.lua
-@@ -6,6 +6,9 @@ function FelonyRework_initCrimeWatcher()
+@@ -6,6 +6,9 @@
  end
  
  function FelonyRework_crimeWatchCheck()
@@ -11,13 +11,10 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
    if localPlayer.inZap or localPlayer.currentVehicle then
      if not isMissionActive() and simulation.getSpeed() ~= 0 and not gameStatus.simulationPaused and not localPlayer.inCutsceneOrIcam then
        if localPlayer.currentVehicle and not Getaway.IsAGetawayActive() or localPlayer.currentVehicle and not Chase.IsAChaseActive() then
-@@ -852,4 +855,159 @@ function FelonyRework_startReportedOffenderFelonyChase()
-   reportTime = 0
+@@ -853,3 +856,179 @@
  end
  
--FelonyRework_initCrimeWatcher()
-\ No newline at end of file
-+FelonyRework_initCrimeWatcher()
+ FelonyRework_initCrimeWatcher()
 +
 +-- After an escape the car has to be repaired to fully escape. Until then it is the reported vehicle (the crime-report
 +-- machinery above): a patrol cop that sees it starts a getaway again. The scanner is told with "[Scanner] repair needed",
@@ -56,7 +53,10 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +  FelonyRework_repairModel = gameVehicle.model_id
 +  -- what the escape is about to change: the felony score (it decides the level) and the willpower it pays out
 +  FelonyRework_preScore = felony_feedback.felonyHUDTable.value
-+  FelonyRework_preReward = math.floor((felony_feedback.felonyHUDTable.value or 0) * (felony_getaway.heatMultiplier or 0))
++  -- what the escape pays now (felony_getaway.escaped: the partial share) and what a full escape pays later; nothing in a mission
++  local payout = localPlayer:getTaskObject() and 0 or (felony_feedback.felonyHUDTable.value or 0) * (felony_getaway.heatMultiplier or 0) * (FelonyRework_pursuitPayMultiplier or 1)
++  FelonyRework_preReward = math.floor(payout * (FelonyRework_partialEscapeShare or 1))
++  FelonyRework_fullBonus = math.floor(payout * (FelonyRework_fullEscapeBonus or 0))
 +  FelonyRework_repairPending = true
 +  FelonyRework_repairVehicle = gameVehicle
 +  FelonyRework_repairSeenIdle = false
@@ -107,12 +107,29 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +  FelonyRework_repairPending = false
 +  FelonyRework_repairVehicle = nil
 +  FelonyRework_repairPromptAt = nil
++  local bonus = 0
 +  if how == "repaired" or how == "repair ended" then
 +    FelonyRework_clearReportedOffenderGameVehicle()
 +    FelonyRework_clearStoredOffenderGameVehicle()
++    bonus = FelonyRework_fullBonus or 0  -- a full escape pays its bonus on top of the part the escape paid
++    if bonus > 0 then
++      pcall(function() scoreSystem.willpowerReward(bonus, "copChase") end)
++      print(string.format("[Scanner] full escape pays %d", bonus))
++    end
 +  end
++  FelonyRework_fullBonus = nil
 +  if how == "repaired" then
 +    repairPrompt("FULLY ESCAPED", 4)
++    if bonus > 0 then  -- the willpower in the game's own willpower box, as the escape shows its share
++      pcall(function()
++        feedbackSystem.menusMaster.secondaryTextPromptParam({
++          prompt = "+" .. tostring(feedbackSystem.menusMaster.setWillpowerComma(bonus)) .. "%S",
++          icon1 = iconsTable.willpower,
++          priority = 1,
++          delayTime = 4,
++        })
++      end)
++    end
 +    OneShotSound.Play("HUD_Gen_Positive", false)
 +  end
 +  print("[Scanner] " .. how)
@@ -173,3 +190,4 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +    FelonyRework_repairDone("repaired")
 +  end
 +end
++

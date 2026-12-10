@@ -2,7 +2,11 @@
 
 The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's full notes and the cars it rebuilds).
 
-## Unreleased (patch 6, on upstream v0.3.1)
+## v0.3.1-sfpd.2 (patches 6 to 13, on upstream v0.3.1)
+
+Summary of patches 7 to 13 (the notes of each are in `tools/batches/patchlogs/`): 77 police cars (was 51); per-class police stat buffs with a floor for the slow cars (patch 12); the two Super Snake garage cars (`--super-snakes`); sound-bank IDs of police cars that shared a spool ID with a civilian car (patch 11); the SL65 police white door on LOD 3 (patch 12); the Hennessey Venom GT louder (`ENGINE_LEVEL`), the Challenger SRT8 392 police front plate and a sharper Bugatti badge (patch 13).
+
+felonyrework (`game-mods/felony-rework/patches/`, regenerated against the original release; `economy/README.md` has the numbers): fines capped at 10,000 (at 10 million willpower), pursuit payout x5 and a bust costs x5, a speed takeover pays between the two levels, escapes pay in two parts with the willpower in the game's willpower box; state units take over at 190 mph and the feds at 220 mph with longer delays, and Cross waits a minute; attack waves of 30 s (level 2) to 120 s (level 6) with a much shorter follow distance; roadblock hit lines by car ID; the cop-mode chatter, opening and busted music; the police mission pot is dealt again each session with at least one SUV of each pool (and `dsfcars\police_pot.lua` pins a list of your own); mod menu extras and the RealismMod fix; the replay guard has seven guards.
 
 Installer: new `--uncap-speed` patches the game's `Driver.exe` (a copy is kept under `dsfcars-backup/speed-uncap/`; `--uninstall` puts it back; the game must be closed). It lifts two engine limits: the player's boost, which stopped at 207 on the speedometer (160 mph), and the speed of every AI car in a pursuit, which was held at 70 m/s (157 mph world, about 203 on the speedometer): not only the cops but the NPC traffic and any other AI car, whatever the car's own top speed. Both now stop at 300 mph (world), about 387 on the speedometer (`src/dsfforza/build/speedpatch.py`: seven clamp sites in the path-following code are pointed at a new limit, and the boost table's 160 mph constant is raised to it; the other users of the 70.0 constant are left alone). It is an edit of the exe, not a plugin: a reinstall or an update of the game's files removes it, and the installer applies it again with the option.
 

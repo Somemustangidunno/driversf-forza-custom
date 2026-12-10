@@ -1,10 +1,18 @@
 diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaScripts/felonyrework/roadblocks.lua
 --- a/Common/UserLuaScripts/felonyrework/roadblocks.lua
 +++ b/Common/UserLuaScripts/felonyrework/roadblocks.lua
-@@ -62,6 +62,27 @@ roadblockCopsDismissing = false
+@@ -62,6 +62,35 @@
  roadblockCopDismissDelay = 0
  validCopModel = nil
  FelonyRework_felonyRoadBlockVehicles = {}
++-- "[Scanner] roadblock car id=ID model=N": one line per car of a roadblock as it is built (the id is the one the collision lines carry), so the scanner
++-- knows a hit on that very car is the roadblock hit, whether or not the car is a chaser.
++function FelonyRework_logRoadblockCar(car)
++  pcall(function()
++    local gv = car.gameVehicle or car
++    print(string.format("[Scanner] roadblock car id=%s model=%s", scannerCarId(gv), tostring(gv.model_id or car.model_id)))
++  end)
++end
 +FelonyRework_rbAnnounceSeconds = 8  -- how long the radio has to ask for and answer a roadblock before it is built
 +FelonyRework_rbDueAt = nil
 +FelonyRework_rbRoll = nil
@@ -29,7 +37,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaS
  function FelonyRework_felonyRoadblocks()
    if felonyRoadblockCleared ~= false and felonyRoadblockSpawned == false and felonyRoadblockCooldown == false then
      if not isMissionActive() or isMissionActive() and felonyRoadblocskAllowedInMission then
-@@ -108,8 +129,18 @@ function FelonyRework_felonyRoadblocks()
+@@ -108,8 +137,18 @@
    end
    if felonyRoadblockSpawned == false and felonyRoadblockCooldown == true and felonyRoadblockReadyToSpawn == true then
      if not isMissionActive() or isMissionActive() and felonyRoadblocskAllowedInMission then
@@ -50,7 +58,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaS
  	end
    end
    FelonyRework_getSpooledPoliceVehicles()
-@@ -135,6 +166,7 @@ function FelonyRework_spawnFelonyRoadblock()
+@@ -135,6 +174,7 @@
  	 local vehicles = Spawn.Spawn(settings)
  	   for i, gameVehicle in ipairs(vehicles) do
  	     roadblockCarRight1 = vehicleManager.registerVehicle({gameVehicle = gameVehicle})
@@ -58,7 +66,15 @@ diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaS
           GameVehicleResource.setLights({
             gameVehicle = gameVehicle,
             LightType = "Siren",
-@@ -175,6 +207,7 @@ function FelonyRework_spawnFelonyRoadblock()
+@@ -147,6 +187,7 @@
+ 		 roadblockCarRight1:teleport(matrix)
+ 		 -- roadblockCarRight1:lockEmergencyBrakes()
+ 		 table.insert(FelonyRework_felonyRoadBlockVehicles, roadblockCarRight1)
++		 FelonyRework_logRoadblockCar(roadblockCarRight1)
+ 	   end
+      -- local scriptVehicle = vehicleManager.takeOwnership({
+           -- gameVehicle = gameVehicle
+@@ -175,6 +216,7 @@
  	 local vehicles = Spawn.Spawn(settings)
  	   for i, gameVehicle in ipairs(vehicles) do
  	     roadblockCarRight2 = vehicleManager.registerVehicle({gameVehicle = gameVehicle})
@@ -66,7 +82,15 @@ diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaS
           GameVehicleResource.setLights({
             gameVehicle = gameVehicle,
             LightType = "Siren",
-@@ -216,6 +249,7 @@ function FelonyRework_spawnFelonyRoadblock()
+@@ -188,6 +230,7 @@
+ 		 -- roadblockCarRight2:lockEmergencyBrakes()
+ 		 felonyRoadblockPosition = roadblockCarRight2.position
+ 		 table.insert(FelonyRework_felonyRoadBlockVehicles, roadblockCarRight2)
++		 FelonyRework_logRoadblockCar(roadblockCarRight2)
+ 	   end
+      -- local scriptVehicle = vehicleManager.takeOwnership({
+          -- gameVehicle = gameVehicle
+@@ -216,6 +259,7 @@
  	 local vehicles = Spawn.Spawn(settings)
  	   for i, gameVehicle in ipairs(vehicles) do
  	     roadblockCarLeft1 = vehicleManager.registerVehicle({gameVehicle = gameVehicle})
@@ -74,7 +98,15 @@ diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaS
           GameVehicleResource.setLights({
             gameVehicle = gameVehicle,
             LightType = "Siren",
-@@ -256,6 +290,7 @@ function FelonyRework_spawnFelonyRoadblock()
+@@ -228,6 +272,7 @@
+ 		 -- roadblockCarLeft1:lockEmergencyBrakes()
+ 		 GameVehicleResource.ClearAreaOfVehicles(roadblockCarLeft1.position, 50)
+ 		 table.insert(FelonyRework_felonyRoadBlockVehicles, roadblockCarLeft1)
++		 FelonyRework_logRoadblockCar(roadblockCarLeft1)
+ 	   end
+      -- local scriptVehicle = vehicleManager.takeOwnership({
+           -- gameVehicle = gameVehicle
+@@ -256,6 +301,7 @@
  	 local vehicles = Spawn.Spawn(settings)
  	   for i, gameVehicle in ipairs(vehicles) do
  	     roadblockCarLeft2 = vehicleManager.registerVehicle({gameVehicle = gameVehicle})
@@ -82,7 +114,15 @@ diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaS
           GameVehicleResource.setLights({
             gameVehicle = gameVehicle,
             LightType = "Siren",
-@@ -278,7 +313,7 @@ function FelonyRework_spawnFelonyRoadblock()
+@@ -268,6 +314,7 @@
+ 	     roadblockCarLeft2:teleport(matrix)
+ 		 -- roadblockCarLeft2:lockEmergencyBrakes()
+ 		 table.insert(FelonyRework_felonyRoadBlockVehicles, roadblockCarLeft2)
++		 FelonyRework_logRoadblockCar(roadblockCarLeft2)
+ 	   end
+      -- local scriptVehicle = vehicleManager.takeOwnership({
+          -- gameVehicle = gameVehicle
+@@ -278,7 +325,7 @@
       print("TRIED SPAWNING ROADBLOCK CAR LEFT 2")
    end
    function spawnRoadblockCars()

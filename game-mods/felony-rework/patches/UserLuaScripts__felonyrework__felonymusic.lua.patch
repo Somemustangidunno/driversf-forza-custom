@@ -1,3 +1,4 @@
+diff --git a/Common/UserLuaScripts/felonyrework/felonymusic.lua b/Common/UserLuaScripts/felonyrework/felonymusic.lua
 --- a/Common/UserLuaScripts/felonyrework/felonymusic.lua
 +++ b/Common/UserLuaScripts/felonyrework/felonymusic.lua
 @@ -6,14 +6,87 @@

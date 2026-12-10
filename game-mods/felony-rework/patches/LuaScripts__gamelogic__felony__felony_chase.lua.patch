@@ -1,5 +1,4 @@
 diff --git a/Common/LuaScripts/gamelogic/felony/felony_chase.lua b/Common/LuaScripts/gamelogic/felony/felony_chase.lua
-index 536c5f6..3c653c3 100644
 --- a/Common/LuaScripts/gamelogic/felony/felony_chase.lua
 +++ b/Common/LuaScripts/gamelogic/felony/felony_chase.lua
 @@ -1,4 +1,20 @@
@@ -23,7 +22,7 @@ index 536c5f6..3c653c3 100644
  local promptTable = {
    counter = true,
    priority = 1,
-@@ -234,6 +250,7 @@ FelStrongValid = false
+@@ -234,6 +250,7 @@
  FelSlowedGetawayValid = false
  timeSinceLastCollision = 0
  function getawayCollsionCallback2(collisionData)
@@ -31,7 +30,7 @@ index 536c5f6..3c653c3 100644
    if collisionData and collisionData.GameVehicle and collisionData.CollidedGameVehicle and collisionData.GameVehicle.damage < 1 and collisionData.GameVehicle and localPlayer.currentVehicle and localPlayer.currentVehicle.gameVehicle == collisionData.CollidedGameVehicle then
      local collisionForce = collisionData.Force
  	if g_NetworkTime - timeSinceLastCollision > 0.3 and collisionData.Force >= 7500 and collisionData.Force < 12500 then
-@@ -339,6 +356,7 @@ function started(getawayGameVehicle)
+@@ -339,6 +356,7 @@
      feedbackSystem.menusMaster.updateFreedriveHintText()
    end
    felony_rework.FelonyRework_felonyTime()
@@ -39,7 +38,7 @@ index 536c5f6..3c653c3 100644
    Commentary.TriggerEvent("CopJoin", nil, nil, 0, false)
    if localPlayer.primaryFelony.settings.chaseMode == "Cop" then
      FelTimeTriggerCount = 0  
-@@ -452,6 +470,7 @@ end
+@@ -452,6 +470,7 @@
      -- print("unspooled fake SWAT from memory")
  -- end
  function leftChaseArea(getawayGameVehicle)
@@ -47,7 +46,7 @@ index 536c5f6..3c653c3 100644
    removeUserUpdateFunction("escapeCountdown")
    removeUserUpdateFunction("warningCountdown")
    feedbackSystem.menusMaster.clearPrimaryTextPrompt()
-@@ -496,6 +515,7 @@ function chaseTimeMultiplierTable()
+@@ -496,6 +515,7 @@
  end
  function busted(getawayGameVehicle)
    evaderBusted = true
@@ -55,7 +54,7 @@ index 536c5f6..3c653c3 100644
    local iCamParams3 = {
      duration = 7,
      speed = 1,
-@@ -709,6 +729,7 @@ function busted(getawayGameVehicle)
+@@ -709,6 +729,7 @@
    end
  end
  function wrecked(getawayGameVehicle)
@@ -63,7 +62,7 @@ index 536c5f6..3c653c3 100644
    removeUserUpdateFunction("escapeCountdown")
    removeUserUpdateFunction("warningCountdown")
    if not localPlayer.primaryFelony.settings.disableGenericFelonyPrompts then
-@@ -756,6 +777,7 @@ function wrecked(getawayGameVehicle)
+@@ -756,6 +777,7 @@
  end
  local workingVector = vec.vector()
  function escaped(getawayGameVehicle)
@@ -71,7 +70,7 @@ index 536c5f6..3c653c3 100644
    removeUserUpdateFunction("escapeCountdown")
    removeUserUpdateFunction("warningCountdown")
    feedbackSystem.menusMaster.clearPrimaryTextPrompt()
-@@ -784,6 +806,7 @@ function escaped(getawayGameVehicle)
+@@ -784,6 +806,7 @@
    end
  end
  function allChasersWrecked(getawayGameVehicle, lastWreckedGameVehicle)
@@ -79,7 +78,7 @@ index 536c5f6..3c653c3 100644
    removeUserUpdateFunction("escapeCountdown")
    removeUserUpdateFunction("warningCountdown")
    feedbackSystem.menusMaster.clearPrimaryTextPrompt()
-@@ -890,6 +913,7 @@ end
+@@ -890,6 +913,7 @@
  escapingStartedCooldown = 0
  FelChaseResumed = false
  function escapingStarted(getawayGameVehicle, timer)
@@ -87,7 +86,7 @@ index 536c5f6..3c653c3 100644
    local losingString = localPlayer.primaryFelony.settings.losingString or "ID:235433"
    local losingLastChaserTimer = timer
    local startTime = g_NetworkTime
-@@ -923,6 +947,7 @@ function escapingStarted(getawayGameVehicle, timer)
+@@ -923,6 +947,7 @@
    end
  end
  function escapingStopped(getawayGameVehicle)
@@ -95,7 +94,7 @@ index 536c5f6..3c653c3 100644
    removeUserUpdateFunction("escapeCountdown")
    if localPlayer:getTaskObject() then
      OneShotSound.Play("HUD_Gen_Positive")
-@@ -946,6 +971,7 @@ function escapingStopped(getawayGameVehicle)
+@@ -946,6 +971,7 @@
    end
  end
  function bustedStarted(getawayGameVehicle, timer)
@@ -103,7 +102,7 @@ index 536c5f6..3c653c3 100644
    local bustedTimer = timer
    local startTime = g_NetworkTime
    promptTable.prompt = "ID:231169"
-@@ -974,6 +1000,7 @@ end
+@@ -974,6 +1000,7 @@
  bustingStartedCooldown = 21
  FelCopBustAttempt = false
  function bustedStopped(getawayGameVehicle)
@@ -111,7 +110,7 @@ index 536c5f6..3c653c3 100644
    removeUserUpdateFunction("bustedCountdown")
    feedbackSystem.menusMaster.clearPrimaryTextPrompt()
    if goalCallbacks.notBeingBusted then
-@@ -1224,7 +1251,7 @@ function chaseCopTacticsManager()
+@@ -1224,7 +1251,7 @@
  	  chaserAttackCooldown = true
  	  -- print("CHASER ATTACKING COOLDOWN STARTED")
      end
@@ -120,7 +119,7 @@ index 536c5f6..3c653c3 100644
        chaserAttackCooldown = false
      end
  	chaserTakedownParams = {}
-@@ -1288,12 +1315,12 @@ function chaseCopTacticsManager()
+@@ -1288,12 +1315,12 @@
  	  chaserAttackCooldownSet = false
  	  -- print("CHASER STARTED ATTACK")
      end

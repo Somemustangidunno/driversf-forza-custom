@@ -1,10 +1,10 @@
-# Felony Rework economy (2026-12-09)
+# Felony Rework economy and pursuit tuning (2026-12-09 to 12-10)
 
-Diffs of the edits made to the installed scripts (not applied by `install.cmd`; apply by hand over the files the Felony Rework install leaves):
+What the patches in `../patches/` set (they are applied by `install.cmd --police --felony-patches`; this page says what the numbers are; the files named are the ones the patches change):
 
-- `felony_getaway.economy.diff` (`Common/LuaScripts/gamelogic/felony/felony_getaway.lua`): traffic stop fine = willpower / `FelonyRework_fineDivisor` (1000), at most 10000
+- `felony_getaway.lua` (`Common/LuaScripts/gamelogic/felony/felony_getaway.lua`): traffic stop fine = willpower / `FelonyRework_fineDivisor` (1000), at most 10000
   (the cap is reached at 10 million willpower); a pursuit pays x `FelonyRework_pursuitPayMultiplier` (5); a bust takes x `FelonyRework_bustedPayMultiplier` (5), both bust paths.
-- `felonybackupmanager.economy.diff` (`Common/UserLuaScripts/felonyrework/felonybackupmanager.lua`): the settings above, and a speed-caused takeover raises the felony score
+- `felonybackupmanager.lua` (`Common/UserLuaScripts/felonyrework/felonybackupmanager.lua`): the settings above, and a speed-caused takeover raises the felony score
   `FelonyRework_takeoverFraction` (0.5) of the way to the next level: state units 6500 -> 8250, feds 10000 -> 20000.
 
 A pursuit's payout is felony score x the level's multiplier (1.5 to 10) x the pursuit multiplier.
@@ -32,15 +32,5 @@ Damaged units (60% damage or more) and heavy vehicles follow half as far again (
 The escape itself pays `FelonyRework_partialEscapeShare` (0.5) of the chase's payout (felony score x level multiplier x `FelonyRework_pursuitPayMultiplier`);
 repairing the car, or a garage visit ("fully escaped"), pays `FelonyRework_fullEscapeBonus` (1.5) times that payout on top: 2x the old escape payout in all.
 Spotted again before the repair: the escape is undone and the part it paid is taken back (the undo used the unmultiplied payout until now: the x5 stayed).
-(`crimewatch.escape.diff`: crimewatch.lua; the other two files' diffs are the ones above.)
 - `[Patrol] cops in the world: game's own N (...), Forza M (...)` is logged outside pursuits (felonybackupmanager.lua, FelonyRework_policeDrivers): the police cars the script knows of, to see whether the Forza street patrols are ever out there.
-- The `[Scanner] state` line carries `chaserspeed=` (m/s: the fastest chaser) next to `speed=` (the suspect), to see whether the units top out at some speed.
-
-## Chaser speed assist (experimental)
-
-The engine holds every chaser at about 70 m/s (157 world mph, 203 on the speedometer); the player's boost stops at the same
-speed (207 on the speedometer). `desiredSpeed`, `rubberBandMaxVelocity` and `topSpeedLimit` do not move it, and the cause is
-not found in `Driver.exe` yet (the VO3D governor p160 is read at +0x2be0 of the physics parameters; the camera clamps to 160;
-neither is it). `FelonyRework_chaserSpeedAssist` (felonybackupmanager.lua, 15 calls a second) pushes a chaser that is over
-62 m/s and slower than the suspect up by 0.4 m/s a call, to at most its own `topSpeed` or 103 % of the suspect. Set
-`FelonyRework_chaserAssist = false` to turn it off. `chaser-speed-assist.diff` has the change.
+- The `[Scanner] state` line carries `chaserspeed=` (m/s: the fastest chaser) next to `speed=` (the suspect), to see whether the units top out at some speed. (The units were held at 70 m/s by the engine until `install.cmd --uncap-speed`.)
