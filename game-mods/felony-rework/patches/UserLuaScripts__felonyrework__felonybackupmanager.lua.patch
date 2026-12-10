@@ -1459,9 +1459,9 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +-- In a pursuit where you are the cop there is no willpower to give a level, so it is counted: a point a minute the suspect has been on the run,
 +-- half a point per chaser wrecked, half a point for a suspect who drives a normal route and a point for a hard one (felony_chase's
 +-- routeDifficulty). A level is a point (1 to 6) and never goes down while the pursuit lasts. Not shown on the HUD.
-+FelonyRework_copLevelPerMinute = 1.0
-+FelonyRework_copLevelPerWreck = 0.5
-+FelonyRework_copRouteBonus = { NORMAL = 0.5, HARD = 1.0 }
++FelonyRework_copLevelPerMinute = 0.25  -- a level every 4 minutes the suspect has been on the run (was 1 a minute)
++FelonyRework_copLevelPerWreck = 0  -- (was 0.5: wrecks and the route no longer move the level, only the 4 minutes do)
++FelonyRework_copRouteBonus = { NORMAL = 0, HARD = 0 }
 +function FelonyRework_copLevelPoints()
 +  local seconds = FelonyRework_getFelonyTime(false) or 0
 +  local points = math.max(seconds, 0) / 60 * FelonyRework_copLevelPerMinute + copWrecks * FelonyRework_copLevelPerWreck

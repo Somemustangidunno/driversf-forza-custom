@@ -39,7 +39,7 @@ regular cars from 3, Cross, the fast-car rule, the 175 mph rule).
 
 ## The felony level in a cop pursuit: there is already a counter
 
-`FelonyRework_pursuitLevel()` returns, in a cop pursuit, `min(6, minutes the suspect has been on the run + 1)` from
+`FelonyRework_pursuitLevel()` returns, in a cop pursuit, `min(6, minutes the suspect has been on the run / 4 + 1)` (a level every four minutes: `FelonyRework_copLevelPerMinute` 0.25, wrecks and the route no longer add to it; it was a level a minute) from
 `felonyTimer` (started by `FelonyRework_felonyTime`). It does not use willpower. It feeds the backup model and the Corvette rates. It
 is not shown anywhere: the HUD counter in a cop pursuit shows the number of chasers (`no_of_cops`), not a level.
 
