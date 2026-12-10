@@ -1457,7 +1457,7 @@ def execute(run: Run) -> int:
 ADVANCED_FLAGS = frozenset({
     "--list", "--car", "--out", "--reuse", "--no-reuse", "--verify-reuse", "--verify-pack", "--asi", "--rebuild-plugin",
     "--update-cars", "--patch-log", "--since-patch", "--check-cars", "--build-only", "--install-only", "--build", "--save-dir",
-    "--no-save-backup", "--no-write-profile", "--force", "--no-download", "--hook-archive", "--asi-loader", "--skip-hook",
+    "--no-save-backup", "--no-write-profile", "--no-download", "--hook-archive", "--asi-loader", "--skip-hook",
     "--no-crash-guard",
 })
 
@@ -1679,13 +1679,13 @@ MENU_MAIN = (
     ("--felony-patches", "with --police: patch the original Felony Rework with the SFPD pursuit system (needs it installed)"),
     ("--uncap-speed", "patch Driver.exe: uncaps the boost speed and the speed of all AI cars in a pursuit (cops and NPC traffic) up to 300 mph; close the game first"),
     ("--traffic-mix", "spread the Forza cars through the interesting-vehicle lists, dealt again every 10 minutes"),
+    ("--force", "replace another mod's bootstrap.lua (ours runs it first): needed when you have mods that have one, like the mod menu"),
     ("--full-speed", "full speed: 10 cars at a time at Normal priority (don't use the PC meanwhile)"),
 )
 MENU_ADVANCED = (
     ("--no-reuse", "convert every car again (ignore the earlier build)"),
     ("--verify-pack", "after a pack that reused the last build's, make a full pack too and compare"),
     ("--rebuild-plugin", "build dsfcars.asi here (needs Visual Studio Build Tools)"),
-    ("--force", "replace another mod's bootstrap.lua (ours runs it first)"),
     ("--no-save-backup", "don't copy the save folder first"),
     ("--no-write-profile", "don't mark garage cars owned in the save"),
     ("--no-download", "download nothing (vgmstream, DriverNGHook, the ASI loader)"),
@@ -1706,6 +1706,21 @@ def check_cars(build: Path, since: int | None = None, patch_log=None) -> int:
     return 0
 
 
+# Shown at the top of the menu and before an install starts.
+INSTALL_ORDER_NOTICE = (
+    "BEFORE YOU INSTALL THE CARS: install every mod you want first (Felony Rework, the mod menu, any mod that has its own bootstrap.lua or edits the game's scripts).",
+    "A mod installed after the cars can overwrite files this installer changes (bootstrap.lua, the Felony Rework patches) and break them.",
+    "If you add or update a mod later, run this installer again.",
+)
+
+
+def print_install_order_notice() -> None:
+    print()
+    for line in INSTALL_ORDER_NOTICE:
+        print("  ! " + line)
+    print()
+
+
 def choose_options(parser) -> list[str]:
     """The menu: what to do (a full build, or update the cars the updater changed / named ones) and
     each on/off option; returns the command line it stands for."""
@@ -1718,7 +1733,8 @@ def choose_options(parser) -> list[str]:
     since = ""
     patch = ""
     while True:
-        print("\ndsff install - options (numbers toggle options, e.g. 1 3 5; Enter starts)\n")
+        print_install_order_notice()
+        print("dsff install - options (numbers toggle options, e.g. 1 3 5; Enter starts)\n")
         print("  m. what to do (m moves to the next):")
         for k, text in enumerate(modes):
             extra = f" [{names}]" if k == 2 and mode == 2 and names else ""
@@ -1781,7 +1797,8 @@ def main(argv: list[str] | None = None) -> int:
     given = sys.argv[1:] if argv is None else argv
     parser = build_parser()
     args = parser.parse_args(given)
-    if args.menu or (not given and sys.stdin.isatty() and sys.stdout.isatty()):
+    asked = args.menu or (not given and sys.stdin.isatty() and sys.stdout.isatty())
+    if asked:
         given = choose_options(parser) + (["--plain"] if args.plain else [])
         args = parser.parse_args(given)
     if args.agencies:
@@ -1796,6 +1813,8 @@ def main(argv: list[str] | None = None) -> int:
         return report.main(["--game", str(args.game)] if args.game else [])
     if args.check_cars:
         return check_cars(Path(args.build or args.out), args.since_patch, args.patch_log)
+    if not asked and not (args.dry_run or args.update_cars is not None or args.install_only or args.build_only):
+        print_install_order_notice()  # (the menu showed it; an update of cars is not an install of mods)
     if args.full_speed:
         os.environ["DSFFORZA_FULL_SPEED"] = "1"
         if args.jobs is None:

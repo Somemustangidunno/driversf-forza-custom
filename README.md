@@ -78,7 +78,9 @@ project ships no game or Forza files.
 1. Download the latest `driversf-forza-<version>.zip` from this
    repository's Releases and unzip it.
 2. Put your Forza `.iso` files in its `assets` folder.
-3. Close the game and double-click `install.cmd`. Windows may say it can't
+3. **Install every mod you want first** (Felony Rework, the mod menu, any mod with its own `bootstrap.lua`), then close the game and double-click `install.cmd`.
+   A mod installed after the cars can overwrite files the installer changes; if you add one later, run the installer again.
+   Windows may say it can't
    verify the publisher (the zip came from the internet): click **Run**. To
    skip that warning, right-click the zip before unzipping it, choose
    **Properties** and tick **Unblock**.
