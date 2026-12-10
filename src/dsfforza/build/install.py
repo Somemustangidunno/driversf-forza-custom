@@ -109,7 +109,7 @@ DEFAULT_LIST = REPO / "tools" / "batches" / "all.txt"
 DEFAULT_OUT = REPO / "out" / "build"
 LOG_DIR = REPO / "out" / "logs"
 SAVE_BACKUPS = REPO / "out" / "save-backups"
-FULL_SPEED_JOBS = 14  # --full-speed
+FULL_SPEED_JOBS = 10  # --full-speed
 ASI_ROOT_LIMIT = 3003  # every base ID below 1000 (3 entries each) plus SSIC, DMWK, BINF
 VS_INSTALLER = Path(r"C:\Program Files (x86)\Microsoft Visual Studio\Installer")
 VCVARS_DEFAULT = Path(r"C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars32.bat")
@@ -1541,7 +1541,7 @@ def build_parser() -> argparse.ArgumentParser:
     build.add_argument(
         "--full-speed",
         action="store_true",
-        help="the PC does nothing else while this runs: 14 cars at a time (unless --jobs) at Normal priority, "
+        help="the PC does nothing else while this runs: 10 cars at a time (unless --jobs) at Normal priority, "
         "not Below Normal (out/gentle is ignored)",
     )
     build.add_argument(
@@ -1656,7 +1656,7 @@ def _police_count() -> str:
 
 # (flag, what it does) for the menu; each is a plain on/off option of the parser
 MENU_FLAGS = (
-    ("--full-speed", "full speed: 14 cars at a time at Normal priority (don't use the PC meanwhile)"),
+    ("--full-speed", "full speed: 10 cars at a time at Normal priority (don't use the PC meanwhile)"),
     ("--force", "replace another mod's bootstrap.lua (ours runs it first)"),
     ("--no-reuse", "convert every car again (ignore the earlier build)"),
     ("--no-save-backup", "don't copy the save folder first"),
