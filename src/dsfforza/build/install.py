@@ -1452,6 +1452,16 @@ def execute(run: Run) -> int:
 # --- command line -------------------------------------------------------------------------------------
 
 
+# The options for the conversion pipeline and the installer's own safety steps: marked [advanced] in --help and in a section of their own in the
+# menu. A normal install needs none of them.
+ADVANCED_FLAGS = frozenset({
+    "--list", "--car", "--out", "--reuse", "--no-reuse", "--verify-reuse", "--verify-pack", "--asi", "--rebuild-plugin",
+    "--update-cars", "--patch-log", "--since-patch", "--check-cars", "--build-only", "--install-only", "--build", "--save-dir",
+    "--no-save-backup", "--no-write-profile", "--force", "--no-download", "--hook-archive", "--asi-loader", "--skip-hook",
+    "--no-crash-guard",
+})
+
+
 def build_parser() -> argparse.ArgumentParser:
     """dsff install's command line."""
     parser = argparse.ArgumentParser(
@@ -1476,7 +1486,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="write driversf-forza-report-<time>.zip for a bug report (setup, install state, logs) and print a summary",
     )
     parser.add_argument("--game", type=Path, help="the game folder (default: $DSF_GAME_DIR)")
-    pick = parser.add_argument_group("cars")
+    pick = parser.add_argument_group(
+        "cars", "which cars to build. Options marked [advanced] are for the conversion pipeline and the installer's own safety steps: don't use them unless you know what you're doing; a normal install needs none of them."
+    )
     pick.add_argument("--list", type=Path, action="append", help="car list, one per line (default: all.txt)")
     pick.add_argument("--car", action="append", metavar="NAME[@fh1|@fm4]", help="a car (repeatable)")
     pick.add_argument(
@@ -1487,7 +1499,9 @@ def build_parser() -> argparse.ArgumentParser:
     pick.add_argument(
         "--iso", type=Path, action="append", help="Forza disc images, any file names (default: assets/*.iso)"
     )
-    build = parser.add_argument_group("build")
+    build = parser.add_argument_group(
+        "build (the conversion pipeline)", "the options that add cars and patches (--police, --super-snakes, --felony-patches, --uncap-speed) are the ones to use; those marked [advanced] are not."
+    )
     build.add_argument(
         "--jobs",
         type=int,
@@ -1514,7 +1528,7 @@ def build_parser() -> argparse.ArgumentParser:
     build.add_argument(
         "--rebuild-plugin", action="store_true", help="build dsfcars.asi here (needs Visual Studio Build Tools)"
     )
-    inst = parser.add_argument_group("install")
+    inst = parser.add_argument_group("install", "the options marked [advanced] skip or replace a step of the install: don't use them unless you know what you're doing.")
     inst.add_argument("--build", type=Path, help="with --install-only: the build folder to install")
     inst.add_argument("--save-dir", type=Path, help="the savegames folder to back up (default: the game's)")
     inst.add_argument("--no-save-backup", action="store_true", help="don't copy the save folder first")
@@ -1618,6 +1632,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--plain", action="store_true", help="plain text progress (the default when not a terminal)")
     parser.add_argument("--log", type=Path, help="the log file (default: out/logs/install-<time>.log)")
+    for action in parser._actions:  # the [advanced] marks (ADVANCED_FLAGS)
+        if action.help and action.help != argparse.SUPPRESS and any(flag in ADVANCED_FLAGS for flag in action.option_strings):
+            action.help = "[advanced] " + action.help
     return parser
 
 
@@ -1654,24 +1671,28 @@ def _police_count() -> str:
         return "the SFPD"
 
 
-# (flag, what it does) for the menu; each is a plain on/off option of the parser
-MENU_FLAGS = (
-    ("--full-speed", "full speed: 10 cars at a time at Normal priority (don't use the PC meanwhile)"),
-    ("--force", "replace another mod's bootstrap.lua (ours runs it first)"),
-    ("--no-reuse", "convert every car again (ignore the earlier build)"),
-    ("--no-save-backup", "don't copy the save folder first"),
-    ("--no-write-profile", "don't mark garage cars owned in the save"),
-    ("--no-download", "download nothing (vgmstream, DriverNGHook, the ASI loader)"),
+# (flag, what it does) for the menu; each is a plain on/off option of the parser. MENU_MAIN is what a player chooses; MENU_ADVANCED (ADVANCED_FLAGS:
+# the conversion pipeline and the installer's own safety steps) comes after it, under a warning.
+MENU_MAIN = (
     ("--police", f"also build and install the SFPD police cars ({_police_count()} cars; pursuit pools of the felony rework)"),
     ("--super-snakes", "also build and install the Shelby GT500 Super Snake and Jack Rourke's Super Snake as garage cars"),
     ("--felony-patches", "with --police: patch the original Felony Rework with the SFPD pursuit system (needs it installed)"),
     ("--uncap-speed", "patch Driver.exe: uncaps the boost speed and the speed of all AI cars in a pursuit (cops and NPC traffic) up to 300 mph; close the game first"),
     ("--traffic-mix", "spread the Forza cars through the interesting-vehicle lists, dealt again every 10 minutes"),
+    ("--full-speed", "full speed: 10 cars at a time at Normal priority (don't use the PC meanwhile)"),
+)
+MENU_ADVANCED = (
+    ("--no-reuse", "convert every car again (ignore the earlier build)"),
+    ("--verify-pack", "after a pack that reused the last build's, make a full pack too and compare"),
+    ("--rebuild-plugin", "build dsfcars.asi here (needs Visual Studio Build Tools)"),
+    ("--force", "replace another mod's bootstrap.lua (ours runs it first)"),
+    ("--no-save-backup", "don't copy the save folder first"),
+    ("--no-write-profile", "don't mark garage cars owned in the save"),
+    ("--no-download", "download nothing (vgmstream, DriverNGHook, the ASI loader)"),
     ("--skip-hook", "don't install DriverNGHook or an ASI loader"),
     ("--no-crash-guard", "don't install the crash guard plugin (dsf_replayguard.asi, on by default)"),
-    ("--rebuild-plugin", "build dsfcars.asi here (needs Visual Studio Build Tools)"),
-    ("--verify-pack", "after a pack that reused the last build's, make a full pack too and compare"),
 )
+MENU_FLAGS = MENU_MAIN + MENU_ADVANCED
 
 
 def check_cars(build: Path, since: int | None = None, patch_log=None) -> int:
@@ -1690,7 +1711,7 @@ def choose_options(parser) -> list[str]:
     each on/off option; returns the command line it stands for."""
     mode = 0
     modes = ("build everything (reusing what an earlier build still fits)", "update only the cars the patch logs list (since the build's patch level)",
-             "update only the cars I name", "install exactly one patch log")
+             "update only the cars I name (advanced)", "install exactly one patch log (advanced)")
     on: set[str] = set()
     jobs = ""
     names = ""
@@ -1703,8 +1724,11 @@ def choose_options(parser) -> list[str]:
             extra = f" [{names}]" if k == 2 and mode == 2 and names else ""
             print(f"       ({'*' if k == mode else ' '}) {text}{extra}")
         for i, (flag, text) in enumerate(MENU_FLAGS, 1):
+            if i == len(MENU_MAIN) + 1:
+                print("\n  ADVANCED: the conversion pipeline and the installer's safety steps.")
+                print("  Don't use these unless you know what you're doing; a normal install needs none of them.")
             print(f"  {i}. [{'x' if flag in on else ' '}] {text}   ({flag})")
-        print(f"  j. cars at a time: {jobs or 'automatic'}")
+        print(f"\n  j. cars at a time: {jobs or 'automatic'} (advanced)")
         if mode == 3:
             print(f"  p. patch log to install: {patch or '(not chosen)'}")
         if mode == 1:
