@@ -1,0 +1,14 @@
+{
+ "patch": 13,
+ "title": "Hennessey Venom GT engine louder (ENGINE_LEVEL 1.8); Challenger SRT8 392 police front plate back at the bumper; sharper Bugatti badge (least-squares DXT5 for glyph pages); installer --uncap-speed",
+ "cars": [
+  "hen_venomgt_12",
+  "bug_veyron_09",
+  "bug_veyronss_11",
+  "bug_eb110ss_92"
+ ],
+ "police": [
+  "dod_challengersrt8392_12"
+ ],
+ "notes": "Built 2026-12-10; NOT checked in the game. engine_sound.ENGINE_LEVEL scales a car's loops against the template bank's loudness (Venom GT 1.8). plates.PLATE_PLACEMENT: the 392's front plate at y -0.2324 (the police build's 'no_recess' search put it on the grille). dds.encode_dxt5_hq: glyph pages use a least-squares colour fit (mean error 16 -> 11.7 on the Bugatti badge). Install: `install --update-cars --patch-log 13 --police --plain`."
+}
