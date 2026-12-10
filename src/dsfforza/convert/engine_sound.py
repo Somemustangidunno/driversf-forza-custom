@@ -733,6 +733,9 @@ def electric_engine() -> dict:
 # (a Forza race car's straight-cut gearbox whines; the Forza banks carry it apart from the engine's,
 # in the shared Transmissions bank, and the Driver engine bank has no place for it): a tone that follows the rpm, mixed into the loops
 # of the set A (the engine's emitter): the mesh frequency of a gear of about 18 teeth (rpm / 60 * 18 = 0.3 Hz per rpm), with its octave.
+# Cars whose engine came out too quiet against the others: the loops are matched to the template bank's loudness, then scaled by this.
+ENGINE_LEVEL = {"HEN_VenomGT_12": 1.8}
+
 WHINE = {"sets": ("A",), "hz_per_rpm": 0.3, "octave": 0.4, "level": 0.25}  # level: the tone's rms against the loop's
 
 
@@ -1348,7 +1351,8 @@ def build_sound(
         if whine and name in whine["sets"]:  # a race car's transmission: the tone at its share of each loop's level
             resampled = [r + whine["level"] * rms(r) * whine_tone(len(r), l.rpm, whine) for r, l in zip(resampled, chosen)]
         levels = [rms(r) * l.volume for r, l in zip(resampled, chosen)]
-        gain = host_level / max(levels) * forza.get("level", 1.0) if max(levels) else 1.0
+        level = forza.get("level") or ENGINE_LEVEL.get(str(forza.get("et", "")).removesuffix("_ET.xml"), 1.0)
+        gain = host_level / max(levels) * level if max(levels) else 1.0
         scaled = [r * l.volume * gain for r, l in zip(resampled, chosen)]
         peak = max(np.abs(s).max() for s in scaled)
         if peak > 0.97:
