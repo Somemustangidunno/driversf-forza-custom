@@ -85,6 +85,12 @@ GREY_TECHNIQUE = "dsf_trim_grey"
 # trim, which has next to no specular (research/forza-materials.md, "Gloss"). Swatch
 # subsections (one texel for the whole subsection) are taken too, by triangle.
 GLOSS_TECHNIQUE = "dsf_trim_gloss"
+# The Challenger SRT8s' grille is a plastic2 mesh picture: with plastic2's gloss (the source technique the textured classes keep) the game
+# draws it as a mirror and the black mesh is gone. Their triangles in this box (Forza x, y, z; the grille and its surround, at the front) are
+# drawn as plain detail from the atlas, with no gloss.
+MATTE_BOX = {"dod_challengersrt8392_12": ((-0.47, 0.47), (0.40, 0.70), (-9.0, -2.2)),
+             "dod_challengersrt8_09": ((-0.47, 0.47), (0.40, 0.70), (-9.0, -2.2))}
+MATTE = "matte"
 DETAIL_WINDOW = 5  # texels (odd)
 DETAIL_MIN_LEVEL = 40
 DETAIL_MIN_SPREAD = 20
@@ -581,14 +587,20 @@ def split_trim_art(sections, atlases: fm.AtlasCache, lods=None, settings: dict |
                 subs.append(sub)
                 continue
             family, scale, _, _, kinds = found[(si, ui)]
-            keep, parts, area = [], {ART: [], DETAIL: [], GREY: [], GLOSS: []}, 0.0
+            keep, parts, area = [], {ART: [], DETAIL: [], GREY: [], GLOSS: [], MATTE: []}, 0.0
             pool = section.vertices_for(sub)
+            box = MATTE_BOX.get(str(getattr(atlases, "car_dir", None) and atlases.car_dir.name).lower()) if sub.material == "plastic2" else None
             for k, tri in enumerate(sub.triangles()):
                 if k not in picked:
                     keep += tri
                     continue
-                parts.setdefault(kinds[k], []).extend(tri)
                 p = np.array([pool[i].position for i in tri])
+                kind = kinds[k]
+                if box and kind in (DETAIL, GLOSS):
+                    c = p.mean(0)
+                    if all(lo <= c[a] <= hi for a, (lo, hi) in enumerate(box)):
+                        kind = MATTE
+                parts.setdefault(kind, []).extend(tri)
                 area += 0.5 * float(np.linalg.norm(np.cross(p[1] - p[0], p[2] - p[0])))
             if keep:
                 subs.append(dataclasses.replace(sub, index_type=4, indices=keep))
@@ -598,9 +610,10 @@ def split_trim_art(sections, atlases: fm.AtlasCache, lods=None, settings: dict |
                 DETAIL: fm.with_source(fm.with_scale(DETAIL_TECHNIQUE, scale), sub.material),
                 GREY: fm.with_source(fm.with_scale(GREY_TECHNIQUE, scale), sub.material),
                 GLOSS: fm.with_source(fm.with_scale(GLOSS_TECHNIQUE, scale), sub.material),
+                MATTE: fm.with_scale(DETAIL_TECHNIQUE, scale),
             }
             metal = sorted(kind for kind in parts if isinstance(kind, tuple))  # (METAL, grey), darkest first
-            for kind in [ART, *metal, DETAIL, GREY, GLOSS]:
+            for kind in [ART, *metal, DETAIL, MATTE, GREY, GLOSS]:
                 if parts[kind]:
                     name = fm.with_grey(METAL_TECHNIQUE, kind[1]) if kind in metal else names[kind]
                     subs.append(carbin.SubSection(name, sub.lod, 4, sub.uv_transform, parts[kind]))
@@ -613,7 +626,7 @@ def split_trim_art(sections, atlases: fm.AtlasCache, lods=None, settings: dict |
             for kind in metal:
                 greys = stats.setdefault("metal_greys", {})
                 greys[str(kind[1])] = greys.get(str(kind[1]), 0) + len(parts[kind]) // 3
-            stats["detail"] += len(parts[DETAIL]) // 3
+            stats["detail"] += (len(parts[DETAIL]) + len(parts[MATTE])) // 3
             stats["grey"] += len(parts[GREY]) // 3
             stats["gloss"] += len(parts[GLOSS]) // 3
             stats["area"] += area

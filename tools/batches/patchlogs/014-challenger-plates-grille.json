@@ -1,0 +1,14 @@
+{
+ "patch": 14,
+ "title": "Challenger SRT8 (2009), SRT8 392 and Rampage: the rear plate a little higher, into the plate recess; the SRT8s' grille mesh drawn matte (no plastic2 gloss)",
+ "cars": [
+  "dod_challengersrt8392_12",
+  "dod_challengersrt8_09",
+  "dod_rampagechallenger_11"
+ ],
+ "police": [
+  "dod_challengersrt8392_12",
+  "dod_challengersrt8_09"
+ ],
+ "notes": "Built 2026-12-10; NOT checked in the game. plates.PLATE_PLACEMENT: rear plate y -0.2322 -> -0.205 on both SRT8s, the Rampage's rear now by hand at -0.38 (host placement -0.4135 sat at the bottom of the recess). trim_art.MATTE_BOX: the SRT8s' grille is a plastic2 mesh picture drawn as detail with plastic2's gloss, which the game shows as a mirror (the mesh is gone, the hood stripes reflect in it); its triangles inside the box (x +-0.47, y 0.40..0.70, z < -2.2) are plain dsf_trim_detail from the atlas, no gloss. Install: `install --update-cars --patch-log 14 --police --plain`."
+}
