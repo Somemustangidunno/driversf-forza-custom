@@ -1,4 +1,4 @@
-# driversf-forza-custom [mustang's random assortment of bugs and new features]
+# driversf-forza-custom [mustang's random assortment of bug fixes and new features]
 
 A fork of [xob0t/driversf-forza](https://github.com/xob0t/driversf-forza) (v0.3.1) that adds the cars from Forza Horizon, Forza Horizon 2 and Forza Motorsport 4 discs to Driver: San Francisco on PC, additionally supports FH1 DLC
 also adds **77 new police cars!!!!!**, wow isn't that cool?! they're all built from the forza cars if selected in the installer
