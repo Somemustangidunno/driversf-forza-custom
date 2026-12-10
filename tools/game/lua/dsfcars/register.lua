@@ -1047,6 +1047,28 @@ local function addPolicePot()
 		end
 		table.insert(pots["All chapters"], id)
 	end
+	-- At least one SUV (the "suv" and "interceptor-suv" liveries) of each pool is resident (regular, sports and interceptor), whatever
+	-- the deal or the pinned list holds: `have` is the list of ids the pot got; the missing SUVs are added to it and to the pot.
+	local function ensureSuvs(have)
+		local present = {}
+		for _, id in ipairs(have) do present[id] = true end
+		for _, kind in ipairs({ "regular", "sports", "interceptor" }) do
+			local suvs, got = {}, false
+			for _, id in ipairs(pool[kind] or {}) do
+				local car = CARS[id]
+				if car and (car.police == "suv" or car.police == "interceptor-suv") then
+					table.insert(suvs, id)
+					if present[id] then got = true end
+				end
+			end
+			if not got and #suvs > 0 then
+				local id = suvs[math.random(#suvs)]
+				add(id)
+				table.insert(have, id)
+				present[id] = true
+			end
+		end
+	end
 	-- A pinned pot: dsfcars\police_pot.lua, `return { 985, 999, ... }`, is the pot of every session until the file is removed (the cars of a
 	-- showcase kept from one session to the next); the ids that are not police cars of the installed packages are left out.
 	local found, pinned = false, nil
@@ -1061,6 +1083,8 @@ local function addPolicePot()
 			if inPool[id] then add(id); table.insert(kept, id) end
 		end
 		if #kept > 0 then
+			pcall(function() math.randomseed(os.time()) end)
+			ensureSuvs(kept)
 			for _, id in ipairs(POLICE_POT.extra) do add(id) end
 			log("police cars resident in the mission pot (pinned, dsfcars\\police_pot.lua): " .. table.concat(kept, ","))
 			return
@@ -1085,6 +1109,7 @@ local function addPolicePot()
 			table.insert(chosen, id)
 		end
 	end
+	ensureSuvs(chosen)
 	for _, id in ipairs(POLICE_POT.extra) do add(id) end
 	log("police cars resident in the mission pot: " .. table.concat(chosen, ","))
 end
