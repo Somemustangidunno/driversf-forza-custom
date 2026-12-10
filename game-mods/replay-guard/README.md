@@ -5,4 +5,4 @@ ASI plugin (`plugins/dsf_replayguard.asi`) that stops seven Driver.exe 1.04 cras
 `guard.cpp`. It logs to `plugins/dsf_replayguard.log` ("guard fired (site, total)").
 
 Build: `python build.py` (needs LLVM clang-cl and lld-link in `C:\Program Files\LLVM\bin`).
-Not installed by `install.cmd`: copy `dsf_replayguard.asi` to `<game>\plugins\` by hand.
+Installed by `install.cmd` by default (`--no-crash-guard` skips it; `--uninstall` removes it and puts back a copy you had).

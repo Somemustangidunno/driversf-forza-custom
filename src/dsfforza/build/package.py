@@ -104,6 +104,9 @@ def build_zip(asi: Path, version: str, out_dir: Path, repo: Path = REPO, files: 
             z.write(repo / f, f"{name}/{f}")
         z.write(asi, f"{name}/plugin/dsfcars.asi")
         z.write(repo / "tools" / "asi" / "dsfcars.ini", f"{name}/plugin/dsfcars.ini")
+        guard = repo / "game-mods" / "replay-guard" / "dsf_replayguard.asi"  # the crash guard the installer puts in plugins
+        if guard.is_file():
+            z.write(guard, f"{name}/plugin/dsf_replayguard.asi")
         z.writestr(f"{name}/plugin/dsfcars.build.json", json.dumps(stamp, indent=1) + "\n")
         z.writestr(f"{name}/assets/PUT-YOUR-FORZA-ISOS-HERE.txt", ASSETS_NOTE.replace("\n", "\r\n"))
         # The builder version a player's builds reuse cars by (builder_version.read: its first word).

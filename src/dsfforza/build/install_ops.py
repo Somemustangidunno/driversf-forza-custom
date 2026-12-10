@@ -547,6 +547,14 @@ def resolve_plugin(
     return asi_file, ini_text
 
 
+def crash_guard_file(repo: Path = REPO) -> Path | None:
+    """The crash guard plugin: plugin/dsf_replayguard.asi in a release zip, else game-mods/replay-guard's built copy."""
+    for candidate in (Path(repo) / "plugin" / "dsf_replayguard.asi", Path(repo) / "game-mods" / "replay-guard" / "dsf_replayguard.asi"):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def get_hook_dir(
     hook_archive: Path | None,
     *,
@@ -1171,6 +1179,7 @@ class InstallOptions:
     force: bool = False
     dry_run: bool = False
     check_running: bool = True
+    crash_guard: bool = True  # plugins\\dsf_replayguard.asi (game-mods/replay-guard)
     repo: Path = REPO
 
 
@@ -1369,7 +1378,7 @@ def _apply_install(
         "cars": [p.stem for p in package_files],
         "entries": [],
         "created_dirs": created_dirs,
-        "runtime_files": ["plugins\\dsfcars.log"],
+        "runtime_files": ["plugins\\dsfcars.log", "plugins\\dsf_replayguard.log"],
         "packages": True,
     }
     write_manifest(game, manifest)
@@ -1378,6 +1387,9 @@ def _apply_install(
         _install_hook_and_loader(writer, opts, hook_dir, loader, extra_tmps, hook_installed=hook_installed, log=log)
         writer.install_file(asi_file, "plugins\\dsfcars.asi")
         writer.install_text(ini_text, "plugins\\dsfcars.ini")
+        guard = crash_guard_file(opts.repo) if opts.crash_guard else None
+        if guard is not None:  # stops seven null-read crashes of Driver.exe 1.04 (game-mods/replay-guard/README.md)
+            writer.install_file(guard, "plugins\\dsf_replayguard.asi")
 
         if chain_bootstrap:
             writer.install_file(bootstrap_target, "Common\\UserLuaScripts\\dsfcars\\chained-bootstrap.lua")

@@ -1225,6 +1225,7 @@ class Run:
             asi_loader=loader,
             download=not getattr(args, "no_download", False),
             skip_hook=args.skip_hook,
+            crash_guard=not args.no_crash_guard,
             write_profile=not args.no_write_profile,
             force=args.force or installed(self.record),
             dry_run=getattr(args, "dry_run", False),
@@ -1531,6 +1532,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     inst.add_argument("--asi-loader", type=Path, help="the Ultimate ASI Loader's dinput8.dll or its zip")
     inst.add_argument("--skip-hook", action="store_true", help="don't install DriverNGHook or an ASI loader")
+    inst.add_argument(
+        "--no-crash-guard",
+        action="store_true",
+        help="don't install plugins\\dsf_replayguard.asi, the plugin that stops seven null-read crashes of Driver.exe 1.04 (installed by default)",
+    )
     inst.add_argument("--keep-backup", action="store_true", help="with --uninstall: keep dsfcars-backup")
     build.add_argument(
         "--full-speed",
@@ -1662,6 +1668,7 @@ MENU_FLAGS = (
     ("--uncap-speed", "patch Driver.exe: uncaps the boost speed and the speed of all AI cars in a pursuit (cops and NPC traffic) up to 300 mph; close the game first"),
     ("--traffic-mix", "spread the Forza cars through the interesting-vehicle lists, dealt again every 10 minutes"),
     ("--skip-hook", "don't install DriverNGHook or an ASI loader"),
+    ("--no-crash-guard", "don't install the crash guard plugin (dsf_replayguard.asi, on by default)"),
     ("--rebuild-plugin", "build dsfcars.asi here (needs Visual Studio Build Tools)"),
     ("--verify-pack", "after a pack that reused the last build's, make a full pack too and compare"),
 )

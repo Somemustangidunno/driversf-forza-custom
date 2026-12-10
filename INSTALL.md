@@ -171,6 +171,7 @@ How the game picks traffic: [research/traffic.md](research/traffic.md) and
 | `dinput8.dll` | Ultimate ASI Loader, only if no ASI loader is installed |
 | `plugins\DriverNGHook.asi`, `plugins\DriverNGHook\` | DriverNGHook, only if not installed |
 | `plugins\dsfcars.asi`, `plugins\dsfcars.ini` | the dsfcars plugin (below) |
+| `plugins\dsf_replayguard.asi` | the crash guard: stops seven null-read crashes of Driver.exe 1.04 (`--no-crash-guard` skips it) |
 | `Common\UserLuaScripts\bootstrap.lua` | loads `dsfcars\register.lua` (no test or debug scripts), after another mod's bootstrap it replaced (`dsfcars\chained-bootstrap.lua`) |
 | `Common\UserLuaScripts\dsfcars\` | `register.lua`, `packages.lua` (the car list), `packages_hud.lua` (names, badges, pictures), `config.lua`, `traffic.lua` (who comes as an interesting vehicle; the car manager writes it) |
 | `dsfcars\traffic\san_franciscoAI.fchunk` | only with traffic settings: a copy of the game's traffic sets with the cars added to them; the plugin opens it in place of the game's `media\san_franciscoAI.fchunk` |

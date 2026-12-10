@@ -62,7 +62,7 @@ a Moods Rework weather switch), a retry fix for RealismMod, and the crash guard 
 - The full list, patch by patch: [CHANGELOG.md](CHANGELOG.md) and `tools/batches/patchlogs/` (patch 13 is the latest).
 
 **Crash guard** (`game-mods/replay-guard/`): a small plugin that stops seven null-pointer crashes of `Driver.exe` 1.04
-found while testing. Not installed by `install.cmd`: copy `dsf_replayguard.asi` to `<game>\plugins\` by hand.
+found while testing. Installed by `install.cmd` by default (`--no-crash-guard` skips it).
 
 **Police scanner** (a separate project): [dsf-scanner](https://github.com/Somemustangidunno/dsf-scanner) reads `Driver.log`
 and plays the dispatch chatter and the pursuit music. Its pursuit lines come from the `[Scanner]` log lines these patches
