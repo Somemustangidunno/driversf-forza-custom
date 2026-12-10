@@ -1549,7 +1549,7 @@ def build_parser() -> argparse.ArgumentParser:
     inst.add_argument(
         "--no-crash-guard",
         action="store_true",
-        help="don't install plugins\\dsf_replayguard.asi, the plugin that stops seven null-read crashes of Driver.exe 1.04 (installed by default)",
+        help="don't install plugins\\dsf_replayguard.asi, the plugin that stops eight null-read crashes of Driver.exe 1.04 (installed by default)",
     )
     inst.add_argument("--keep-backup", action="store_true", help="with --uninstall: keep dsfcars-backup")
     build.add_argument(

@@ -1388,7 +1388,7 @@ def _apply_install(
         writer.install_file(asi_file, "plugins\\dsfcars.asi")
         writer.install_text(ini_text, "plugins\\dsfcars.ini")
         guard = crash_guard_file(opts.repo) if opts.crash_guard else None
-        if guard is not None:  # stops seven null-read crashes of Driver.exe 1.04 (game-mods/replay-guard/README.md)
+        if guard is not None:  # stops eight null-read crashes of Driver.exe 1.04 (game-mods/replay-guard/README.md)
             writer.install_file(guard, "plugins\\dsf_replayguard.asi")
 
         if chain_bootstrap:
