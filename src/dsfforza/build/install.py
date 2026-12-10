@@ -66,7 +66,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from dsfforza import REPO
-from dsfforza.build import felonypatch, gentle, install_ops, patchlog
+from dsfforza.build import felonypatch, gentle, install_ops, patchlog, speedpatch
 from dsfforza.build.install_display import (
     GIB,
     MIB,
@@ -655,6 +655,8 @@ class Run:
             problems += self.install_checks()
             if self.args.felony_patches:
                 problems += felonypatch.problems(game)
+            if self.args.uncap_speed:
+                problems += speedpatch.problems(game)
         found, notes = self.check_space(cars if cars is not None else len(self.installed_cars()))
         problems += found
         info += notes
@@ -1329,6 +1331,11 @@ class Run:
             changed = felonypatch.apply(game)
             log(f"install: Felony Rework patched: {', '.join(changed) or 'already applied'}")
             extra += f" and {len(changed)} Felony Rework files patched" if changed else " (Felony Rework already patched)"
+        if args.uncap_speed:
+            self.reporter.stage("install", "running", "the speed uncap (Driver.exe)")
+            changed = speedpatch.apply(game)
+            log(f"install: speed uncap: {'Driver.exe patched' if changed else 'already applied'}")
+            extra += " and Driver.exe patched (speed uncap)" if changed else " (speed uncap already applied)"
         return f"{len(record.get('cars') or [])} cars{extra} into {game}"
 
 
@@ -1588,6 +1595,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--uninstall puts its files back",
     )
     build.add_argument(
+        "--uncap-speed",
+        action="store_true",
+        help="patch the game's Driver.exe (a copy is kept; --uninstall puts it back): lifts the player's boost cap (207 on the speedometer) and "
+        "the 157 mph (world) limit of every AI car in a pursuit, the NPC traffic as well as the cops, to 300 mph (world). Driver.exe must not be running "
+        "(src/dsfforza/build/speedpatch.py)",
+    )
+    build.add_argument(
         "--check-cars",
         action="store_true",
         help="list the cars --update-cars with no names would build (the patch logs above the build's level) and stop",
@@ -1616,6 +1630,8 @@ def passthrough(args) -> int:
         else:
             if not args.dry_run and (restored := felonypatch.restore(Path(game))):
                 print(f"Felony Rework: {len(restored)} files put back.")
+            if not args.dry_run and speedpatch.restore(Path(game)):
+                print("Driver.exe put back (the speed uncap is gone).")
             install_ops.uninstall_game(game_path, keep_backup=args.keep_backup, dry_run=args.dry_run)
     except InstallError as error:
         print(error, file=sys.stderr)
@@ -1643,6 +1659,7 @@ MENU_FLAGS = (
     ("--police", f"also build and install the SFPD police cars ({_police_count()} cars; pursuit pools of the felony rework)"),
     ("--super-snakes", "also build and install the Shelby GT500 Super Snake and Jack Rourke's Super Snake as garage cars"),
     ("--felony-patches", "with --police: patch the original Felony Rework with the SFPD pursuit system (needs it installed)"),
+    ("--uncap-speed", "patch Driver.exe: uncaps the boost speed and the speed of all AI cars in a pursuit (cops and NPC traffic) up to 300 mph; close the game first"),
     ("--traffic-mix", "spread the Forza cars through the interesting-vehicle lists, dealt again every 10 minutes"),
     ("--skip-hook", "don't install DriverNGHook or an ASI loader"),
     ("--rebuild-plugin", "build dsfcars.asi here (needs Visual Studio Build Tools)"),
