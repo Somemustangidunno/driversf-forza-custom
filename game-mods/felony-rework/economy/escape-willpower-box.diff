@@ -1,0 +1,21 @@
+--- scratch-cover/econ-orig/crimewatch.lua.bak-before-secprompt	2026-12-10 19:37:49.346051000 +0200
++++ "E:/Driver San Francisco/Common/UserLuaScripts/felonyrework/crimewatch.lua"	2026-12-10 19:37:49.493927400 +0200
+@@ -960,7 +960,17 @@
+   end
+   FelonyRework_fullBonus = nil
+   if how == "repaired" then
+-    repairPrompt(bonus > 0 and ("FULLY ESCAPED +" .. tostring(bonus) .. "%S") or "FULLY ESCAPED", 4)
++    repairPrompt("FULLY ESCAPED", 4)
++    if bonus > 0 then  -- the willpower in the game's own willpower box, as the escape shows its share
++      pcall(function()
++        feedbackSystem.menusMaster.secondaryTextPromptParam({
++          prompt = "+" .. tostring(feedbackSystem.menusMaster.setWillpowerComma(bonus)) .. "%S",
++          icon1 = iconsTable.willpower,
++          priority = 1,
++          delayTime = 4,
++        })
++      end)
++    end
+     OneShotSound.Play("HUD_Gen_Positive", false)
+   end
+   print("[Scanner] " .. how)
