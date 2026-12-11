@@ -37,7 +37,7 @@ More info on it's repo.
   cops**, which was held at 157 mph (world) whatever the car's own top speed. Both now stop at 300 mph (world), about
   387 on the speedometer. It is an edit of the exe, not a plugin: a reinstall or an update of the game's files removes
   it, and the installer applies it again with the option. (`src/dsfforza/build/speedpatch.py`.)
-- The units may spin out in corners at these speeds: the AI does not slow for them.
+- The units may spin out in corners at these speeds: the units don't get pathfinding changes
 
 **Car building**
 - Accurate (hopefully) topspeeds for the cars, especially those above 207 MPH [note that ingame speed is different from speedo speed, only accurate on speedo]
