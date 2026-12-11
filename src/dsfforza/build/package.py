@@ -102,7 +102,7 @@ def build_zip(asi: Path, version: str, out_dir: Path, repo: Path = REPO, files: 
         "sha256": sha256(asi),
         "sources": install.asi_sources_digest(repo / "tools" / "asi"),
     }
-    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_STORED) as z:  # not compressed: the zip is small (text and one plugin) and opens fastest as it is
         for f in files:
             z.write(repo / f, f"{name}/{f}")
         z.write(asi, f"{name}/plugin/dsfcars.asi")
