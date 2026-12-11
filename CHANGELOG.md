@@ -2,6 +2,15 @@
 
 The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's full notes and the cars it rebuilds).
 
+## v1.0.1 (patches 14 to 16 and the crash guard)
+
+- Chase camera 1 m closer (5.6 to 4.6 m behind the car) on the Porsche 911 GT2 RS (2012), 911 Turbo (2007) and 911 GT3 RS (2007), which share the RUF CTR3's camera (`handling.CHASE_PULL_IN`, patch 16). The 997 GT3 RS has no police version.
+- Crash guard: a ninth guard (site I, `0x8e4bc0`) for a null-pointer crash in a vehicle's reset method (a vehicle whose sub-object at +0x550 was missing); the log line `stock bytes A B C D E F G H` gains a second number for it.
+- Bugatti Veyron 16.4 and Veyron SS recolours, the Veyron plate panel and the Shelby "E" fix (patch 15); Challenger SRT8 / 392 / Rampage plates and grille (patch 14); Hennessey Venom GT engine louder and a sharper Bugatti badge (patch 13).
+- Installer: `--uncap-speed` (the 207 mph unit cap and the boost cap in `Driver.exe`, 300 mph limit), categories and `[advanced]` marks in the menu, `--force` among the main options, crash guard installed by default, `--full-speed` = 10 jobs.
+- Felony Rework: the nine patches are regenerated against the original release; the player's cop-mode pursuit level rises every 4 minutes; the escape willpower box is fixed.
+- Note: the builder version (the first word of `VERSION`) changed, so a build made with an older release builds every car again.
+
 ## v0.3.1-sfpd.2 (patches 6 to 13, on upstream v0.3.1)
 
 Summary of patches 7 to 13 (the notes of each are in `tools/batches/patchlogs/`): 77 police cars (was 51); per-class police stat buffs with a floor for the slow cars (patch 12); the two Super Snake garage cars (`--super-snakes`); sound-bank IDs of police cars that shared a spool ID with a civilian car (patch 11); the SL65 police white door on LOD 3 (patch 12); the Hennessey Venom GT louder (`ENGINE_LEVEL`), the Challenger SRT8 392 police front plate and a sharper Bugatti badge (patch 13).

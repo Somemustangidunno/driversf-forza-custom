@@ -1184,6 +1184,7 @@ def apply_handling(
 
             params, report["top_speed"] = handling_sim.fit_top_speed(params, forza.top_speed_mph)
             log(f"  handling: top speed {report['top_speed']}")
+        handling.pull_in_chase_camera(params, media)
         vo3d_entry.payload = handling.VO3D(base.spool_id, params, base.version).build()
         return report
     host = handling.Host(
@@ -1192,6 +1193,7 @@ def apply_handling(
         *handling.hub_geometry(payload(stream, upvh_entry)),
     )
     vo3d, changes = handling.build_vo3d(host, forza)
+    handling.pull_in_chase_camera(vo3d.params, media)
     vo3d_entry.payload = vo3d.build()
     log(
         f"  handling: {len(changes)} parameters from {gamedb.name} ({forza.mass:.0f} kg, {forza.drive}, "
