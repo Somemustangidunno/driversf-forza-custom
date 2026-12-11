@@ -32,6 +32,8 @@ FILES = (
     "cars.cmd",
     "README.md",
     "INSTALL.md",
+    "CHANGELOG.md",
+    "NOTICE.md",
     "LICENSE",
     "pyproject.toml",
     "uv.lock",
@@ -43,7 +45,8 @@ FILES = (
     "research/forza-roster.tsv",
     "research/vehicles.tsv",
 )
-FOLDERS = ("src/dsfforza/", "tools/batches/", "tools/release/")
+# game-mods/: the Felony Rework patches (install --felony-patches reads them from here), the mod menu and RealismMod notes, the crash guard's source
+FOLDERS = ("src/dsfforza/", "tools/batches/", "tools/release/", "game-mods/")
 # Never in a release, whatever is tracked: game and Forza data, captures, binaries.
 REFUSED = (".iso", ".sp", ".fchunk", ".slt", ".xex", ".dat", ".exe", ".dll", ".7z", ".chnk", ".png", ".jpg")
 ASSETS_NOTE = """Put your Forza disc images (Xbox 360 .iso files) in this folder:
