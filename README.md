@@ -13,7 +13,6 @@ primarily AI assisted
 - Felony level based cars [traffic at 1-4, sports 3-4, interceptor 5-6]
 
 **Custom cars** (`install.cmd --super-snakes`) 
-
 the Shelby GT500 Super Snake and Jack Rourke's Super Snake, built from the 2010 GT500 with updated performance, badging and liveries.
 
 **Felony patches** (`game-mods/felony-rework/`, patches for the Felony Rework mod, not the mod itself)
