@@ -1,4 +1,4 @@
-// dsf_replayguard: stops eight crashes of Driver SF 1.04 (Driver.exe, base 0x400000) by guarding null reads.
+// dsf_replayguard: stops nine crashes of Driver SF 1.04 (Driver.exe, base 0x400000) by guarding null reads.
 //  A 0x749aa8  replay recorder: record whose owner pointer [rec+0x58] is null -> skip the record
 //  B 0x74af09  replay recorder: entry not in its bucket chain (walk reaches null) -> leave it, advance
 //  C 0x47b1d6  vehicle query: handle lookup returned null (wrecked/removed vehicle) -> zero outputs, return
@@ -6,6 +6,7 @@
 //  F 0x8ce9c0  "is state 3" helper (cmp [ecx+0x544],3) called with a null this (the replay recorder's loop at 0x74c7d9) -> return false
 //  G 0x88f55d  float getter (fld [esi+0x48f0]) called with a null this (crashed 2026-12-09 while driving) -> return 0.0
 //  H 0x8cd310  vehicle member getter (mov ecx,[ecx+0x558]) called with a null this (crashed 2026-12-11 after a pursuit started) -> store 0 in the out pointer, return
+//  I 0x8e4bc0  field setter (mov [ecx],eax) called with a null this by the vehicle method at 0x8cf1a0, whose [this+0x550] sub-object was null (crashed 2026-12-11 23:04) -> skip the store
 //  D 0x74b130  replay recorder's record pool (108-byte cells): free list head null with a non-zero free count -> hand out a spare cell
 typedef unsigned char U8; typedef unsigned int U32; typedef void* H;
 extern "C" {
@@ -17,7 +18,7 @@ __declspec(dllimport) U32 __stdcall GetModuleFileNameA(H, char*, U32);
 __declspec(dllimport) void __stdcall Sleep(U32);
 __declspec(dllimport) H __stdcall CreateThread(void*, U32, U32 (__stdcall*)(void*), void*, U32, U32*);
 }
-static volatile U32 hits[8];
+static volatile U32 hits[9];
 static U8 spare[256 * 108];
 static U32 spareAt;
 static U8 caves[512];
@@ -50,16 +51,16 @@ static void patch(U32 at, U8* cave) { // jmp cave + 2 nops over 7 bytes
     VirtualProtect((void*)at, 7, old, &old);
 }
 static U32 __stdcall watcher(void*) {
-    U32 seen[8] = {0, 0, 0, 0, 0, 0, 0, 0};
-    for (;;) { Sleep(2000); for (int i = 0; i < 8; i++) if (hits[i] != seen[i]) { seen[i] = hits[i]; log("guard fired (site, total):", i, seen[i]); } }
+    U32 seen[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
+    for (;;) { Sleep(2000); for (int i = 0; i < 9; i++) if (hits[i] != seen[i]) { seen[i] = hits[i]; log("guard fired (site, total):", i, seen[i]); } }
 }
 extern "C" int __stdcall DllMain(H, U32 reason, void*) {
     if (reason != 1) return 1;
-    static const U8 oA[7] = {0x83, 0xb9, 0x44, 0x05, 0, 0, 3}, oB[7] = {0x8b, 0xd0, 0x8b, 0x40, 4, 0x3b, 0xc6}, oC[7] = {0x8b, 0x44, 0x24, 0x0c, 0x8b, 0x48, 0x78}, oE[11] = {0x8b, 0x8d, 0xa0, 0xef, 0xff, 0xff, 0xe8, 0xf8, 0x0d, 0xcc, 0xff}, oD[6] = {0x8b, 0x18, 0x85, 0xff, 0x74, 0x0b}, oG[6] = {0xd9, 0x86, 0xf0, 0x48, 0, 0}, oH[6] = {0x8b, 0x89, 0x58, 0x05, 0, 0};
+    static const U8 oA[7] = {0x83, 0xb9, 0x44, 0x05, 0, 0, 3}, oB[7] = {0x8b, 0xd0, 0x8b, 0x40, 4, 0x3b, 0xc6}, oC[7] = {0x8b, 0x44, 0x24, 0x0c, 0x8b, 0x48, 0x78}, oE[11] = {0x8b, 0x8d, 0xa0, 0xef, 0xff, 0xff, 0xe8, 0xf8, 0x0d, 0xcc, 0xff}, oD[6] = {0x8b, 0x18, 0x85, 0xff, 0x74, 0x0b}, oG[6] = {0xd9, 0x86, 0xf0, 0x48, 0, 0}, oH[6] = {0x8b, 0x89, 0x58, 0x05, 0, 0}, oI[6] = {0x8b, 0x44, 0x24, 4, 0x89, 1};
     U32 old; VirtualProtect(caves, sizeof caves, 0x40, &old);
     U8 *a = caves, *p;
-    bool okA = same(0x749aa8, oA, 7), okB = same(0x74af07, oB, 7), okC = same(0x47b1d2, oC, 7), okD = same(0x74b130, oD, 6), okE = same(0x74c6cd, oE, 11), okF = same(0x8ce9c0, oA, 7), okG = same(0x88f55d, oG, 6), okH = same(0x8cd310, oH, 6);
-    log("stock bytes A B C D E F G H:", okA | okB << 4 | okC << 8 | okD << 12 | okE << 16 | okF << 20 | okG << 24 | okH << 28, 0);
+    bool okA = same(0x749aa8, oA, 7), okB = same(0x74af07, oB, 7), okC = same(0x47b1d2, oC, 7), okD = same(0x74b130, oD, 6), okE = same(0x74c6cd, oE, 11), okF = same(0x8ce9c0, oA, 7), okG = same(0x88f55d, oG, 6), okH = same(0x8cd310, oH, 6), okI = same(0x8e4bc0, oI, 6) && ((U8*)0x8e4bc6)[0] == 0xc2;
+    log("stock bytes A B C D E F G H:", okA | okB << 4 | okC << 8 | okD << 12 | okE << 16 | okF << 20 | okG << 24 | okH << 28, okI);
     // A: cmp ecx,0x10000; jb bail; cmp [ecx+0x544],3; jmp 0x749aaf; bail: inc; pop ebp; pop ebx; add esp,0xec; ret
     U8* A = a; p = A;
     *p++ = 0x81; *p++ = 0xF9; put32(p, 0x10000); p += 4; *p++ = 0x72; U8* jz = p++;  // cmp ecx,0x10000; jb bail (null or a small garbage value: 0x676 crashed the game 2026-12-09)
@@ -124,6 +125,13 @@ extern "C" int __stdcall DllMain(H, U32 reason, void*) {
     *p++ = 0x8B; *p++ = 0x89; put32(p, 0x558); p += 4;
     p = jmp(p, (U32)p, 0x8cd316); *jz = (U8)(p - (jz + 1));
     p = inc(p, 7); *p++ = 0x8B; *p++ = 0x44; *p++ = 0x24; *p++ = 4; *p++ = 0xC7; *p++ = 0x00; put32(p, 0); p += 4; *p++ = 0xC2; *p++ = 4; *p++ = 0;
+    // I: cmp ecx,0x10000; jb bail; mov eax,[esp+4]; mov [ecx],eax; jmp 0x8e4bc6 (ret 4); bail: inc; ret 4
+    U8* I = p = (U8*)(((U32)p + 15) & ~15u);
+    *p++ = 0x81; *p++ = 0xF9; put32(p, 0x10000); p += 4; *p++ = 0x72; jz = p++;
+    *p++ = 0x8B; *p++ = 0x44; *p++ = 0x24; *p++ = 4; *p++ = 0x89; *p++ = 1;
+    p = jmp(p, (U32)p, 0x8e4bc6); *jz = (U8)(p - (jz + 1));
+    p = inc(p, 8); *p++ = 0xC2; *p++ = 4; *p++ = 0;
+    if (okI) patch6(0x8e4bc0, I);
     if (okH) patch6(0x8cd310, H);
     if (okG) patch6(0x88f55d, G);
     if (okE) patch6(0x74c6cd, E);
