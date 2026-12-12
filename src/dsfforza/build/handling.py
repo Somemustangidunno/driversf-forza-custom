@@ -413,7 +413,7 @@ def gear_set(car: ForzaCar, top_speed_mph: float) -> tuple[list[float], float, f
 
 # Chase camera distance (m) taken off the host's, per Forza media name: the RUF CTR3 host's camera
 # sits too far back for these narrow 911s.
-CHASE_PULL_IN = {"POR_911GT2_12": 1.0, "POR_997Turbo_07": 1.0, "POR_997GT3RS_07": 1.0}
+CHASE_PULL_IN = {"POR_911GT2_12": 0.5, "POR_997Turbo_07": 0.5, "POR_997GT3RS_07": 0.5}
 
 
 def pull_in_chase_camera(params: dict[int, float], media: str) -> None:
