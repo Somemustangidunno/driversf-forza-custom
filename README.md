@@ -1,6 +1,6 @@
 # driversf-forza-custom [mustang's random assortment of bug fixes and new features]
 
-A fork of [xob0t/driversf-forza](https://github.com/xob0t/driversf-forza) (v0.3.1) that adds the cars from Forza Horizon, Forza Horizon 2 and Forza Motorsport 4 discs to Driver: San Francisco on PC, additionally supports FH1 DLC
+A fork of [xob0t/driversf-forza](https://github.com/xob0t/driversf-forza) (v0.3.2) that adds the cars from Forza Horizon, Forza Horizon 2 and Forza Motorsport 4 discs to Driver: San Francisco on PC, additionally supports FH1 DLC
 also adds **77 new police cars!!!!!**, wow isn't that cool?! they're all built from the forza cars if selected in the installer
 
 primarily AI assisted
@@ -23,8 +23,7 @@ the Shelby GT500 Super Snake and Jack Rourke's Super Snake, built from the 2010 
 - Takeovers: Sports cars take over if the vehicle's top speed is 190 mph, Interceptors if at 220 mph or higher
 - All new police vehicles are driveable by the player
 - Tweaked willpower values: fines capped at 10,000 (reached at 10 million willpower), a pursuit pays five times as much, a bust
-  takes more, and an escape pays in two parts (half when you lose the cops, the rest when you repair the car, with the
-  willpower in the game's own willpower box).
+  takes more, and an escape pays in two parts (half when you lose the cops, the rest when you repair the car).
 - Playing as a cop is **still a work in progress**
   (`research/cop-mode.md`).
   
