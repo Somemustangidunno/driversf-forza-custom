@@ -677,6 +677,8 @@ def try_acquire(
                 held_vms = ram_holds(folder) if vm_holds is None else vm_holds
                 room = budget(_slot_infos(folder, total), avail, table, held_vms, spare())
                 fits = room["headroom"] is None or room["headroom"] - wanted >= ram
+            if not busy and not waiting:  # nobody else holds or waits for the pool: waiting can't make RAM appear, a lone job runs
+                fits = True
             if cap - len(busy) <= waiting or not fits:
                 if queue:
                     _join_queue(folder, ram)

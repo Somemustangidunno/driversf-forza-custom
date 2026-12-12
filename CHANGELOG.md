@@ -9,6 +9,7 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 - Bugatti Veyron 16.4 and Veyron SS recolours, the Veyron plate panel and the Shelby "E" fix (patch 15); Challenger SRT8 / 392 / Rampage plates and grille (patch 14); Hennessey Venom GT engine louder and a sharper Bugatti badge (patch 13).
 - Installer: `--uncap-speed` (the 207 mph unit cap and the boost cap in `Driver.exe`, 300 mph limit), categories and `[advanced]` marks in the menu, `--force` among the main options, crash guard installed by default, `--full-speed` = 10 jobs.
 - Felony Rework: the nine patches are regenerated against the original release; the player's cop-mode pursuit level rises every 4 minutes; the escape willpower box is fixed.
+- Job pool: a conversion run that is alone on the PC always gets its first slot. It could wait forever at 0 cars ("every slot is busy") when the RAM budget (available RAM less 3 GB for your programs) was under a worker's peak; the message now says what may hold the pool (`uv run dsff jobpool status`).
 - Note: the builder version (the first word of `VERSION`) changed, so a build made with an older release builds every car again.
 
 ## v0.3.1-sfpd.2 (patches 6 to 13, on upstream v0.3.1)

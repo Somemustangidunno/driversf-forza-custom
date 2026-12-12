@@ -972,7 +972,7 @@ def run_workers(jobs: list[dict], work: Path, parallel: int, log=print, progress
                 slot = jobpool.try_acquire(pending[0]["media"], worker_ram(pending[0], peaks), child=True)
                 if slot is None:
                     if not running and not waiting:
-                        log("  job pool: every slot is busy; waiting (uv run dsff jobpool status)")
+                        log("  job pool: no slot yet: another build or install holds the pool, or the RAM budget has no room; waiting (uv run dsff jobpool status shows which)")
                     elif running and len(running) < parallel and not held_back:
                         held_back = True
                         log(
