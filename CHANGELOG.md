@@ -5,7 +5,7 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 ## v1.0.4
 
 - Fix: the release zip left out `assets/stripe_text/` (the lettering and badge art for the Super Snake, Jack's car and the GT500 stripes, and `gt500_10_views.npz`), so those cars could not be built from the zip. The packager now includes it. No other change from v1.0.2; if you already installed v1.0.2 from the zip, copy the folder in or reinstall from v1.0.3.
-- Crash guard: three more crash sites of the replay recorder / vehicle objects (J `0x749c8e`, K `0x427090`, and a vectored handler for the hash lookup at `0x74ada8`/`0x74adc8`) that Windows logged as access violations in Driver.exe while cars were being swapped in the garage; the log line `stock bytes J K:` shows them applied. The game wrote no dump for these: turn on Windows local dumps for Driver.exe (HKLM...Windows Error Reportingocaldumpsdriver.exe, dumptype 1) to get one.
+- Crash guard: four more crash sites of the replay recorder / vehicle objects (J `0x749c8e`, K `0x427090`, M `0x40d4d0`, and a vectored handler for the hash lookup at `0x74ada8`/`0x74adc8`) that Windows logged as access violations in Driver.exe while cars were being swapped in the garage; the log line `stock bytes J K M:` shows them applied. The game wrote no dump for these: turn on Windows local dumps for Driver.exe (HKLM...Windows Error Reportingocaldumpsdriver.exe, dumptype 1) to get one.
 - Chase camera: v1.0.2's 1 m pull-in (4.6 m) was too close on the Porsche 911 GT2 RS, 911 Turbo (2007) and 911 GT3 RS (2007); it is now 0.5 m (5.1 m behind the car, `handling.CHASE_PULL_IN`, patch 16). Cars built with v1.0.2 keep 4.6 m until rebuilt.
 
 ## v1.0.2 (patches 13 to 16, the crash guard and upstream v0.3.2; v1.0.1 was not released)

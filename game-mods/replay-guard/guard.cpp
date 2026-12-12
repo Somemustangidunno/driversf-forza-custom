@@ -1,4 +1,4 @@
-// dsf_replayguard: stops twelve crashes of Driver SF 1.04 (Driver.exe, base 0x400000) by guarding null reads.
+// dsf_replayguard: stops thirteen crashes of Driver SF 1.04 (Driver.exe, base 0x400000) by guarding null reads.
 //  A 0x749aa8  replay recorder: record whose owner pointer [rec+0x58] is null -> skip the record
 //  B 0x74af09  replay recorder: entry not in its bucket chain (walk reaches null) -> leave it, advance
 //  C 0x47b1d6  vehicle query: handle lookup returned null (wrecked/removed vehicle) -> zero outputs, return
@@ -9,6 +9,7 @@
 //  I 0x8e4bc0  field setter (mov [ecx],eax) called with a null this by the vehicle method at 0x8cf1a0, whose [this+0x550] sub-object was null (crashed 2026-12-11 23:04) -> skip the store
 //  J 0x749c8e  replay recorder's record update: [vehicle+0x5b4] null (the sub-object site G already saw) -> skip the rest of this record (crashed 2026-12-12 13:04)
 //  K 0x427090  field getter (mov eax,[ecx+0x5ac]) called with a null this -> return 0 (crashed 2026-12-12 12:58)
+//  M 0x40d4d0  state getter (mov eax,[ecx+0x544]; ret) called with a null this by the replay recorder's loop at 0x74c901 (crashed 2026-12-12 14:02) -> return 0
 //  L 0x74ada8 / 0x74adc8  replay recorder's hash lookup (769 buckets) walking a stale object's chain: a vectored handler makes it return "not found" (crashed 2026-12-10, twice on 2026-12-12)
 //  D 0x74b130  replay recorder's record pool (108-byte cells): free list head null with a non-zero free count -> hand out a spare cell
 typedef unsigned char U8; typedef unsigned int U32; typedef void* H;
@@ -22,7 +23,7 @@ __declspec(dllimport) void __stdcall Sleep(U32);
 __declspec(dllimport) H __stdcall CreateThread(void*, U32, U32 (__stdcall*)(void*), void*, U32, U32*);
 __declspec(dllimport) void* __stdcall AddVectoredExceptionHandler(U32, long (__stdcall*)(void*));
 }
-static volatile U32 hits[12];
+static volatile U32 hits[13];
 static U8 spare[256 * 108];
 static U32 spareAt;
 static U8 caves[1024];
@@ -68,8 +69,8 @@ static long __stdcall veh(void* ep) {
     return -1;
 }
 static U32 __stdcall watcher(void*) {
-    U32 seen[12] = {};
-    for (;;) { Sleep(2000); for (int i = 0; i < 12; i++) if (hits[i] != seen[i]) { seen[i] = hits[i]; log("guard fired (site, total):", i, seen[i]); } }
+    U32 seen[13] = {};
+    for (;;) { Sleep(2000); for (int i = 0; i < 13; i++) if (hits[i] != seen[i]) { seen[i] = hits[i]; log("guard fired (site, total):", i, seen[i]); } }
 }
 extern "C" int __stdcall DllMain(H, U32 reason, void*) {
     if (reason != 1) return 1;
@@ -78,6 +79,8 @@ extern "C" int __stdcall DllMain(H, U32 reason, void*) {
     U8 *a = caves, *p;
     bool okA = same(0x749aa8, oA, 7), okB = same(0x74af07, oB, 7), okC = same(0x47b1d2, oC, 7), okD = same(0x74b130, oD, 6), okE = same(0x74c6cd, oE, 11), okF = same(0x8ce9c0, oA, 7), okG = same(0x88f55d, oG, 6), okH = same(0x8cd310, oH, 6), okI = same(0x8e4bc0, oI, 6) && ((U8*)0x8e4bc6)[0] == 0xc2;
     static const U8 oJ[6] = {0x8b, 0x82, 0xb4, 5, 0, 0}, oK[6] = {0x8b, 0x81, 0xac, 5, 0, 0};
+    static const U8 oM[6] = {0x8b, 0x81, 0x44, 5, 0, 0};
+    bool okM = same(0x40d4d0, oM, 6) && ((U8*)0x40d4d6)[0] == 0xc3;
     bool okJ = same(0x749c8e, oJ, 6) && ((U8*)0x749c94)[0] == 0xf3, okK = same(0x427090, oK, 6) && ((U8*)0x427096)[0] == 0xc3;
     log("stock bytes A B C D E F G H:", okA | okB << 4 | okC << 8 | okD << 12 | okE << 16 | okF << 20 | okG << 24 | okH << 28, okI);
     // A: cmp ecx,0x10000; jb bail; cmp [ecx+0x544],3; jmp 0x749aaf; bail: inc; pop ebp; pop ebx; add esp,0xec; ret
@@ -162,7 +165,14 @@ extern "C" int __stdcall DllMain(H, U32 reason, void*) {
     *p++ = 0x8B; *p++ = 0x81; put32(p, 0x5AC); p += 4;
     p = jmp(p, (U32)p, 0x427096); *jz = (U8)(p - (jz + 1));
     p = inc(p, 10); *p++ = 0x31; *p++ = 0xC0; *p++ = 0xC3;
-    log("stock bytes J K:", okJ | okK << 4, 0);
+    // M: cmp ecx,0x10000; jb bail; mov eax,[ecx+0x544]; jmp 0x40d4d6 (ret); bail: inc; xor eax,eax; ret
+    U8* M = p = (U8*)(((U32)p + 15) & ~15u);
+    *p++ = 0x81; *p++ = 0xF9; put32(p, 0x10000); p += 4; *p++ = 0x72; jz = p++;
+    *p++ = 0x8B; *p++ = 0x81; put32(p, 0x544); p += 4;
+    p = jmp(p, (U32)p, 0x40d4d6); *jz = (U8)(p - (jz + 1));
+    p = inc(p, 12); *p++ = 0x31; *p++ = 0xC0; *p++ = 0xC3;
+    log("stock bytes J K M:", okJ | okK << 4 | okM << 8, 0);
+    if (okM) patch6(0x40d4d0, M);
     if (okJ) patch6(0x749c8e, J);
     if (okK) patch6(0x427090, K);
     AddVectoredExceptionHandler(1, veh);
