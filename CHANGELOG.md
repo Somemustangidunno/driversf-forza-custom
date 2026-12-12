@@ -2,7 +2,7 @@
 
 The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's full notes and the cars it rebuilds).
 
-## v1.0.3a
+## v1.0.4
 
 - Fix: the release zip left out `assets/stripe_text/` (the lettering and badge art for the Super Snake, Jack's car and the GT500 stripes, and `gt500_10_views.npz`), so those cars could not be built from the zip. The packager now includes it. No other change from v1.0.2; if you already installed v1.0.2 from the zip, copy the folder in or reinstall from v1.0.3.
 - Crash guard: three more crash sites of the replay recorder / vehicle objects (J `0x749c8e`, K `0x427090`, and a vectored handler for the hash lookup at `0x74ada8`/`0x74adc8`) that Windows logged as access violations in Driver.exe while cars were being swapped in the garage; the log line `stock bytes J K:` shows them applied. The game wrote no dump for these: turn on Windows local dumps for Driver.exe (HKLM...Windows Error Reportingocaldumpsdriver.exe, dumptype 1) to get one.
