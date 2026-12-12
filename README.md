@@ -45,7 +45,7 @@ More info on it's repo.
 - Support For Forza Horizon 1 DLC, and Forza Horizon 2 [Xbox 360 .iso]
 - Race cars and vehicles with other kinds of decals [stripes etc] actually get them now, they may look a bit choppy sometimes but they should work
 - License plate positions manually checked for each car, should be way more accurate now.
-- The full list, patch by patch: [CHANGELOG.md](CHANGELOG.md) and `tools/batches/patchlogs/` (patch 13 is the latest).
+- The full list, patch by patch: [CHANGELOG.md](CHANGELOG.md) and `tools/batches/patchlogs/`
 
 other stuff:
 has various crash guards for the replay editor since it hates my changes, may or may not the replays
