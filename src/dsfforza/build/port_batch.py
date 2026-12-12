@@ -218,8 +218,8 @@ def lower_priority() -> None:
 def emit(progress, event: str, **data) -> None:
     """Report a build event to `progress` (args.progress, set by a caller such as
     src/dsfforza/build/install.py; None from the command line). Events: plan, convert,
-    car_start, car_retry, car_done, verify, merge, lint, gui, gui_log, packages,
-    packages_failed, done."""
+    car_start, car_retry, car_done, pool_wait (why cars wait for the job pool, or None),
+    verify, merge, lint, gui, gui_log, packages, packages_failed, done."""
     if progress is not None:
         progress(event, **data)
 
@@ -946,6 +946,22 @@ def worker_report(work: Path, media: str, code: int | None) -> dict:
 WORKER_ENV = {"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
 
 
+def say_pool_wait(why: dict, said: dict, log, progress) -> dict:
+    """Why run_workers' cars wait for the job pool, or that one went past its RAM budget
+    (jobpool.try_acquire's `why`; #654: a silent wait at 0 cars looked like a hang): to the
+    install display as its figures change (a pool_wait event; text None: nothing to say), and
+    to the log when its kind changes. Returns what was said, for the next call."""
+    from dsfforza.build import jobpool
+
+    reason = why.get("reason")
+    text = jobpool.wait_text(why) if reason else None
+    if text != said.get("text"):
+        emit(progress, "pool_wait", text=text, reason=reason)
+    if reason is not None and reason != said.get("reason"):
+        log(f"  job pool: {text} (uv run dsff jobpool status)")
+    return {"text": text, "reason": reason}
+
+
 def run_workers(jobs: list[dict], work: Path, parallel: int, log=print, progress=None) -> dict[str, dict]:
     """Run one worker process per job, at most `parallel` at once, Below Normal priority,
     each on a slot of the machine's job pool (src/dsfforza/build/jobpool.py: every build and
@@ -961,27 +977,19 @@ def run_workers(jobs: list[dict], work: Path, parallel: int, log=print, progress
     results: dict[str, dict] = {}
     peaks = read_cache(PEAKS_CACHE)  # each car's measured peak: its slot reserves that, not the worst case of the kind
     seen: dict[str, int] = {}  # the highest peak private bytes seen of each running worker (its process tree)
-    held_back = False
     flags = gentle.creation_flags(NORMAL if FULL_SPEED else BELOW_NORMAL if os.name == "nt" else 0)
-    waiting = False
+    said: dict = {}  # the job pool's state last reported (say_pool_wait)
     try:
         while pending or running:
             while pending and len(running) < parallel:
                 # A slot of the job pool all builds and surveys share (jobpool.py), reserving
                 # WORKER_RAM for the worker process started next (attach).
-                slot = jobpool.try_acquire(pending[0]["media"], worker_ram(pending[0], peaks), child=True)
+                why: dict = {}
+                slot = jobpool.try_acquire(pending[0]["media"], worker_ram(pending[0], peaks), child=True, why=why)
+                if slot is not None or not running:  # else the next car simply waits for a running one
+                    said = say_pool_wait(why, said, log, progress)
                 if slot is None:
-                    if not running and not waiting:
-                        log("  job pool: no slot yet: another build or install holds the pool, or the RAM budget has no room; waiting (uv run dsff jobpool status shows which)")
-                    elif running and len(running) < parallel and not held_back:
-                        held_back = True
-                        log(
-                            f"  job pool: {len(running)} of {parallel} workers: the RAM budget has no room for the next one yet"
-                            " (uv run dsff jobpool status; DSFFORZA_POOL_SPARE lowers what it keeps for your programs)"
-                        )
-                    waiting = True
                     break
-                waiting = False
                 job = pending.pop(0)
                 try:
                     proc, log_file = start_worker(job, work, flags)
