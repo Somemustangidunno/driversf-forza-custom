@@ -120,9 +120,10 @@ def _reaches_mask(section, sub, m: fm.SubMaterial, alpha: np.ndarray) -> bool:
     return False
 
 
-def add_stripes(sections, atlases: fm.AtlasCache, rgb: tuple[int, int, int], lods=None):
+def add_stripes(sections, atlases: fm.AtlasCache, rgb: tuple[int, int, int], lods=None, only_mirrors: bool = False):
     """`sections` with a `dsf_stripe~RRGGBB` sibling beside every body-paint subsection that
-    reaches the stripe mask (at `lods`, None: all). Returns (sections, report)."""
+    reaches the stripe mask (at `lods`, None: all). only_mirrors: just the mirrors (a baked stripe, stripe_plate.py,
+    leaves them their own geometry). Returns (sections, report)."""
     try:
         width, height, rgba = atlases.stripe_mask(fm.NODAMAGE)
     except (FileNotFoundError, OSError):
@@ -132,6 +133,9 @@ def add_stripes(sections, atlases: fm.AtlasCache, rgb: tuple[int, int, int], lod
     out, report = [], {}
     for section in sections:
         extra = []
+        if only_mirrors and not section.name.lower().startswith("mirror"):
+            out.append(section)
+            continue
         for sub in section.subsections:
             if sub.material.startswith(TECHNIQUE) or (lods is not None and sub.lod not in lods):
                 continue
@@ -141,7 +145,12 @@ def add_stripes(sections, atlases: fm.AtlasCache, rgb: tuple[int, int, int], lod
             if _reaches_mask(section, sub, m, alpha):
                 # a mirror's UV is a cap, not a stripe: it takes the colour of the texture under it (the GT500's mirrors are black, in the stripe's grey they were not)
                 own = _texture_colour(section, sub, m, rgba, width, height) if section.name.lower().startswith("mirror") else None
-                extra.append(dataclasses.replace(sub, material=stripe_name(own) if own else name))
+                top = dataclasses.replace(sub, material=stripe_name(own) if own else name)
+                # a second copy of the pieces just under it (cutout.BACKING_LIFT): where the top layer has a pinhole at a T-junction
+                # of its pieces (a pixel of paint in the black), the ray lands on this one instead
+                under = dataclasses.replace(top)
+                under.backing = True
+                extra += [under, top]
                 report[section.name] = report.get(section.name, 0) + 1
         out.append(dataclasses.replace(section, subsections=[*section.subsections, *extra]) if extra else section)
     return out, report

@@ -941,6 +941,7 @@ def build_car(
             agencies=getattr(args, "agencies", False),
             variant=getattr(args, "variant", None),
             blur_materials=dsf_materials.shared_macos(stream, entries, dsf_materials.SPOKE_DISC_MATERIALS),
+            plate_sources=dsf_materials.plate_sources(stream, entries) if getattr(args, "stripe_plate", False) else None,  # opt-in: see CHANGELOG (stripe plate)
             full_only=probe,
         )
         if args.damage:  # src/dsfforza/convert/damage/

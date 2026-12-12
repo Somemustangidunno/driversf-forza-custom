@@ -44,6 +44,7 @@ from pathlib import Path
 import numpy as np
 
 from dsfforza.convert import forza_materials as fm
+from dsfforza.convert.dsf_common import PAINT, PAINT_LOD1
 from dsfforza.formats.chnk import Entry, child, leaf_bytes
 from dsfforza.formats.dds import (  # noqa: F401 - re-exported for callers/tests
     DDS_HEADER_SIZE,
@@ -365,13 +366,14 @@ TILE_CROSS_SHARE = 0.25
 WINDOW_SECTIONS = ("glassf", "glassr", "glasslf", "glassrf", "glasslm", "glassrm", "glasslr", "glassrr", "glasst")
 
 CHASSIS, LIGHTS_MAT = "chassis", "lights"
+PLATE_MAT = "paintplate"  # the car's own copy of the paint material over its stripe plate (stripe_plate.py)
 
 
 def is_atlas_kind(kind) -> bool:
     """Texturing.material kinds drawn through the atlas: the host Chassis and Lights
     materials, the gloss copies of the Lights one (GLOSS_PREFIX) and the wheel's blur disc
     (WHEEL_BLUR_MAT)."""
-    return kind in (CHASSIS, LIGHTS_MAT, WHEEL_BLUR_MAT) or (isinstance(kind, str) and kind.startswith(GLOSS_PREFIX))
+    return kind in (CHASSIS, LIGHTS_MAT, WHEEL_BLUR_MAT, PLATE_MAT) or (isinstance(kind, str) and kind.startswith(GLOSS_PREFIX))
 
 
 # --- the wheel's speed-blur disc (forza2dsf.wheel_blur_section) ------------------------
@@ -1261,6 +1263,7 @@ class Texturing:
     src_sizes: dict = field(default_factory=dict)
     atlases: fm.AtlasCache | None = None
     ctx: object | None = None  # the conversion's designs.Context, for the atlases it reads (fm.AtlasCache)
+    plate: bool = False  # the body paint takes the car's stripe plate (PLATE_MAT) in Forza's own UVs
     atlas_subs: set = field(default_factory=set)  # id(sub) with triangles in the atlas
     dropped: set = field(default_factory=set)  # (id(sub), triangle index) cut out by alpha
     cutout: set = field(default_factory=set)  # id(sub) entirely cut out by alpha
@@ -2113,6 +2116,8 @@ class Texturing:
         m = self.submaterial(section, sub)
         if id(sub) in self.cutout or self.dropped_lens(section, sub):
             return fm.SKIP
+        if self.plate and self._on_plate(section, m):
+            return PLATE_MAT
         if self._uses_atlas(m) and (
             (m.kind == "textured" and id(sub) in self.atlas_subs) or (m.kind == "swatch" and self._has_cell(m))
         ):
@@ -2126,6 +2131,17 @@ class Texturing:
         if m.role == fm.TEXTURED:
             return fm.TRIM  # tiling/procedural lamp parts: untextured
         return m.role
+
+    def _on_plate(self, section, m: fm.SubMaterial) -> bool:
+        """Whether this body-paint subsection is drawn from the car's stripe plate: Forza's paint on its own
+        nodamage UVs (not the mirrors, whose caps take the colour of the texture under them: stripes.add_stripes)."""
+        return (
+            m.role == fm.PAINT
+            and m.kind == "textured"
+            and m.family == fm.NODAMAGE
+            and not m.technique.startswith("dsf_")
+            and not section.name.lower().startswith("mirror")
+        )
 
     def dropped_lens(self, section, sub) -> bool:
         """A swatch lens left out at every LOD: lenses.bake laid its tint over the lamp behind."""
@@ -2153,7 +2169,10 @@ class Texturing:
             return None, DROP
         m = self.submaterial(section, sub)
         uvs = triangle_uv(m, raw_uvs)
-        if not is_atlas_kind(self.material(section, sub)):
+        kind = self.material(section, sub)
+        if kind == PLATE_MAT:  # the plate is laid out as Forza's nodamage atlas: its own UVs
+            return [(min(1.0, max(0.0, u)), min(1.0, max(0.0, v))) for u, v in uvs], None
+        if not is_atlas_kind(kind):
             return uvs, None
         if m.kind == "swatch":
             key = ("swatch",) + self._convert_texel(m.family, *m.colour)
@@ -2756,6 +2775,53 @@ def add_gloss(stream, drsp: Entry, lights: Entry, gloss: list, prefix: bytes, te
     return out
 
 
+SHARED_ATLAS = bytes.fromhex("00122b73d1fa1227")  # the shared paint texture GLOBAL_Chassis(_LOD1) sample (SSIC)
+
+
+def plate_sources(stream, entries) -> dict | None:
+    """What a stripe plate is made from, out of the archive's SSIC: the shared paint materials
+    ("paint", "paint_lod1": MACO entries) and the shared paint texture decoded ("atlas": width, height, RGBA).
+    None when the archive has not got them."""
+    from dsfforza.convert.dsf_common import PAINT, PAINT_LOD1
+
+    macos = shared_macos(stream, entries, (PAINT, PAINT_LOD1))
+    atlas = None
+    for e in entries:
+        if e.tag != "SSIC":
+            continue
+        stack = [e]
+        while stack:
+            x = stack.pop()
+            if x.tag == "TEXC" and payload(stream, child(x, "UIDC"))[:8] == SHARED_ATLAS:
+                w, h, rgba = decode_dds(payload(stream, child(x, "DXTC")))
+                atlas = (w, h, bytes(rgba))
+            stack.extend(x.children or [])
+    if atlas is None or PAINT not in macos or PAINT_LOD1 not in macos:
+        return None
+    return {"paint": macos[PAINT], "paint_lod1": macos[PAINT_LOD1], "atlas": atlas}
+
+
+def _plate_install(stream, drsp: Entry, installed: "Installed", maco: Entry, layout_of: bytes, prefix: bytes, dds: bytes | None):
+    """Add the plate to one entry's DRSP: its TEXC (`dds`, full entry only) and a copy of the shared paint
+    material `maco` sampling it; recorded in `installed` as PLATE_MAT. Returns the texture's UID."""
+    from dsfforza.convert.dsf_common import MATERIAL_LAYOUT
+
+    kids = list(drsp.children)
+    at = max([i for i, e in enumerate(kids) if e.tag in ("TEXC", "MACO")], default=-1) + 1
+    texture = installed.plate_texture
+    if dds is not None:
+        template = next(e for e in kids if e.tag == "TEXC" and payload(stream, child(e, "UIDC"))[:8] == installed.texture)
+        texture = gloss_uid(prefix, 0)
+        kids.insert(at, texture_entry(template, dds, texture))
+        at += 1
+    uid = gloss_uid(prefix, 1)
+    kids.insert(at, retarget_material(stream, maco, {SHARED_ATLAS: texture}, uid))
+    drsp.children = kids
+    installed.materials[PLATE_MAT] = uid
+    installed.layout[uid] = MATERIAL_LAYOUT[layout_of]
+    return texture
+
+
 def texture_entry(texc: Entry, dds: bytes, new_uid: bytes | None = None) -> Entry:
     """Copy of a TEXC holding `dds` (and `new_uid`, if given)."""
     e = copy.deepcopy(texc)
@@ -2772,6 +2838,7 @@ class Installed:
     materials: dict[str, bytes]  # "chassis"/"lights" -> material UID to use in SBBH
     texture: bytes  # TEXC UID the materials sample
     layout: dict[bytes, tuple[int, int]]  # material UID -> (vertex stride, MODL flag)
+    plate_texture: bytes | None = None  # TEXC UID of the stripe plate (the PLATE_MAT material samples it)
 
 
 STRIDES = {CHASSIS: (28, 5), LIGHTS_MAT: (32, 5)}
@@ -2960,6 +3027,7 @@ def prepare(
     paint_through: tuple[int, int, int] | None = None,
     rotor_fits: dict | None = None,
     ctx=None,
+    plate: tuple[bytes, dict] | None = None,
 ) -> tuple[Binding, Binding | None]:
     """Plan and encode the car's atlas and install it in a host vehicle's full
     entry (and its clean exterior entry). Call before rebuilding the DRSPs,
@@ -3002,6 +3070,7 @@ def prepare(
         )
     if wheels is not None and fm.WHEEL not in t.families:
         log(f"no {fm.FAMILY_FILES[fm.WHEEL][0]} in {car_dir}: rims keep flat swatches")
+    t.plate = plate is not None
     dds = t.dds(template=host)
     # The gloss materials' UIDs: the car's own (uid_seed, forza2dsf.Builder's), apart for each entry.
     seed = uid_seed or b"\x00\x00\x00\x00"
@@ -3041,6 +3110,13 @@ def prepare(
             gloss_prefix=seed[:3] + bytes([seed[3] ^ 0xC3]),
             blur=blur(1, 0xB5),
         )
+    if plate is not None:  # the car's own copies of the paint materials over its stripe plate (stripe_plate.py)
+        plate_dds, sources = plate
+        full.plate_texture = _plate_install(stream, full_drsp, full, sources["paint"], PAINT, seed[:3] + bytes([seed[3] ^ 0x71]), plate_dds)
+        if ext is not None:
+            ext.plate_texture = full.plate_texture
+            _plate_install(stream, child(child(exterior_vehc, "MDXN"), "DRSP"), ext, sources["paint_lod1"], PAINT_LOD1, seed[:3] + bytes([seed[3] ^ 0x72]), None)
+        log(f"stripe plate: texture {full.plate_texture.hex()}, DDS {len(plate_dds):#x} bytes")
     log(f"{t.summary()}; texture {full.texture.hex()}, DDS {len(dds):#x} bytes (host {len(host) if host else 0:#x})")
     return Binding(t, full), (Binding(t, ext) if ext else None)
 

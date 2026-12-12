@@ -48,6 +48,7 @@ CUT_BIG_HIDDEN = 0.05
 # which is most of what keeps a sponsor-covered car's full entry at its LOD (research/forza-materials.md).
 LIVERY_TOLERANCE = 2.5
 STRIPE_LIFT = 0.004  # m: a racing stripe (stripes.py) lies this far off the paint at LOD 1, more at coarser LODs
+BACKING_LIFT = 0.75  # the under-layer lies this share of STRIPE_LIFT off the paint
 STRIPE_MIN_HIDDEN = 0.02  # a stripe triangle is kept whole only when the mask hides under this share of it (a coarse LOD's triangle is
 # large: the 20% of CUT_MIN_HIDDEN drew lobes of stripe beyond the mask)
 STRIPE_HOLE = 12  # texels: a hole in a stripe's mask this small is filled (pinholes; the lettering stays)
@@ -376,6 +377,35 @@ def stripe_alpha(alpha):
     return np.where(cleaned == (alpha >= ALPHA_PASS), kept, np.where(cleaned, 255, 0)).astype(np.uint8)
 
 
+WELD_COS = 0.5  # normals of vertices at one point count as one surface when they are within 60 degrees
+
+
+def welded_normals(pool):
+    """`pool`'s vertices with each normal replaced by the mean of the normals of the vertices at the same point that
+    face about the same way (WELD_COS). A stripe lies STRIPE_LIFT off the paint along the vertex normal; a seam (a UV
+    island's edge, a smoothing split) has two vertices at one point with slightly different normals, so the two sides
+    lifted apart and left a hairline of paint along it. Welded, both sides lift the same way. A real crease (more than
+    60 degrees) keeps its two normals."""
+    import numpy as np
+
+    pos = np.round(np.array([v.position for v in pool], dtype=np.float64), 4)
+    nrm = np.array([v.normal for v in pool], dtype=np.float64)
+    groups: dict = {}
+    for i, key in enumerate(map(tuple, pos)):
+        groups.setdefault(key, []).append(i)
+    out = list(pool)
+    for members in groups.values():
+        if len(members) < 2:
+            continue
+        for i in members:
+            near = [j for j in members if float(nrm[i] @ nrm[j]) >= WELD_COS]
+            mean = nrm[near].sum(axis=0)
+            length = float(np.linalg.norm(mean))
+            if length > 1e-9 and len(near) > 1:
+                out[i] = dataclasses.replace(pool[i], normal=tuple(float(c) for c in mean / length))
+    return out
+
+
 def mask_triangles(mask, x_off: float = 0.0, y_off: float = 0.0, tolerance: float = CUT_TOLERANCE, alpha=None, exact: bool = False):
     """Triangles (texel-space points, offset by (x_off, y_off)) covering a
     boolean mask sampled at texel centres; the outlines run half-way between
@@ -522,6 +552,7 @@ def cut_alpha_tested(sections, atlases: fm.AtlasCache, lods=None, classifier=fm.
     made, fallbacks, and the source area removed (m2)."""
     out, report = [], {}
     cleaned: dict = {}  # (family, atlas) -> its alpha with the stripe mask cleaned (stripe_alpha)
+    welded: dict = {}  # id(vertex pool) -> (the pool, its vertices with welded normals)
     for section in sections:
         subs, pools, changed = [], {}, False
         for sub in section.subsections:
@@ -550,11 +581,17 @@ def cut_alpha_tested(sections, atlases: fm.AtlasCache, lods=None, classifier=fm.
                 pools[lod0] = list(section.vertices_for(sub))
             pool = pools[lod0]
             source = section.vertices_for(sub)
+            if stripe:  # welded: both sides of a seam lift along one direction (welded_normals)
+                if id(source) not in welded:
+                    welded[id(source)] = (source, welded_normals(source))
+                source = welded[id(source)][1]
             indices, cut = [], 0
             stats = report.setdefault(
                 f"{section.name}/{sub.material}", {"cut": 0, "made": 0, "fallback": 0, "area": 0.0}
             )
             lift_by = STRIPE_LIFT * (1 + 0.5 * max(0, sub.lod - 1))
+            if getattr(sub, "backing", False):  # the stripe's under-layer (stripes.add_stripes)
+                lift_by *= BACKING_LIFT
             lifted = {}  # source vertex index -> its lifted copy, for the stripe triangles kept whole
 
             def emit(tri):

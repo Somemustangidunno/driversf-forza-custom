@@ -130,10 +130,52 @@ class ConvertOptions:
     # dsf_materials.shared_macos): with them and --textures the disc draws Forza's own
     # spinning-wheel picture; without, the shared disc and its texture.
     blur_materials: dict | None = None
+    plate_sources: dict | None = None  # dsf_materials.plate_sources: with it, a neutral racing stripe is baked into a texture (stripe_plate.py)
 
 
 def parse_lods(text: str) -> dict[int, int]:
     return {int(m): int(lod) for m, lod in (pair.split(":") for pair in text.split(","))}
+
+
+def stripe_plate_for(car, stripe_rgb, sources, ctx, log) -> bytes | None:
+    """The DDS of the car's stripe plate when its stripe is neutral (a grey of the shared paint atlas), else None
+    (a coloured stripe stays geometry, stripes.add_stripes). The plate is Forza's nodamage layout with the stripe
+    mask in untinted grey and the rest the plain paint texel (stripe_plate.py)."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    from dsfforza.convert import stripe_plate, stripes
+    from dsfforza.convert import forza_materials as fm
+    from dsfforza.convert.forza2dsf.materials import PAINT_UV, stripe_uv
+
+    uv = stripe_uv(stripes.stripe_name(stripe_rgb))
+    if uv is None:
+        return None
+    atlases = fm.AtlasCache(car.folder, ctx=ctx)
+    try:
+        width, height, rgba = atlases.stripe_mask(fm.NODAMAGE)
+    except (FileNotFoundError, OSError):
+        return None
+    if width != height or width not in (512, 1024, 2048):
+        return None
+    alpha = np.frombuffer(rgba, dtype=np.uint8)[3::4].reshape(height, width)  # as it is: the cleaning (cutout.stripe_alpha) spared geometry, a texture has none to spare
+    covered = Image.new("L", (width, height), 0)
+    draw = ImageDraw.Draw(covered)
+    for section in car.body:
+        for sub in section.subsections:
+            if sub.material in fm.ALPHA_TESTED or sub.material.startswith(stripes.TECHNIQUE):
+                continue
+            m = fm.resolve(section, sub)
+            if m.role != fm.PAINT or m.family != fm.NODAMAGE or m.kind != "textured":
+                continue
+            pool = section.vertices_for(sub)
+            for tri in sub.triangles():
+                draw.polygon([((u := m.uv(pool[i].uv0))[0] * width, u[1] * height) for i in tri], fill=1)
+    paint = stripe_plate.at(sources["atlas"], PAINT_UV)
+    stripe = stripe_plate.at(sources["atlas"], uv)
+    mips = {512: 10, 1024: 11, 2048: 12}[width]
+    log(f"stripe plate {width}x{height}: stripe texel {stripe}, paint texel {paint}")
+    return stripe_plate.build(alpha, np.array(covered) > 0, paint, stripe, mips)
 
 
 def convert(
@@ -306,6 +348,7 @@ def convert(
     }
 
     tex_full = tex_ext = None
+    plate = None  # the stripe plate's DDS, when the car's neutral stripe is baked (stripe_plate_for)
     layout = dict(MATERIAL_LAYOUT)  # this conversion's materials (no state shared between cars)
     if opts.textures:
         import dataclasses
@@ -345,13 +388,20 @@ def convert(
             gamedb = paint.find_gamedb(car.folder)
             stripe_rgb = variant.stripe_colour if variant else stripes.stripe_colour(gamedb, car.name) if gamedb else None
             if stripe_rgb:
-                body, found = stripes.add_stripes(car.body, fm.AtlasCache(car.folder, ctx=ctx), stripe_rgb, lods=decal_lods)
+                plate = None
+                if opts.plate_sources and not variant:  # a neutral stripe is baked into a texture, a coloured one stays geometry
+                    plate = stripe_plate_for(car, stripe_rgb, opts.plate_sources, ctx, log)
+                body, found = stripes.add_stripes(
+                    car.body, fm.AtlasCache(car.folder, ctx=ctx), stripe_rgb, lods=decal_lods, only_mirrors=plate is not None
+                )
+                if plate is not None:
+                    report["stripe_plate"] = {"colour": "%02X%02X%02X" % stripe_rgb}
                 if found:
                     car = dataclasses.replace(car, body=body)
                     report["stripes"] = {"colour": "%02X%02X%02X" % stripe_rgb, "subsections": found}
                     report["decals"] = opts.decals
                     log("racing stripes: " + ", ".join(f"{k} {v}" for k, v in sorted(found.items())))
-                    if not (variant and variant.stripe_variant == "jack"):  # badges and lettering stand out of a stripe laid across them (Jack's car lifted them already)
+                    if plate is None and not (variant and variant.stripe_variant == "jack"):  # badges and lettering stand out of a stripe laid across them (Jack's car lifted them already)
                         car = dataclasses.replace(car, body=stripes.lift_marks(car.body, fm.AtlasCache(car.folder, ctx=ctx), lods=decal_lods))
         if variant and variant.black_front:  # the lower front panel a flat black (before the white takes the rest of the paint)
             from dsfforza.convert import super_snake
@@ -439,6 +489,7 @@ def convert(
             # the fit each axle's rotor is drawn with (wheel_sections), for the blur ramp (#596)
             rotor_fits={"front": (*fits["front"], *dims.tyre_centre), "rear": (*rear_fit, *dims.tyre_centre)},
             ctx=ctx,
+            plate=(plate, opts.plate_sources) if plate is not None else None,
         )
         layout.update(tex_full.layout)
         layout.update(tex_ext.layout)
