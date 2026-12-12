@@ -2,7 +2,7 @@
 
 The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's full notes and the cars it rebuilds).
 
-## v1.0.1 (patches 14 to 16 and the crash guard)
+## v1.0.2 (patches 13 to 16, the crash guard and upstream v0.3.2; v1.0.1 was not released)
 
 - Chase camera 1 m closer (5.6 to 4.6 m behind the car) on the Porsche 911 GT2 RS (2012), 911 Turbo (2007) and 911 GT3 RS (2007), which share the RUF CTR3's camera (`handling.CHASE_PULL_IN`, patch 16). The 997 GT3 RS has no police version.
 - Crash guard: a ninth guard (site I, `0x8e4bc0`) for a null-pointer crash in a vehicle's reset method (a vehicle whose sub-object at +0x550 was missing); the log line `stock bytes A B C D E F G H` gains a second number for it.
