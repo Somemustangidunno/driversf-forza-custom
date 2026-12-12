@@ -39,6 +39,11 @@ from dsfforza.formats import carbin
 # under ALPHA_PASS, so the derived cut is all of them, within the engine's limits.
 CUT_MIN_HIDDEN = 0.2
 CUT_MIN_TEXELS = 8
+# ... or when it hides at least CUT_BIG_TEXELS texel centres and CUT_BIG_HIDDEN of it: a large badge plate whose crest
+# leaves under a fifth of its triangle empty (the 911 GT2 RS's hood crest: 15%, 1866 texels) otherwise drew that corner
+# whole, in the atlas's filler colour, as a white wedge beside the badge. Soft emblem edges hide far fewer texels.
+CUT_BIG_TEXELS = 400
+CUT_BIG_HIDDEN = 0.05
 # Race-livery decals (livery.py) are many and large; their outlines are simplified this much coarser,
 # which is most of what keeps a sponsor-covered car's full entry at its LOD (research/forza-materials.md).
 LIVERY_TOLERANCE = 2.5
@@ -590,7 +595,8 @@ def cut_alpha_tested(sections, atlases: fm.AtlasCache, lods=None, classifier=fm.
                     continue
                 mask, x0, y0, inside, passed, window = found
                 whole_below = STRIPE_MIN_HIDDEN if stripe else CUT_MIN_HIDDEN
-                if inside < CUT_MIN_TEXELS or passed == 0 or inside - passed < whole_below * inside:
+                big = not stripe and inside - passed >= CUT_BIG_TEXELS and inside - passed >= CUT_BIG_HIDDEN * inside
+                if inside < CUT_MIN_TEXELS or passed == 0 or (inside - passed < whole_below * inside and not big):
                     if stripe:  # off the mask: gone; on it (the larger part, if tiny): stripe whole
                         if inside < CUT_MIN_TEXELS:
                             # a triangle whose UVs cover almost no texel centre (a squeezed patch of the atlas: the

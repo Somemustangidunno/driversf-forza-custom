@@ -50,6 +50,7 @@ STRIPE_COLOUR_CARS = {
     "for_shelbygt500_13": (220, 220, 220),  # silver (0xDCDCDC, one of its paints' stripes; the most common, near-black, hid on dark paints)
     "for_shelbygt500lce_13": (220, 220, 220),  # (the database lists none for the Launch Edition)
     "she_gt500_07": (240, 240, 240),  # its stripes are white in the car's texture and in the game's pictures (the database lists grey, #646464)
+    "mas_mc12_04": (29, 64, 112),  # the navy of the lower body, sides and tail in its texture (alpha mask, no HasStripe in the database, so the lower body took the white paint: the car is white over navy)
 }
 
 
