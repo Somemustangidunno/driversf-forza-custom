@@ -5,4 +5,6 @@ __pycache__/
 *.pyc
 /assets/*
 !/assets/PUT-YOUR-FORZA-ISOS-HERE.txt
+!/assets/stripe_text/
+/assets/stripe_text/*.ttf
 *.log

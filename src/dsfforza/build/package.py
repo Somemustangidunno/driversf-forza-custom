@@ -7,7 +7,7 @@ git-tracked files a player's install needs (the Python package, pyproject.toml a
 uv.lock, tools/install.ps1, the registration Lua, the car lists, the launcher) plus:
 
     plugin/dsfcars.asi, plugin/dsfcars.ini, plugin/dsfcars.build.json
-    assets/PUT-YOUR-FORZA-ISOS-HERE.txt
+    assets/PUT-YOUR-FORZA-ISOS-HERE.txt, assets/stripe_text/ (the stripe lettering art)
 
 Nothing from the game or Forza, and no third-party binaries: DriverNGHook, the ASI
 loader and vgmstream are downloaded at install time, pinned by version and SHA-256
@@ -47,6 +47,8 @@ FILES = (
 )
 # game-mods/: the Felony Rework patches (install --felony-patches reads them from here), the mod menu and RealismMod notes, the crash guard's source
 FOLDERS = ("src/dsfforza/", "tools/batches/", "tools/release/", "game-mods/")
+# assets/stripe_text: the lettering and badge art the Super Snake, Jack's car and the GT500 stripes are drawn from (our own art, read by convert/stripe_text.py and super_snake.py)
+OWN_ART = "assets/stripe_text/"
 # Never in a release, whatever is tracked: game and Forza data, captures, binaries.
 REFUSED = (".iso", ".sp", ".fchunk", ".slt", ".xex", ".dat", ".exe", ".dll", ".7z", ".chnk", ".png", ".jpg")
 ASSETS_NOTE = """Put your Forza disc images (Xbox 360 .iso files) in this folder:
@@ -66,8 +68,8 @@ def tracked(repo: Path = REPO) -> list[str]:
 
 def select(files: list[str]) -> list[str]:
     """The tracked files that go in the zip."""
-    keep = [f for f in files if f in FILES or f.startswith(FOLDERS)]
-    bad = [f for f in keep if f.lower().endswith(REFUSED)]
+    keep = [f for f in files if f in FILES or f.startswith(FOLDERS + (OWN_ART,))]
+    bad = [f for f in keep if f.lower().endswith(REFUSED) and not f.startswith(OWN_ART)]
     if bad:
         raise SystemExit(f"refusing to package {', '.join(bad)}")
     missing = [f for f in FILES if f not in files]

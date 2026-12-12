@@ -2,6 +2,10 @@
 
 The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's full notes and the cars it rebuilds).
 
+## v1.0.3
+
+- Fix: the release zip left out `assets/stripe_text/` (the lettering and badge art for the Super Snake, Jack's car and the GT500 stripes, and `gt500_10_views.npz`), so those cars could not be built from the zip. The packager now includes it. No other change from v1.0.2; if you already installed v1.0.2 from the zip, copy the folder in or reinstall from v1.0.3.
+
 ## v1.0.2 (patches 13 to 16, the crash guard and upstream v0.3.2; v1.0.1 was not released)
 
 - Chase camera 1 m closer (5.6 to 4.6 m behind the car) on the Porsche 911 GT2 RS (2012), 911 Turbo (2007) and 911 GT3 RS (2007), which share the RUF CTR3's camera (`handling.CHASE_PULL_IN`, patch 16). The 997 GT3 RS has no police version.
