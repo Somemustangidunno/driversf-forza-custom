@@ -1,4 +1,4 @@
-// dsf_replayguard: stops nine crashes of Driver SF 1.04 (Driver.exe, base 0x400000) by guarding null reads.
+// dsf_replayguard: stops twelve crashes of Driver SF 1.04 (Driver.exe, base 0x400000) by guarding null reads.
 //  A 0x749aa8  replay recorder: record whose owner pointer [rec+0x58] is null -> skip the record
 //  B 0x74af09  replay recorder: entry not in its bucket chain (walk reaches null) -> leave it, advance
 //  C 0x47b1d6  vehicle query: handle lookup returned null (wrecked/removed vehicle) -> zero outputs, return
@@ -7,6 +7,9 @@
 //  G 0x88f55d  float getter (fld [esi+0x48f0]) called with a null this (crashed 2026-12-09 while driving) -> return 0.0
 //  H 0x8cd310  vehicle member getter (mov ecx,[ecx+0x558]) called with a null this (crashed 2026-12-11 after a pursuit started) -> store 0 in the out pointer, return
 //  I 0x8e4bc0  field setter (mov [ecx],eax) called with a null this by the vehicle method at 0x8cf1a0, whose [this+0x550] sub-object was null (crashed 2026-12-11 23:04) -> skip the store
+//  J 0x749c8e  replay recorder's record update: [vehicle+0x5b4] null (the sub-object site G already saw) -> skip the rest of this record (crashed 2026-12-12 13:04)
+//  K 0x427090  field getter (mov eax,[ecx+0x5ac]) called with a null this -> return 0 (crashed 2026-12-12 12:58)
+//  L 0x74ada8 / 0x74adc8  replay recorder's hash lookup (769 buckets) walking a stale object's chain: a vectored handler makes it return "not found" (crashed 2026-12-10, twice on 2026-12-12)
 //  D 0x74b130  replay recorder's record pool (108-byte cells): free list head null with a non-zero free count -> hand out a spare cell
 typedef unsigned char U8; typedef unsigned int U32; typedef void* H;
 extern "C" {
@@ -17,11 +20,12 @@ __declspec(dllimport) int __stdcall CloseHandle(H);
 __declspec(dllimport) U32 __stdcall GetModuleFileNameA(H, char*, U32);
 __declspec(dllimport) void __stdcall Sleep(U32);
 __declspec(dllimport) H __stdcall CreateThread(void*, U32, U32 (__stdcall*)(void*), void*, U32, U32*);
+__declspec(dllimport) void* __stdcall AddVectoredExceptionHandler(U32, long (__stdcall*)(void*));
 }
-static volatile U32 hits[9];
+static volatile U32 hits[12];
 static U8 spare[256 * 108];
 static U32 spareAt;
-static U8 caves[512];
+static U8 caves[1024];
 static char logbuf[128];
 
 static void put32(U8* p, U32 v) { *(U32*)p = v; }
@@ -50,9 +54,22 @@ static void patch(U32 at, U8* cave) { // jmp cave + 2 nops over 7 bytes
     jmp((U8*)at, at, (U32)cave); ((U8*)at)[5] = 0x90; ((U8*)at)[6] = 0x90;
     VirtualProtect((void*)at, 7, old, &old);
 }
+// L: a stale object's hash chain (the lookup at 0x74ad80: this = ecx, key, one more argument, ret 8; pushes ebx, ebp, esi) hands the walk
+// a garbage node: an access violation at one of its two compares (0x74ada8, 0x74adc8) makes it return 0, as "not found" does.
+struct Rec { U32 code, flags; void* next; U32 addr; };
+struct Ptrs { Rec* rec; U8* ctx; };
+static long __stdcall veh(void* ep) {
+    Ptrs* e = (Ptrs*)ep;
+    if (e->rec->code != 0xC0000005 || (e->rec->addr != 0x74ada8 && e->rec->addr != 0x74adc8)) return 0;
+    U32* c = (U32*)e->ctx; // x86 CONTEXT: Esi 0xA0, Ebx 0xA4, Eax 0xB0, Ebp 0xB4, Eip 0xB8, Esp 0xC4
+    U32* sp = (U32*)c[0xC4 / 4];
+    c[0xA0 / 4] = sp[0]; c[0xB4 / 4] = sp[1]; c[0xA4 / 4] = sp[2]; c[0xB8 / 4] = sp[3]; c[0xB0 / 4] = 0; c[0xC4 / 4] = (U32)(sp + 6);
+    hits[11]++;
+    return -1;
+}
 static U32 __stdcall watcher(void*) {
-    U32 seen[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
-    for (;;) { Sleep(2000); for (int i = 0; i < 9; i++) if (hits[i] != seen[i]) { seen[i] = hits[i]; log("guard fired (site, total):", i, seen[i]); } }
+    U32 seen[12] = {};
+    for (;;) { Sleep(2000); for (int i = 0; i < 12; i++) if (hits[i] != seen[i]) { seen[i] = hits[i]; log("guard fired (site, total):", i, seen[i]); } }
 }
 extern "C" int __stdcall DllMain(H, U32 reason, void*) {
     if (reason != 1) return 1;
@@ -60,6 +77,8 @@ extern "C" int __stdcall DllMain(H, U32 reason, void*) {
     U32 old; VirtualProtect(caves, sizeof caves, 0x40, &old);
     U8 *a = caves, *p;
     bool okA = same(0x749aa8, oA, 7), okB = same(0x74af07, oB, 7), okC = same(0x47b1d2, oC, 7), okD = same(0x74b130, oD, 6), okE = same(0x74c6cd, oE, 11), okF = same(0x8ce9c0, oA, 7), okG = same(0x88f55d, oG, 6), okH = same(0x8cd310, oH, 6), okI = same(0x8e4bc0, oI, 6) && ((U8*)0x8e4bc6)[0] == 0xc2;
+    static const U8 oJ[6] = {0x8b, 0x82, 0xb4, 5, 0, 0}, oK[6] = {0x8b, 0x81, 0xac, 5, 0, 0};
+    bool okJ = same(0x749c8e, oJ, 6) && ((U8*)0x749c94)[0] == 0xf3, okK = same(0x427090, oK, 6) && ((U8*)0x427096)[0] == 0xc3;
     log("stock bytes A B C D E F G H:", okA | okB << 4 | okC << 8 | okD << 12 | okE << 16 | okF << 20 | okG << 24 | okH << 28, okI);
     // A: cmp ecx,0x10000; jb bail; cmp [ecx+0x544],3; jmp 0x749aaf; bail: inc; pop ebp; pop ebx; add esp,0xec; ret
     U8* A = a; p = A;
@@ -131,6 +150,22 @@ extern "C" int __stdcall DllMain(H, U32 reason, void*) {
     *p++ = 0x8B; *p++ = 0x44; *p++ = 0x24; *p++ = 4; *p++ = 0x89; *p++ = 1;
     p = jmp(p, (U32)p, 0x8e4bc6); *jz = (U8)(p - (jz + 1));
     p = inc(p, 8); *p++ = 0xC2; *p++ = 4; *p++ = 0;
+    // J: mov eax,[edx+0x5b4]; cmp eax,0x10000; jb bail; jmp 0x749c94; bail: inc; jmp 0x749d75 (pop edi, then the function's normal ending)
+    U8* J = p = (U8*)(((U32)p + 15) & ~15u);
+    *p++ = 0x8B; *p++ = 0x82; put32(p, 0x5B4); p += 4;
+    *p++ = 0x3D; put32(p, 0x10000); p += 4; *p++ = 0x72; jz = p++;
+    p = jmp(p, (U32)p, 0x749c94); *jz = (U8)(p - (jz + 1));
+    p = inc(p, 9); p = jmp(p, (U32)p, 0x749d75);
+    // K: cmp ecx,0x10000; jb bail; mov eax,[ecx+0x5ac]; jmp 0x427096 (ret); bail: inc; xor eax,eax; ret
+    U8* K = p = (U8*)(((U32)p + 15) & ~15u);
+    *p++ = 0x81; *p++ = 0xF9; put32(p, 0x10000); p += 4; *p++ = 0x72; jz = p++;
+    *p++ = 0x8B; *p++ = 0x81; put32(p, 0x5AC); p += 4;
+    p = jmp(p, (U32)p, 0x427096); *jz = (U8)(p - (jz + 1));
+    p = inc(p, 10); *p++ = 0x31; *p++ = 0xC0; *p++ = 0xC3;
+    log("stock bytes J K:", okJ | okK << 4, 0);
+    if (okJ) patch6(0x749c8e, J);
+    if (okK) patch6(0x427090, K);
+    AddVectoredExceptionHandler(1, veh);
     if (okI) patch6(0x8e4bc0, I);
     if (okH) patch6(0x8cd310, H);
     if (okG) patch6(0x88f55d, G);

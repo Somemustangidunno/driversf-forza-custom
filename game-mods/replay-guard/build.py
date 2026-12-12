@@ -1,7 +1,7 @@
 import subprocess, struct, re
 from pathlib import Path
 root=Path(__file__).resolve().parent; llvm=Path(r'C:\Program Files\LLVM\bin')
-imps=[('_VirtualProtect@16','KERNEL32.dll'),('_CreateFileA@28','KERNEL32.dll'),('_WriteFile@20','KERNEL32.dll'),('_CloseHandle@4','KERNEL32.dll'),('_GetModuleFileNameA@12','KERNEL32.dll'),('_Sleep@4','KERNEL32.dll'),('_CreateThread@24','KERNEL32.dll')]
+imps=[('_VirtualProtect@16','KERNEL32.dll'),('_CreateFileA@28','KERNEL32.dll'),('_WriteFile@20','KERNEL32.dll'),('_CloseHandle@4','KERNEL32.dll'),('_GetModuleFileNameA@12','KERNEL32.dll'),('_Sleep@4','KERNEL32.dll'),('_CreateThread@24','KERNEL32.dll'),('_AddVectoredExceptionHandler@8','KERNEL32.dll')]
 objs=[]
 for n,dll in imps:
     s=f'{n}\0{dll}\0'.encode(); o=root/(re.sub(r'\W','_',n)+'.obj')
