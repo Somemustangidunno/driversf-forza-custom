@@ -4,6 +4,7 @@ A fork of [xob0t/driversf-forza](https://github.com/xob0t/driversf-forza) (v0.3.
 also adds **77 new police cars!!!!!**, wow isn't that cool?! they're all built from the forza cars if selected in the installer
 
 !!! note: pls dont create a new game after installing, game won't load
+
 primarily AI assisted
 
 ## What the fork adds
