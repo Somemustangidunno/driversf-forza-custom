@@ -100,6 +100,26 @@ WORKER_TIMEOUT = 45 * 60
 # highest measured peak private bytes (the kernel's PeakPagefileUsage over the job's process tree),
 # rounded up to 100 MiB (research/batch.md, "Job pool", "RAM measured", 2026-11-14).
 WORKER_RAM = 900 << 20  # a conversion worker: 860 MiB single-car max, 859 MiB persistent (7 heaviest cars)
+# This fork's cars are heavier: their measured worker peaks (the kernel's peak private bytes, MiB) are in CAR_PEAKS, 754 of
+# 768 over 900 MiB (median 1043; the Koenigsegg CCX 10.6 GB, the CCXR 7.9, the Audi R18 6.3, measured again on the
+# v0.3.3 converter). A car's slot reserves its peak with PEAK_MARGIN; a car not in it, WORKER_RAM_UNMEASURED.
+CAR_PEAKS = REPO / "tools" / "batches" / "car-peaks.json"  # {media@game: MiB} (police and variant builds: the same car)
+PEAK_MARGIN = 1.1
+WORKER_RAM_UNMEASURED = 1400 << 20  # most cars peak at 0.9-1.4 GB
+_PEAKS: dict | None = None
+
+
+def worker_ram(job: dict) -> int:
+    """What a car's job pool slot reserves: its measured peak (CAR_PEAKS) with PEAK_MARGIN, else WORKER_RAM_UNMEASURED.
+    One car always gets a slot whatever it needs (jobpool.try_acquire), so a car over the whole budget still builds, alone."""
+    global _PEAKS
+    if _PEAKS is None:
+        try:
+            _PEAKS = json.loads(CAR_PEAKS.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            _PEAKS = {}
+    mib = _PEAKS.get(_car_key(job))
+    return max(WORKER_RAM, int(mib * PEAK_MARGIN) << 20) if isinstance(mib, int | float) and mib > 0 else WORKER_RAM_UNMEASURED
 RENDER_RAM = 1700 << 20  # a garage-picture render process: 1650 MiB over the 573-car archive
 LINT_RAM = 3100 << 20  # an upvh lint-many process: 3036 MiB merging the 721-car roster's plan in memory
 DIFF_RAM = 2900 << 20  # a render_compare diff process, one car each: 2805 MiB over 80 cars (one drawing 20: 3381)
@@ -1217,7 +1237,7 @@ def run_workers(jobs: list[dict], work: Path, parallel: int, log=print, progress
         while pending or running:
             while pending and len(running) < parallel:
                 why: dict = {}
-                slot = jobpool.try_acquire(pending[0]["media"], WORKER_RAM, child=True, why=why)
+                slot = jobpool.try_acquire(pending[0]["media"], worker_ram(pending[0]), child=True, why=why)
                 if slot is not None or not running:
                     said = say_pool_wait(why, said, log, progress)
                 if slot is None:

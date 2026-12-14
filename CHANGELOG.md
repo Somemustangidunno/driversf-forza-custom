@@ -2,6 +2,10 @@
 
 The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's full notes and the cars it rebuilds).
 
+## v1.0.5a
+
+- Installer: each car's job pool slot reserves its own measured memory peak, plus 10% (`tools/batches/car-peaks.json`, 768 cars; `port_batch.worker_ram`), not upstream's flat 900 MiB. 754 of the 768 peak above 900 MiB (median 1043 MiB; Koenigsegg CCX 10.6 GB, CCXR 7.9, Audi R18 6.3, AMR-One 5.9, Huayra 4.8, measured again on the v0.3.3 converter). With 900 MiB the pool started cars into RAM a heavy one was about to take, so a low-RAM PC paged to disk for hours or ran out of memory. A car that needs more than the PC has free now builds alone. Police and variant builds use their car's entry: the police CCX peaked at 10.6 GB like the civilian one; the 2010 GT500's entry is Jack's car's 1844 MiB (the Super Snake 1611, the stock car 1588). A car not in the table reserves 1.4 GB.
+
 ## v1.0.5
 
 - Police: at most one classic car (model year before 1980: the 1968-70 muscle cop cars, Shelby GT500KR, Camaro SS, Charger R/T, GSX, Challenger) in the resident pot (`POLICE_POT.classics`); a deal could draw several of them.
