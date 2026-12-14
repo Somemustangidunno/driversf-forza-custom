@@ -24,6 +24,15 @@ The police pipeline (`src/dsfforza/convert/police.py`, `stripes.py`, `livery.py`
 changes listed in `CHANGELOG.md`), `tools/livery_editor.*`, `tools/replayguard/`, the patches in `game-mods/` and the
 changes to `tools/game/lua/dsfcars/register.lua`: MIT licence, as the rest.
 
+## The Unlimiter (third party)
+
+`game-mods/unlimiter/` ships a build of **DriverSF Traffic Extension / Unlimiter** (USER CAP R10) by **F3nd3rB3nd3r**
+(github.com/F3nd3rB3nd3r/Driver-SF-Traffic-Extension). It is not this project's work and not under its licence; all
+credit is the author's. Our build has small changes so it runs beside DSF Enhanced (it left alone the engine limits
+DSF Enhanced already patches; `game-mods/unlimiter/INTEGRATION.md`). The installer puts it in `plugins` (with a
+backup of any copy already there, put back by `--uninstall`); `--no-unlimiter` leaves it out. Get the original, its
+documentation and any newer version from the author's repository.
+
 ## Using it
 
 Reverse-engineering notes and tools here are for interoperability with a game you own. Do not share the built cars,

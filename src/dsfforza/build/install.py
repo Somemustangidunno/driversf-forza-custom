@@ -1226,6 +1226,7 @@ class Run:
             download=not getattr(args, "no_download", False),
             skip_hook=args.skip_hook,
             crash_guard=not args.no_crash_guard,
+            unlimiter=not args.no_unlimiter,
             write_profile=not args.no_write_profile,
             force=args.force or installed(self.record),
             dry_run=getattr(args, "dry_run", False),
@@ -1458,7 +1459,7 @@ ADVANCED_FLAGS = frozenset({
     "--list", "--car", "--out", "--reuse", "--no-reuse", "--verify-reuse", "--verify-pack", "--asi", "--rebuild-plugin",
     "--update-cars", "--patch-log", "--since-patch", "--check-cars", "--build-only", "--install-only", "--build", "--save-dir",
     "--no-save-backup", "--no-write-profile", "--no-download", "--hook-archive", "--asi-loader", "--skip-hook",
-    "--no-crash-guard",
+    "--no-crash-guard", "--no-unlimiter",
 })
 
 
@@ -1550,6 +1551,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-crash-guard",
         action="store_true",
         help="don't install plugins\\dsf_replayguard.asi, the plugin that stops eight null-read crashes of Driver.exe 1.04 (installed by default)",
+    )
+    inst.add_argument(
+        "--no-unlimiter",
+        action="store_true",
+        help="don't install pluginsplugins\\DriverSF_Unlimiter_USERCAP_R10_DSF.asi and its INI (F3nd3rB3nd3r's traffic extension; "
+        "the game needs it to load with the converted cars; installed by default)",
     )
     inst.add_argument("--keep-backup", action="store_true", help="with --uninstall: keep dsfcars-backup")
     build.add_argument(
@@ -1691,6 +1698,7 @@ MENU_ADVANCED = (
     ("--no-download", "download nothing (vgmstream, DriverNGHook, the ASI loader)"),
     ("--skip-hook", "don't install DriverNGHook or an ASI loader"),
     ("--no-crash-guard", "don't install the crash guard plugin (dsf_replayguard.asi, on by default)"),
+    ("--no-unlimiter", "don't install the Unlimiter (on by default; the game needs it to load the cars)"),
 )
 MENU_FLAGS = MENU_MAIN + MENU_ADVANCED
 
