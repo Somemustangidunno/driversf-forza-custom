@@ -440,53 +440,84 @@ def wheel_source(source: Source, media: str) -> tuple[str, str]:
     return f"{base}/wheels/{media}.zip", ""
 
 
+def _extract_stamped(
+    folder: Path,
+    stamp_name: str,
+    expected: dict,
+    open_archive,
+    match_entry,
+) -> tuple[bool, list[str]]:
+    """Shared stamp-checked extraction from a Forza zip into `folder`.
+
+    `open_archive()` returns `(handle_to_close, archive_or_None, prefix)`;
+    `match_entry(relative_path, written)` returns `(target_path, record_name)` or None.
+    Returns `(from_cache, files)`.
+    """
+    stamp = folder / stamp_name
+    try:
+        old = json.loads(stamp.read_text())
+    except (OSError, ValueError):
+        old = {}
+    if all(old.get(k) == v for k, v in expected.items()):
+        return True, old.get("files", [])
+    handle, archive, prefix = open_archive()
+    written: list[str] = []
+    try:
+        for info in archive.entries() if archive is not None else []:
+            name = info.filename.replace("\\", "/")
+            if info.is_dir() or not name.lower().startswith(prefix):
+                continue
+            hit = match_entry(name[len(prefix) :], written)
+            if hit is None:
+                continue
+            target, record = hit
+            target.parent.mkdir(parents=True, exist_ok=True)
+            write_atomic(target, archive.read(info))
+            written.append(record)
+    finally:
+        handle.close()
+    folder.mkdir(parents=True, exist_ok=True)
+    write_atomic(stamp, json.dumps({**expected, "files": sorted(written)}, indent=1).encode())
+    return False, written
+
+
 def extract_wheel(source: Source, media: str, cache: Path, log=print, wheel_zip: str | None = None) -> list[str]:
     """Put the car's wheel texture (WHEEL_FILES) into its cache folder, beside the
     car files; its own stamp, so caches made before stay valid. Returns the files
     written (cached: the stamp's list; none if the car has no wheel archive)."""
     folder = cache / source.game.lower() / media
-    stamp = folder / WHEEL_STAMP
     path, prefix = wheel_source(source, wheel_zip or media)  # (a variant's own wheel archive: media/wheels/<wheel_zip>.zip)
-    try:
-        old = json.loads(stamp.read_text())
-    except (OSError, ValueError):
-        old = {}
-    if old.get("path") == path and old.get("prefix") == prefix and old.get("wanted") == list(WHEEL_FILES):
-        return old.get("files", [])
-    if source.package:
-        image, package = open_package(source)
-    else:
-        image = XIso(source.iso)
-    written = []
-    try:
+    wanted = {w.format(name=wheel_zip or media).lower(): WHEEL_RENAME.get(w, w).lower() for w in WHEEL_FILES}
+
+    def open_wheel():
         if source.package:
-            archive = ForzaZip(package.open(path))
-        else:
+            image, package = open_package(source)
             try:
-                archive = ForzaZip(image.open(image.find(path)))
-            except KeyError:
-                archive = None
-        wanted = {w.format(name=wheel_zip or media).lower(): WHEEL_RENAME.get(w, w).lower() for w in WHEEL_FILES}
-        for info in archive.entries() if archive is not None else []:
-            name = info.filename.replace("\\", "/")
-            if info.is_dir() or not name.lower().startswith(prefix) or name[len(prefix) :].lower() not in wanted:
-                continue
-            target = wanted[name[len(prefix) :].lower()]
-            folder.mkdir(parents=True, exist_ok=True)
-            write_atomic(folder / target, archive.read(info))
-            written.append(target)
-    finally:
-        image.close()
-    folder.mkdir(parents=True, exist_ok=True)
-    write_atomic(
-        stamp,
-        json.dumps(
-            {"path": path, "prefix": prefix, "files": sorted(written), "wanted": list(WHEEL_FILES)}, indent=1
-        ).encode(),
+                return image, ForzaZip(package.open(path)), prefix
+            except Exception:
+                image.close()
+                raise
+        image = XIso(source.iso)
+        try:
+            archive = ForzaZip(image.open(image.find(path)))
+        except KeyError:
+            archive = None
+        except Exception:
+            image.close()
+            raise
+        return image, archive, prefix
+
+    def match(rel: str, _written: list[str]):
+        target = wanted.get(rel.lower())
+        return (folder / target, target) if target is not None else None
+
+    cached, written = _extract_stamped(
+        folder, WHEEL_STAMP, {"path": path, "prefix": prefix, "wanted": list(WHEEL_FILES)}, open_wheel, match
     )
-    log(
-        f"{media}: wheel texture {', '.join(written) if written else 'not found'} ({path}{'::' + prefix if prefix else ''})"
-    )
+    if not cached:
+        log(
+            f"{media}: wheel texture {', '.join(written) if written else 'not found'} ({path}{'::' + prefix if prefix else ''})"
+        )
     return written
 
 
@@ -502,39 +533,24 @@ def extract_brakes(source: Source, media: str, cache: Path, log=print) -> list[s
     """Put the car's front and rear brake rotor carbins (BRAKE_FILES) into its cache folder.
     Returns the files written (cached: the stamp's list; none if the car has no rotors)."""
     folder = cache / source.game.lower() / media
-    stamp = folder / BRAKE_STAMP
-    try:
-        old = json.loads(stamp.read_text())
-    except (OSError, ValueError):
-        old = {}
-    if old.get("path") == source.path and old.get("wanted") == sorted(BRAKE_FILES.values()):
-        return old.get("files", [])
-    image, archive, prefix = open_car_zip(source)
-    written = []
-    try:
-        for info in archive.entries():
-            name = info.filename.replace("\\", "/")
-            if info.is_dir() or not name.lower().startswith(prefix):
-                continue
-            match = re.fullmatch(r".*_(rotor[lr][fr])_lod0\.carbin", name[len(prefix) :].lower())
-            if match is None or "/" in name[len(prefix) :] or name[len(prefix) :].lower().startswith("stripped_"):
-                continue
-            target = BRAKE_FILES.get(match.group(1))
-            if target is None or target in written:
-                continue
-            folder.mkdir(parents=True, exist_ok=True)
-            write_atomic(folder / target, archive.read(info))
-            written.append(target)
-    finally:
-        image.close()
-    folder.mkdir(parents=True, exist_ok=True)
-    write_atomic(
-        stamp,
-        json.dumps(
-            {"path": source.path, "files": sorted(written), "wanted": sorted(BRAKE_FILES.values())}, indent=1
-        ).encode(),
+
+    def match(rel: str, written: list[str]):
+        low = rel.lower()
+        m = re.fullmatch(r".*_(rotor[lr][fr])_lod0\.carbin", low)
+        if m is None or "/" in rel or low.startswith("stripped_"):
+            return None
+        target = BRAKE_FILES.get(m.group(1))
+        return (folder / target, target) if target is not None and target not in written else None
+
+    cached, written = _extract_stamped(
+        folder,
+        BRAKE_STAMP,
+        {"path": source.path, "wanted": sorted(BRAKE_FILES.values())},
+        lambda: open_car_zip(source),
+        match,
     )
-    log(f"{media}: brake rotors {', '.join(sorted(written)) if written else 'not found'}")
+    if not cached:
+        log(f"{media}: brake rotors {', '.join(sorted(written)) if written else 'not found'}")
     return written
 
 
@@ -549,34 +565,18 @@ def extract_colour_settings(source: Source, media: str, cache: Path, log=print) 
     """Put the car's ColorShaderSettings<N>.xml into its cache folder. Returns the files
     written (cached: the stamp's list; none for most cars)."""
     folder = cache / source.game.lower() / media
-    stamp = folder / COLOUR_SETTINGS_STAMP
-    try:
-        old = json.loads(stamp.read_text())
-    except (OSError, ValueError):
-        old = {}
-    if old.get("path") == source.path and old.get("wanted") == COLOUR_SETTINGS.pattern:
-        return old.get("files", [])
-    image, archive, prefix = open_car_zip(source)
-    written = []
-    try:
-        for info in archive.entries():
-            name = info.filename.replace("\\", "/")
-            relative = name[len(prefix) :] if name.lower().startswith(prefix) else ""
-            if info.is_dir() or not COLOUR_SETTINGS.fullmatch(relative.lower()):
-                continue
-            folder.mkdir(parents=True, exist_ok=True)
-            write_atomic(folder / relative, archive.read(info))
-            written.append(relative)
-    finally:
-        image.close()
-    folder.mkdir(parents=True, exist_ok=True)
-    write_atomic(
-        stamp,
-        json.dumps(
-            {"path": source.path, "files": sorted(written), "wanted": COLOUR_SETTINGS.pattern}, indent=1
-        ).encode(),
+
+    def match(rel: str, _written: list[str]):
+        return (folder / rel, rel) if COLOUR_SETTINGS.fullmatch(rel.lower()) else None
+
+    cached, written = _extract_stamped(
+        folder,
+        COLOUR_SETTINGS_STAMP,
+        {"path": source.path, "wanted": COLOUR_SETTINGS.pattern},
+        lambda: open_car_zip(source),
+        match,
     )
-    if written:
+    if not cached and written:
         log(f"{media}: colour settings {', '.join(sorted(written))}")
     return written
 
@@ -595,29 +595,15 @@ def extract_dash(source: Source, media: str, cache: Path, log=print) -> list[str
     formats/anark.py) into <cache folder>/digitalgauge/; its own stamp, so caches made
     before stay valid. Returns the files (none if the car has no dash scene)."""
     folder = cache / source.game.lower() / media
-    stamp = folder / DASH_STAMP
-    try:
-        old = json.loads(stamp.read_text())
-    except (OSError, ValueError):
-        old = {}
-    if old.get("path") == source.path:
-        return old.get("files", [])
-    image, archive, prefix = open_car_zip(source)
-    written = []
-    try:
-        for info in archive.entries():
-            name = info.filename.replace("\\", "/")
-            if info.is_dir() or not name.lower().startswith(prefix + "digitalgauge/"):
-                continue
-            target = folder / DASH_FOLDER / name.rsplit("/", 1)[-1]
-            target.parent.mkdir(parents=True, exist_ok=True)
-            write_atomic(target, archive.read(info))
-            written.append(target.name)
-    finally:
-        image.close()
-    folder.mkdir(parents=True, exist_ok=True)
-    write_atomic(stamp, json.dumps({"path": source.path, "files": sorted(written)}, indent=1).encode())
-    if written:
+
+    def match(rel: str, _written: list[str]):
+        if not rel.lower().startswith("digitalgauge/"):
+            return None
+        name = rel.rsplit("/", 1)[-1]
+        return folder / DASH_FOLDER / name, name
+
+    cached, written = _extract_stamped(folder, DASH_STAMP, {"path": source.path}, lambda: open_car_zip(source), match)
+    if not cached and written:
         log(f"{media}: dash scene, {len(written)} files")
     return written
 
@@ -898,6 +884,9 @@ def build_car(
         # entry is checked alone (a probe); the attempts before it are skipped (the full entry only grows with each).
         fi, ei, use_rotors, use_decals, livery_level = start[0], start[1], bool(start[2]) and use_rotors, start[3], start[4]
         probes = 1
+    retry_cache: dict = {}
+    interior_ok = exterior_ok = False
+    blur_materials = dsf_materials.shared_macos(stream, entries, dsf_materials.SPOKE_DISC_MATERIALS)
     while True:
         # the first (1024 x 1024) atlas with the largest size known to load: a bigger VEHC than the vanilla ones
         relaxed = livery_car and livery_level == 0
@@ -926,6 +915,9 @@ def build_car(
             cockpit=use_cockpit,
             chase_cabin=not args.no_chase_cabin and use_cockpit,
             exterior_check=lambda vehc: check_entry(vehc, 2, nonr_limit, limits)[1],
+            full_check=(
+                (lambda vehc: check_entry(vehc, 0, nonr_limit, limits)[1]) if interior_ok and exterior_ok else None
+            ),
             gamedbs=[gamedb] if gamedb else [],
             glass_links=args.glass_links,
             same_vehicle_host=same_vehicle,
@@ -940,35 +932,43 @@ def build_car(
             police=getattr(args, "police", None),
             agencies=getattr(args, "agencies", False),
             variant=getattr(args, "variant", None),
-            blur_materials=dsf_materials.shared_macos(stream, entries, dsf_materials.SPOKE_DISC_MATERIALS),
+            blur_materials=blur_materials,
             plate_sources=dsf_materials.plate_sources(stream, entries) if getattr(args, "stripe_plate", False) else None,  # opt-in: see CHANGELOG (stripe plate)
             full_only=probe,
+            retry_cache=retry_cache,
         )
         if args.damage:  # src/dsfforza/convert/damage/
             from dsfforza.convert import damage
 
             opts.damage, opts.damage_opts = True, damage.DamageOptions(hull=args.damage == "hull")
         report = forza2dsf.convert(stream, clones[0], clones[2], car, dims, opts, log=log, interior=clones[1])
-        if not args.no_handling:
+        early_over = bool(report.pop("full_already_over", False))
+        if not args.no_handling and not early_over:
             report["handling"] = apply_handling(
                 stream, clones[0], spool_id, car.name, gamedb, log, host=host, mode=args.handling
             )
-        if getattr(args, "police", None):
+        if getattr(args, "police", None) and not early_over:
             report["police_boost"] = police_boost(
                 stream, clones[0], log, ((report.get("handling") or {}).get("top_speed") or {}).get("target"), car.name, args.police
             )
-        if getattr(args, "variant", None):
+        if getattr(args, "variant", None) and not early_over:
             report["variant"] = variant_tune(
                 stream, clones[0], log, getattr(args, "variant"), ((report.get("handling") or {}).get("top_speed") or {}).get("target")
             )
-        if not getattr(args, "no_settle", False):  # on the final VO3D
+        if not getattr(args, "no_settle", False) and not early_over:  # on the final VO3D
             report["placement"]["settle"] = forza2dsf.settle_wheels(stream, clones[0], log)
         forza_report = dict(forza_sound_report or {"ok": False, "reason": "disabled (--no-forza-sound)"})
-        if forza_sound is not None:
+        if forza_sound is not None and not early_over:
             forza_report = fit_forza_sound(stream, clones[0], forza_sound, nonr_limit, limits, log)
         checks = {
-            kind: check_entry(clones[kind], kind, nonr_limit, limits) for kind in ((0,) if probe else (0, 1, 2))
+            kind: check_entry(clones[kind], kind, nonr_limit, limits)
+            for kind in ((0,) if (probe or early_over) else (0, 1, 2))
         }
+        if not probe and not early_over:
+            if not checks[1][1]:
+                interior_ok = True
+            if not checks[2][1]:
+                exterior_ok = True
         if probe and not checks[0][1]:  # the full entry fits: convert this attempt whole
             log(f"{car.name}: the full entry fits at LODs {lods} (size check); converting the car")
             probes = len(attempts)
@@ -1312,7 +1312,7 @@ def host_arg(text: str) -> int | str:
     return "auto" if text.lower() == "auto" else int(text)
 
 
-def pick_hosts(args, media: str, game: str, folder: Path, gamedb: Path | None, isos, log) -> tuple:
+def pick_hosts(args, media: str, game: str, folder: Path, gamedb: Path | None, isos, log, *, car=None) -> tuple:
     """(host, sound host or None, report) for one car: --host/--sound-host as given,
     or src/dsfforza/build/host_select.py's best vanilla car for "auto"."""
     from dsfforza.build import host_select
@@ -1326,7 +1326,7 @@ def pick_hosts(args, media: str, game: str, folder: Path, gamedb: Path | None, i
             if (host if mode == "host" else sound) != "auto":
                 continue
             best, ranking, info = host_select.choose(
-                media, args.dsf, game, folder, dbs, allow_special=args.allow_special_hosts, mode=mode
+                media, args.dsf, game, folder, dbs, allow_special=args.allow_special_hosts, mode=mode, car=car
             )
             if mode == "host":
                 host = best
@@ -1343,7 +1343,7 @@ def pick_hosts(args, media: str, game: str, folder: Path, gamedb: Path | None, i
             log("  next: " + ", ".join(f"{r.id} {r.host['model']} {r.score:.0f}" for r in ranking[1:4]))
     # Is the host this very vehicle (same model or a badge twin)? The cockpit uses it.
     db = gamedb or extract_gamedb(isos, game, args.cache)
-    same = host_select.same_vehicle_for(media, host, args.dsf, game, folder, {game: db} if db else None)
+    same = host_select.same_vehicle_for(media, host, args.dsf, game, folder, {game: db} if db else None, car=car)
     if same:
         choice["same_vehicle"] = same
         log(f"{media}: host {host} is the same vehicle: {same}")
@@ -1386,7 +1386,7 @@ def prepare_car(args, source: Source, media: str, isos, log=print) -> PreparedCa
 
     gamedb = fm4_dlc.for_source(source, isos, args.cache)
     dims = forza2dsf.car_dims(car, gamedb)
-    host, sound, choice = pick_hosts(args, media, source.game, folder, gamedb, isos, log)
+    host, sound, choice = pick_hosts(args, media, source.game, folder, gamedb, isos, log, car=car)
     return PreparedCar(media, source, folder, car, dims, gamedb, host, sound, choice)
 
 

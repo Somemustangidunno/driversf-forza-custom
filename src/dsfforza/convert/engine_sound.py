@@ -154,13 +154,9 @@ def fnv1(text: str) -> int:
 
 
 def write_atomic(path: Path, data: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    temp.write_bytes(data)
-    try:
-        Path(temp).replace(path)
-    except OSError:  # another process holds the target; its copy is as good
-        temp.unlink(missing_ok=True)
+    from dsfforza.build import _fs
+
+    _fs.write_atomic(path, data, keep_if_locked=True)
 
 
 # --------------------------------------------------------------------------- template side
@@ -1330,10 +1326,31 @@ def render_sweep(bank: wb.Bank, vsvh: bytes, seconds=(1.0, 6.0, 1.0, 4.0, 1.0)) 
                 ys = curve_at_many(rt["points"], grid)
                 rtpc_grid += np.array([wb.db963_to_db(float(y)) for y in ys]) if rt["scaling"] == 2 else ys
             v_eff_grid = np.minimum(0.0, snd.info["volume"] + anc_vol + rtpc_grid)
-            vol_gain = 10.0 ** (np.interp(bank_rpm, grid, v_eff_grid) / 20.0)
-            cents_t = np.interp(bank_rpm, grid, curve_at_many(pitch, grid))
-            xf_gain = np.interp(bank_rpm, grid, curve_at_many(xf, grid) / 255) if xf else np.ones(n)
-            out += xf_gain * vol_gain * _play(media[s.media], cents_t)
+            xf_gain = np.interp(bank_rpm, grid, curve_at_many(xf, grid) / 255) if xf else None
+            nz = np.flatnonzero(xf_gain > 0) if xf_gain is not None else None
+            if nz is not None and not len(nz):
+                continue
+            vol_grid = 10.0 ** (v_eff_grid / 20.0)
+            step_grid = 2.0 ** (curve_at_many(pitch, grid) / 1200.0)
+            src = media[s.media]
+            n_src = len(src)
+            cum = np.cumsum(np.interp(bank_rpm, grid, step_grid))
+            if nz is not None:
+                pos = np.fmod(cum[nz], n_src)
+                i0 = pos.astype(np.int64)
+                frac = pos - i0
+                i1 = i0 + 1
+                i1[i1 == n_src] = 0
+                vol_gain = np.interp(bank_rpm[nz], grid, vol_grid)
+                out[nz] += xf_gain[nz] * vol_gain * (src[i0] * (1.0 - frac) + src[i1] * frac)
+            else:
+                pos = np.fmod(cum, n_src)
+                i0 = pos.astype(np.int64)
+                frac = pos - i0
+                i1 = i0 + 1
+                i1[i1 == n_src] = 0
+                vol_gain = np.interp(bank_rpm, grid, vol_grid)
+                out += vol_gain * (src[i0] * (1.0 - frac) + src[i1] * frac)
     peak = float(np.abs(out).max())
     return out / peak * 0.9 if peak > 0.9 else out
 
@@ -1837,13 +1854,13 @@ def lint_bank(bank: wb.Bank, vsvh: bytes) -> list[str]:
     return problems
 
 
-def _content(bank: wb.Bank) -> dict[int, bytes]:
+def _content(bank: wb.Bank, raw_sbak: bytes | None = None) -> dict[int, bytes]:
     """ID -> content digest for everything a bank defines. Masked, as they differ
     between vanilla banks sharing an object: references to the bank's own ID (Sound
     file IDs, Play actions' bank), a Sound's media offset (where the media sits in
     this bank file) and an ActorMixer's children list (each bank lists only its
     own children of a shared mixer)."""
-    out = {bank.bank_id: hashlib.sha1(bank.build()).digest()}
+    out = {bank.bank_id: hashlib.sha1(raw_sbak if raw_sbak is not None else bank.build()).digest()}
     for mid, wem in bank.media:
         out[mid] = hashlib.sha1(wem).digest()
     own = struct.pack("<I", bank.bank_id)
@@ -1870,25 +1887,38 @@ def is_forza_bank(bank: wb.Bank) -> bool:
 
 
 def _sound_records(stream, root_entries) -> dict:
-    """lint's per-archive tables: "records" [(spool ID, VSRT parts or None)] of every
-    kind-0 entry, "banks" {spool ID: (parsed SBAK, VSVH)} of those whose bank parses."""
+    """lint's per-archive tables, streamed one car at a time so the archive's hundreds of
+    raw SBAK blobs and parsed Banks (~1.6 GiB on a full roster) are never held at once:
+    "index" {spool ID: root entry index or None}, "content" {spool ID: {id: sha1}},
+    "by_id" {id: set[spool ID]}."""
     from dsfforza.build import clone_vehicle as cv
     from dsfforza.formats.vehicles import find
 
-    records, banks = [], {}
+    index_map: dict[int, int] = {}
+    has_vsrt: dict[int, bool] = {}
+    content: dict[int, dict[int, bytes]] = {}
+    by_id: dict[int, set[int]] = {}
     for sid, index, kind in cv.sslp_records(stream, root_entries):
         if kind != 0:
             continue
+        index_map[sid] = index
         nonr = find(root_entries[index].children, "NONR")
         vsrt = next((c for c in nonr.children if c.tag == "VSRT"), None)
+        has_vsrt[sid] = vsrt is not None
         if vsrt is None:
-            records.append((sid, None))
             continue
-        parts = {c.tag: cv.read_leaf(stream, c) for c in vsrt.children}
-        records.append((sid, parts))
+        sbak_entry = next((c for c in vsrt.children if c.tag == "SBAK"), None)
+        vsvh_entry = next((c for c in vsrt.children if c.tag == "VSVH"), None)
+        if sbak_entry is None or vsvh_entry is None:
+            continue
+        raw_sbak = cv.read_leaf(stream, sbak_entry)
         with contextlib.suppress(ValueError, KeyError, struct.error):
-            banks[sid] = (wb.Bank.parse(parts["SBAK"]), parts["VSVH"])
-    return {"records": records, "banks": banks}
+            bank = wb.Bank.parse(raw_sbak)
+            c = _content(bank, raw_sbak)
+            content[sid] = c
+            for i in c:
+                by_id.setdefault(i, set()).add(sid)
+    return {"index": index_map, "has_vsrt": has_vsrt, "content": content, "by_id": by_id}
 
 
 def lint(
@@ -1901,24 +1931,22 @@ def lint(
     WWiseDefault.pck) ID may equal them. Any other bank may share IDs only with
     banks that give them the same content (clones and sound hosts share their
     template's bank, as vanilla cars do). `cache` (a dict kept between calls for the
-    same archive): every vehicle's bank parsed once, for linting many cars."""
+    same archive): every vehicle's bank indexed once, for linting many cars."""
+    from dsfforza.build import clone_vehicle as cv
+    from dsfforza.formats.vehicles import find
+
     if cache is None:
         cache = {}
-    if "records" not in cache:
+    if "index" not in cache:
         cache.update(_sound_records(stream, root_entries))
     rows: list[tuple[bool, str]] = []
-    own = None
-    for sid, parts in cache["records"]:
-        if sid == spool_id:
-            if parts is None:
-                return [(False, "sound: the full entry has no NONR/VSRT")]
-            own = parts
-            break
-    # Every other vehicle's bank that parses, in archive order (one that doesn't is
-    # another car's problem; its own lint reports it).
-    banks = {sid: parsed for sid, parsed in cache["banks"].items() if sid != spool_id}
-    if own is None:
+    if spool_id not in cache["index"]:
         return [(False, f"sound: no kind-0 entry for spool {spool_id}")]
+    if not cache["has_vsrt"].get(spool_id):
+        return [(False, "sound: the full entry has no NONR/VSRT")]
+    nonr = find(root_entries[cache["index"][spool_id]].children, "NONR")
+    vsrt = next(c for c in nonr.children if c.tag == "VSRT")
+    own = {c.tag: cv.read_leaf(stream, c) for c in vsrt.children}
     vsvh = own.get("VSVH", b"")
     rows.append(
         (
@@ -1927,7 +1955,8 @@ def lint(
         )
     )
     try:
-        bank = wb.Bank.parse(own["SBAK"])
+        raw_sbak = own["SBAK"]
+        bank = wb.Bank.parse(raw_sbak)
     except (ValueError, KeyError, struct.error) as error:
         rows.append((False, f"sound: SBAK does not parse or rebuild byte-identically ({error})"))
         return rows
@@ -1955,20 +1984,13 @@ def lint(
         )
     )
     forza = is_forza_bank(bank)
-    mine = _content(bank)
+    mine = cache["content"].get(spool_id) or _content(bank, raw_sbak)
     clashes, shared = [], set()
-    # Only banks that share an ID with this one can clash or share: the others' content
-    # once per archive, indexed by ID.
-    if "by_id" not in cache:
-        cache["content"] = {sid: _content(other) for sid, (other, _) in cache["banks"].items()}
-        by_id: dict[int, set[int]] = {}
-        for sid, content in cache["content"].items():
-            for i in content:
-                by_id.setdefault(i, set()).add(sid)
-        cache["by_id"] = by_id
     near = set().union(*(cache["by_id"].get(i, ()) for i in mine))
     cache.setdefault("near", {})[spool_id] = sorted(sid for sid in near if sid != spool_id)
-    for sid in (sid for sid in banks if sid in near):
+    for sid in cache["content"]:
+        if sid == spool_id or sid not in near:
+            continue
         theirs = cache["content"][sid]
         for i in set(mine) & set(theirs):
             if forza or mine[i] != theirs[i]:

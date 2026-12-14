@@ -32,13 +32,13 @@ built. Everything the tools print goes to `out\logs\install-<date-time>.log`.
 | --- | --- |
 | `--list FILE`, `--car NAME` | other cars (one Forza name per line; [research/forza-roster.tsv](research/forza-roster.tsv) lists them all) |
 | `--no-fm4-dlc` | leave out the FM4 DLC packs under `assets` ([below](#forza-motorsport-4-dlc-packages)) |
-| `--jobs N` | cars built at a time (default: half the CPU threads, at most 8) |
+| `--jobs N` | cars built at a time (default: up to one per logical CPU as RAM allows, at 900 MiB per worker) |
 | `--build-only`, `--install-only` | only build, or only install the last build |
 | `--police` | also builds and installs the SFPD police cars (every one SFPD: the CHP/FBI liveries, `--agencies`, are switched off for now) |
 | `--felony-patches` | with `--police`: patches your Felony Rework with the SFPD pursuit system ([game-mods/felony-rework](game-mods/felony-rework/README.md)). It needs the original mods installed first (below); `--uninstall` puts the files back |
 | `--no-write-profile` | don't mark the new garage cars owned in the save (below) |
 | `--status` | what is installed |
-| `--migrate` | move an install from before the rename to dsfcars to the new names ([above](#installs-from-before-the-rename-to-dsfcars)) |
+| `--migrate` | move an install from before the rename to dsfcars to the new names ([below](#installs-from-before-the-rename-to-dsfcars)) |
 | `--report` | a zip for a bug report ([below](#reporting-a-bug)) |
 | `--force` | replace another mod's `bootstrap.lua` (it is backed up, put back on uninstall, and ours runs it first) |
 
@@ -174,7 +174,7 @@ How the game picks traffic: [research/traffic.md](research/traffic.md) and
 | `plugins\dsf_replayguard.asi` | the crash guard: stops eight null-read crashes of Driver.exe 1.04 (`--no-crash-guard` skips it) |
 | `Common\UserLuaScripts\bootstrap.lua` | loads `dsfcars\register.lua` (no test or debug scripts), after another mod's bootstrap it replaced (`dsfcars\chained-bootstrap.lua`) |
 | `Common\UserLuaScripts\dsfcars\` | `register.lua`, `packages.lua` (the car list), `packages_hud.lua` (names, badges, pictures), `config.lua`, `traffic.lua` (who comes as an interesting vehicle; the car manager writes it) |
-| `dsfcars\traffic\san_franciscoAI.fchunk` | only with traffic settings: a copy of the game's traffic sets with the cars added to them; the plugin opens it in place of the game's `media\san_franciscoAI.fchunk` |
+| `dsfcars\traffic\san_franciscoAI.fchunk`, `dsfcars\traffic\pools.bin` | only with traffic settings: the patched traffic sets copy (redirected over `media\san_franciscoAI.fchunk`) and the live-pool table read by `dsfcars.asi` |
 
 The game's own files (`Install\dngvehicles.sp`, `gui.sp`, `Fonts.fchunk`,
 `global.fchunk`, `san_franciscoAI.fchunk`) are not changed. `dsfcars-backup\` holds the record of the
@@ -265,9 +265,13 @@ The installer copies your save folder first (step 3). Then:
 ## Known limitations
 
 - **Traffic:**
-  - The new cars join the game's "interesting vehicle" lists for each part of
-    the city, so they appear among traffic now and then, not in every street.
-  - With more than 24 added cars, each car is placed in only some districts.
+  - By default, new cars join the game's "interesting vehicle" lists for each part
+    of the city (with more than 24 added cars, each car is placed in only some
+    districts, and past 408 eligible cars at default settings some cars are left
+    out of interesting traffic), while ambient traffic stays vanilla.
+  - Full ambient traffic is opt-in through the car manager (`cars.cmd`); at the
+    default `[archive] vehicle_slots=35`, chapters have little streaming room
+    for extra models ([above](#the-car-manager-cars-and-traffic)).
 - **Sound, collision and handling base:**
   - Each new car is built on a similar vanilla car, its host, and keeps the
     host's crash physics shape and some handling settings. The engine sound

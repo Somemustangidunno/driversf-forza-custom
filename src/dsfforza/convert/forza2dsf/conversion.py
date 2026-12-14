@@ -132,6 +132,12 @@ class ConvertOptions:
     blur_materials: dict | None = None
     plate_sources: dict | None = None  # dsf_materials.plate_sources: with it, a neutral racing stripe is baked into a texture (stripe_plate.py)
 
+    # Per-car scratch cache shared across LOD/rotor retry attempts in port_car.build_car.
+    retry_cache: dict | None = None
+    # Optional size check of the full entry: when non-empty (and interior/exterior already
+    # fit on an earlier attempt), convert() stops before rebuilding interior/exterior.
+    full_check: Callable | None = None
+
 
 def parse_lods(text: str) -> dict[int, int]:
     return {int(m): int(lod) for m, lod in (pair.split(":") for pair in text.split(","))}
@@ -350,6 +356,7 @@ def convert(
     tex_full = tex_ext = None
     plate = None  # the stripe plate's DDS, when the car's neutral stripe is baked (stripe_plate_for)
     layout = dict(MATERIAL_LAYOUT)  # this conversion's materials (no state shared between cars)
+    rcache = opts.retry_cache
     if opts.textures:
         import dataclasses
 
@@ -439,23 +446,33 @@ def convert(
                 factory = paint.forza_colours(livery_db, car.name, car.folder)
                 livery_colour = factory[0].rgb if factory else None
                 log(f"race livery drawn from the body atlas: {baked} paint subsections")
-        # Alpha-tested badges as geometry: DSF's Chassis material has no alpha test,
-        # so a badge quad drew its whole rectangle (src/dsfforza/convert/cutout.py).
-        body, cut = cutout.cut_alpha_tested(car.body, fm.AtlasCache(car.folder, ctx=ctx), lods=lods)
-        if cut:
+        lods_key = tuple(sorted(lods))
+        cut_trim_key = ("cut_trim", lods_key, opts.decals, opts.livery_atlas, opts.police, plate is not None)  # the fork's decal/livery retries change the body before the cut
+        if rcache is not None and cut_trim_key in rcache:
+            body, cut, art = rcache[cut_trim_key]
             car = dataclasses.replace(car, body=body)
+        else:
+            # Alpha-tested badges as geometry: DSF's Chassis material has no alpha test,
+            # so a badge quad drew its whole rectangle (src/dsfforza/convert/cutout.py).
+            body, cut = cutout.cut_alpha_tested(car.body, fm.AtlasCache(car.folder, ctx=ctx), lods=lods)
+            if cut:
+                car = dataclasses.replace(car, body=body)
+            # Trim triangles on light artwork (the Alfa GTA's quadrifoglio badges) and dark
+            # detail (the Cougar Eliminator's grille bars) to the atlas, flat mid-grey ones to
+            # a colour cell, bare metal (the Veyron's scoops) to the shared chrome: the shared
+            # trim draws them all as one dark texel (src/dsfforza/convert/trim_art.py).
+            body, art = trim_art.split_trim_art(car.body, fm.AtlasCache(car.folder, ctx=ctx), lods=lods)
+            if art:
+                car = dataclasses.replace(car, body=body)
+            if rcache is not None:
+                rcache[cut_trim_key] = (car.body, cut, art)
+        if cut:
             report["cutout"] = {k: {**v, "area": round(v["area"], 5)} for k, v in cut.items()}
             log(
                 "alpha-tested decals cut to their mask: "
                 + ", ".join(f"{k} {v['cut']} -> {v['made']}" for k, v in sorted(cut.items()))
             )
-        # Trim triangles on light artwork (the Alfa GTA's quadrifoglio badges) and dark
-        # detail (the Cougar Eliminator's grille bars) to the atlas, flat mid-grey ones to
-        # a colour cell, bare metal (the Veyron's scoops) to the shared chrome: the shared
-        # trim draws them all as one dark texel (src/dsfforza/convert/trim_art.py).
-        body, art = trim_art.split_trim_art(car.body, fm.AtlasCache(car.folder, ctx=ctx), lods=lods)
         if art:
-            car = dataclasses.replace(car, body=body)
             report["trim_art"] = {k: {**v, "area": round(v["area"], 5)} for k, v in art.items()}
             log(
                 "trim artwork off the shared trim (metal/detail/grey/gloss): "
@@ -490,6 +507,7 @@ def convert(
             rotor_fits={"front": (*fits["front"], *dims.tyre_centre), "rear": (*rear_fit, *dims.tyre_centre)},
             ctx=ctx,
             plate=(plate, opts.plate_sources) if plate is not None else None,
+            defer_dds=bool(opts.lights),
         )
         layout.update(tex_full.layout)
         layout.update(tex_ext.layout)
@@ -534,9 +552,34 @@ def convert(
             log("cockpit: needs the interior entry and the full entry; skipped")
         else:
             # The main carbin stands in for stub cockpit carbins and missing steering wheels.
+            import dataclasses as _dc
+
+            fit_key = ("cockpit_fit",)
             try:
-                cf = cockpit.fit(sections, car.name, opts.gamedbs, folder=car.folder, main_sections=car.sections)
+                if rcache is not None and fit_key in rcache:
+                    cached_fit = rcache[fit_key]
+                    if isinstance(cached_fit, ValueError):
+                        raise cached_fit
+                    cf = _dc.replace(
+                        cached_fit,
+                        gauges=dict(cached_fit.gauges),
+                        needles=dict(cached_fit.needles),
+                        calibration=dict(cached_fit.calibration),
+                        unturned=list(cached_fit.unturned),
+                    )
+                else:
+                    cf = cockpit.fit(sections, car.name, opts.gamedbs, folder=car.folder, main_sections=car.sections)
+                    if rcache is not None:
+                        rcache[fit_key] = _dc.replace(
+                            cf,
+                            gauges=dict(cf.gauges),
+                            needles=dict(cf.needles),
+                            calibration=dict(cf.calibration),
+                            unturned=list(cf.unturned),
+                        )
             except ValueError as error:
+                if rcache is not None and fit_key not in rcache:
+                    rcache[fit_key] = error
                 log(f"cockpit: {error}; the interior stays the host's")
             else:
                 if cf.source != "cockpit":
@@ -579,41 +622,63 @@ def convert(
         log(f"glass links: { ({k: tuple(v) for k, v in links.items()}) }")
         report["glass_links"] = {k: list(v) for k, v in links.items()}
 
-    if opts.plates and car.body:
-        # Read the host's plates before its geometry is replaced; the plates
-        # join the body as synthetic sections, so damage, LODs and the shadow
-        # treat them like Forza geometry.
+    pe_key = (
+        "plates_exposed",
+        tuple(sorted(set(opts.lods.values()) | {opts.shadow_lod, opts.exterior_lod})) if opts.textures else None,
+        opts.plates,
+        opts.damage,
+        bool(cf),
+        bool(skin),
+    )
+    if rcache is not None and pe_key in rcache:
         import dataclasses
 
-        from dsfforza.convert import plates
+        cached_body, plate_rep, exposed_rep = rcache[pe_key]
+        car = dataclasses.replace(car, body=cached_body)
+        if plate_rep is not None:
+            report["plates"] = plate_rep
+        if exposed_rep is not None:
+            report["exposed"] = exposed_rep
+    else:
+        plate_rep = exposed_rep = None
+        if opts.plates and car.body:
+            # Read the host's plates before its geometry is replaced; the plates
+            # join the body as synthetic sections, so damage, LODs and the shadow
+            # treat them like Forza geometry.
+            import dataclasses
 
-        from dsfforza.convert import paint as _paint
+            from dsfforza.convert import paint as _paint
+            from dsfforza.convert import plates
 
-        if plates.has_no_plates(car.name) or plates.is_race_car(_paint.find_gamedb(car.folder), car.name):
-            log("plates: none (race car / track special)")
-            car = dataclasses.replace(car, body=plates.without_forza_plates(car.body))
-            report["plates"] = {"plates": {}, "dropped_forza_plates": [], "no_plates": True}
-        else:
-            host = plates.host_plates(stream, full)
-            skip = ("front",) if plates.has_no_front_plate(car.name) else ()
-            body, plate_plan = plates.apply(
-                car, place, hw.hub_y - front_radius, host, log=log, skip_ends=skip, placement=plates.plate_placement(car.name)
-            )
+            if plates.has_no_plates(car.name) or plates.is_race_car(_paint.find_gamedb(car.folder), car.name):
+                log("plates: none (race car / track special)")
+                car = dataclasses.replace(car, body=plates.without_forza_plates(car.body))
+                plate_rep = {"plates": {}, "dropped_forza_plates": [], "no_plates": True}
+            else:
+                host = plates.host_plates(stream, full)
+                skip = ("front",) if plates.has_no_front_plate(car.name) else ()
+                body, plate_plan = plates.apply(
+                    car, place, hw.hub_y - front_radius, host, log=log, skip_ends=skip, placement=plates.plate_placement(car.name)
+                )
+                car = dataclasses.replace(car, body=body)
+                plate_rep = plate_plan.report
+            report["plates"] = plate_rep
+
+        if opts.damage and car.body:
+            # Bonnet/boot undersides and the trims under the bonnet into their own
+            # subsections (before the lamp plan, which keys on subsections), so
+            # DamagePlan can texture what a missing bonnet exposes like vanilla.
+            import dataclasses
+
+            from dsfforza.convert import damage
+
+            engine = damage.engine_placement(car.name, opts.gamedbs, car.folder)
+            body, exposed = damage.split_exposed(car.body, place, log=log, engine=engine)
             car = dataclasses.replace(car, body=body)
-            report["plates"] = plate_plan.report
-
-    if opts.damage and car.body:
-        # Bonnet/boot undersides and the trims under the bonnet into their own
-        # subsections (before the lamp plan, which keys on subsections), so
-        # DamagePlan can texture what a missing bonnet exposes like vanilla.
-        import dataclasses
-
-        from dsfforza.convert import damage
-
-        engine = damage.engine_placement(car.name, opts.gamedbs, car.folder)
-        body, exposed = damage.split_exposed(car.body, place, log=log, engine=engine)
-        car = dataclasses.replace(car, body=body)
-        report["exposed"] = exposed
+            exposed_rep = exposed
+            report["exposed"] = exposed_rep
+        if rcache is not None:
+            rcache[pe_key] = (car.body, plate_rep, exposed_rep)
 
     lamps = None
     if opts.lights:
@@ -638,8 +703,10 @@ def convert(
             t0 = time.perf_counter()
             if tex_full.set_rear_lamps(stream, full, car.body, lamps.rear_tail_lamp):
                 log(
-                    f"lights: rear tail lamps ranked per planned lamp, atlas rendered again ({time.perf_counter() - t0:.2f} s)"
+                    f"lights: rear tail lamps ranked per planned lamp, atlas encoded ({time.perf_counter() - t0:.2f} s)"
                 )
+            else:
+                tex_full.finalize_dds(stream, full, log=log)
             # Head lamps glow in the colour their lenses pass (a selective-yellow lens: yellow).
             tinted = lamps.tint_heads(tex_full.texturing.head_filters(car.body, lamps.front_head_lamp))
             if tinted:
@@ -675,6 +742,8 @@ def convert(
             interior=interior,
             engine=damage.engine_placement(car.name, opts.gamedbs, car.folder),
             mirror_whole=design.mirror_whole,
+
+            host_cache=rcache,
         )
         report["damage"] = dmg.report
 
@@ -768,8 +837,15 @@ def convert(
             "indices": len(builder.indices),
             "hubs_patched": hubs,
         }
+        del builder, part_lods
+        # tex_full is only used for full_lod / lights; keep its tiny wheel_blur_tint tuple and
+        # drop DDS/render scratch caches on the shared Texturing before exterior & cockpit run.
+        wheel_blur_tint = tex_full.texturing.wheel_blur_tint if tex_full is not None else None
+        if tex_full is not None:
+            tex_full.release_encode_caches()
+        tex_full = None
 
-    def build_exterior(chase=None, cabin_sections=None) -> None:
+    def build_exterior(chase=None, cabin_sections=None, body_cache=None) -> None:
         """The clean exterior entry. chase: a filled cockpit.ChaseCabin; with
         `cabin_sections` (one of its cullings) the cockpit's cabin, on the interior entry's
         materials, replaces the main carbin's LOD-1 cabin."""
@@ -785,35 +861,56 @@ def convert(
                     body_sections = [*body_sections, dataclasses.replace(sec, subsections=strip)]
         # Clean exterior entry: body in part 0, the wheel in the part(s) the wheel records'
         # LOD links name (the last part on the Desanne).
-        ext_builder = Builder(seed[:3] + bytes([seed[3] ^ 0xFF]), layout=layout)
         ext_modl_entry = child(child(exterior, "NONR"), "MODL")
         ext_template = payload(stream, ext_modl_entry)
         ext_parts = struct.unpack_from("<I", ext_template)[0]
-        if dmg is not None:
-            ext_body = dmg.exterior(
-                ext_builder,
-                opts.exterior_lod,
-                sections=body_sections,
-                textures=tex_ext,
-                merge=opts.merge_submodels,
-                skin=skin,
-                lamps=lamps,
-                shared=SHARED_EXTERIOR,
+        if cabin_sections and body_cache is not None and "snap" in body_cache:
+            # Reuse the exterior body built on the previous cabin attempt (only cabin_sections changed).
+            snap_counter, snap_bufs, snap_idx, snap_subs, snap_body = body_cache["snap"]
+            ext_builder = Builder(
+                seed[:3] + bytes([seed[3] ^ 0xFF]),
+                counter=snap_counter,
+                buffers={k: bytearray(v) for k, v in snap_bufs.items()},
+                indices=list(snap_idx),
+                subs=list(snap_subs),
+                layout=dict(layout),
             )
+            ext_body = list(snap_body)
         else:
-            ext_body = add_geometry(
-                ext_builder,
-                body_sections,
-                opts.exterior_lod,
-                place,
-                wheel=False,
-                textures=tex_ext,
-                merge=opts.merge_submodels,
-                skin=skin,
-                glass_links=links,
-                lamps=lamps,
-                shared=SHARED_EXTERIOR,
-            )
+            ext_builder = Builder(seed[:3] + bytes([seed[3] ^ 0xFF]), layout=dict(layout))
+            if dmg is not None:
+                ext_body = dmg.exterior(
+                    ext_builder,
+                    opts.exterior_lod,
+                    sections=body_sections,
+                    textures=tex_ext,
+                    merge=opts.merge_submodels,
+                    skin=skin,
+                    lamps=lamps,
+                    shared=SHARED_EXTERIOR,
+                )
+            else:
+                ext_body = add_geometry(
+                    ext_builder,
+                    body_sections,
+                    opts.exterior_lod,
+                    place,
+                    wheel=False,
+                    textures=tex_ext,
+                    merge=opts.merge_submodels,
+                    skin=skin,
+                    glass_links=links,
+                    lamps=lamps,
+                    shared=SHARED_EXTERIOR,
+                )
+            if cabin_sections and body_cache is not None:
+                body_cache["snap"] = (
+                    ext_builder.counter,
+                    {k: bytes(v) for k, v in ext_builder.buffers.items()},
+                    list(ext_builder.indices),
+                    list(ext_builder.subs),
+                    list(ext_body),
+                )
         if cabin_sections:
             ext_builder.layout.update(chase.layout)
             cabin = add_geometry(
@@ -858,16 +955,18 @@ def convert(
 
         drsp = child(child(exterior, "MDXN"), "DRSP")
         original = list(drsp.children)
+        body_cache: dict = {}
         tries = [
-            ("whole cockpit cabin", chase.sections),
-            ("chase ring", chase.ring_sections),
-            ("rear half of the chase ring", chase.rear_sections),
-            ("LOD 1", None),
+            ("whole cockpit cabin", lambda: chase.sections),
+            ("chase ring", lambda: chase.ensure_culled(rear=False)),
+            ("rear half of the chase ring", lambda: chase.ensure_culled(rear=True)),
+            ("LOD 1", lambda: None),
         ]
-        for name, sections in tries:
+        for name, get_sections in tries:
+            sections = get_sections()
             drsp.children = list(original)
             chase.binding.atlas_triangles = chase.binding.flat_triangles = 0
-            build_exterior(chase, sections)
+            build_exterior(chase, sections, body_cache=body_cache if sections is not None else None)
             size = entry_size(child(exterior, "MDXN"))
             problems = [] if sections is None or opts.exterior_check is None else opts.exterior_check(exterior)
             if not problems:
@@ -889,8 +988,6 @@ def convert(
 
     chase = None
     exterior_first = not (opts.chase_cabin and cf is not None and cf.lod0_atlases and not opts.full_only)
-    if not opts.full_only and exterior_first:
-        build_exterior()
 
     if cf is not None:
         from dsfforza.convert import cockpit
@@ -943,64 +1040,7 @@ def convert(
         vo3d.payload = cockpit.patch_vo3d(
             payload(stream, vo3d), {**camera, **gauge_vo3d, **cockpit.hand_params(hier["steering"])}
         )
-        if not exterior_first:
-            from dsfforza.convert.cockpit.chase import ChaseCabin
 
-            chase = ChaseCabin(place, car.body, opts.exterior_lod)
-        if opts.full_only:  # the interior entry stays the host's (a size check of the full entry)
-            interior_report = {"skipped": "full_only"}
-        else:
-            paint_uv = tex_ext.paint_uv if tex_ext is not None else PAINT_UV
-            interior_report = cockpit.convert_interior(
-                stream,
-                interior,
-                car,
-                cf,
-                place,
-                seed,
-                paint_uv,
-                opts.cockpit_opts or cockpit.CockpitOptions(),
-                host_cp.wheel_skin,
-                log=log,
-                glass_links=links,
-                glass_skin=interior_glass_skin(dmg, car, opts),
-                layout=layout,
-                lights_template=lights_template(stream, full) if opts.textures else None,
-                chase=chase,
-            )
-            if dmg is not None:  # the shell's paint samples the decal atlas at UV1 too
-                dmg.interior_uv1(stream, interior)
-            # The engine picks each needle's transform by semantic 8's gauge id; any
-            # pass that rewrites it leaves the needles static.
-            needle_ids = cockpit.needle_gauge_ids(stream, interior)
-            # Digital displays (digital_dash) draw from the needle buffer with ids 1..7.
-            allowed = set(cockpit.GAUGE_IDS.values()) | (
-                set(range(1, 8)) if "digital_displays" in interior_report else set()
-            )
-            stray = sorted(k for k in needle_ids if k not in allowed)
-            if stray:
-                raise ValueError(
-                    f"interior needle vertices with gauge ids {stray[:6]} (not in "
-                    f"{sorted(cockpit.GAUGE_IDS.values())}): the needles would not turn"
-                )
-            interior_report["needle_ids"] = {str(int(k)): n for k, n in sorted(needle_ids.items())}
-        log(
-            f"cockpit: eye {tuple(round(c, 3) for c in eye)} (offset {cf.offset}, {cf.offset_source}); "
-            f"wheel {hier['steering']['centre']}; VO3D 430..432 = "
-            f"{', '.join(f'{v:.3f}' for v in camera.values())}"
-        )
-        report["cockpit"] = {
-            "eye": [round(c, 4) for c in eye],
-            "eye_forza": [round(c, 4) for c in cf.eye],
-            "eye_offset": list(cf.offset),
-            "eye_source": cf.offset_source,
-            "vo3d": {str(k): round(v, 4) for k, v in {**camera, **gauge_vo3d}.items()},
-            "gauge_sight": gauge_sight,
-            "hierarchy": hier,
-            "interior": interior_report,
-        }
-    if not opts.full_only and not exterior_first:
-        build_exterior_with_cabin(chase)  # after the interior: its cabin's atlas is planned there
     if not opts.skip_full:
         # The Bonnet camera: in front of the Forza windscreen, where vanilla cars have it
         # relative to theirs (the host's sat inside lower cars' cabins).
@@ -1038,6 +1078,126 @@ def convert(
         boxes = (dmg.full_field.box, dmg.forza_box) if dmg is not None else None
         upvh.payload, report["exhaust"] = exhaust.patch_upvh(payload(stream, upvh), tips, boxes)
         log(exhaust.describe(report["exhaust"]))
+    if dmg is not None and not opts.skip_full:
+        # Full-entry lookup caches are keyed by id(full_field); exterior uses ext_field.
+        dmg.__dict__.pop("_disp_cache", None)
+        dmg.__dict__.pop("_uv1_cache", None)
+    if opts.paint and not opts.skip_full:
+        from dsfforza.convert import paint
+
+        gamedb = next((Path(g) for g in opts.gamedbs if g and Path(g).exists()), None) or paint.find_gamedb(car.folder)
+        colours = paint.forza_colours(gamedb, car.name, car.folder) if gamedb else []
+        if opts.police:  # one black paint (police.py)
+            from dsfforza.convert import police
+
+            colours = [paint.ForzaColour(1, police.BLACK, False, "Black")]
+        # Leave room under the NONR buffer for handling edits made after this.
+        report["paint"] = paint.install(stream, full, colours, nonr_limit=NONR_LIMIT[0] - 0x400)
+        log(f"paint: {report['paint'].get('installed')} factory colours (host had {report['paint'].get('host_count')})")
+
+    full_already_over = (
+        not opts.full_only and not opts.skip_full and opts.full_check is not None and bool(opts.full_check(full))
+    )
+    if full_already_over:
+        report["full_already_over"] = True
+        return report
+
+    if not opts.full_only and exterior_first:
+        build_exterior()
+
+    if cf is not None:
+        from dsfforza.convert import cockpit
+
+        if not exterior_first:
+            from dsfforza.convert.cockpit.chase import ChaseCabin
+
+            chase = ChaseCabin(place, car.body, opts.exterior_lod)
+        if opts.full_only:  # the interior entry stays the host's (a size check of the full entry)
+            interior_report = {"skipped": "full_only"}
+        else:
+            import copy as _copy
+
+            paint_uv = tex_ext.paint_uv if tex_ext is not None else PAINT_UV
+            g_skin = interior_glass_skin(dmg, car, opts)
+            g_skin_key = tuple(sorted(g_skin.items())) if g_skin else ()
+            int_key = (
+                "interior_built",
+                opts.exterior_lod,
+                paint_uv,
+                g_skin_key,
+                bool(chase),
+                bool(opts.textures),
+                bool(dmg is not None),
+            )
+            if rcache is not None and int_key in rcache:
+                saved_children, saved_report, saved_chase = rcache[int_key]
+                interior.children = _copy.deepcopy(saved_children)
+                interior_report = _copy.deepcopy(saved_report)
+                chase = saved_chase
+            else:
+                interior_report = cockpit.convert_interior(
+                    stream,
+                    interior,
+                    car,
+                    cf,
+                    place,
+                    seed,
+                    paint_uv,
+                    opts.cockpit_opts or cockpit.CockpitOptions(),
+                    host_cp.wheel_skin,
+                    log=log,
+                    glass_links=links,
+                    glass_skin=g_skin,
+                    layout=layout,
+                    lights_template=lights_template(stream, full) if opts.textures else None,
+                    chase=chase,
+                )
+                if dmg is not None:  # the shell's paint samples the decal atlas at UV1 too
+                    dmg.interior_uv1(stream, interior)
+                # The engine picks each needle's transform by semantic 8's gauge id; any
+                # pass that rewrites it leaves the needles static.
+                needle_ids = cockpit.needle_gauge_ids(stream, interior)
+                # Digital displays (digital_dash) draw from the needle buffer with ids 1..7.
+                allowed = set(cockpit.GAUGE_IDS.values()) | (
+                    set(range(1, 8)) if "digital_displays" in interior_report else set()
+                )
+                stray = sorted(k for k in needle_ids if k not in allowed)
+                if stray:
+                    raise ValueError(
+                        f"interior needle vertices with gauge ids {stray[:6]} (not in "
+                        f"{sorted(cockpit.GAUGE_IDS.values())}): the needles would not turn"
+                    )
+                interior_report["needle_ids"] = {str(int(k)): n for k, n in sorted(needle_ids.items())}
+                if rcache is not None:
+                    rcache[int_key] = (
+                        _copy.deepcopy(interior.children),
+                        _copy.deepcopy(interior_report),
+                        chase,
+                    )
+        log(
+            f"cockpit: eye {tuple(round(c, 3) for c in eye)} (offset {cf.offset}, {cf.offset_source}); "
+            f"wheel {hier['steering']['centre']}; VO3D 430..432 = "
+            f"{', '.join(f'{v:.3f}' for v in camera.values())}"
+        )
+        report["cockpit"] = {
+            "eye": [round(c, 4) for c in eye],
+            "eye_forza": [round(c, 4) for c in cf.eye],
+            "eye_offset": list(cf.offset),
+            "eye_source": cf.offset_source,
+            "vo3d": {str(k): round(v, 4) for k, v in {**camera, **gauge_vo3d}.items()},
+            "gauge_sight": gauge_sight,
+            "hierarchy": hier,
+            "interior": interior_report,
+        }
+    if not opts.full_only and not exterior_first:
+        build_exterior_with_cabin(chase)  # after the interior: its cabin's atlas is planned there
+    tex_ext = None
+    chase = None
+    if opts.textures:
+        from dsfforza.convert import forza_materials as fm
+
+        for k in [k for k in fm._DECODED if k[0].lower().endswith("_lod0.xds")]:
+            fm._DECODED.pop(k, None)
     # Hosts with more than one chassis record (172 and 38 other vanilla cars) draw a
     # variant part instead of part 0: give those parts the body too (src/dsfforza/convert/chassis_variants.py).
     from dsfforza.convert import chassis_variants
@@ -1051,17 +1211,11 @@ def convert(
         log=log,
         full_rebuilt=not opts.skip_full,
     )
-    if opts.paint and not opts.skip_full:
-        from dsfforza.convert import paint
-
-        gamedb = next((Path(g) for g in opts.gamedbs if g and Path(g).exists()), None) or paint.find_gamedb(car.folder)
-        colours = paint.forza_colours(gamedb, car.name, car.folder) if gamedb else []
-        if opts.police:  # one black paint (police.py)
-            colours = [paint.ForzaColour(1, police.BLACK, False, "Black")]
-        # Leave room under the NONR buffer for handling edits made after this.
-        report["paint"] = paint.install(stream, full, colours, nonr_limit=NONR_LIMIT[0] - 0x400)
-        log(f"paint: {report['paint'].get('installed')} factory colours (host had {report['paint'].get('host_count')})")
-    tint = tex_full.texturing.wheel_blur_tint if tex_full is not None else None
+    tint = (
+        wheel_blur_tint
+        if not opts.skip_full
+        else (tex_full.texturing.wheel_blur_tint if tex_full is not None else None)
+    )
     if blur_disc is not None:
         report["wheel_blur"] = {
             "lods": {sub.lod: "always" if sub.always else "fade" for sub in blur_disc.subsections},

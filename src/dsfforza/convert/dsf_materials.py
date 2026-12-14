@@ -79,8 +79,8 @@ PAINT_TEXEL_UV = (0.8481, 0.7119)  # forza2dsf.PAINT_UV (0.835, 0.703) is inside
 # six FH1/FM4 cars against 146 vanilla vehicles, out/lamps/scripts/fit_lut.py). It keeps
 # the order of the texels, so hot spots, reflector cells and dark edges stay where
 # Forza has them, and a near-black lens only glows where its glow mask is bright.
-# "raw": Forza's alpha as is (analysis builds). The earlier modes ("value", "luma",
-# "gamma") are described in research/lights.md. Module-level so an A/B build can
+# Mode "raw" keeps Forza's alpha as is (analysis builds). The earlier modes ("value",
+# "luma", "gamma") are described in research/lights.md. Module-level so an A/B build can
 # switch it; DSFFORZA_LIGHTS_ALPHA overrides it for port_batch workers.
 LIGHTS_ALPHA_MODES = ("matched", "raw")
 LIGHTS_ALPHA = os.environ.get("DSFFORZA_LIGHTS_ALPHA", "matched")
@@ -2161,6 +2161,65 @@ class Texturing:
     def paint_uv(self) -> tuple[float, float]:
         return self.solid_uv(("paint",))
 
+    def sub_uv_fn(self, section, sub):
+        """Fast per-subsection triangle_uvs callable (hoists submaterial/material/region setup)."""
+        sub_id = id(sub)
+        dropped = self.dropped
+        m = self.submaterial(section, sub)
+        is_atlas = is_atlas_kind(self.material(section, sub))
+        is_tile = isinstance(m, TileWrapped)
+        m_uv = m.uv
+        if not is_atlas:
+            if not dropped:
+                if is_tile:
+                    return lambda _k, raw: (m.triangle(raw), None)
+                return lambda _k, raw: ([m_uv(r) for r in raw], None)
+
+            def _non_atlas(k, raw):
+                if (sub_id, k) in dropped:
+                    return None, DROP
+                return (m.triangle(raw) if is_tile else [m_uv(r) for r in raw]), None
+
+            return _non_atlas
+        if m.kind == "swatch":
+            key = ("swatch",) + self._convert_texel(m.family, *m.colour)
+            suv = self.solid_uv(key)
+            if not dropped:
+                return lambda _k, raw, _suv=suv, _key=key: ([_suv] * len(raw), _key)
+
+            def _swatch(k, raw, _suv=suv, _key=key):
+                if (sub_id, k) in dropped:
+                    return None, DROP
+                return [_suv] * len(raw), _key
+
+            return _swatch
+        family = m.family
+        regions = self.regions[family]
+        owners = self.owners
+        src_size = self.src_sizes[family]
+        dst_size = self.size
+        scales = [self._scale_of(r) for r in regions]
+        tags = [(family, i) for i in range(len(regions))]
+
+        def _atlas_fn(k, raw):
+            if dropped and (sub_id, k) in dropped:
+                return None, DROP
+            n = owners[(sub_id, k)]
+            r = regions[n]
+            sc = scales[n]
+            rmap = r.map
+            if is_tile:
+                uvs = m.triangle(raw)
+                mapped = [rmap(min(1.0, max(0.0, u)), min(1.0, max(0.0, v)), src_size, sc, dst_size) for u, v in uvs]
+                return mapped, (family, n, m.tile(raw))
+            mapped = []
+            for r0 in raw:
+                u, v = m_uv(r0)
+                mapped.append(rmap(min(1.0, max(0.0, u)), min(1.0, max(0.0, v)), src_size, sc, dst_size))
+            return mapped, tags[n]
+
+        return _atlas_fn
+
     def triangle_uvs(self, section, sub, triangle_index: int, raw_uvs) -> tuple[list, object]:
         """Atlas UVs for one triangle of a textured subsection (forza UVs
         transformed for anything else), plus a tag for vertex sharing; the
@@ -2565,14 +2624,22 @@ class Texturing:
             cols.append((x0, max(x0 + 1, min(sw, int(math.floor(fx0 + 1 / s))))))
         (y0, y1), (x0, x1) = np.array(rows).T, np.array(cols).T
         # The summed-area table of the source texels under this region only:
-        # the same integer box sums as a table of the whole atlas.
+        # the same integer box sums as a table of the whole atlas. Computed in-place in
+        # int32 whenever the worst-case sum fits (<= 2^31 - 1, e.g. up to 2048x4096) so a
+        # 2048x2048 _LOD0 atlas uses 64 MiB instead of three simultaneous 128 MiB int64 arrays.
         top, left = int(y0.min()), int(x0.min())
-        table = np.zeros((int(y1.max()) - top + 1, int(x1.max()) - left + 1, 4), dtype=np.int64)
-        table[1:, 1:] = texels_in[top : int(y1.max()), left : int(x1.max())].cumsum(0).cumsum(1)
+        bot, right = int(y1.max()), int(x1.max())
+        rh, rw = bot - top, right - left
+        dtype = np.int32 if rh * rw * 255 <= 0x7FFF_FFFF else np.int64
+        table = np.zeros((rh + 1, rw + 1, 4), dtype=dtype)
+        inner = table[1:, 1:]
+        inner[:] = texels_in[top:bot, left:right]
+        np.cumsum(inner, axis=0, out=inner)
+        np.cumsum(inner, axis=1, out=inner)
         y0, y1, x0, x1 = y0[:, None] - top, y1[:, None] - top, x0[None, :] - left, x1[None, :] - left
         acc = table[y1, x1] - table[y0, x1] - table[y1, x0] + table[y0, x0]  # (h, w, 4)
         n = ((y1 - y0) * (x1 - x0))[:, :, None]
-        mean = acc // n
+        mean = (acc // n).astype(np.int64, copy=False)
         packed = mean[:, :, 0] << 24 | mean[:, :, 1] << 16 | mean[:, :, 2] << 8 | mean[:, :, 3]
         keys, index = np.unique(packed.reshape(-1), return_inverse=True)
         texels = []
@@ -2903,7 +2970,8 @@ def _install_full(stream, drsp, dds, gloss, gloss_prefix) -> Installed:
     host_tex = next(iter(found[CHASSIS][1]["textures"]))
     if host_tex not in texcs:
         raise ValueError(f"chassis texture {host_tex.hex()} not in this entry")
-    child(texcs[host_tex], "DXTC").payload = dds
+    if dds is not None:
+        child(texcs[host_tex], "DXTC").payload = dds
     installed = Installed(
         {k: v[1]["uid"] for k, v in found.items()}, host_tex, {v[1]["uid"]: STRIDES[k] for k, v in found.items()}
     )
@@ -2965,6 +3033,8 @@ class Binding:
 
     texturing: Texturing
     installed: Installed
+    _dds_template: bytes | None = None
+    _dds_finalized: bool = True
 
     def material(self, section, sub, shared: dict[str, bytes | None]) -> bytes | None:
         """DSF material UID for a subsection; `shared` maps the roles paint,
@@ -2974,21 +3044,14 @@ class Binding:
             return self.installed.materials[kind]
         return shared.get(kind)
 
+    def sub_uv_fn(self, section, sub):
+        return self.texturing.sub_uv_fn(section, sub)
+
     def triangle_uvs(self, section, sub, triangle_index: int, raw_uvs):
         return self.texturing.triangle_uvs(section, sub, triangle_index, raw_uvs)
 
-    def set_rear_lamps(self, stream, vehc: Entry, sections, lamp_of) -> bool:
-        """Rank the planned rear tail lamps' texels (Texturing.rear_lamp_tris, lenses.rear_lamp_glow)
-        and install the atlas in `vehc` (this binding's full entry; the exterior entry draws the same
-        texture) again. The atlas is rendered in prepare(), before the lamp plan exists (the plan keys
-        on the subsections damage.split_exposed makes later); the second render reuses the regions
-        whose source and glow didn't change, and dds_file re-encodes only the changed DXT blocks.
-        False when the plan has no rear tail lamp."""
-        t = self.texturing
-        t.rear_lamps = t.rear_lamp_tris(sections, lamp_of)
-        if t.rear_lamps is None:
-            return False
-        t._glow_done = False
+    def _write_dds(self, stream, vehc: Entry) -> tuple[bytes, bytes | None]:
+        """Encode the atlas DDS and install it on `vehc`'s TEXC; returns (dds, host_template)."""
         drsp = child(child(vehc, "MDXN"), "DRSP")
         texc = next(
             e
@@ -2996,7 +3059,41 @@ class Binding:
             if e.tag == "TEXC" and payload(stream, child(e, "UIDC"))[:8] == self.installed.texture
         )
         dxtc = child(texc, "DXTC")
-        dxtc.payload = t.dds(template=payload(stream, dxtc))
+        host = self._dds_template if self._dds_template is not None else payload(stream, dxtc)
+        dds = self.texturing.dds(template=host)
+        dxtc.payload = dds
+        self._dds_finalized = True
+        return dds, host
+
+    def finalize_dds(self, stream, vehc: Entry, log=None) -> bool:
+        """Encode and install the atlas DDS if prepare(defer_dds=True) deferred it."""
+        if self._dds_finalized:
+            return False
+        dds, host = self._write_dds(stream, vehc)
+        if log is not None:
+            log(
+                f"{self.texturing.summary()}; texture {self.installed.texture.hex()}, "
+                f"DDS {len(dds):#x} bytes (host {len(host) if host else 0:#x})"
+            )
+        return True
+
+    def release_encode_caches(self) -> None:
+        """Drop DDS/render scratch caches on the shared Texturing after final encoding."""
+        self.texturing.__dict__.pop("_dds_reuse", None)
+        self.texturing.__dict__.pop("_render_kept", None)
+
+    def set_rear_lamps(self, stream, vehc: Entry, sections, lamp_of) -> bool:
+        """Rank the planned rear tail lamps' texels (Texturing.rear_lamp_tris, lenses.rear_lamp_glow)
+        and install the atlas in `vehc` (this binding's full entry; the exterior entry draws the same
+        texture) again. When prepare(defer_dds=True) deferred the initial encode, this performs the
+        single DDS encode directly with the rear lamp rankings already in place.
+        False when the plan has no rear tail lamp."""
+        t = self.texturing
+        t.rear_lamps = t.rear_lamp_tris(sections, lamp_of)
+        if t.rear_lamps is None:
+            return False
+        t._glow_done = False
+        self._write_dds(stream, vehc)
         return True
 
     @property
@@ -3028,6 +3125,8 @@ def prepare(
     rotor_fits: dict | None = None,
     ctx=None,
     plate: tuple[bytes, dict] | None = None,
+    *,
+    defer_dds: bool = False,
 ) -> tuple[Binding, Binding | None]:
     """Plan and encode the car's atlas and install it in a host vehicle's full
     entry (and its clean exterior entry). Call before rebuilding the DRSPs,
@@ -3071,7 +3170,7 @@ def prepare(
     if wheels is not None and fm.WHEEL not in t.families:
         log(f"no {fm.FAMILY_FILES[fm.WHEEL][0]} in {car_dir}: rims keep flat swatches")
     t.plate = plate is not None
-    dds = t.dds(template=host)
+    dds = None if defer_dds else t.dds(template=host)
     # The gloss materials' UIDs: the car's own (uid_seed, forza2dsf.Builder's), apart for each entry.
     seed = uid_seed or b"\x00\x00\x00\x00"
     blurred = fm.WHEEL_BLUR in t.families
@@ -3117,8 +3216,14 @@ def prepare(
             ext.plate_texture = full.plate_texture
             _plate_install(stream, child(child(exterior_vehc, "MDXN"), "DRSP"), ext, sources["paint_lod1"], PAINT_LOD1, seed[:3] + bytes([seed[3] ^ 0x72]), None)
         log(f"stripe plate: texture {full.plate_texture.hex()}, DDS {len(plate_dds):#x} bytes")
-    log(f"{t.summary()}; texture {full.texture.hex()}, DDS {len(dds):#x} bytes (host {len(host) if host else 0:#x})")
-    return Binding(t, full), (Binding(t, ext) if ext else None)
+    if not defer_dds:
+        log(
+            f"{t.summary()}; texture {full.texture.hex()}, DDS {len(dds):#x} bytes (host {len(host) if host else 0:#x})"
+        )
+    return (
+        Binding(t, full, _dds_template=host, _dds_finalized=not defer_dds),
+        (Binding(t, ext, _dds_template=host, _dds_finalized=not defer_dds) if ext else None),
+    )
 
 
 # --- textured preview ---------------------------------------------------------------
@@ -3189,59 +3294,24 @@ def preview(
 def _render(tris, path: Path, size: int, views: list) -> None:
     from dsfforza.formats import vehicle_mesh as vm
 
-    xs = [p[0] for t in tris for p in t[0]]
-    ys = [p[1] for t in tris for p in t[0]]
-    zs = [p[2] for t in tris for p in t[0]]
-    span = max(max(xs) - min(xs), max(ys) - min(ys), max(zs) - min(zs)) * 1.05
-    centre = ((max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2, (max(zs) + min(zs)) / 2)
-    width = size * len(views)
-    pixels = bytearray([24, 24, 28] * width * size)
-    light = (0.4, 0.8, 0.45)
-    for view, (h, v, d, sign, flip) in enumerate(views):
-        depth = [math.inf] * (size * size)
-        for pts3, uvs, tex, flat in tris:
-            ax, ay, az = (pts3[1][i] - pts3[0][i] for i in range(3))
-            bx, by, bz = (pts3[2][i] - pts3[0][i] for i in range(3))
-            nx, ny, nz = ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx
-            length = math.sqrt(nx * nx + ny * ny + nz * nz) or 1
-            shade = 0.35 + 0.65 * abs(nx * light[0] + ny * light[1] + nz * light[2]) / length
-            pts = [
-                (
-                    flip * (p[h] - centre[h]) / span * size + size / 2,
-                    size / 2 - (p[v] - centre[v]) / span * size,
-                    sign * (p[d] - centre[d]),
-                )
-                for p in pts3
-            ]
-            (px, py, pz), (qx, qy, qz), (rx, ry, rz) = pts
-            area = (qx - px) * (ry - py) - (qy - py) * (rx - px)
-            if abs(area) < 1e-9:
-                continue
-            x0, x1 = max(int(min(p[0] for p in pts)), 0), min(int(max(p[0] for p in pts)) + 1, size)
-            y0, y1 = max(int(min(p[1] for p in pts)), 0), min(int(max(p[1] for p in pts)) + 1, size)
-            for y in range(y0, y1):
-                for x in range(x0, x1):
-                    w0 = ((qx - x) * (ry - y) - (qy - y) * (rx - x)) / area
-                    w1 = ((rx - x) * (py - y) - (ry - y) * (px - x)) / area
-                    w2 = 1 - w0 - w1
-                    if w0 < 0 or w1 < 0 or w2 < 0:
-                        continue
-                    z = w0 * pz + w1 * qz + w2 * rz
-                    k = y * size + x
-                    if z >= depth[k]:
-                        continue
-                    depth[k] = z
-                    if tex:
-                        tw, th, trgba = tex
-                        u = w0 * uvs[0][0] + w1 * uvs[1][0] + w2 * uvs[2][0]
-                        t = w0 * uvs[0][1] + w1 * uvs[1][1] + w2 * uvs[2][1]
-                        o = ((min(th - 1, max(0, int(t * th)))) * tw + min(tw - 1, max(0, int(u * tw)))) * 4
-                        colour = trgba[o : o + 3]
-                    else:
-                        colour = flat
-                    o = (y * width + view * size + x) * 3
-                    pixels[o : o + 3] = bytes(min(255, int(c * shade)) for c in colour)
-    vm.write_png(path, width, size, pixels)
+    ortho_views = [(h, flip, v, d, sign) for h, v, d, sign, flip in views]
+
+    def shader(item, ndl: float):
+        shade = 0.35 + 0.65 * ndl
+        _pts3, uvs, tex, flat = item
+        if not tex:
+            return bytes(min(255, int(c * shade)) for c in flat)
+        tw, th, trgba = tex
+
+        def pixel(w0: float, w1: float, w2: float) -> bytes:
+            u = w0 * uvs[0][0] + w1 * uvs[1][0] + w2 * uvs[2][0]
+            t = w0 * uvs[0][1] + w1 * uvs[1][1] + w2 * uvs[2][1]
+            o = ((min(th - 1, max(0, int(t * th)))) * tw + min(tw - 1, max(0, int(u * tw)))) * 4
+            return bytes(min(255, int(c * shade)) for c in trgba[o : o + 3])
+
+        return pixel
+
+    vm.render_orthographic(tris, ortho_views, path, size, shader)
 
 
 # --- CLI ---------------------------------------------------------------------------------

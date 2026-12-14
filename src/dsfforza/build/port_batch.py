@@ -75,7 +75,6 @@ import argparse
 import bisect
 import contextlib
 import copy
-import ctypes
 import datetime
 import hashlib
 import json
@@ -100,12 +99,7 @@ WORKER_TIMEOUT = 45 * 60
 # Each job kind's RAM in the job pool (jobpool.py): what its slot reserves while held. The kind's
 # highest measured peak private bytes (the kernel's PeakPagefileUsage over the job's process tree),
 # rounded up to 100 MiB (research/batch.md, "Job pool", "RAM measured", 2026-11-14).
-WORKER_RAM = 3300 << 20  # a conversion worker: 3264 MiB VIP_Viper_13, 3.0 GiB AST_V12Zagato_12; most cars 0.9-1.1
-WORKER_RAM_TYPICAL = 1400 << 20  # a car never measured, with --full-speed (the PC does nothing else): most cars peak at 0.9-1.4 GB, so the
-#   pool does not hold a slot's worth of the 3.3 GB worst case for each of 14 workers (research/batch.md; upstream issue #617)
-WORKER_RAM_MIN = 700 << 20  # the least a measured car reserves
-PEAK_MARGIN = 1.2  # a measured car reserves its last peak times this (the last sample before the process ends is a little under the peak)
-PEAKS_CACHE = REPO / "out" / "cache" / "car-peaks.json"  # {car key: peak private bytes of its worker in the last build that measured it}
+WORKER_RAM = 900 << 20  # a conversion worker: 860 MiB single-car max, 859 MiB persistent (7 heaviest cars)
 RENDER_RAM = 1700 << 20  # a garage-picture render process: 1650 MiB over the 573-car archive
 LINT_RAM = 3100 << 20  # an upvh lint-many process: 3036 MiB merging the 721-car roster's plan in memory
 DIFF_RAM = 2900 << 20  # a render_compare diff process, one car each: 2805 MiB over 80 cars (one drawing 20: 3381)
@@ -181,27 +175,9 @@ def lint_jobs(jobs: int, free: int | None = None) -> int:
 
 def _memory_status(name: str) -> int | None:
     """A field of GlobalMemoryStatusEx ("avail", "total": bytes), or None outside Windows."""
-    if os.name != "nt":
-        return None
+    from dsfforza.build import _win32
 
-    class MemoryStatus(ctypes.Structure):
-        _fields_ = [
-            ("length", ctypes.c_ulong),
-            ("load", ctypes.c_ulong),
-            ("total", ctypes.c_ulonglong),
-            ("avail", ctypes.c_ulonglong),
-            ("page_total", ctypes.c_ulonglong),
-            ("page_avail", ctypes.c_ulonglong),
-            ("virt_total", ctypes.c_ulonglong),
-            ("virt_avail", ctypes.c_ulonglong),
-            ("ext", ctypes.c_ulonglong),
-        ]
-
-    status = MemoryStatus()
-    status.length = ctypes.sizeof(MemoryStatus)
-    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
-        return None
-    return getattr(status, name)
+    return _win32.memory_status(name)
 
 
 def lower_priority() -> None:
@@ -962,45 +938,309 @@ def say_pool_wait(why: dict, said: dict, log, progress) -> dict:
     return {"text": text, "reason": reason}
 
 
+WORKER_RECYCLE_JOBS = 15
+WORKER_RECYCLE_BYTES = 500 << 20
+
+
+def _self_private_bytes() -> int:
+    """Current process private bytes (PagefileUsage on Windows), or 0 if unavailable."""
+    from dsfforza.build import _win32
+
+    return _win32.self_private_bytes()
+
+
+def _prewarm_worker_imports() -> None:
+    """Import converter modules before Car #1 so long-lived module objects pack into the
+    initial pymalloc arenas rather than pinning sparse arenas allocated mid-car."""
+    for name in (
+        "dsfforza.build.port_car",
+        "dsfforza.build.host_select",
+        "dsfforza.convert.forza2dsf",
+        "dsfforza.convert.cockpit",
+        "dsfforza.convert.damage",
+        "dsfforza.convert.lights",
+        "dsfforza.convert.plates",
+        "dsfforza.convert.glass",
+        "dsfforza.convert.engine_sound",
+        "dsfforza.convert.trim_art",
+        "dsfforza.convert.cutout",
+        "dsfforza.convert.digital_dash",
+        "dsfforza.convert.paint",
+        "dsfforza.convert.exhaust",
+        "dsfforza.convert.handling_dsf",
+    ):
+        with contextlib.suppress(ImportError):
+            __import__(name)
+
+
+def _clear_car_caches() -> None:
+    """Drop per-car module caches between cars in a persistent worker so RAM stays flat."""
+    import sys as _sys
+
+    for mod_name, attrs in (
+        ("dsfforza.convert.forza2dsf.vertices", ("_ao_valid",)),
+        ("dsfforza.convert.forza2dsf.wheels", ("_wheel_sky_cache",)),
+        ("dsfforza.convert.forza2dsf.car", ("_FIT_CACHE",)),
+        ("dsfforza.convert.forza_materials", ("_DECODED",)),
+        ("dsfforza.convert.digital_dash", ("_VANILLA", "_VANILLA_VB")),
+    ):
+        mod = _sys.modules.get(mod_name)
+        if mod is None:
+            continue
+        for attr in attrs:
+            cache = getattr(mod, attr, None)
+            if isinstance(cache, dict):
+                cache.clear()
+    hs = _sys.modules.get("dsfforza.build.host_select")
+    if hs is not None:
+        fn = getattr(hs, "_carbin_doors", None)
+        if fn is not None and hasattr(fn, "cache_clear"):
+            fn.cache_clear()
+
+
+def _run_worker_job(job_path: Path, log_path: Path) -> int:
+    """Run worker(job_path) with stdout/stderr redirected into log_path (used by _worker_loop)."""
+    import gc
+
+    with log_path.open("w", encoding="utf-8") as log_file:
+        old_out, old_err = sys.stdout, sys.stderr
+        sys.stdout = log_file
+        sys.stderr = log_file
+        try:
+            return worker(job_path)
+        finally:
+            log_file.flush()
+            sys.stdout = old_out
+            sys.stderr = old_err
+            _clear_car_caches()
+            gc.collect()
+
+
+def worker_loop() -> int:
+    """Persistent worker process: reads '<job_path>\\t<log_path>' lines from stdin, runs
+    worker() for each car while keeping imports, the parsed vanilla archive and read-only
+    vanilla caches warm in memory, and writes 'DONE <code> <private_bytes>' to stdout."""
+    lower_priority()
+    _prewarm_worker_imports()
+    ctrl_out = sys.stdout
+    for raw in sys.stdin:
+        line = raw.rstrip("\r\n")
+        if not line:
+            continue
+        job_s, _, log_s = line.partition("\t")
+        code = _run_worker_job(Path(job_s), Path(log_s))
+        ctrl_out.write(f"DONE {code} {_self_private_bytes()}\n")
+        ctrl_out.flush()
+    return 0
+
+
+class _PoolWorker:
+    """One persistent _worker_loop subprocess managed by run_workers."""
+
+    def __init__(self, flags: int) -> None:
+        import queue
+        import threading
+
+        self.proc = subprocess.Popen(
+            [sys.executable, "-m", "dsfforza.build.port_batch", "_worker_loop"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            creationflags=flags,
+            cwd=str(REPO),
+            env={**os.environ, "PYTHONUNBUFFERED": "1", **WORKER_ENV},
+        )
+        self.jobs_done = 0
+        self.last_private_bytes = 0
+        self._done: queue.Queue[tuple[int, int] | None] = queue.Queue()
+        self._reader = threading.Thread(target=self._read_loop, daemon=True)
+        self._reader.start()
+
+    def _read_loop(self) -> None:
+        assert self.proc.stdout is not None
+        for line in self.proc.stdout:
+            if line.startswith("DONE "):
+                parts = line.split()
+                try:
+                    code = int(parts[1])
+                    priv = int(parts[2]) if len(parts) > 2 else 0
+                    self._done.put((code, priv))
+                except (ValueError, IndexError):
+                    self._done.put((1, 0))
+        self._done.put(None)  # EOF: process exited
+
+    def send(self, job: dict, work: Path) -> None:
+        job_path = work / f"{job['media']}.job.json"
+        job_path.write_text(json.dumps(job, indent=1), encoding="utf-8")
+        log_path = work / f"{job['media']}.log"
+        assert self.proc.stdin is not None
+        self.proc.stdin.write(f"{job_path}\t{log_path}\n")
+        self.proc.stdin.flush()
+
+    def poll_done(self) -> tuple[bool, int | None]:
+        """(finished, exit_code); exit_code is None if the process died before DONE."""
+        import queue
+
+        try:
+            item = self._done.get_nowait()
+        except queue.Empty:
+            if self.proc.poll() is not None:
+                return True, self.proc.returncode or 1
+            return False, None
+        if item is None:
+            self.proc.wait()
+            return True, self.proc.returncode or 1
+        code, priv = item
+        self.jobs_done += 1
+        self.last_private_bytes = priv
+        return True, code
+
+    def should_recycle(self) -> bool:
+        return self.jobs_done >= WORKER_RECYCLE_JOBS or self.last_private_bytes > WORKER_RECYCLE_BYTES
+
+    def alive(self) -> bool:
+        return self.proc.poll() is None
+
+    def close(self) -> None:
+        if self.proc.stdin is not None:
+            with contextlib.suppress(OSError):
+                self.proc.stdin.close()
+        try:
+            self.proc.wait(timeout=2.0)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.wait()
+
+    def kill(self) -> None:
+        self.proc.kill()
+        self.proc.wait()
+
+
+class _OneShotWorker:
+    """Adapter wrapping start_worker() with the same lifecycle interface as _PoolWorker."""
+
+    def __init__(self, job: dict, work: Path, flags: int) -> None:
+        self.proc, self._log_file = start_worker(job, work, flags)
+
+    def poll_done(self) -> tuple[bool, int | None]:
+        code = self.proc.poll()
+        if code is None:
+            return False, None
+        self._log_file.close()
+        return True, code
+
+    def should_recycle(self) -> bool:
+        return True
+
+    def alive(self) -> bool:
+        return False
+
+    def close(self) -> None:
+        self._log_file.close()
+
+    def kill(self) -> None:
+        self.proc.kill()
+        self.proc.wait()
+        self._log_file.close()
+
+
+def _close_idle(idle: list[_PoolWorker]) -> None:
+    while idle:
+        idle.pop().close()
+
+
+def _take_idle_worker(idle: list[_PoolWorker], flags: int) -> _PoolWorker:
+    while idle:
+        cand = idle.pop()
+        if cand.alive():
+            return cand
+        cand.close()
+    return _PoolWorker(flags)
+
+
+def _reap_workers(running, slots, idle, pending, jobs_by_media, results, work, log, progress) -> None:
+    for media, (pw, started) in list(running.items()):
+        done, code = pw.poll_done()
+        timed_out = not done and time.time() - started >= WORKER_TIMEOUT
+        if not done and not timed_out:
+            continue
+        del running[media]
+        slot = slots.pop(media)
+        try:
+            if timed_out:
+                pw.kill()
+                code = None
+            elif pw.alive() and pending and not pw.should_recycle():
+                idle.append(pw)
+            else:
+                pw.close()
+        finally:
+            slot.release()
+        job = jobs_by_media[media]
+        report = finished_report(work, job, code, started)
+        retry = retry_job(job, report, work)
+        if retry is not None:
+            jobs_by_media[media] = retry
+            pending.append(retry)
+            log(f"  retry {media} {retry['fallback']}")
+            emit(progress, "car_retry", media=media, why=retry["fallback"], cause=report.get("cause"))
+            continue
+        results[media] = report
+        state = "ok" if report.get("ok") else f"FAILED ({report.get('cause')}: {report.get('error', '')[:160]})"
+        log(
+            f"  done  {media} in {report['seconds']:.0f} s: {state}"
+            + (f" ({job['fallback']})" if job.get("fallback") else "")
+        )
+        emit(progress, "car_done", media=media, report=report, log=str(work / f"{media}.log"))
+
+
 def run_workers(jobs: list[dict], work: Path, parallel: int, log=print, progress=None) -> dict[str, dict]:
-    """Run one worker process per job, at most `parallel` at once, Below Normal priority,
-    each on a slot of the machine's job pool (src/dsfforza/build/jobpool.py: every build and
-    survey on the PC shares it). A worker that can't start, times out or dies is a failed car, not a failed batch;
-    workers still running when this exits early (an error, Ctrl+C) are stopped.
-    `progress` gets car_start, car_retry and car_done events (emit)."""
+    """Run conversion workers for `jobs`, at most `parallel` at once, Below Normal priority,
+    each on a slot of the machine's job pool (src/dsfforza/build/jobpool.py). Multi-car
+    batches reuse persistent `_worker_loop` processes (closing idle workers whenever no slot
+    or queued car remains); single-car runs use a one-shot `_worker` process. A worker that
+    can't start, times out or dies is a failed car, not a failed batch."""
     from dsfforza.build import jobpool
 
+    persistent = len(jobs) > 1
     pending = list(jobs)
     jobs_by_media = {j["media"]: j for j in jobs}
-    running: dict[str, tuple[subprocess.Popen, float, object]] = {}
-    slots: dict[str, jobpool.Slot] = {}  # each running worker's slot of the machine's job pool
+    running: dict[str, tuple[_PoolWorker | _OneShotWorker, float]] = {}
+    idle: list[_PoolWorker] = []
+    slots: dict[str, jobpool.Slot] = {}
     results: dict[str, dict] = {}
-    peaks = read_cache(PEAKS_CACHE)  # each car's measured peak: its slot reserves that, not the worst case of the kind
-    seen: dict[str, int] = {}  # the highest peak private bytes seen of each running worker (its process tree)
     flags = gentle.creation_flags(NORMAL if FULL_SPEED else BELOW_NORMAL if os.name == "nt" else 0)
-    said: dict = {}  # the job pool's state last reported (say_pool_wait)
+    said: dict = {}
     try:
         while pending or running:
             while pending and len(running) < parallel:
-                # A slot of the job pool all builds and surveys share (jobpool.py), reserving
-                # WORKER_RAM for the worker process started next (attach).
                 why: dict = {}
-                slot = jobpool.try_acquire(pending[0]["media"], worker_ram(pending[0], peaks), child=True, why=why)
-                if slot is not None or not running:  # else the next car simply waits for a running one
+                slot = jobpool.try_acquire(pending[0]["media"], WORKER_RAM, child=True, why=why)
+                if slot is not None or not running:
                     said = say_pool_wait(why, said, log, progress)
                 if slot is None:
+                    _close_idle(idle)
                     break
                 job = pending.pop(0)
+                pw: _PoolWorker | _OneShotWorker | None = None
                 try:
-                    proc, log_file = start_worker(job, work, flags)
+                    if persistent:
+                        pw = _take_idle_worker(idle, flags)
+                        pw.send(job, work)
+                    else:
+                        pw = _OneShotWorker(job, work, flags)
                 except OSError as error:
                     slot.release()
+                    if pw is not None:
+                        pw.kill()
                     results[job["media"]] = start_failure(job, error)
                     log(f"  FAILED to start {job['media']}: {error}")
                     emit(progress, "car_done", media=job["media"], report=results[job["media"]], log=None)
                     continue
-                jobpool.adopt(slot, proc)  # it ends with this process, its memory counts against the slot
-                running[job["media"]] = (proc, time.time(), log_file)
+                jobpool.adopt(slot, pw.proc)
+                running[job["media"]] = (pw, time.time())
                 slots[job["media"]] = slot
                 log(f"  start {job['media']} (ID {job['spool_id']}); {len(running)} running, {len(pending)} queued")
                 emit(
@@ -1011,76 +1251,18 @@ def run_workers(jobs: list[dict], work: Path, parallel: int, log=print, progress
                     fallback=job.get("fallback"),
                     verify=bool(job.get("verify")),
                 )
-            time.sleep(1.0)
-            sample_peaks(running, seen)
-            for media, (proc, started, log_file) in list(running.items()):
-                code = proc.poll()
-                if code is None and time.time() - started < WORKER_TIMEOUT:
-                    continue
-                if code is None:
-                    proc.kill()
-                    proc.wait()
-                log_file.close()
-                del running[media]
-                slots.pop(media).release()
-                job = jobs_by_media[media]
-                report = finished_report(work, job, code, started)
-                retry = retry_job(job, report, work)
-                if retry is not None:
-                    jobs_by_media[media] = retry
-                    pending.append(retry)
-                    log(f"  retry {media} {retry['fallback']}")
-                    emit(progress, "car_retry", media=media, why=retry["fallback"], cause=report.get("cause"))
-                    continue
-                results[media] = report
-                if report.get("ok") and seen.get(media):
-                    peaks[_car_key(job)] = seen[media]
-                state = "ok" if report.get("ok") else f"FAILED ({report.get('cause')}: {report.get('error', '')[:160]})"
-                log(
-                    f"  done  {media} in {report['seconds']:.0f} s: {state}"
-                    + (f" ({job['fallback']})" if job.get("fallback") else "")
-                )
-                emit(progress, "car_done", media=media, report=report, log=str(work / f"{media}.log"))
+            if not pending:
+                _close_idle(idle)
+            time.sleep(0.1)
+            _reap_workers(running, slots, idle, pending, jobs_by_media, results, work, log, progress)
     finally:
-        stop_workers(running, slots)  # only when leaving early: none run on otherwise
+        _close_idle(idle)
+        for pw, _ in running.values():
+            pw.kill()
+        for slot in slots.values():
+            slot.release()
         jobpool.leave_queue()
-        write_cache(PEAKS_CACHE, peaks)
     return results
-
-
-def worker_ram(job: dict, peaks: dict) -> int:
-    """The RAM a job's pool slot reserves: its car's measured peak with a margin (PEAKS_CACHE), else the kind's worst case
-    (WORKER_RAM), or with --full-speed a typical car's (WORKER_RAM_TYPICAL)."""
-    measured = peaks.get(_car_key(job))
-    if isinstance(measured, int | float) and measured > 0:
-        return min(WORKER_RAM, max(WORKER_RAM_MIN, int(measured * PEAK_MARGIN)))
-    return WORKER_RAM_TYPICAL if FULL_SPEED else WORKER_RAM
-
-
-def sample_peaks(running: dict, seen: dict) -> None:
-    """Note the peak private bytes of each running worker's process tree (the kernel keeps the peak, so a sample a second
-    before the process ends is within a spike of it)."""
-    from dsfforza.build import jobpool
-
-    try:
-        table = jobpool.processes()
-    except Exception:  # a measurement only: the build goes on without it
-        return
-    for media, (proc, _, _) in running.items():
-        members = jobpool.tree(table, proc.pid)
-        if members:
-            seen[media] = max(seen.get(media, 0), sum(p.peak_private for p in members))
-
-
-def stop_workers(running: dict, slots: dict) -> None:
-    """Stop run_workers' running workers ({media: (process, start time, log file)}) and give
-    their job pool slots back."""
-    for proc, _, log_file in running.values():
-        proc.kill()
-        proc.wait()
-        log_file.close()
-    for slot in slots.values():
-        slot.release()
 
 
 def start_worker(job: dict, work: Path, flags: int) -> tuple[subprocess.Popen, object]:
@@ -1299,6 +1481,21 @@ class MultiStream:
         data = handle.read(min(n, end - self.pos))
         self.pos += len(data)
         return data
+
+    def mapped_part(self, pos: int):
+        """Return (mmap, part_start) for the file containing ``pos``, or None."""
+        import mmap
+
+        k = bisect.bisect_right(self.starts, pos) - 1
+        if k < 0:
+            return None
+        start, end, handle = self.parts[k]
+        if not start <= pos < end:
+            return None
+        try:
+            return mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ), start
+        except (OSError, ValueError):
+            return None
 
     def close(self) -> None:
         for _, _, handle in self.parts:
@@ -1741,7 +1938,7 @@ def vanilla_ids(dsf: Path) -> tuple[int, set[int]]:
     from dsfforza.formats.chnk import read_chunk
 
     with dsf.open("rb") as stream:
-        entries = read_chunk(stream, 0).entries
+        entries = read_chunk(stream, 0, depth=2).entries
         return len(entries), clone_vehicle.taken_ids(stream, entries)
 
 
@@ -3129,6 +3326,8 @@ def main(argv: list[str] | None = None) -> None:
         sys.stdout.reconfigure(line_buffering=True)
     if argv[:1] == ["_worker"]:
         sys.exit(worker(Path(argv[1])))
+    if argv[:1] == ["_worker_loop"]:
+        sys.exit(worker_loop())
     args = build_parser().parse_args(argv)
     roster_selection(args)
     args.dsf = game_paths.vanilla(args.dsf)  # the original when a dsfforza install replaced it

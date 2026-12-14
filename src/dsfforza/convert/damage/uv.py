@@ -79,10 +79,13 @@ def closest_on_triangles(p, corners):
     return d, np.stack((b0, b1, b2), axis=1)
 
 
-def _closest(p, ax, ay, az, bx, by, bz, cx, cy, cz):
+def _closest(p, ax, ay, az, bx, by, bz, cx, cy, cz, edges=None):
     """closest_on_triangle over component arrays: (squared distance, barycentric u, v, w)."""
     px, py, pz = p
-    abx, aby, abz, acx, acy, acz = bx - ax, by - ay, bz - az, cx - ax, cy - ay, cz - az
+    if edges is None:
+        abx, aby, abz, acx, acy, acz = bx - ax, by - ay, bz - az, cx - ax, cy - ay, cz - az
+    else:
+        abx, aby, abz, acx, acy, acz = edges
     apx, apy, apz = px - ax, py - ay, pz - az
     d1 = abx * apx + aby * apy + abz * apz
     d2 = acx * apx + acy * apy + acz * apz
@@ -95,23 +98,35 @@ def _closest(p, ax, ay, az, bx, by, bz, cx, cy, cz):
     vc, vb, va = d1 * d4 - d3 * d2, d5 * d2 - d1 * d6, d3 * d6 - d5 * d4
     e, f = d4 - d3, d5 - d6
     denom = va + vb + vc
-    t3 = np.divide(d1, d1 - d3, out=np.zeros_like(d1), where=d1 != d3)
-    t4 = np.divide(d2, d2 - d6, out=np.zeros_like(d1), where=d2 != d6)
-    t5 = np.divide(e, e + f, out=np.zeros_like(d1), where=(e + f) != 0)
     v = np.divide(vb, denom, out=np.zeros_like(d1), where=denom != 0)
     w = np.divide(vc, denom, out=np.zeros_like(d1), where=denom != 0)
     # The branches from the last to the first, so the first that applies wins.
-    b0, b1, b2 = 1 - v - w, v, w
-    for cond, (x0, x1, x2) in (
-        ((va <= 0) & (e >= 0) & (f >= 0), (0.0, 1 - t5, t5)),
-        ((vb <= 0) & (d2 >= 0) & (d6 <= 0), (1 - t4, 0.0, t4)),
-        ((vc <= 0) & (d1 >= 0) & (d3 <= 0), (1 - t3, t3, 0.0)),
-        ((d6 >= 0) & (d5 <= d6), (0.0, 0.0, 1.0)),
-        ((d3 >= 0) & (d4 <= d3), (0.0, 1.0, 0.0)),
-        ((d1 <= 0) & (d2 <= 0), (1.0, 0.0, 0.0)),
-    ):
-        if cond.any():
-            b0, b1, b2 = np.where(cond, x0, b0), np.where(cond, x1, b1), np.where(cond, x2, b2)
+    b0, b1, b2 = 1.0 - v - w, v, w
+    c = (va <= 0) & (e >= 0) & (f >= 0)
+    if c.any():
+        ec, fc = e[c], f[c]
+        ef = ec + fc
+        t5 = np.divide(ec, ef, out=np.zeros_like(ec), where=ef != 0)
+        b0[c], b1[c], b2[c] = 0.0, 1.0 - t5, t5
+    c = (vb <= 0) & (d2 >= 0) & (d6 <= 0)
+    if c.any():
+        d2c, d6c = d2[c], d6[c]
+        t4 = np.divide(d2c, d2c - d6c, out=np.zeros_like(d2c), where=d2c != d6c)
+        b0[c], b1[c], b2[c] = 1.0 - t4, 0.0, t4
+    c = (vc <= 0) & (d1 >= 0) & (d3 <= 0)
+    if c.any():
+        d1c, d3c = d1[c], d3[c]
+        t3 = np.divide(d1c, d1c - d3c, out=np.zeros_like(d1c), where=d1c != d3c)
+        b0[c], b1[c], b2[c] = 1.0 - t3, t3, 0.0
+    c = (d6 >= 0) & (d5 <= d6)
+    if c.any():
+        b0[c], b1[c], b2[c] = 0.0, 0.0, 1.0
+    c = (d3 >= 0) & (d4 <= d3)
+    if c.any():
+        b0[c], b1[c], b2[c] = 0.0, 1.0, 0.0
+    c = (d1 <= 0) & (d2 <= 0)
+    if c.any():
+        b0[c], b1[c], b2[c] = 1.0, 0.0, 0.0
     dx = px - (b0 * ax + b1 * bx + b2 * cx)
     dy = py - (b0 * ay + b1 * by + b2 * cy)
     dz = pz - (b0 * az + b1 * bz + b2 * cz)
@@ -271,11 +286,10 @@ class Uv1Field:
         if self.__dict__.get("_arrays") is None:
             corners = np.array([t[0] for t in self.tris], dtype=np.float64).reshape(-1, 3, 3)
             normals = np.array([t[5] for t in self.tris], dtype=np.float64).reshape(-1, 3)
-            self._arrays = (
-                tuple(np.ascontiguousarray(corners[:, i // 3, i % 3]) for i in range(9)),
-                tuple(np.ascontiguousarray(normals[:, i]) for i in range(3)),
-            )
-        corners, tnormals = self._arrays
+            c9 = tuple(np.ascontiguousarray(corners[:, i // 3, i % 3]) for i in range(9))
+            edges = (c9[3] - c9[0], c9[4] - c9[1], c9[5] - c9[2], c9[6] - c9[0], c9[7] - c9[1], c9[8] - c9[2])
+            self._arrays = (c9, edges, tuple(np.ascontiguousarray(normals[:, i]) for i in range(3)))
+        corners, edges, tnormals = self._arrays
         slow = []
         for key, idx in by_group.items():
             grid = self.groups[key]
@@ -288,7 +302,11 @@ class Uv1Field:
             normals = [items[i][5] for i in idx]
             has = np.array([bool(n) for n in normals])[g]
             nrm = np.array([n if n else (0.0, 0.0, 0.0) for n in normals], dtype=np.float64).reshape(-1, 3)[g]
-            d = _closest((q[:, 0], q[:, 1], q[:, 2]), *(c[tri] for c in corners))[0]
+            d = _closest(
+                (q[:, 0], q[:, 1], q[:, 2]),
+                *(c[tri] for c in corners),
+                edges=tuple(e[tri] for e in edges),
+            )[0]
             dot = nrm[:, 0] * tnormals[0][tri] + nrm[:, 1] * tnormals[1][tri] + nrm[:, 2] * tnormals[2][tri]
             score = np.sqrt(d) + np.where(has, FACING_WEIGHT * (1 - dot), 0.0)
             first = np.cumsum(lens) - lens
