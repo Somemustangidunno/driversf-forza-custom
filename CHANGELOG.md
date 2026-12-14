@@ -2,6 +2,11 @@
 
 The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's full notes and the cars it rebuilds).
 
+## v1.0.5
+
+- Crash guard: site N (`0x74c924`), the replay recorder's loop reading the sub-object of a null vehicle right after site M (crashed 2026-12-14 19:16); fourteen crashes. Log line `stock bytes J K M N:`.
+- Police: the resident police pot is 20 cars (8 interceptor, 8 sports, 4 regular; up to 24 with the SUVs, the Corvette and the SWAT truck), was 25: with a chapter's own traffic set the 40 spool places ran out ("ran out of spool slots for 278", the Solstice, in Chapter 1; 198 elsewhere), and the cars after the refusal were not loaded.
+
 ## v1.0.4
 
 - Fix: the release zip left out `assets/stripe_text/` (the lettering and badge art for the Super Snake, Jack's car and the GT500 stripes, and `gt500_10_views.npz`), so those cars could not be built from the zip. The packager now includes it. No other change from v1.0.2; if you already installed v1.0.2 from the zip, copy the folder in or reinstall from v1.0.3.

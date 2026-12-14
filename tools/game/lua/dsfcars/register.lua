@@ -1013,9 +1013,11 @@ end
 -- first, so no regular or sports car was ever loaded. The cap is raised through the function's upvalue, and the deal is a fixed mix:
 -- the first places hold every kind, in case the cap cannot be raised.
 POLICE_POT = { spoolCap = 40, extra = { 265, 118 },  -- the Corvette and the SWAT truck come last
+	-- 20 cars (8 interceptor, 8 sports, 4 regular; with the SUVs and the two extras up to 24): a chapter's own traffic set needs the
+	-- rest of the 40 places; at 25 the Chapter 1 set ran out ("ran out of spool slots for 278", the Solstice; 198 elsewhere)
 	order = { "interceptor", "sports", "regular", "interceptor", "sports", "interceptor", "sports", "regular",
 		"interceptor", "sports", "interceptor", "sports", "regular", "interceptor", "sports", "interceptor",
-		"sports", "regular", "interceptor", "sports", "interceptor", "sports", "interceptor", "regular", "sports" } }  -- 10 interceptor, 5 regular, 10 sports
+		"sports", "regular", "interceptor", "sports" } }
 
 local function raiseSpoolCap()
 	local request = type(spooling) == "table" and spooling.requestToSpoolVehicle
