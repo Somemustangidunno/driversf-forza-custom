@@ -1415,6 +1415,13 @@ def _apply_install(
             writer.install_file(guard, "plugins\\dsf_replayguard.asi")
         for unlimiter in unlimiter_files(opts.repo) if opts.unlimiter else []:  # the engine's model slots (game-mods/unlimiter)
             writer.install_file(unlimiter, f"plugins\\{unlimiter.name}")
+        if not (opts.unlimiter and unlimiter_files(opts.repo)) and not (game / "plugins" / UNLIMITER_FILES[0]).is_file():
+            log(
+                "  WARNING: no Unlimiter in plugins (" + ("--no-unlimiter" if not opts.unlimiter else "this release has not got game-mods"+chr(92)*2+"unlimiter") + "): "
+                "the game will hang on the loading screen (Chapter 1, 'waitingForTrafficSettings') once the police cars and the "
+                "chapter's traffic need more than the engine's stock 35 model slots. Install it (run the installer without "
+                "--no-unlimiter) or put DriverSF_Unlimiter_USERCAP_R10_DSF.asi and its INI in plugins yourself."
+            )
 
         if chain_bootstrap:
             writer.install_file(bootstrap_target, "Common\\UserLuaScripts\\dsfcars\\chained-bootstrap.lua")

@@ -1013,6 +1013,7 @@ end
 -- first, so no regular or sports car was ever loaded. The cap is raised through the function's upvalue, and the deal is a fixed mix:
 -- the first places hold every kind, in case the cap cannot be raised.
 POLICE_POT = { spoolCap = 40, extra = { 265, 118 },  -- the Corvette and the SWAT truck come last
+	classics = 1, classicBefore = 1980,  -- at most one classic (pre-1980: the muscle cop cars) in the pot
 	-- 20 cars (8 interceptor, 8 sports, 4 regular; with the SUVs and the two extras up to 24): a chapter's own traffic set needs the
 	-- rest of the 40 places; at 25 the Chapter 1 set ran out ("ran out of spool slots for 278", the Solstice; 198 elsewhere)
 	order = { "interceptor", "sports", "regular", "interceptor", "sports", "interceptor", "sports", "regular",
@@ -1102,13 +1103,31 @@ local function addPolicePot()
 		end
 		return left[kind]
 	end
+	-- At most POLICE_POT.classics classic cars (a model year before POLICE_POT.classicBefore: the 1968-70 muscle cop cars) in
+	-- the pot: a deal that drew several filled the streets with them.
+	local classics = 0
+	local function isClassic(id)
+		local car = CARS[id]
+		return car ~= nil and (tonumber(car.year) or 9999) < POLICE_POT.classicBefore
+	end
 	for _, kind in ipairs(POLICE_POT.order) do
 		local list = kindList(kind)
 		if #list == 0 and kind == "sports" then list = kindList("regular") end  -- cars without a pool (an older packages.lua) are all regular
 		if #list > 0 then
-			local id = table.remove(list, math.random(#list))
-			add(id)
-			table.insert(chosen, id)
+			local pick = math.random(#list)
+			if classics >= POLICE_POT.classics and isClassic(list[pick]) then
+				local others = {}
+				for i, id in ipairs(list) do
+					if not isClassic(id) then table.insert(others, i) end
+				end
+				pick = #others > 0 and others[math.random(#others)] or nil
+			end
+			if pick then
+				local id = table.remove(list, pick)
+				if isClassic(id) then classics = classics + 1 end
+				add(id)
+				table.insert(chosen, id)
+			end
 		end
 	end
 	ensureSuvs(chosen)
