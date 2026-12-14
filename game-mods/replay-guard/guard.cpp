@@ -2,7 +2,7 @@
 //  A 0x749aa8  replay recorder: record whose owner pointer [rec+0x58] is null -> skip the record
 //  B 0x74af09  replay recorder: entry not in its bucket chain (walk reaches null) -> leave it, advance
 //  C 0x47b1d6  vehicle query: handle lookup returned null (wrecked/removed vehicle) -> zero outputs, return
-//  E 0x74c6d3  replay recorder's entry loop: the vehicle looked up for an entry is null -> treat it as not type 3 (jump to the loop's other branch)
+//  E 0x74c6d3  replay recorder's entry loop: the vehicle looked up for an entry is null (or a small garbage value) -> skip the entry: no record, next entry (0x74cd1c). It jumped to the loop's other branch, which used the vehicle all the same: sites H, K, M, N and a crash in the getter at 0x7142b0 (2026-12-14 22:13) came after it
 //  F 0x8ce9c0  "is state 3" helper (cmp [ecx+0x544],3) called with a null this (the replay recorder's loop at 0x74c7d9) -> return false
 //  G 0x88f55d  float getter (fld [esi+0x48f0]) called with a null this (crashed 2026-12-09 while driving) -> return 0.0
 //  H 0x8cd310  vehicle member getter (mov ecx,[ecx+0x558]) called with a null this (crashed 2026-12-11 after a pursuit started) -> store 0 in the out pointer, return
@@ -126,12 +126,12 @@ extern "C" int __stdcall DllMain(H, U32 reason, void*) {
     *p++ = 0xB9; put32(p, 0x19); p += 4;                                // mov ecx,0x19
     *p++ = 0xF3; *p++ = 0xA5;                                           // rep movsd
     *p++ = 0x5B; *p++ = 0x5F; *p++ = 0x5E; *p++ = 0xC2; *p++ = 0x04; *p++ = 0;
-    // E: mov ecx,[ebp-0x1060]; test ecx,ecx; jz bail; call 0x40d4d0; jmp 0x74c6d8; bail: inc; jmp 0x74c729
+    // E: mov ecx,[ebp-0x1060]; cmp ecx,0x10000; jb bail; call 0x40d4d0; jmp 0x74c6d8; bail: inc; jmp 0x74cd1c (the entry's end: jmp to the next entry)
     U8* E = p = (U8*)(((U32)p + 15) & ~15u);
-    *p++ = 0x8B; *p++ = 0x8D; put32(p, 0xFFFFEFA0); p += 4; *p++ = 0x85; *p++ = 0xC9; *p++ = 0x74; jz = p++;
+    *p++ = 0x8B; *p++ = 0x8D; put32(p, 0xFFFFEFA0); p += 4; *p++ = 0x81; *p++ = 0xF9; put32(p, 0x10000); p += 4; *p++ = 0x72; jz = p++;
     *p++ = 0xE8; put32(p, 0x40d4d0 - ((U32)p + 4)); p += 4;
     p = jmp(p, (U32)p, 0x74c6d8); *jz = (U8)(p - (jz + 1));
-    p = inc(p, 4); p = jmp(p, (U32)p, 0x74c729);
+    p = inc(p, 4); p = jmp(p, (U32)p, 0x74cd1c);
     // F: cmp ecx,0x10000; jb bail; cmp [ecx+0x544],3; jmp 0x8ce9c7; bail: inc; xor al,al; ret 4
     U8* F = p = (U8*)(((U32)p + 15) & ~15u);
     *p++ = 0x81; *p++ = 0xF9; put32(p, 0x10000); p += 4; *p++ = 0x72; jz = p++;  // cmp ecx,0x10000; jb bail (null or a small garbage value)
