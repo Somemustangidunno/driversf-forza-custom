@@ -1279,6 +1279,13 @@ def rank(car: ForzaInfo, hosts: list[dict], allow_special: bool = False, mode: s
     return out
 
 
+# Cars whose best-scoring host does not suit them, and the host they take instead (mode "host" only; the sound host is chosen as
+# before). The 1991 M3 E30 scored the 1966 E-Type (59.8, the DeLorean 53.1): the E-Type's headlight records sank the M3's lamps
+# into the engine bay and its front structure left the grille and bumper undented (2026-12-15); the DeLorean is a boxy early-80s
+# coupe with its lamps in a flat front panel.
+HOST_FOR = {"bmw_m3e30_91": 171}
+
+
 def choose(
     media: str,
     dsf: Path | None = None,
@@ -1295,6 +1302,11 @@ def choose(
     hosts = survey(dsf, lua)
     info = forza_info(media, gamedbs, game, folder, car=car)
     ranking = rank(info, hosts, allow_special, mode)
+    pinned = HOST_FOR.get(media.lower()) if mode == "host" else None
+    if pinned is not None:
+        at = next((i for i, r in enumerate(ranking) if r.id == pinned and not r.excluded), None)
+        if at is not None:  # first in the ranking, so the build and its report name it
+            ranking = [ranking[at], *ranking[:at], *ranking[at + 1 :]]
     if ranking[0].excluded:
         raise SystemExit(f"{media}: no usable host")
     return ranking[0].id, ranking, info
