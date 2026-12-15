@@ -257,6 +257,15 @@ class Manager:
             if i not in taken:
                 self.state["ids"][key] = i
                 return i
+        # Every ID is taken: one kept for a car that is not installed (an uninstall keeps the IDs, so a reinstall gives each
+        # car its old one; cars a later release dropped or renamed keep theirs forever) is given to this car. Without this a
+        # reinstall stopped at the first car past the end, the Super Snake after 77 police cars, and the installer with it.
+        stale = sorted(k for k in self.state["ids"] if k not in self.state["cars"] and k != key)
+        if stale:
+            i = self.state["ids"].pop(stale[0])
+            self.state["ids"][key] = i
+            self.log(f"{key}: no free model ID; takes {i}, kept for {stale[0]} (not installed)")
+            return i
         raise SystemExit(f"no free model ID below {MAX_BASE_ID + 1} for {key}")
 
     def _other_game_keys(self, key: str) -> list[str]:

@@ -2,6 +2,10 @@
 
 The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's full notes and the cars it rebuilds).
 
+## v1.0.5b
+
+- Installer: a reinstall could stop without a word before the Felony Rework patches and the speed uncap. An uninstall keeps every car's model ID for a later install (so the save's garage flags stay on the car), cars a later release drops or renames keep theirs too, and with 847 IDs kept a player's 77 police cars took IDs up to 999: the Super Snake found no free ID, the car manager raised SystemExit and the installer ended there (no error in the log; the felony patches never ran). Now a car that finds no free ID takes one kept for a car that is not installed (`car_manager.Manager.allocate`), and a Super Snake / Jack install that fails is logged and the install goes on to the felony patches and the speed uncap.
+
 ## v1.0.5a
 
 - Installer: each car's job pool slot reserves its own measured memory peak, plus 10% (`tools/batches/car-peaks.json`, 768 cars; `port_batch.worker_ram`), not upstream's flat 900 MiB. 754 of the 768 peak above 900 MiB (median 1043 MiB; Koenigsegg CCX 10.6 GB, CCXR 7.9, Audi R18 6.3, AMR-One 5.9, Huayra 4.8, measured again on the v0.3.3 converter). With 900 MiB the pool started cars into RAM a heavy one was about to take, so a low-RAM PC paged to disk for hours or ran out of memory. A car that needs more than the PC has free now builds alone. Police and variant builds use their car's entry: the police CCX peaked at 10.6 GB like the civilian one; the 2010 GT500's entry is Jack's car's 1844 MiB (the Super Snake 1611, the stock car 1588). A car not in the table reserves 1.4 GB.

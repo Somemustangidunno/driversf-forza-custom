@@ -1321,10 +1321,17 @@ class Run:
                 # (a variant that had another media name before, convert/variants.py media_out: its earlier package goes)
                 new = {p.name.removesuffix(".dsfcar") for p in (folder / "packages").glob("*.dsfcar")}
                 gone = sorted(d.name for d in (game / "dsfcars" / "cars").glob(f"{variant_id}.*") if d.is_dir() and d.name not in new)
-                if gone:
-                    car_manager.main(["remove", "--game", str(game), *gone])
-                car_manager.main(["install", str(folder / "packages"), "--game", str(game)])
-                extra += f" and the {variant_id} car"
+                try:  # a failure here must not skip the Felony Rework patches and the speed uncap below
+                    if gone:
+                        car_manager.main(["remove", "--game", str(game), *gone])
+                    car_manager.main(["install", str(folder / "packages"), "--game", str(game)])
+                    extra += f" and the {variant_id} car"
+                except SystemExit as error:
+                    if error.code in (None, 0):
+                        extra += f" and the {variant_id} car"
+                    else:
+                        log(f"install: the {variant_id} car was not installed: {error}")
+                        extra += f" (the {variant_id} car NOT installed: {error})"
             elif variant_id in had_variants and not getattr(args, "super_snakes", False):
                 log(f"install: the game had the {variant_id} car, and there is no build of it to put it back from: run `{command_name()} --super-snakes`")
                 extra += f" (the {variant_id} car it had is gone: run it with --super-snakes)"
