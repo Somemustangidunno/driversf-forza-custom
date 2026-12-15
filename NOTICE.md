@@ -33,6 +33,13 @@ DSF Enhanced already patches; `game-mods/unlimiter/INTEGRATION.md`). The install
 backup of any copy already there, put back by `--uninstall`); `--no-unlimiter` leaves it out. Get the original, its
 documentation and any newer version from the author's repository.
 
+## The NFS font (third party)
+
+The release zip includes `assets/stripe_text/NFS_by_JLTV.ttf`, the **NFS** font by **JLTV** (dafont.com/nfs-font.font),
+for the "NEED FOR SPEED" lettering on the front of Jack Rourke's car (`src/dsfforza/convert/super_snake.py`; without it
+the lettering is drawn in Arial Bold Italic). It is the author's work under the author's terms, not this project's
+licence, and it is kept out of the git repository.
+
 ## Using it
 
 Reverse-engineering notes and tools here are for interoperability with a game you own. Do not share the built cars,
