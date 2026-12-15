@@ -129,11 +129,18 @@ def reserved_ids() -> set[int]:
     return set(RESERVED_IDS)
 
 
-def id_order() -> list[int]:
-    """The order free IDs are taken in: port_batch's "asi" policy (1..303, then 304 up)."""
+# Model IDs 3000..9999: a plugin with this capability gives them their interior and exterior as N + 10000 and N + 20000
+# (research/id-limit.md; 1000..2999 are the low IDs' own). A car gets one only when the low IDs are all taken.
+HIGH_IDS_CAPABILITY = "archive.high_ids"
+HIGH_IDS = range(3000, 10000)
+
+
+def id_order(high: bool = False) -> list[int]:
+    """The order free IDs are taken in: port_batch's "asi" policy (1..303, then 304 up), then, with `high`, 3000 up."""
     from dsfforza.build.port_batch import ASI_LOW_IDS
 
-    return list(ASI_LOW_IDS) + [i for i in range(304, MAX_BASE_ID + 1) if i not in ASI_LOW_IDS]
+    low = list(ASI_LOW_IDS) + [i for i in range(304, MAX_BASE_ID + 1) if i not in ASI_LOW_IDS]
+    return low + list(HIGH_IDS) if high else low
 
 
 def archive_ids(archive: Path) -> set[int]:
@@ -253,7 +260,8 @@ class Manager:
             self.log(f"{key}: takes the ID {self.state['ids'][key]} of {old}")
             return self.state["ids"][key]
         taken = self.taken()
-        for i in id_order():
+        high = HIGH_IDS_CAPABILITY in (plugin_capabilities(self.game / PLUGIN) or set())
+        for i in id_order(high):
             if i not in taken:
                 self.state["ids"][key] = i
                 return i
@@ -266,7 +274,11 @@ class Manager:
             self.state["ids"][key] = i
             self.log(f"{key}: no free model ID; takes {i}, kept for {stale[0]} (not installed)")
             return i
-        raise SystemExit(f"no free model ID below {MAX_BASE_ID + 1} for {key}")
+        raise SystemExit(
+            f"no free model ID for {key}: "
+            + ("1..999 and 3000..9999 are all taken" if high else f"1..{MAX_BASE_ID} are all taken, and the installed dsfcars.asi "
+               f"has no {HIGH_IDS_CAPABILITY} (IDs 3000..9999)")
+        )
 
     def _other_game_keys(self, key: str) -> list[str]:
         """The installed packages of the same kind (forza / police) and media as `key` but another game: an earlier build's version

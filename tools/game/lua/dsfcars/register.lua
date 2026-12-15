@@ -122,10 +122,15 @@ local function asiLimit(base, lo, hi)
 end
 -- k = 2: [archive] packages is on and its patches applied (mod_archive archive_packages_active);
 -- k = 0x4000 + id: the package of that ID is loaded (archive_package_loaded).
-local ASI = { save = asiQuery(0), garage = asiQuery(1), packages = asiQuery(2) }
+-- k = 3: model IDs 3000..9999 are cars (archive.high_ids, research/id-limit.md); the plugin then answers the
+-- ID queries 0x10000 apart as well (0x20000 + id, 0x40000 + id), for IDs past 4095.
+local ASI = { save = asiQuery(0), garage = asiQuery(1), packages = asiQuery(2), highIds = asiQuery(3) }
+local ASI_LISTED = ASI.highIds and 0x20000 or 0x2000
+local ASI_LOADED = ASI.highIds and 0x40000 or 0x4000
+local ASI_TOP_ID = ASI.highIds and 9999 or 999
 if ASI.garage then
 	ASI.groups = asiLimit(0x1000, 40, 4000)   -- k = 0x1000 + n: n <= max groups
-	ASI.maxId = asiLimit(0x2000, 303, 4000)   -- k = 0x2000 + id: id is listed
+	ASI.maxId = asiLimit(ASI_LISTED, 303, ASI_TOP_ID)   -- k = 0x2000 (0x20000) + id: id is listed
 	ASI.cars = asiLimit(0x3000, 20, 4000)     -- k = 0x3000 + n: n <= cars per maker group (nil: 20)
 end
 
@@ -133,7 +138,7 @@ local GARAGE_MAX_GROUPS = ASI.garage and ASI.groups or 40
 local GARAGE_MAX_PER_GROUP = ASI.garage and ASI.cars or 20
 local VANILLA_MAX_ID = 303   -- the vanilla garage lists IDs 0..303
 local GARAGE_MAX_ID = ASI.garage and ASI.maxId or VANILLA_MAX_ID
-local SAVE_MAX_ID = ASI.save and 999 or 303   -- highest ID whose save flags are safe to set
+local SAVE_MAX_ID = ASI.save and ASI_TOP_ID or 303   -- highest ID whose save flags are safe to set
 local OVERFLOW_GROUP = "ADDED CARS"   -- makes without a group of their own share ADDED CARS, ADDED CARS 2, ...
 
 -- The cars of packages.lua or ported.lua (below) replace the sample list above. The HUD
@@ -254,7 +259,7 @@ end
 -- packages.lua: only the cars dsfcars.asi has loaded (none without ASI.packages).
 local PACKAGES = {}
 PACKAGES.listed, PACKAGES.missing = addCars("dsfcars\\packages.lua", function(id)
-	return ASI.packages and type(id) == "number" and asiQuery(0x4000 + id)
+	return ASI.packages and type(id) == "number" and asiQuery(ASI_LOADED + id)
 end)
 addCars("dsfcars\\ported.lua")
 
@@ -1143,8 +1148,8 @@ function M.apply()
 	state.cars = CARS
 	state.saveMaxId = SAVE_MAX_ID
 	if ASI.save or ASI.garage then
-		log(string.format("dsfcars.asi: save hooks %s, garage IDs 0..%d, %d maker groups of %d",
-			tostring(ASI.save), GARAGE_MAX_ID, GARAGE_MAX_GROUPS, GARAGE_MAX_PER_GROUP))
+		log(string.format("dsfcars.asi: save hooks %s, garage IDs 0..%d, %d maker groups of %d, model IDs 3000..9999 %s",
+			tostring(ASI.save), GARAGE_MAX_ID, GARAGE_MAX_GROUPS, GARAGE_MAX_PER_GROUP, ASI.highIds and "on" or "off"))
 	else
 		log("dsfcars.asi garage module not active: garage IDs 0..303, 40 maker groups, save flags up to 303")
 	end
