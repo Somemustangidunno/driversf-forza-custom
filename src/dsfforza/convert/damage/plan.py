@@ -275,6 +275,12 @@ def _body_boxes(body, place, engine: str | None) -> tuple[Box | None, Box | None
     return forza_box, forza_hull_box, exposed_boxes
 
 
+# Cars whose headlights move with the front structure in a crash, not on the host's headlight records: the host's sink back into
+# its nose (the 1966 E-Type's, host 205, recessed lamps in a long bonnet), which on a car with its lamps in a flat front panel
+# pushed them back into the engine bay (the 1991 M3 E30, 2026-12-15).
+HEADLIGHTS_WITH_FRONT = {"bmw_m3e30_91"}
+
+
 class DamagePlan:
     """Everything the damage conversion needs from the host, read before the
     converter replaces the host's geometry."""
@@ -987,6 +993,10 @@ class DamagePlan:
                 # A wing bolted to the Forza trunk lid goes with the host's boot panel, not with whichever host panel its
                 # triangles happen to lie nearest (the chassis, on 138 cars): it comes off and crushes with the lid.
                 kind, roles = "fixed", (5, 38)
+            if kind == "side" and roles == (50, 51) and self.car.name.lower() in HEADLIGHTS_WITH_FRONT:
+                # Lamps set in a flat front panel, on a host whose headlight records sink into the nose (HEADLIGHTS_WITH_FRONT):
+                # they go with the front structure, as the bumper does.
+                kind, roles = "fixed", (35, 37, 38)
             if kind == "fixed":
                 pair = self._first(roles)
             elif kind == "side":
