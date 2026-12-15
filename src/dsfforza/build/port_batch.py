@@ -100,9 +100,10 @@ WORKER_TIMEOUT = 45 * 60
 # highest measured peak private bytes (the kernel's PeakPagefileUsage over the job's process tree),
 # rounded up to 100 MiB (research/batch.md, "Job pool", "RAM measured", 2026-11-14).
 WORKER_RAM = 900 << 20  # a conversion worker (upstream v0.3.4 measured 726 MiB on its own cars)
-# This fork's cars are heavier: their measured worker peaks (the kernel's peak private bytes, MiB) are in CAR_PEAKS, 754 of
-# 768 over 900 MiB (median 1043; the Koenigsegg CCX 10.6 GB, the CCXR 7.9, the Audi R18 6.3, measured again on the
-# v0.3.3 converter; v0.3.4 lowered peaks, so these over-reserve until measured again). A car's slot reserves its peak with PEAK_MARGIN; a car not in it, WORKER_RAM_UNMEASURED.
+# This fork's cars: their measured worker peaks (a job object's peak committed memory, MiB; tools/measure_peaks.py) are in
+# CAR_PEAKS, measured on the v0.3.4 converter (2026-12-15): median 643, 195 of 767 over 900 MiB, 28 over 2 GB (the
+# Koenigsegg CCX 10.4 GB, the CCXR 7.7, the Audi R18 5.8, the AMR-One 5.5). A car's slot reserves its peak with
+# PEAK_MARGIN; a car not in it, WORKER_RAM_UNMEASURED.
 CAR_PEAKS = REPO / "tools" / "batches" / "car-peaks.json"  # {media@game: MiB} (police and variant builds: the same car)
 PEAK_MARGIN = 1.1
 WORKER_RAM_UNMEASURED = 1400 << 20  # most cars peak at 0.9-1.4 GB
