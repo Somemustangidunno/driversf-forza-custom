@@ -19,3 +19,6 @@ bool archive_packages_active();
 // mod_archive: the car package listed for model `id` is loaded (kept at start
 // and, once the vehicle SSLP is loaded, given its records there).
 bool archive_package_loaded(int id);
+
+// mod_archive: FUN_005A7FC0 is hooked: base model IDs 3000..9999 are cars (model_ids.h).
+bool archive_high_ids();

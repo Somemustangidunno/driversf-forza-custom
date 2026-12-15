@@ -34,6 +34,7 @@
 
 #include "patch.h"
 #include "shared.h"
+#include "model_ids.h"
 
 bool vehicle_maps_install(bool audio);
 void vehicle_maps_remove();
@@ -502,7 +503,7 @@ uint32_t pkg_load_list(const char* base, const char* list)
         dsf_log("packages: no list %s; no car packages", list);
         return 0;
     }
-    const uint32_t kMaxPkgs = 999;  // one per base model ID (1..999)
+    const uint32_t kMaxPkgs = kMaxModelId;  // at most one per base model ID (model_ids.h)
     if (!g_pkgs) g_pkgs = (Pkg*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, kMaxPkgs * sizeof(Pkg));
     char line[512];
     int lineno = 0;
@@ -518,8 +519,9 @@ uint32_t pkg_load_list(const char* base, const char* list)
         size_t len = strcspn(end, "\r\n");
         end[len] = 0;
         while (len && (end[len - 1] == ' ' || end[len - 1] == '\t')) end[--len] = 0;
-        if (id < 1 || id > 999 || !*end) {
-            dsf_log("packages: %s line %d: '%s' is not \"id path\" with 1 <= id <= 999; left out", list, lineno, s);
+        if (!model_id_ok((int)id) || !*end) {
+            dsf_log("packages: %s line %d: '%s' is not \"id path\" with an ID of 1..999 or 3000..9999; left out",
+                    list, lineno, s);
             continue;
         }
         bool dup = false;
@@ -1566,7 +1568,7 @@ static void sslp_load_packages(uint8_t* self, Reader* reader, uint32_t index)
         bool clash = false;
         for (uint32_t i = 0; i < count && !clash; i++)
             for (int k = 0; k < 3; k++)
-                if (rec[i * 3] == q->id + 1000 * k) clash = true;
+                if (rec[i * 3] == (uint32_t)kind_id((int)q->id, k)) clash = true;
         for (uint32_t i = 0; i < j && !clash; i++)
             if (g_pkgs[i].listed && g_pkgs[i].id == q->id) clash = true;
         if (clash) {
@@ -1601,7 +1603,7 @@ static void sslp_load_packages(uint8_t* self, Reader* reader, uint32_t index)
     for (uint32_t j = 0; j < g_pkg_count; j++) {
         if (!g_pkgs[j].listed) continue;
         for (uint16_t k = 0; k < 3; k++) {
-            out[0] = (uint16_t)(g_pkgs[j].id + 1000 * k);
+            out[0] = (uint16_t)kind_id((int)g_pkgs[j].id, k);
             out[1] = (uint16_t)(g_pkg_first + 3 * j + k);
             out[2] = k;
             out += 3;
@@ -2353,6 +2355,37 @@ static bool patch_package_sites()
     return true;
 }
 
+// FUN_005A7FC0 (thiscall: a vehicle model request; base model ID): unless the request is locked ([this+0x1E]),
+// it takes the ID at +8 and its interior and clean exterior IDs, 16-bit, at +0x10 and +0x12 (vanilla: N + 1000
+// and N + 2000, model_ids.h), and clears +0x18. The same with kind_id: the same IDs below 1000, N + 10000 * k
+// from 3000 (research/id-limit.md).
+//   0x005A7FC0  80 79 1E 00 75 21   cmp byte [ecx+0x1E], 0; jne ret
+static const uint8_t kKindIdsExpect[] = {0x80, 0x79, 0x1E, 0x00, 0x75, 0x21};
+
+void __fastcall h_kind_ids(uint8_t* self, void*, int id)
+{
+    if (self[0x1E]) return;
+    *(int*)(self + 8) = id;
+    *(uint16_t*)(self + 0x10) = (uint16_t)kind_id(id, 1);
+    *(uint16_t*)(self + 0x12) = (uint16_t)kind_id(id, 2);
+    *(uint32_t*)(self + 0x18) = 0;
+}
+
+static bool g_high_ids = false;  // h_kind_ids is in (the archive.high_ids capability)
+
+static void patch_kind_ids()
+{
+    if (!check_bytes(0x005A7FC0, kKindIdsExpect, sizeof kKindIdsExpect)) {
+        dsf_log("packages: 005A7FC0 is not the vanilla code; model IDs stay below 1000");
+        return;
+    }
+    g_high_ids = patch_jmp(0x005A7FC0, (void*)h_kind_ids, sizeof kKindIdsExpect, kKindIdsExpect);
+    dsf_log("packages: 005A7FC0 model request %s", g_high_ids ? "hooked: model IDs 3000..9999 take kinds N + 10000 * k"
+                                                          : "not hooked; model IDs stay below 1000");
+}
+
+bool archive_high_ids() { return g_high_ids; }
+
 // Drops every package (handles closed): no list, or the sites didn't patch.
 static void pkg_drop_all()
 {
@@ -2825,6 +2858,7 @@ void mod_archive_init()
     if (cfg_bool("archive", "packages", false)) {
         if (readers)
             patch_packages();
+        if (cfg_bool("archive", "high_ids", true)) patch_kind_ids();
         else
             dsf_log("packages: need the reader patches; no car packages");
         patch_redirects();
@@ -3362,6 +3396,33 @@ static int slots_selftest()
 
 int mod_archive_pkg_selftest(const char* dir)
 {
+    // h_kind_ids against Driver.exe's FUN_005A7FC0 (model_ids.h): the same fields below 1000, N + 10000 * k from 3000.
+    {
+        typedef void(__fastcall * KindIds)(uint8_t*, void*, int);
+        const int ids[] = {-1, 0, 1, 62, 303, 304, 999, 3000, 4095, 9999};
+        for (int id : ids) {
+            uint8_t a[0x20], b[0x20];
+            memset(a, 0xCD, sizeof a);
+            memset(b, 0xCD, sizeof b);
+            a[0x1E] = b[0x1E] = 0;
+            h_kind_ids(a, nullptr, id);
+            if (id < 1000 && !g_high_ids) {  // the vanilla function, while it is not hooked
+                ((KindIds)0x005A7FC0)(b, nullptr, id);
+                ST_CHECK(memcmp(a, b, sizeof a) == 0);
+            }
+            ST_CHECK(*(int*)(a + 8) == id && *(uint32_t*)(a + 0x18) == 0);
+            ST_CHECK(*(uint16_t*)(a + 0x10) == (uint16_t)(id + (id < 1000 ? 1000 : 10000)));
+            ST_CHECK(*(uint16_t*)(a + 0x12) == (uint16_t)(id + (id < 1000 ? 2000 : 20000)));
+        }
+        uint8_t c[0x20];
+        memset(c, 0xCD, sizeof c);
+        c[0x1E] = 1;  // a locked request is left as it is
+        h_kind_ids(c, nullptr, 5000);
+        ST_CHECK(*(uint32_t*)(c + 8) == 0xCDCDCDCD && *(uint16_t*)(c + 0x10) == 0xCDCD);
+        ST_CHECK(model_id_ok(1) && model_id_ok(999) && !model_id_ok(0) && !model_id_ok(1000) && !model_id_ok(2999));
+        ST_CHECK(model_id_ok(3000) && model_id_ok(9999) && !model_id_ok(10000));
+        ST_CHECK(kind_id(999, 2) == 2999 && kind_id(3000, 1) == 13000 && kind_id(9999, 2) == 29999);  // never meet
+    }
     // init's slot raise hooks the SSLP load when there are no packages; this test
     // installs the package sites itself, so it starts from the vanilla bytes.
     if (g_sslp_hooked) {

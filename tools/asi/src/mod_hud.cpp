@@ -31,6 +31,7 @@
 // font) take the vanilla path unchanged.
 #include "patch.h"
 #include "shared.h"
+#include "model_ids.h"
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -51,7 +52,7 @@ static const uint32_t kFontId = 0x6FFB8415;        // vehicles_font: FNTD +0x0C,
 static const uint8_t kSlotCodes[] = {1, 2, 3, 4, 5, 6, 7, 8, 14, 15, 16, 17};
 static const int kSlots = (int)sizeof kSlotCodes;
 
-static const int kMaxId = 4096;
+static const int kMaxId = kModelIdSpan;
 static uint16_t g_badge[kMaxId];
 static uint16_t g_plate[kMaxId];
 static uint8_t g_emblem[kMaxId];      // vehicleStats GarageEmblem (1 = the package's emblem on the garage card)

@@ -27,18 +27,19 @@
 
 #include "patch.h"
 #include "shared.h"
+#include "model_ids.h"
 
 namespace {
 
 // ---- constants ------------------------------------------------------------
 const int kVanillaIds = 0x130;     // 304 slots in the vanilla flag/owned lists
 const int kVanillaBits = 320;      // the vanilla bit arrays hold IDs 0..319
-const int kExtMax = 1000;        // model IDs below 1000 (N+1000/N+2000 are parts)
+const int kExtMax = kModelIdSpan;  // model IDs below 10000 (model_ids.h: 1000..2999 are low IDs' parts)
 const int kExtFirst = 304;       // first ID kept outside the vanilla block
 const int kWords = (kExtMax + 31) / 32;
 const uint32_t kMagic = 8000000;  // GetVehicleUnlocked(kMagic + k) queries; the game's Lua numbers are
                                      // floats, so the value must stay below 2^23
-const uint32_t kMagicSpan = 0x5000;  // k = 0 .. 0x4FFF (magic_query)
+const uint32_t kMagicSpan = 0x50000;  // k = 0 .. 0x4FFF (magic_query)
 const int kVanillaGroups = 40;
 const int kGroupSize = 0x6C;     // one maker group: 20 IDs, count, name[16], badge, manufacturer
 const int kGroupCars = 20;
@@ -303,6 +304,10 @@ int magic_query(uint32_t q)
     if (k >= 0x2000 && k < 0x3000) return (int)(k - 0x2000) < (g_garage_active ? g_max_id : kVanillaIds);  // id listable
     if (k >= 0x3000 && k < 0x4000) return (int)(k - 0x3000) <= g_max_cars;    // n <= cars per maker group
     if (k >= 0x4000 && k < 0x5000) return archive_package_loaded((int)(k - 0x4000)) ? 1 : 0;  // id's package
+    // the same for IDs past 4095 (model_ids.h), 0x10000 apart; k = 3: model IDs 3000..9999 are cars
+    if (k == 3) return archive_high_ids() ? 1 : 0;
+    if (k >= 0x20000 && k < 0x30000) return (int)(k - 0x20000) < (g_garage_active ? g_max_id : kVanillaIds);
+    if (k >= 0x40000 && k < 0x50000) return archive_package_loaded((int)(k - 0x40000)) ? 1 : 0;
     return 0;
 }
 
@@ -368,7 +373,7 @@ __declspec(naked) void s_unlocked()  // at 0x50A1A0
         mov eax, [esp + 4]
         cmp eax, 304
         jb orig
-        cmp eax, 1000
+        cmp eax, 10000  // kExtMax
         jae drop
         mov ecx, g_fake_4e0
     orig:
@@ -387,7 +392,7 @@ __declspec(naked) void s_driven()  // at 0x50A120
         mov eax, [esp + 4]
         cmp eax, 304
         jb orig
-        cmp eax, 1000
+        cmp eax, 10000  // kExtMax
         jae drop
         mov ecx, g_fake_508
     orig:
@@ -407,7 +412,7 @@ __declspec(naked) void s_takeride()  // at 0x50A170
         mov eax, [esp + 4]
         cmp eax, 304
         jb orig
-        cmp eax, 1000
+        cmp eax, 10000  // kExtMax
         jae drop
         mov ecx, g_fake_558
     orig:

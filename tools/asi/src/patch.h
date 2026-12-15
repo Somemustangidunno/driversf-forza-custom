@@ -74,5 +74,8 @@ void* alloc_exec(size_t n);
 //   archive.slots     [archive] vehicle_slots: more kind-0 spool slots (vehicle models held at once)
 //                     than the vanilla 35, so traffic sets can take more models (mod_archive.cpp)
 #define DSF_CAPABILITIES_MARKER "DSFCARS-CAPABILITIES: "
-#define DSF_CAPABILITIES "archive.packages archive.ids archive.redirect_chain lua.packages archive.slots"
+//   archive.high_ids  model IDs 3000..9999 (kinds N + 10000 and N + 20000: model_ids.h, mod_archive.cpp
+//                     h_kind_ids), and the garage, save, traffic and HUD tables and lua.packages'
+//                     queries for them; the car manager gives a car such an ID only with it
+#define DSF_CAPABILITIES "archive.packages archive.ids archive.redirect_chain lua.packages archive.slots archive.high_ids"
 extern const char dsf_capabilities[];
