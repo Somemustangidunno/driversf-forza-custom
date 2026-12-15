@@ -835,6 +835,78 @@ def fit_forza_sound(stream, full, plan, nonr_limit, mdxn_max, log) -> dict:
     return {"ok": False, "reason": reason}
 
 
+def _apply_post_convert(
+    stream,
+    full,
+    spool_id: int,
+    car_name: str,
+    gamedb: Path | None,
+    host: int,
+    args,
+    forza_sound,
+    forza_sound_report: dict | None,
+    nonr_limit,
+    mdxn_max,
+    log,
+    report: dict,
+    retry_cache: dict,
+) -> dict:
+    """Run handling, the police boost and a variant's tune, wheel settle, and forza sound on `full`, reusing cached NONR payloads
+    across LOD/rotor retries when VO3D/UPVH/NONR inputs are byte-identical."""
+    import copy as _copy
+
+    nonr = child(full, "NONR")
+    vo3d_e, upvh_e = child(nonr, "VO3D"), child(nonr, "UPVH")
+    vsrt_idx = next((i for i, c in enumerate(nonr.children) if c.tag == "VSRT"), None)
+    key = (
+        "_post_convert",
+        payload(stream, vo3d_e),
+        payload(stream, upvh_e),
+        entry_size(nonr),
+        not args.no_handling,
+        not getattr(args, "no_settle", False),
+        forza_sound is not None,
+        getattr(args, "police", None),
+        getattr(args, "variant", None),
+    )
+    hit = retry_cache.get(key)
+    if hit is not None:
+        vo3d_out, upvh_out, vsrt_out, tune_reps, settle_rep, sound_rep = hit
+        vo3d_e.payload = vo3d_out
+        upvh_e.payload = upvh_out
+        if vsrt_idx is not None and vsrt_out is not None:
+            nonr.children[vsrt_idx] = _copy.deepcopy(vsrt_out)
+        report.update(_copy.deepcopy(tune_reps))
+        if settle_rep is not None:
+            report["placement"]["settle"] = _copy.deepcopy(settle_rep)
+        return dict(sound_rep)
+    settle_rep = None
+    tune_reps = {}  # the report entries of handling, the police boost and a variant's tune
+    if not args.no_handling:
+        tune_reps["handling"] = apply_handling(stream, full, spool_id, car_name, gamedb, log, host=host, mode=args.handling)
+    target = ((tune_reps.get("handling") or {}).get("top_speed") or {}).get("target")
+    if getattr(args, "police", None):
+        tune_reps["police_boost"] = police_boost(stream, full, log, target, car_name, args.police)
+    if getattr(args, "variant", None):
+        tune_reps["variant"] = variant_tune(stream, full, log, args.variant, target)
+    report.update(tune_reps)
+    if not getattr(args, "no_settle", False):  # on the final VO3D
+        settle_rep = forza2dsf.settle_wheels(stream, full, log)
+        report["placement"]["settle"] = settle_rep
+    forza_report = dict(forza_sound_report or {"ok": False, "reason": "disabled (--no-forza-sound)"})
+    if forza_sound is not None:
+        forza_report = fit_forza_sound(stream, full, forza_sound, nonr_limit, mdxn_max, log)
+    retry_cache[key] = (
+        payload(stream, vo3d_e),
+        payload(stream, upvh_e),
+        _copy.deepcopy(nonr.children[vsrt_idx]) if vsrt_idx is not None else None,
+        _copy.deepcopy(tune_reps),
+        _copy.deepcopy(settle_rep) if settle_rep is not None else None,
+        dict(forza_report),
+    )
+    return forza_report
+
+
 def build_car(
     stream,
     entries,
@@ -943,23 +1015,24 @@ def build_car(
             opts.damage, opts.damage_opts = True, damage.DamageOptions(hull=args.damage == "hull")
         report = forza2dsf.convert(stream, clones[0], clones[2], car, dims, opts, log=log, interior=clones[1])
         early_over = bool(report.pop("full_already_over", False))
-        if not args.no_handling and not early_over:
-            report["handling"] = apply_handling(
-                stream, clones[0], spool_id, car.name, gamedb, log, host=host, mode=args.handling
-            )
-        if getattr(args, "police", None) and not early_over:
-            report["police_boost"] = police_boost(
-                stream, clones[0], log, ((report.get("handling") or {}).get("top_speed") or {}).get("target"), car.name, args.police
-            )
-        if getattr(args, "variant", None) and not early_over:
-            report["variant"] = variant_tune(
-                stream, clones[0], log, getattr(args, "variant"), ((report.get("handling") or {}).get("top_speed") or {}).get("target")
-            )
-        if not getattr(args, "no_settle", False) and not early_over:  # on the final VO3D
-            report["placement"]["settle"] = forza2dsf.settle_wheels(stream, clones[0], log)
         forza_report = dict(forza_sound_report or {"ok": False, "reason": "disabled (--no-forza-sound)"})
-        if forza_sound is not None and not early_over:
-            forza_report = fit_forza_sound(stream, clones[0], forza_sound, nonr_limit, limits, log)
+        if not early_over:
+            forza_report = _apply_post_convert(
+                stream,
+                clones[0],
+                spool_id,
+                car.name,
+                gamedb,
+                host,
+                args,
+                forza_sound,
+                forza_sound_report,
+                nonr_limit,
+                limits,
+                log,
+                report,
+                retry_cache,
+            )
         checks = {
             kind: check_entry(clones[kind], kind, nonr_limit, limits)
             for kind in ((0,) if (probe or early_over) else (0, 1, 2))
@@ -1031,7 +1104,22 @@ def build_car(
         log(f"{car.name}: over the limits, retrying with coarser LODs")
         use_decals = 2  # a coarser body may have room for them again
     chosen = forza_report.pop("_sound", None)
+    # Release conversion retry/texture/pool caches before optional audio WAV preview writes
+    # so audio buffers do not stack on top of geometry/texture peak RAM.
+    retry_cache.clear()
     if chosen is not None:
+        out = getattr(args, "forza_sound_dir", None)
+        if out:
+            import gc
+
+            from dsfforza.convert import forza_materials as _fm
+            from dsfforza.convert import trim_art as _trim_art
+            from dsfforza.formats import carbin as _carbin
+
+            _fm._DECODED.clear()
+            _trim_art._OCCLUDER_CACHE.clear()
+            _carbin._POOL_ARRAYS.clear()
+            gc.collect()
         r = chosen.report
         log(
             f"  forza sound: template {r['template']}, bank {r['bank_id']}, SBAK {r['sbak_bytes']:#x}, "
@@ -1042,7 +1130,6 @@ def build_car(
             )
             + f", engine type {r['engine_type']['state']}"
         )
-        out = getattr(args, "forza_sound_dir", None)
         if out:
             chosen.write(Path(out) / car.name)
             forza_report["previews"] = str(Path(out) / car.name)

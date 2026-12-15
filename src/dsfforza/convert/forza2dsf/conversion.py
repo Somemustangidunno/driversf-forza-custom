@@ -312,11 +312,19 @@ def convert(
             "wheel LODs without a tyre, using the nearest that has one: "
             + ", ".join(f"{a} -> {b}" for a, b in sorted(swapped.items()) if a != b)
         )
+    rcache = opts.retry_cache
     blur_disc = None
     if opts.wheel_blur:
         import dataclasses
 
-        blur_disc = wheel_blur_section(car.wheel, set(swapped.values()), dims.tyre_centre)
+        blur_lods = set(swapped.values())
+        blur_key = ("blur_disc", tuple(sorted(blur_lods)))
+        if rcache is not None and blur_key in rcache:
+            blur_disc = rcache[blur_key]
+        else:
+            blur_disc = wheel_blur_section(car.wheel, blur_lods, dims.tyre_centre)
+            if rcache is not None:
+                rcache[blur_key] = blur_disc
         if blur_disc is not None:
             car = dataclasses.replace(car, wheel=[*car.wheel, blur_disc])
             log(
@@ -356,7 +364,6 @@ def convert(
     tex_full = tex_ext = None
     plate = None  # the stripe plate's DDS, when the car's neutral stripe is baked (stripe_plate_for)
     layout = dict(MATERIAL_LAYOUT)  # this conversion's materials (no state shared between cars)
-    rcache = opts.retry_cache
     if opts.textures:
         import dataclasses
 
@@ -446,10 +453,18 @@ def convert(
                 factory = paint.forza_colours(livery_db, car.name, car.folder)
                 livery_colour = factory[0].rgb if factory else None
                 log(f"race livery drawn from the body atlas: {baked} paint subsections")
-        lods_key = tuple(sorted(lods))
-        cut_trim_key = ("cut_trim", lods_key, opts.decals, opts.livery_atlas, opts.police, plate is not None)  # the fork's decal/livery retries change the body before the cut
-        if rcache is not None and cut_trim_key in rcache:
-            body, cut, art = rcache[cut_trim_key]
+        # The fork's decal/livery retries change the body before the cut, and the decals and the livery are drawn at the
+        # attempt's LODs (decal_lods, bake_paint): a cut body is reused only for the same LODs and the same of those
+        # (upstream reuses one cut at more LODs; here that brought back the decals a retry had dropped)
+        fork_state = (opts.decals, opts.livery_atlas, opts.police, plate is not None)
+        cut_trim_hit = None
+        if rcache is not None:
+            for prev_lods, prev_state, val in rcache.get("_cut_trim_sets", ()):
+                if prev_state == fork_state and lods == prev_lods:
+                    cut_trim_hit = val
+                    break
+        if cut_trim_hit is not None:
+            body, cut, art = cut_trim_hit
             car = dataclasses.replace(car, body=body)
         else:
             # Alpha-tested badges as geometry: DSF's Chassis material has no alpha test,
@@ -465,7 +480,7 @@ def convert(
             if art:
                 car = dataclasses.replace(car, body=body)
             if rcache is not None:
-                rcache[cut_trim_key] = (car.body, cut, art)
+                rcache.setdefault("_cut_trim_sets", []).append((frozenset(lods), fork_state, (car.body, cut, art)))
         if cut:
             report["cutout"] = {k: {**v, "area": round(v["area"], 5)} for k, v in cut.items()}
             log(
@@ -508,6 +523,7 @@ def convert(
             ctx=ctx,
             plate=(plate, opts.plate_sources) if plate is not None else None,
             defer_dds=bool(opts.lights),
+            retry_cache=rcache,
         )
         layout.update(tex_full.layout)
         layout.update(tex_ext.layout)
@@ -622,18 +638,27 @@ def convert(
         log(f"glass links: { ({k: tuple(v) for k, v in links.items()}) }")
         report["glass_links"] = {k: list(v) for k, v in links.items()}
 
-    pe_key = (
-        "plates_exposed",
-        tuple(sorted(set(opts.lods.values()) | {opts.shadow_lod, opts.exterior_lod})) if opts.textures else None,
+    exp_lods = frozenset(set(opts.lods.values()) | {opts.shadow_lod, opts.exterior_lod})
+    pe_base_key = (
         opts.plates,
         opts.damage,
         bool(cf),
         bool(skin),
+        bool(opts.textures),
     )
-    if rcache is not None and pe_key in rcache:
+    pe_hit = None
+    if rcache is not None:
+        for prev_lods, val in rcache.get(("_pe_sets", pe_base_key), ()):
+            # the same LODs only, as v0.3.3 (upstream reuses a superset): a superset brought back an earlier attempt's decals.
+            # (Known: v0.3.3's key also ignores the fork's decal retries, which then reuse the first attempt's body; kept so
+            # the cars do not change: research/ideas.md.)
+            if exp_lods == prev_lods:
+                pe_hit = val
+                break
+    if pe_hit is not None:
         import dataclasses
 
-        cached_body, plate_rep, exposed_rep = rcache[pe_key]
+        cached_body, plate_rep, exposed_rep = pe_hit
         car = dataclasses.replace(car, body=cached_body)
         if plate_rep is not None:
             report["plates"] = plate_rep
@@ -673,48 +698,71 @@ def convert(
             from dsfforza.convert import damage
 
             engine = damage.engine_placement(car.name, opts.gamedbs, car.folder)
-            body, exposed = damage.split_exposed(car.body, place, log=log, engine=engine)
+            body, exposed = damage.split_exposed(car.body, place, log=log, engine=engine, lods=set(exp_lods))
             car = dataclasses.replace(car, body=body)
             exposed_rep = exposed
             report["exposed"] = exposed_rep
+            from dsfforza.convert import trim_art as _trim_art
+
+            _trim_art._OCCLUDER_CACHE.clear()
         if rcache is not None:
-            rcache[pe_key] = (car.body, plate_rep, exposed_rep)
+            rcache.setdefault(("_pe_sets", pe_base_key), []).append((exp_lods, (car.body, plate_rep, exposed_rep)))
 
     lamps = None
     if opts.lights:
         from dsfforza.convert import lights
 
-        lenses = tex_full.texturing.lens_subs if tex_full is not None else frozenset()
-        # Lens colours from Forza's own texels: the atlas copy the texturing drew from has
-        # the lamps behind the lenses baked into them (src/dsfforza/convert/lenses.py).
-        texel = seen = None
-        if tex_full is not None:
-            from dsfforza.convert import forza_materials as fm
-
-            texel = lights.texel_sampler(fm.AtlasCache(car.folder, ctx=ctx))
-            # What the car is drawn with (lenses baked): red rear texels light with red lamps.
-            seen = lights.seen_sampler(tex_full.texturing.atlases)
-        fh1 = car.game == "FH1"  # the carbin's section version; FH1's lamp states say which tail lamps brake only
-        lamps = lights.LampPlan.build(car.body, place, axle_mid, lenses, texel, seen, fh1=fh1).assign(
-            payload(stream, child(child(full, "NONR"), "UPVH"))
+        lamp_key = (
+            ("lamps_done", tuple(id(s) for s in car.body), id(tex_full.texturing) if tex_full is not None else None)
+            if rcache is not None and not opts.police  # (add_sirens below changes the plan: not reused)
+            else None
         )
-        report["lights"] = lamps.report()
-        if tex_full is not None:
-            t0 = time.perf_counter()
-            if tex_full.set_rear_lamps(stream, full, car.body, lamps.rear_tail_lamp):
-                log(
-                    f"lights: rear tail lamps ranked per planned lamp, atlas encoded ({time.perf_counter() - t0:.2f} s)"
-                )
-            else:
-                tex_full.finalize_dds(stream, full, log=log)
-            # Head lamps glow in the colour their lenses pass (a selective-yellow lens: yellow).
-            tinted = lamps.tint_heads(tex_full.texturing.head_filters(car.body, lamps.front_head_lamp))
+        lamp_hit = rcache.get(lamp_key) if lamp_key is not None else None
+        if lamp_hit is not None:
+            lamps, cached_dds, tinted = lamp_hit
+            report["lights"] = lamps.report()
+            if tex_full is not None and cached_dds is not None:
+                tex_full.install_dds_bytes(stream, full, cached_dds)
             if tinted:
-                report["lights"] = lamps.report()
                 log(
                     "lights: head lamp colour through their lenses: "
                     + ", ".join(f"{'/'.join(map(str, k[:2]))}#{k[3]} {a} -> {b}" for k, (a, b) in tinted.items())
                 )
+        else:
+            lenses = tex_full.texturing.lens_subs if tex_full is not None else frozenset()
+            # Lens colours from Forza's own texels: the atlas copy the texturing drew from has
+            # the lamps behind the lenses baked into them (src/dsfforza/convert/lenses.py).
+            texel = seen = None
+            if tex_full is not None:
+                from dsfforza.convert import forza_materials as fm
+
+                texel = lights.texel_sampler(fm.AtlasCache(car.folder, ctx=ctx))
+                # What the car is drawn with (lenses baked): red rear texels light with red lamps.
+                seen = lights.seen_sampler(tex_full.texturing.atlases)
+            fh1 = car.game == "FH1"  # the carbin's section version; FH1's lamp states say which tail lamps brake only
+            lamps = lights.LampPlan.build(car.body, place, axle_mid, lenses, texel, seen, fh1=fh1).assign(
+                payload(stream, child(child(full, "NONR"), "UPVH"))
+            )
+            report["lights"] = lamps.report()
+            tinted = {}
+            if tex_full is not None:
+                t0 = time.perf_counter()
+                if tex_full.set_rear_lamps(stream, full, car.body, lamps.rear_tail_lamp):
+                    log(
+                        f"lights: rear tail lamps ranked per planned lamp, atlas encoded ({time.perf_counter() - t0:.2f} s)"
+                    )
+                else:
+                    tex_full.finalize_dds(stream, full, log=log)
+                # Head lamps glow in the colour their lenses pass (a selective-yellow lens: yellow).
+                tinted = lamps.tint_heads(tex_full.texturing.head_filters(car.body, lamps.front_head_lamp))
+                if tinted:
+                    report["lights"] = lamps.report()
+                    log(
+                        "lights: head lamp colour through their lenses: "
+                        + ", ".join(f"{'/'.join(map(str, k[:2]))}#{k[3]} {a} -> {b}" for k, (a, b) in tinted.items())
+                    )
+            if lamp_key is not None:
+                rcache[lamp_key] = (lamps, getattr(tex_full, "_last_dds", None), tinted)
         if opts.police:  # the lightbar's modules light as sirens on spare host entries
             specs = [
                 {**s, "position": place.point(s["position"]), "direction": place.normal(s["direction"])}
@@ -844,6 +892,11 @@ def convert(
         if tex_full is not None:
             tex_full.release_encode_caches()
         tex_full = None
+        if opts.textures:
+            from dsfforza.convert import forza_materials as fm
+
+            for k in [k for k in fm._DECODED if k[0].lower().endswith(("lights.xds", "wheel.xds", "wheel_blur.xds"))]:
+                fm._DECODED.pop(k, None)
 
     def build_exterior(chase=None, cabin_sections=None, body_cache=None) -> None:
         """The clean exterior entry. chase: a filled cockpit.ChaseCabin; with
@@ -1078,7 +1131,7 @@ def convert(
         boxes = (dmg.full_field.box, dmg.forza_box) if dmg is not None else None
         upvh.payload, report["exhaust"] = exhaust.patch_upvh(payload(stream, upvh), tips, boxes)
         log(exhaust.describe(report["exhaust"]))
-    if dmg is not None and not opts.skip_full:
+    if dmg is not None and not opts.skip_full and rcache is None:
         # Full-entry lookup caches are keyed by id(full_field); exterior uses ext_field.
         dmg.__dict__.pop("_disp_cache", None)
         dmg.__dict__.pop("_uv1_cache", None)

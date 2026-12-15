@@ -296,27 +296,38 @@ def _encode_block(x: list[int], idx: int) -> tuple[bytes, int, float]:
     return body, idx, err
 
 
+_ENC_TABLES: list = []
+
+
 def _encode_blocks(x, start):
     """_encode_block for many (block, start index) lanes at once, sample by sample
     with the same integers: x (L, 64) int64 samples, start (L,) step indices ->
     (nibbles (L, 64) with the unused 64th 0, end step index (L,), error (L,))."""
     import numpy as np
 
+    if not _ENC_TABLES:
+        _ENC_TABLES.extend(
+            (
+                np.array(STEPS, dtype=np.float64),
+                np.array(_DIFF, dtype=np.int32).ravel(),
+                np.array(_NEXT, dtype=np.int32).ravel(),
+            )
+        )
+    steps, diff, step_next = _ENC_TABLES
     # STEPS has no 0, so _encode_block's `if step else 0` never applies. The
     # magnitude (abs(d) * 4) // step is taken from a float division: for these
     # integers (below 2**18 over 7..32767) the quotient never rounds up to the
     # next integer, so its truncation is the floor.
-    steps = np.array(STEPS, dtype=np.float64)
-    diff, step_next = np.array(_DIFF, dtype=np.int64).ravel(), np.array(_NEXT, dtype=np.int64).ravel()
-    xt = np.ascontiguousarray(x.T)  # (64, L): one sample of every lane per row
+    xt = np.ascontiguousarray(x.T, dtype=np.int32)  # (64, L): one sample of every lane per row
+    n_lanes = xt.shape[1]
     pred = xt[0].copy()
-    idx = np.array(start, dtype=np.int64)
-    err = np.zeros(len(pred))
-    nibs = np.zeros((BLOCK_SAMPLES, len(pred)), dtype=np.int64)
+    idx = np.asarray(start, dtype=np.int32).copy()
+    err = np.zeros(n_lanes, dtype=np.float64)
+    nibs = np.zeros((BLOCK_SAMPLES, n_lanes), dtype=np.int32)
     for i in range(1, BLOCK_SAMPLES):
         xi = xt[i]
         d = xi - pred
-        mag = (np.abs(d) * 4 / steps[idx]).astype(np.int64)
+        mag = (np.abs(d) * 4 / steps[idx]).astype(np.int32)
         np.minimum(mag, 7, out=mag)
         neg = d < 0
         cell = idx * 8 + mag
@@ -327,9 +338,9 @@ def _encode_blocks(x, start):
         nibs[i - 1] = mag
         nibs[i - 1][neg] |= 8
         idx = step_next[cell]
-        e = xi - pred
-        err += e * e  # int64 squares added as floats, as `err += (xi - pred) ** 2` does
-    return nibs.T, idx, err
+        e = (xi - pred).astype(np.float64)
+        err += e * e  # exact squares for |e| <= 65535 (e^2 <= 4.3e9 < 2^53)
+    return nibs.T, idx.astype(np.int64), err
 
 
 # The start step indices encode_ima tries after a block that ended at index i.
@@ -534,19 +545,54 @@ def write_wav(path: Path, channels: list[list[int]], rate: int) -> None:
 # --------------------------------------------------------------------------- HIRC v48
 
 
+_U16 = struct.Struct("<H")
+_U32 = struct.Struct("<I")
+_F32 = struct.Struct("<f")
+_CURVE_PT = struct.Struct("<ffI")
+_STRUCT_CACHE: dict[str, tuple[struct.Struct, int, bool]] = {}
+
+
 class Reader:
     def __init__(self, data: bytes, pos: int = 0):
         self.d, self.p = data, pos
         self.refs: list[int] = []  # body offsets of u32 object/media/bank references
 
     def ref(self) -> int:
-        self.refs.append(self.p)
-        return self.take("I")
+        p = self.p
+        self.refs.append(p)
+        v = _U32.unpack_from(self.d, p)[0]
+        self.p = p + 4
+        return v
 
     def take(self, fmt: str):
-        v = struct.unpack_from("<" + fmt, self.d, self.p)
-        self.p += struct.calcsize("<" + fmt)
-        return v if len(v) > 1 else v[0]
+        p = self.p
+        if fmt == "B":
+            if p >= len(self.d):
+                raise struct.error("unpack_from requires a buffer of at least 1 bytes")
+            self.p = p + 1
+            return self.d[p]
+        if fmt == "I":
+            v = _U32.unpack_from(self.d, p)[0]
+            self.p = p + 4
+            return v
+        if fmt == "H":
+            v = _U16.unpack_from(self.d, p)[0]
+            self.p = p + 2
+            return v
+        if fmt == "f":
+            v = _F32.unpack_from(self.d, p)[0]
+            self.p = p + 4
+            return v
+        entry = _STRUCT_CACHE.get(fmt)
+        if entry is None:
+            st = struct.Struct("<" + fmt)
+            sample = st.unpack(bytes(st.size))
+            entry = (st, st.size, len(sample) > 1)
+            _STRUCT_CACHE[fmt] = entry
+        st, sz, multi = entry
+        v = st.unpack_from(self.d, p)
+        self.p = p + sz
+        return v if multi else v[0]
 
     def skip(self, n: int) -> None:
         if self.p + n > len(self.d):
@@ -554,7 +600,16 @@ class Reader:
         self.p += n
 
     def curve(self, n: int) -> list[tuple[float, float, int]]:
-        return [self.take("ffI") for _ in range(n)]
+        if not n:
+            return []
+        end = self.p + n * 12
+        if end > len(self.d):
+            complete = max(0, (len(self.d) - self.p) // 12)
+            self.p += complete * 12
+            raise struct.error(f"unpack_from requires a buffer of at least 12 bytes at offset {self.p}")
+        out = list(_CURVE_PT.iter_unpack(self.d[self.p : end]))
+        self.p = end
+        return out
 
 
 def _fx(r: Reader) -> int:

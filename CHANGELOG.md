@@ -2,6 +2,11 @@
 
 The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's full notes and the cars it rebuilds).
 
+## v1.0.6 (not released)
+
+- upstream v0.3.4 merged (2x-3.6x faster car conversion, lower worker RAM, faster garage pictures, checks and packaging). The cars come out byte for byte as with v1.0.5b: checked on the Chevelle (stripes), the Acura TSX police car, the 2010 GT500 Super Snake, the Alfa 8C (FH1), the Acura ARX-01b (race livery, decal and LOD retries), the Mercedes C-Class race car (livery atlas retry) and the Audi R10; 25-70% faster each. Upstream's new fast paths knew nothing of the fork's additions, which this merge carries into them: the livery's own colour behind a race livery (the batch texel converter filled it grey), the neutral stripe grey and the police door grey (the vectorized vertex path), the police sirens (no lamp-plan reuse for a police build), the stripe plate (the per-triangle UV path), the police category and variant keys in the threaded packager, the police boost and variant tune in the cached post-conversion step. Upstream's cut-out speed-up is left out (the fork's own cut-out, with the stripe weld and under-layer, is kept), and its reuse of a cut body at fewer LODs too (it brought back the decals a retry had dropped).
+- `tools/measure_peaks.py`: measures every car's conversion memory peak (one job object per car) for `tools/batches/car-peaks.json`.
+
 ## v1.0.5b
 
 - Installer: a reinstall could stop without a word before the Felony Rework patches and the speed uncap. An uninstall keeps every car's model ID for a later install (so the save's garage flags stay on the car), cars a later release drops or renames keep theirs too, and with 847 IDs kept a player's 77 police cars took IDs up to 999: the Super Snake found no free ID, the car manager raised SystemExit and the installer ended there (no error in the log; the felony patches never ran). Now a car that finds no free ID takes one kept for a car that is not installed (`car_manager.Manager.allocate`), and a Super Snake / Jack install that fails is logged and the install goes on to the felony patches and the speed uncap.
