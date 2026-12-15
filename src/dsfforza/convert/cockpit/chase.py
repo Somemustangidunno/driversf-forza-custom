@@ -222,6 +222,28 @@ def region_of(t, family: str, uvs):
     return None
 
 
+def drifted_uvs(t, family: str, uvs):
+    """Atlas UVs for a triangle no planned region holds whose subsection has no flat cell (chase_flats found none of
+    its triangles off the regions): the region that holds the triangle's centre (else the nearest), its corners
+    clamped into that region. The chase ring's and rear half's decimated copies (ChaseCabin.ensure_culled, made after
+    chase_flats) move a corner a little off the region it was in; their flat cell lookup then found nothing (the
+    McLaren P1's seats, the police BMW X5 M: the conversion failed)."""
+    w, h = t.src_sizes[family]
+    cu = min(1.0, max(0.0, sum(u for u, _ in uvs) / len(uvs))) * w
+    cv = min(1.0, max(0.0, sum(v for _, v in uvs) / len(uvs))) * h
+
+    def distance(r):
+        s = r.src
+        return max(s[0] - cu, 0.0, cu - s[2]) + max(s[1] - cv, 0.0, cv - s[3])
+
+    r = min(t.regions.get(family, ()), key=distance)
+    s, scale = r.src, t._scale_of(r)
+    return [
+        r.map(min(s[2], max(s[0], min(1.0, max(0.0, u)) * w)) / w, min(s[3], max(s[1], min(1.0, max(0.0, v)) * h)) / h, (w, h), scale, t.size)
+        for u, v in uvs
+    ], (family, t.regions[family].index(r))
+
+
 def _atlas_textured(t, section, sub):
     """Texturing's SubMaterial when the subsection samples a planned atlas family as a
     picture (not a swatch, tiling, flat, digital display), else None."""
@@ -334,6 +356,9 @@ class ChaseBinding:
                         rmap(c1, d1, size, sc, dst_size),
                         rmap(c2, d2, size, sc, dst_size),
                     ], tag
+            if flat_suv is None and reg_info:
+                self.atlas_triangles += 1
+                return drifted_uvs(t, family, uvs)
             self.flat_triangles += 1
             return [flat_suv, flat_suv, flat_suv], flat_key
 
@@ -358,6 +383,8 @@ class ChaseBinding:
         if flat_key is None:
             flat_key = self.flats.get(_flat_key(section, sub))
         flat_suv = t.solid_uv(flat_key) if flat_key is not None else None
+        if flat_suv is None:
+            return None  # no flat cell for its triangles off the atlas: the per-triangle path (sub_uv_fn), as before
         n_tris = len(k_arr)
         if not regions:
             self.flat_triangles += n_tris
@@ -424,10 +451,13 @@ class ChaseBinding:
         uvs = dm.triangle_uv(m, raw_uvs)
         r = region_of(t, m.family, uvs)
         if r is None:
-            self.flat_triangles += 1
             key = self.flats.get(id(sub))
             if key is None:
-                key = self.flats[_flat_key(section, sub)]
+                key = self.flats.get(_flat_key(section, sub))
+            if key is None and t.regions.get(m.family):
+                self.atlas_triangles += 1
+                return drifted_uvs(t, m.family, uvs)
+            self.flat_triangles += 1
             return [t.solid_uv(key)] * len(uvs), key
         self.atlas_triangles += 1
         size, scale = t.src_sizes[m.family], t._scale_of(r)

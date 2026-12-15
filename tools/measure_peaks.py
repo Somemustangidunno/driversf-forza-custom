@@ -125,7 +125,7 @@ def main() -> int:
                 stderr=subprocess.STDOUT,
                 cwd=str(REPO),
                 env={**os.environ, "PYTHONUNBUFFERED": "1", **port_batch.WORKER_ENV},
-                creationflags=subprocess.CREATE_SUSPENDED,
+                creationflags=0x4,  # CREATE_SUSPENDED: it joins its job object before it runs
             )
             _win32.assign_to_job(jobh, proc._handle)
             _resume(proc.pid)
