@@ -63,12 +63,18 @@ end
 -- The name before the rename to dsfcars too: a line added to another mod's bootstrap for an
 -- older install opens dsfforza\register.lua, which is gone (install.ps1 moved the folder).
 local REGISTER = { ["dsfcars\\register.lua"] = true, ["dsfforza\\register.lua"] = true }
+local opened = {}  -- the files the chained bootstrap opened (lower case, "\\")
 local function launchChained()
 	local open = rawget(_G, "user_open")
+	opened = {}
 	rawset(_G, "user_open", function(name, ...)
-		if type(name) == "string" and REGISTER[string.lower((string.gsub(name, "/", "\\")))] then
+		local key = type(name) == "string" and string.lower((string.gsub(name, "/", "\\"))) or nil
+		if key and REGISTER[key] then
 			print("[dsfcars] " .. CHAINED .. " opens register.lua; skipped, this bootstrap loads it next")
 			return true, nil
+		end
+		if key then
+			opened[key] = true
 		end
 		return open(name, ...)
 	end)
@@ -76,9 +82,27 @@ local function launchChained()
 	rawset(_G, "user_open", open)
 end
 
+-- The mods the pursuit system needs, in the order their own bootstrap opens them: the mod menu, then Felony Rework
+-- (the installer's --felony-patches patches it). Opened here when they are installed and the chained bootstrap did
+-- not open them (there is none, or another mod's that does not: DriverNGHook's own, the mod menu's); else the
+-- patched Felony Rework would not run at all.
+local MODS = { "mo.lua", "felonyrework.lua" }
+local function launchMods()
+	for _, name in ipairs(MODS) do
+		if not opened[name] and type(user_fileExists) == "function" and user_fileExists(name) then
+			print("[dsfcars] opening " .. name .. " (no bootstrap opened it)")
+			local ok, err = user_open(name)
+			if not ok then
+				print("[dsfcars] " .. name .. " failed: " .. tostring(err))
+			end
+		end
+	end
+end
+
 -- called when the game runs launchScripts()
 function Bootstrapper.Launch()
 	launchChained()
+	launchMods()
 	local ok, err = user_open("dsfcars\\register.lua")  -- "\\": "\r" would be a carriage return
 	if not ok then
 		print("[dsfcars] register.lua failed: " .. tostring(err))

@@ -109,22 +109,42 @@ def patches(folder: Path = PATCHES) -> list[FilePatch]:
     return [parse(p.read_text(encoding="utf-8")) for p in sorted(folder.glob("*.patch"))]
 
 
+def _same(a: list[str], b: list[str]) -> bool:
+    return len(a) == len(b) and all(x.rstrip() == y.rstrip() for x, y in zip(a, b, strict=True))
+
+
+def _original(game: Path, fp: FilePatch) -> list[str] | None:
+    """The original release's lines of a patched file: the installer's backup (the first install's copy), else the
+    game's file when it is the original, else the game's file with this patch taken back off it; None when none of
+    them is (a file edited by hand, or another Felony Rework release). With the backup, a file an older version of
+    the patches changed is patched again from the original, so a new release's patches replace the old ones."""
+    backup = game / BACKUP / fp.path
+    if backup.is_file():
+        lines, _ = _read(backup)
+        if _apply_hunks(lines, fp.hunks) is not None:
+            return lines
+    lines, _ = _read(game / fp.path)
+    if _apply_hunks(lines, fp.hunks) is not None:
+        return lines
+    return _apply_hunks(lines, fp.hunks, reverse=True)
+
+
 def state(game: Path, folder: Path = PATCHES) -> dict[str, str]:
-    """{file: 'applied' | 'ready' | 'missing' | 'changed'}: whether each patch is on the game's file, can be applied
-    to it, or the file is not there / is not the release the patch is for."""
+    """{file: 'applied' | 'ready' | 'missing' | 'changed'}: whether the game's file is the patched one, can be patched
+    (from the original: the backup, or the file itself), or the file is not there / not known."""
     result = {}
     for fp in patches(folder):
         target = game / fp.path
         if not target.is_file():
             result[fp.path] = "missing"
             continue
-        lines, _ = _read(target)
-        if _apply_hunks(lines, fp.hunks, reverse=True) is not None:
-            result[fp.path] = "applied"
-        elif _apply_hunks(lines, fp.hunks) is not None:
-            result[fp.path] = "ready"
-        else:
+        original = _original(game, fp)
+        if original is None:
             result[fp.path] = "changed"
+        elif _same(_read(target)[0], _apply_hunks(original, fp.hunks)):
+            result[fp.path] = "applied"
+        else:
+            result[fp.path] = "ready"
     return result
 
 
@@ -148,7 +168,9 @@ def problems(game: Path, folder: Path = PATCHES) -> list[str]:
 
 
 def apply(game: Path, folder: Path = PATCHES) -> list[str]:
-    """Patch the game's Felony Rework files; returns the files changed (an applied one is left alone). Raises
+    """Patch the game's Felony Rework files from their originals; returns the files changed (one already patched with
+    these patches is left alone; one patched with an older version is patched again). The original is kept in the
+    backup (made from the file with the patch taken off when the game was patched without the installer). Raises
     PatchError, with nothing changed, when a file does not fit."""
     if found := problems(game, folder):
         raise PatchError("\n".join(found))
@@ -156,13 +178,15 @@ def apply(game: Path, folder: Path = PATCHES) -> list[str]:
     for fp in patches(folder):
         target = game / fp.path
         lines, eol = _read(target)
-        if _apply_hunks(lines, fp.hunks, reverse=True) is not None:
-            continue  # already applied
+        original = _original(game, fp)
         backup = game / BACKUP / fp.path
-        if not backup.exists():  # the first install's copy is the original; a later run keeps it
+        if not backup.is_file():  # the original (the first install's copy, or rebuilt): --uninstall puts it back
             backup.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(target, backup)
-        _write(target, _apply_hunks(lines, fp.hunks), eol)
+            _write(backup, original, eol)
+        patched = _apply_hunks(original, fp.hunks)
+        if _same(lines, patched):
+            continue
+        _write(target, patched, eol)
         done.append(fp.path)
     return done
 

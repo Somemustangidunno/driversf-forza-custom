@@ -15,8 +15,12 @@ it). They give it the SFPD fork's pursuit system:
 ## Apply
 
 **With the installer:** `install.cmd --police --felony-patches`. It applies the patches to your Felony Rework (no git
-needed), after copying each file to `dsfcars-backupelony-patches\`; `install.cmd --uninstall` puts them back. It
-stops, changing nothing, if Felony Rework is missing or a file is not the original release.
+needed), after copying each file to `dsfcars-backup\felony-patches\`; `install.cmd --uninstall` puts them back. It
+patches each file from the original (that backup, or the file with the patch taken off it), so a file an older release's
+patches changed gets the new ones, and it makes the backup when the game was patched by hand. It stops, changing nothing,
+if Felony Rework is missing or a file is neither the original release nor patched with these patches and has no backup
+(edited by hand). The cars' `bootstrap.lua` opens the mod menu (`mo.lua`) and Felony Rework (`felonyrework.lua`) when
+no other bootstrap does, so the patched mod runs even when its own bootstrap was not installed.
 The original mods are **required** and are not part of this repository: Driver: San Francisco 1.04, an ASI loader,
 DriverNGHook (the installer fetches or takes `--hook-archive`) and the Felony Rework release. By hand:
 
