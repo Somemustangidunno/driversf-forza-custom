@@ -50,3 +50,17 @@ slots indexed without a constant, would not show. The in-game test below is the 
 
 The plugin is built with MSVC (x86) and the Windows SDK (`tools/asi/build.ps1`). Visual Studio 18 Community is installed without
 the C++ workload ("Desktop development with C++": MSVC x86/x64 build tools and a Windows 11 SDK).
+
+## Done (2026-12-15)
+
+- Plugin (`tools/asi`, the shipped v0.3.0 sources plus the change): `model_ids.h` (`kind_id`, `model_id_ok`), `h_kind_ids` in place of
+  `FUN_005A7FC0` (`[archive] high_ids`, on with `[archive] packages`), the package list takes IDs 1..999 and 3000..9999, the garage, save,
+  traffic and HUD tables hold 10000 IDs, the `lua.packages` queries are also answered 0x10000 apart (`k = 3`: high IDs on), capability
+  `archive.high_ids`. Offline self-test: `h_kind_ids` gives the bytes `FUN_005A7FC0` gives for IDs -1..999 (the game's own function
+  called), N + 10000 * k from 3000, and leaves a locked request alone.
+- `car_manager`: IDs 3000..9999 once 1..999 are taken, only with a plugin that has `archive.high_ids`.
+- `register.lua`: the wide queries when the plugin has high IDs, save flags up to 9999.
+- Builds keep their spool IDs below 1000 (the install gives the model ID: `pkg_set_ids`), so the converter, `clone_vehicle` and the
+  engine-sound IDs are unchanged. A source with more cars than a build has IDs is built as a build of its own (as the police cars are).
+- In-game test: `out/idlimit/test_install.py install` (backups, the new plugin and register.lua, the BMW M3 E30 copied as
+  `forza.fm4.TEST_HighId_3500` at ID 3500); `restore` undoes it.
