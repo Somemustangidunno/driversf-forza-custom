@@ -640,19 +640,21 @@ def convert(
 
     exp_lods = frozenset(set(opts.lods.values()) | {opts.shadow_lod, opts.exterior_lod})
     pe_base_key = (
+        # the body coming in: the fork's decal retries change it before this step (a reused cut body keeps its ids). Without
+        # it a retry with fewer decals took the first attempt's body back, decals and all, so it never got smaller and a
+        # heavy livery car ended at the coarsest LODs with its decals everywhere (the ACU_15_ARX01b_08: 5/5/5, now 4/4/5)
+        tuple(id(s) for s in car.body),  # (the entry keeps this body alive: no other body takes these ids)
         opts.plates,
         opts.damage,
         bool(cf),
         bool(skin),
         bool(opts.textures),
     )
+    incoming = car.body
     pe_hit = None
     if rcache is not None:
-        for prev_lods, val in rcache.get(("_pe_sets", pe_base_key), ()):
-            # the same LODs only, as v0.3.3 (upstream reuses a superset): a superset brought back an earlier attempt's decals.
-            # (Known: v0.3.3's key also ignores the fork's decal retries, which then reuse the first attempt's body; kept so
-            # the cars do not change: research/ideas.md.)
-            if exp_lods == prev_lods:
+        for prev_lods, val, _ in rcache.get(("_pe_sets", pe_base_key), ()):
+            if exp_lods == prev_lods:  # the same LODs only (upstream reuses a superset)
                 pe_hit = val
                 break
     if pe_hit is not None:
@@ -706,7 +708,7 @@ def convert(
 
             _trim_art._OCCLUDER_CACHE.clear()
         if rcache is not None:
-            rcache.setdefault(("_pe_sets", pe_base_key), []).append((exp_lods, (car.body, plate_rep, exposed_rep)))
+            rcache.setdefault(("_pe_sets", pe_base_key), []).append((exp_lods, (car.body, plate_rep, exposed_rep), incoming))
 
     lamps = None
     if opts.lights:
