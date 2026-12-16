@@ -1,0 +1,9 @@
+{
+ "patch": 18,
+ "title": "No front plate on the 2004 CTS-V; the structure behind a bumper skin crushes with the bumper",
+ "cars": [
+  "cad_ctsv_04"
+ ],
+ "police": [],
+ "notes": "Built 2026-12-16; NOT checked in the game. plates.NO_FRONT_PLATE: cad_ctsv_04 (and FM3's bmw_x5_09, in the FM3 build). damage plan: split_exposed's front/rear zone triangles take the bumper's panel (every car; the others pick it up when next rebuilt). Install: `install --update-cars --patch-log 18 --plain`."
+}
