@@ -22,7 +22,7 @@ CHE_4_CorvetteC6R_07@fm3
 CHE_50_CorvetteC5R_03@fm3
 CHE_73_CorvetteZ06_03@fm3
 CHE_99_CorvetteZ06_05@fm3
-CHE_Aveo5IE_09@fm3
+# CHE_Aveo5IE_09@fm3  duplicate: CHE_Aveo5_09, the same model files; FM3's "IE" cars are pre-tuned copies
 CHE_Aveo5_09@fm3
 CHE_Cobalt_05@fm3
 CHE_MonteCarloSSStockCar_07@fm3
@@ -50,7 +50,7 @@ HOL_39_CommodoreVE_09@fm3
 HOL_51_CommodoreVE_09@fm3
 HON_16_NSX_03@fm3
 HON_8_NSX_05@fm3
-HON_FitSportIE_09@fm3
+# HON_FitSportIE_09@fm3  duplicate: HON_FitSport_09 (FM4), the same model files; FM3's "IE" cars are pre-tuned copies
 HYU_GenesisCoupeHKS_10@fm3
 MAS_35_MC12_05@fm3
 MAS_9_MC12_05@fm3
@@ -62,7 +62,7 @@ NIS_12_GTR_08@fm3
 NIS_23_GTR_03@fm3
 NIS_23_R390_97@fm3
 NIS_ForzaFairladyZ_03@fm3
-NIS_VersaIE_09@fm3
+# NIS_VersaIE_09@fm3  duplicate: NIS_Versa_09 (FM4), the same model files; FM3's "IE" cars are pre-tuned copies
 PAN_50_LMP01_02@fm3
 PAN_81_EsperanteGTLM_06@fm3
 PEU_1_207_DLC@fm3
@@ -89,5 +89,5 @@ TOY_36_SC430_08@fm3
 TOY_36_Supra_05@fm3
 TOY_MR2TomsT020_95@fm3
 TOY_MRSTomsW123_02@fm3
-TOY_YarisSIE_08@fm3
+# TOY_YarisSIE_08@fm3  duplicate: TOY_YarisS_08 (FM4), the same model files; FM3's "IE" cars are pre-tuned copies
 VOL_24_S60R_04@fm3
