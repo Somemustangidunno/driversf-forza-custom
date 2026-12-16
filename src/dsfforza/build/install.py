@@ -1295,7 +1295,8 @@ class Run:
         try:  # the top speeds of the cars, for the felony rework's fast-car rule (a car that reaches 190 mph)
             from dsfforza.build import topspeeds
 
-            log(f"install: top speeds written to {topspeeds.write(game, build, self.vanilla_archive)}")
+            builds = [build] + [b for b in (getattr(self, "police_build", None),) if b]
+            log(f"install: top speeds written to {topspeeds.write(game, builds, self.vanilla_archive)}")
         except Exception as error:  # the rule falls back to the speed stat
             log(f"install: no top speed table ({error})")
         extra = ""

@@ -70,17 +70,22 @@ def render(vanilla: dict[int, float], forza: dict[str, float]) -> str:
     return "\n".join(lines)
 
 
-def write(game: Path, build: Path, dsf: Path | None = None) -> Path:
+def write(game: Path, build: Path | list[Path], dsf: Path | None = None) -> Path:
+    """`build`: a build folder, or several (the main build, the police and FM3 builds): a car the first one has keeps its speed."""
     path = Path(game) / OUT
     path.parent.mkdir(parents=True, exist_ok=True)
     vanilla = vanilla_speeds(dsf)
-    path.write_text(render(vanilla, forza_speeds(build, vanilla)), encoding="utf-8", newline="\r\n")
+    forza: dict[str, float] = {}
+    for one in build if isinstance(build, list) else [build]:
+        for media, mph in forza_speeds(one, vanilla).items():
+            forza.setdefault(media, mph)
+    path.write_text(render(vanilla, forza), encoding="utf-8", newline="\r\n")
     return path
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--build", type=Path, required=True, help="a build folder with work/*.json")
+    parser.add_argument("--build", type=Path, action="append", required=True, help="a build folder with work/*.json (repeatable)")
     parser.add_argument("--game", type=Path, required=True, help="the game folder")
     parser.add_argument("--dsf", type=Path, help="the vanilla archive (default: the game's)")
     args = parser.parse_args(argv)
