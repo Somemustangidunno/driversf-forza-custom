@@ -622,11 +622,18 @@ def cockpit_parts(sections: list[carbin.Section]) -> tuple[dict, dict[str, dict[
 
 def eye_offset(name: str, gamedbs: list[Path]) -> tuple[tuple[float, float, float], str]:
     """CamCockpitOffset (x, y, z) from the first gamedb that has the car."""
+    skipped = None
     for db in gamedbs:
         if not db or not Path(db).exists():
             continue
         con = sqlite3.connect(f"file:{Path(db).as_posix()}?mode=ro", uri=True)
         try:
+            # FM3's offsets are for its own camera (the same cars: x 0.01..0.08 where FM4 has 0, y 0.03..0.12 higher; the
+            # #42 NSX's eye sat 8 cm inboard of its wheel): its gamedb (no Splitscreen columns) gives the fleet median.
+            columns = {r[1] for r in con.execute("PRAGMA table_info(CameraOverrides)")}
+            if columns and "SplitscreenCamCockpitOffsetX" not in columns:
+                skipped = f"{Path(db).name} is FM3's (its own camera): fleet median"
+                continue
             row = con.execute(
                 "SELECT o.CamCockpitOffsetX, o.CamCockpitOffsetY, o.CamCockpitOffsetZ "
                 "FROM CameraOverrides o JOIN Data_Car c ON c.Id = o.CarId "
@@ -641,7 +648,7 @@ def eye_offset(name: str, gamedbs: list[Path]) -> tuple[tuple[float, float, floa
             if any(abs(x) > 1e-6 for x in row):
                 return tuple(row), f"{Path(db).name} CameraOverrides"
             return DEFAULT_EYE_OFFSET, f"{Path(db).name} CameraOverrides is zero: fleet median"
-    return DEFAULT_EYE_OFFSET, "no CameraOverrides row: fleet median"
+    return DEFAULT_EYE_OFFSET, skipped or "no CameraOverrides row: fleet median"
 
 
 def eye_point(wheel: Wheel, offset) -> tuple[float, float, float]:

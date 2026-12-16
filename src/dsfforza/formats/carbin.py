@@ -522,9 +522,88 @@ def _parse_section(r: _Reader) -> Section:
     section.lod_vertices = _decode_pool(lod_raw, lod_count, lod_size, section)
     section.lod0_vertices = _decode_pool(lod0_raw, max(lod0_count, 0), lod0_size, section)
     section.subsections = subs
-    if not fm3:  # FM3 sections end with their (empty) LOD0 pool
+    if fm3:  # FM3 sections end with their (empty) LOD0 pool
+        _fm3_uv_regions(section)
+    else:
         _skip_tail(r, version, lod0_count)
     return section
+
+
+def _fm3_uv_regions(section: Section) -> None:
+    """FM3 subsections hold atlas UVs and no UV transform; the other games' hold each part's UVs normalised to 0..1 and
+    the part's atlas region as its transform, which the converter reads as the region (the atlas packing, the rims, the
+    displays). Give FM3's the same shape: each subsection's UV bounding box (uv0, then uv1) becomes its transform and its
+    vertices are normalised into it. A vertex two subsections with different boxes share (about 2%) is copied for the
+    second, unless the copies would reach index 0xFFFF in a pool below it (a strip's restart index): then it keeps the
+    first box."""
+    import numpy as np
+
+    for pool_name, wants in (("lod_vertices", lambda lod: lod != 0), ("lod0_vertices", lambda lod: lod == 0)):
+        pool = getattr(section, pool_name)
+        users = [u for u in section.subsections if wants(u.lod)]
+        n = len(pool)
+        if not n or not users:
+            continue
+        arrays = getattr(pool, "_arrays", None)
+        if arrays is None:
+            pos = np.array([v.position for v in pool], dtype=np.float64)
+            nrm = np.array([v.normal for v in pool], dtype=np.float64)
+            uv0 = np.array([v.uv0 for v in pool], dtype=np.float64)
+            uv1 = np.array([v.uv1 for v in pool], dtype=np.float64)
+        else:
+            pos, nrm, uv0, uv1 = (np.asarray(a, dtype=np.float64) for a in arrays[:4])
+
+        def box(uv: "np.ndarray") -> tuple[float, float, float, float]:
+            lo, hi = uv.min(axis=0), uv.max(axis=0)
+            scale = hi - lo
+            scale = np.where(scale > 1e-9, scale, 1.0)
+            return (float(lo[0]), float(scale[0]), float(lo[1]), float(scale[1]))
+
+        owner = np.full(n, -1, dtype=np.int64)
+        transforms: list[tuple[float, ...]] = []
+        extra_rows: list[int] = []  # the source row of each copy
+        allow_copies = n >= 0xFFFF
+        for k, sub in enumerate(users):
+            idx = np.asarray(sub.indices, dtype=np.int64)
+            live = idx[idx < n]
+            if not live.size:
+                transforms.append(tuple(sub.uv_transform))
+                continue
+            rows = np.unique(live)
+            t = box(uv0[rows]) + box(uv1[rows])
+            transforms.append(t)
+            taken = owner[rows]
+            clash = rows[(taken >= 0) & np.array([taken_k < 0 or transforms[taken_k] != t for taken_k in taken])]
+            owner[rows[taken < 0]] = k
+            if clash.size and (allow_copies or n + len(extra_rows) + clash.size < 0xFFFF):
+                remap = np.arange(n, dtype=np.int64)
+                start = n + len(extra_rows)
+                remap[clash] = np.arange(start, start + clash.size)
+                extra_rows.extend(int(c) for c in clash)
+                sub.indices = [int(remap[i]) if i < n else int(i) for i in sub.indices]
+            sub.uv_transform = t
+            sub._triangles = None
+        if extra_rows:
+            src = np.asarray(extra_rows, dtype=np.int64)
+            pos, nrm, uv0, uv1 = (np.concatenate((a, a[src])) for a in (pos, nrm, uv0, uv1))
+        # each row normalised by the box of the subsection that owns it (a copy: the one it was made for)
+        row_t = np.zeros((len(pos), 8))
+        row_t[:, 1] = row_t[:, 3] = row_t[:, 5] = row_t[:, 7] = 1.0
+        for k, sub in enumerate(users):
+            if owner.size and (owner == k).any():
+                row_t[np.flatnonzero(owner == k)] = transforms[k][:8]
+        for k, sub in enumerate(users):  # the copies: rows past n that this subsection's indices name
+            idx = np.asarray(sub.indices, dtype=np.int64)
+            mine = np.unique(idx[(idx >= n) & (idx < len(pos))])
+            if mine.size:
+                row_t[mine] = transforms[k][:8]
+        uv0 = np.column_stack(((uv0[:, 0] - row_t[:, 0]) / row_t[:, 1], (uv0[:, 1] - row_t[:, 2]) / row_t[:, 3]))
+        uv1 = np.column_stack(((uv1[:, 0] - row_t[:, 4]) / row_t[:, 5], (uv1[:, 1] - row_t[:, 6]) / row_t[:, 7]))
+        items = [
+            Vertex(tuple(p), tuple(a), tuple(b), tuple(q))
+            for p, a, b, q in zip(pos.tolist(), uv0.tolist(), uv1.tolist(), nrm.tolist())
+        ]
+        setattr(section, pool_name, _VertexPool(items, (pos, nrm, uv0, uv1, None)))
 
 
 def _skip_tail(r: _Reader, version: int, lod0_count: int) -> None:
