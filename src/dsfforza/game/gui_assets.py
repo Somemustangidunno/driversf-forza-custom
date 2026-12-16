@@ -1900,6 +1900,9 @@ MAKE_ALIASES = {
     "GMC TRUCK": "GMC",
     "GMCTRUCK": "GMC",
 }
+# Forza maker names one game spells otherwise: FM3's string for BMW (List_CarMake 6, the M5's and the X5's maker too) is
+# "BMW Motorsport", which made the X5 a maker group of its own.
+FORZA_MAKE_NAMES = {"BMW MOTORSPORT": "BMW"}
 
 
 def dsf_make(make: str, model: str = "") -> str:
@@ -1964,7 +1967,7 @@ def car_texts(cars: list[dict], isos: list[Path] | None = None) -> dict[str, dic
         name = (info.get("display") or pretty_model(model)).upper().strip()
         family = (info.get("family") or "").upper().strip()
         out[media] = {
-            "make": (info.get("make") or make).upper(),
+            "make": FORZA_MAKE_NAMES.get((info.get("make") or make).upper(), (info.get("make") or make).upper()),
             "model": name,
             "family": family if family and family != "NONE" else None,
             "year": info.get("year"),

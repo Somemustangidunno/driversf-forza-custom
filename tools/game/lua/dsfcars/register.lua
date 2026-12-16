@@ -566,6 +566,20 @@ function M.unlockInProfile()
 	if not (OPTIONS.writeProfile or OPTIONS.probe) then
 		return
 	end
+	-- The garage lists a selectable car only once the save has it unlocked: name the vanilla (or other mods') ones that
+	-- aren't, with their unlock fields (Felony Rework makes the ASYM Desannes 266..268 selectable, unlocked in chapter 10).
+	if type(vehicleStats) == "table" then
+		for id = 0, VANILLA_MAX_ID do
+			local entry = vehicleStats[id]
+			if CARS[id] == nil and type(entry) == "table" and entry.Selectable
+				and tostring(try(ProfileSettings.GetVehicleUnlocked, id)) ~= "true" then
+				log(string.format("vanilla id %d (%s / %s) selectable but not unlocked: unlocked/owned %s/%s, chapter %s, garage %s, activity %s",
+					id, tostring(entry.ManufacturerName), tostring(entry.ModelName),
+					try(ProfileSettings.GetVehicleUnlocked, id), try(ProfileSettings.GetVehicleOwned, id),
+					tostring(entry.UnlockedInChapter), tostring(entry.UnlockedInGarage), tostring(entry.UnlockByActivity)))
+			end
+		end
+	end
 	for _, id in ipairs(sortedIds()) do
 		local before = try(ProfileSettings.GetVehicleUnlocked, id) .. "/" .. try(ProfileSettings.GetVehicleOwned, id)
 		if OPTIONS.writeProfile and CARS[id].selectable and id <= GARAGE_MAX_ID then
