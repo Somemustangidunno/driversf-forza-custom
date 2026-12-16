@@ -292,7 +292,7 @@ def dlc_only(cars: dict) -> list[tuple[str, str | None]]:
 # Challenge/Showcase versions `<name>_HZN_<year>` of an FM4 car have it by their name.
 SUPERSEDED = {"vw_iecorrado_95": "VW_Corrado_95", "for_fiesta_player_09": "FOR_Fiesta_09"}
 # Cars that are the same model in several games: the source to build, in this order (not GAME_PREFERENCE's)
-SAME_MODEL_ORDER = ("FM4", "FH1", "FH2")
+SAME_MODEL_ORDER = ("FM4", "FH1", "FH2", "FM3")
 SAME_MODEL_CARS = {"vw_corrado_95", "for_fiesta_09"}
 
 
@@ -353,7 +353,7 @@ def gamedbs(isos: list[Path], cache: Path) -> dict[str, Path]:
     from dsfforza.build import fm4_dlc
 
     out = {}
-    for game in ("FH1", "FM4", "FH2"):
+    for game in ("FH1", "FM4", "FH2", "FM3"):
         db = fm4_dlc.gamedb(isos, game, cache)
         if db:
             out[game] = db
@@ -2072,7 +2072,7 @@ def string_tables(isos: list[Path]) -> None:
     from dsfforza.formats import forza_strings
 
     for game, iso in game_discs(isos).items():
-        if game in ("FH1", "FM4", "FH2"):
+        if game in ("FH1", "FM4", "FH2", "FM3"):
             try:
                 forza_strings.Strings(game.lower(), iso=iso)
             except Exception as error:  # noqa: BLE001 - printed; names then come from the media names
@@ -3303,7 +3303,7 @@ def build_parser() -> argparse.ArgumentParser:
             action="store_true",
             help="leave the FM4 DLC packs under assets/ out (roster, gamedb; src/dsfforza/build/fm4_dlc.py)",
         )
-        p.add_argument("--game", choices=("fh1", "fm4", "fh2", "FH1", "FM4", "FH2"))
+        p.add_argument("--game", choices=("fh1", "fm4", "fh2", "fm3", "FH1", "FM4", "FH2", "FM3"))
         p.add_argument("--make", help="comma-separated make codes or names")
         p.add_argument("--body", help="comma-separated body classes")
         p.add_argument("--year", help="range, e.g. 1960-1979")

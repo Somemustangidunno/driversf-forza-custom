@@ -54,7 +54,7 @@ from dsfforza.formats.forzazip import ForzaZip
 from dsfforza.formats.stfs import MAGICS, Stfs, StfsError, in_image
 from dsfforza.formats.xiso import XIso
 
-TITLES = {0x4D530910: "FM4", 0x4D5309C9: "FH1", 0x4D530AA4: "FH2"}  # FH2: Forza Horizon 2 for the Xbox 360
+TITLES = {0x4D530910: "FM4", 0x4D5309C9: "FH1", 0x4D530AA4: "FH2", 0x4D53084D: "FM3"}  # FH2: Forza Horizon 2 for the Xbox 360; FM3: Forza Motorsport 3 (Ultimate Collection: its DLC on disc 2, research/fm3.md)
 XEX_EXECUTION_INFO = 0x00040006
 # DLC packages read as car sources: FM4's (the 16 surveyed packs, research/forza-sources.md,
 # "FM4 DLC packs"). FH1's packs aren't surveyed.
@@ -592,7 +592,7 @@ def roster(isos: list[Path], packages: list[Package] | None = None) -> tuple[dic
         incomplete = True
     for key, car in cars.items():
         base = key[:-5] if key.endswith("_slod") else key
-        for game in ("FM4", "FH1", "FH2"):
+        for game in ("FM4", "FH1", "FH2", "FM3"):
             if car.year is None and base in years.get(game, {}):
                 car.year = years[game][base]
         if car.year is None:  # a DLC car: its pack's own Data_Car row
@@ -607,7 +607,7 @@ class Disc:
     """What a disc image is, from its content."""
 
     path: Path
-    game: str | None = None  # "FH1" / "FM4"; None: not a Forza disc (error says why)
+    game: str | None = None  # "FH1" / "FM4" / "FH2" / "FM3"; None: not a Forza disc (error says why)
     disc: int = 0  # 1-based
     discs: int = 0  # discs in the set
     error: str = ""

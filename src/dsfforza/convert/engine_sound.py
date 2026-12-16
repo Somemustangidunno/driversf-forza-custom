@@ -648,7 +648,7 @@ def _engine_tuning(car: str, game: str, isos: list[Path], package: Path | None =
     discs' (research/engine-sound.md, "FM4 DLC cars")."""
     from dsfforza.formats import forza_audio as fa
 
-    order = [game] + [g for g in ("fh1", "fm4", "fh2") if g != game]
+    order = [game] + [g for g in ("fh1", "fm4", "fh2", "fm3") if g != game]
     loaded = {}
 
     def load(g):

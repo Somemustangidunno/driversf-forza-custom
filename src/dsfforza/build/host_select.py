@@ -63,7 +63,7 @@ def default_gamedbs() -> dict[str, Path]:
     (fm4_dlc.gamedb_path)."""
     from dsfforza.build import fm4_dlc
 
-    return {game: fm4_dlc.gamedb_path(game) for game in ("FH1", "FM4", "FH2")}
+    return {game: fm4_dlc.gamedb_path(game) for game in ("FH1", "FM4", "FH2", "FM3")}
 
 
 SURVEY_CACHE = REPO / "out" / "cache" / "host-survey.json"
@@ -1283,7 +1283,7 @@ def rank(car: ForzaInfo, hosts: list[dict], allow_special: bool = False, mode: s
 # before). The 1991 M3 E30 scored the 1966 E-Type (59.8, the DeLorean 53.1): the E-Type's headlight records sank the M3's lamps
 # into the engine bay and its front structure left the grille and bumper undented (2026-12-15); the DeLorean is a boxy early-80s
 # coupe with its lamps in a flat front panel.
-HOST_FOR = {"bmw_m3e30_91": 171}
+HOST_FOR = {"bmw_m3e30_91": 171, "por_caymans_06": 244}  # Cayman S: the RUF RK (mid-engine Porsche flat six; FM3 calls it a hatch, which ranks the AMC Pacer first)
 
 
 def choose(
@@ -1496,7 +1496,7 @@ def main(argv: list[str] | None = None) -> None:
         media, _, game = text.partition("@")
         game = game.upper() or None
         folder = None
-        for g in [game] if game else ["FH1", "FM4", "FH2"]:
+        for g in [game] if game else ["FH1", "FM4", "FH2", "FM3"]:
             candidate = args.cache / g.lower() / media
             if candidate.exists():
                 folder, game = candidate, g

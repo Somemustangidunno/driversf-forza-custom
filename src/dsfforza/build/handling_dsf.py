@@ -103,7 +103,7 @@ def default_dbs() -> list[Path]:
     (fm4_dlc.gamedb_path)."""
     from dsfforza.build import fm4_dlc
 
-    return [fm4_dlc.gamedb_path(game) for game in ("FH1", "FM4", "FH2")]
+    return [fm4_dlc.gamedb_path(game) for game in ("FH1", "FM4", "FH2", "FM3")]
 
 
 # Parameters set by other steps or tied to the body geometry and the converter.

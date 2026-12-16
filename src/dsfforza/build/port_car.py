@@ -107,7 +107,7 @@ def write_atomic(path: Path | str, data: bytes | str) -> None:
     _fs.write_atomic(path, data, keep_if_locked=True)
 
 
-GAME_PREFERENCE = ("FH1", "FM4", "FH2")
+GAME_PREFERENCE = ("FH1", "FM4", "FH2", "FM3")  # FM3 last: the cars FM4 carried over come from FM4
 # FH1's traffic cars (the PT Cruiser, Taurus SHO, Leaf, Prius, Beetle ...) are low-detail versions, a third to a half of the size of the
 # FM4 car that is meant to be driven: where FH1's version of a car is smaller than this share of FM4's, FM4's is built.
 TRAFFIC_SIZE_SHARE = 0.5
@@ -280,13 +280,13 @@ def car_entry(
 @dataclass
 class CarRequest:
     media: str
-    game: str | None  # "FH1", "FM4", "FH2" or None (prefer FH1)
+    game: str | None  # "FH1", "FM4", "FH2", "FM3" or None (prefer FH1)
 
 
 def parse_car(text: str) -> CarRequest:
     name, _, game = text.partition("@")
-    if game and game.lower() not in ("fh1", "fm4", "fh2"):
-        raise SystemExit(f"--car {text}: suffix must be @fh1, @fm4 or @fh2")
+    if game and game.lower() not in ("fh1", "fm4", "fh2", "fm3"):
+        raise SystemExit(f"--car {text}: suffix must be @fh1, @fm4, @fh2 or @fm3")
     return CarRequest(name, game.upper() or None)
 
 

@@ -381,7 +381,7 @@ def forza_steer_angles(folder: Path | None = None) -> dict[tuple[str, str], floa
     from dsfforza.build import fm4_dlc
 
     out = {}
-    for game in ("fh1", "fm4", "fh2"):
+    for game in ("fh1", "fm4", "fh2", "fm3"):
         path = fm4_dlc.gamedb_path(game, folder) if folder is None else Path(folder) / f"{game}_gamedb.slt"
         if not path.exists():
             continue

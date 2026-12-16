@@ -223,7 +223,7 @@ def _cache_dir(media: str, report: dict | None) -> Path:
             return p
     from dsfforza import REPO
 
-    for game in ("fh1", "fm4", "fh2"):
+    for game in ("fh1", "fm4", "fh2", "fm3"):
         p = REPO / "out" / "cache" / game / media
         if p.exists():
             return p

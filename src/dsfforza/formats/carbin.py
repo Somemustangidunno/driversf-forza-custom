@@ -62,6 +62,8 @@ SECTION_VERSIONS = {3: "FH1", 2: "FM4"}
 VERTEX_SIZES = (28, 32)  # FH1, FM4
 FM3_VERTEX_SIZE = 40
 FM3_SMALL_VERTEX_SIZE = 16  # brake rotors and calipers: f16 x,y,z,s, f16 uv0[2], u32 normal
+FM3_WHEEL_VERTEX_SIZE = 44  # wheels: the brake parts' 16 bytes, then 28 more (two more 11:11:10 words among them: tangents?)
+FM3_VERTEX_SIZES = (FM3_SMALL_VERTEX_SIZE, FM3_VERTEX_SIZE, FM3_WHEEL_VERTEX_SIZE)
 FM3_UV_IDENTITY = (0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0)  # FM3 UVs are atlas UVs (no per-subsection transform)
 
 
@@ -283,7 +285,7 @@ def _decode_pool(raw: bytes, count: int, size: int, section: Section) -> list[Ve
     normal's length, and min()/max()'s first-of-equals for the bounds (0.0 vs -0.0)."""
     if count == 0:
         return []
-    if size in (FM3_VERTEX_SIZE, FM3_SMALL_VERTEX_SIZE):
+    if size in FM3_VERTEX_SIZES:
         return _decode_pool_fm3(raw, count, size, section)
     if size not in VERTEX_SIZES:
         raise CarbinError(f"{section.name}: unsupported vertex size {size}")
@@ -354,13 +356,13 @@ def _decode_pool_fm3(raw: bytes, count: int, size: int, section: Section) -> lis
 
     if len(raw) < count * size:
         raise struct.error(f"unpack_from requires a buffer of at least {count * size} bytes")
-    if size == FM3_SMALL_VERTEX_SIZE:
-        dt = np.dtype([("h", ">6f2"), ("n", ">u4")], align=False)
-    else:
+    if size == FM3_VERTEX_SIZE:
         dt = np.dtype([("h", ">8f2"), ("n", ">u4"), ("rest", "V20")], align=False)
+    else:  # 16 and 44: no uv1, the normal right after uv0
+        dt = np.dtype([("h", ">6f2"), ("n", ">u4"), ("rest", f"V{size - 16}")], align=False)
     rec = np.frombuffer(raw, dt, count=count)
     h = rec["h"].astype(np.float64)
-    if size == FM3_SMALL_VERTEX_SIZE:
+    if size != FM3_VERTEX_SIZE:
         h = np.column_stack((h, np.zeros((count, 2))))  # no uv1
     spos = h[:, 0:3] * h[:, 3:4]
     word = rec["n"].astype(np.int64)

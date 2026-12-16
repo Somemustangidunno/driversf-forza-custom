@@ -1935,7 +1935,7 @@ def car_texts(cars: list[dict], isos: list[Path] | None = None) -> dict[str, dic
         from dsfforza.formats import forza_strings
 
         for game, media in by_game.items():
-            for other in [game] + [g for g in ("fh1", "fm4", "fh2") if g != game]:
+            for other in [game] + [g for g in ("fh1", "fm4", "fh2", "fm3") if g != game]:
                 missing = [m for m in media if m not in found]
                 if not missing:
                     break
