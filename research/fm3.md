@@ -28,10 +28,23 @@ File TypeId 1, section version 2 (as FM4). Worked out against the same cars' FM4
 
 All carbins of the Cayman S parse (body 4.54 m, rotors 0.35 m); 160 FM4/FH1 files parse as before.
 
+- wheels (`wheel.carbin`): 44-byte vertices, the brake parts' 16 bytes then 28 more (two more 11:11:10 words among them).
+
+## The pipeline (2026-12-16)
+
+- FM3 is a source game: `forza_roster.TITLES` 4D53084D, `@fm3`, last in `GAME_PREFERENCE` (a car FM4, FH1 or FH2 has comes from
+  them); the disc 2 packs are read as FM4's (`package_sources`). `out/db/fm3_gamedb.slt` (`dsff game_data prepare`).
+- The roster: 114 cars only FM3 has, 23 of them installed already from FM4's DLC: **91 new** (`tools/batches/fm3.txt`): 55 disc 1,
+  26 disc 2 packs, 10 Ultimate packs.
+- Engine sound: FM3's banks are FSB3 (`forza_audio.parse_fsb`: the 24-byte bank header), the rest as FM4's.
+- Race liveries: FM3's gamedb has `HasLivery`, not `HasRaceLivery` (`livery.race_livery`).
+- Hosts: FM3 calls the Cayman S a hatch, which ranked the AMC Pacer first: pinned to the RUF RK (`host_select.HOST_FOR`).
+- Top speeds (Felony Rework's state/federal rule, `topspeeds.lua`): from the build's reports, as the other cars'; `topspeeds.write`
+  takes several builds (main, police, FM3).
+- First batch (`out/fm3/batch3`): Cayman S 171 mph, Audi R10 208 mph (Joest #8 livery), R15 Ultimate 209 mph (Forza livery), lint ok,
+  Forza sound 3 of 3.
+
 ## Next
 
-1. The roster: FM3 as a game (`forza_roster.TITLES`/`DLC_TITLES` 4D53084D, the `@fm3` suffix, `GAME_PREFERENCE` after FM4, FH1,
-   FH2), as FH2 was added (about 20 places).
-2. FM3's gamedb.slt against FM4's schema (host choice, handling, paints, stripes read it).
-3. A first car end to end (the Cayman S), then the 56.
-4. Their own build (spool IDs below 1000), installed at model IDs from 3000.
+1. The full build (`out/build-fm3`), the cars installed at model IDs from 3000 (the plugin's `archive.high_ids`).
+2. In-game check; then the installer: an FM3 build beside the police one (`install.py build_police` as the model).
