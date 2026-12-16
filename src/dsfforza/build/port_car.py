@@ -114,7 +114,10 @@ TRAFFIC_SIZE_SHARE = 0.5
 FULL_LADDER = ("4:3,8:4,16:5", "4:4,8:4,16:5", "4:4,8:5,16:5", "4:5,8:5,16:5")
 EXTERIOR_LADDER = (1, 2, 3, 4)
 SHADOW_LOD = 5
-STATIC_READ_BUFFER = 0x280000
+# The largest VEHC read known to work. Reads up to 0x280000 go to the spool's static buffer, larger ones to a heap buffer:
+# upstream's pad test (research/spool-limits.md, "Test results", runs 20261022-031132) loaded, spawned and drove a 0x30A000
+# VEHC by that path, so the heap path is used up to that size (the FM3 race cars' 1024x1024 liveries, 2026-12-16).
+STATIC_READ_BUFFER = 0x30A000
 # Car files the conversion reads; matched case-insensitively against the car's
 # folder in the zip. The carbin is required, the rest are used when present.
 WANTED = (
