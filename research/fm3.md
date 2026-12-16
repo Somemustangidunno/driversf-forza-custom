@@ -44,7 +44,18 @@ All carbins of the Cayman S parse (body 4.54 m, rotors 0.35 m); 160 FM4/FH1 file
 - First batch (`out/fm3/batch3`): Cayman S 171 mph, Audi R10 208 mph (Joest #8 livery), R15 Ultimate 209 mph (Forza livery), lint ok,
   Forza sound 3 of 3.
 
+- Duplicates (`dsff duplicates`, `src/dsfforza/build/duplicates.py`): the localised names alike, then the files or the body
+  atlas. Only FM3's four "IE" cars (pre-tuned copies, the same model files) are the same car in the same livery; left out of the list.
+- Stock wheels: 33 FM3 cars (and about 50 FM4/FH1 race cars) have no wheel archive of their own; `port_car.extract_wheel` takes the one
+  their gamedb row names (List_Wheels), from their own pack or where that car comes from.
+- Build `out/build-fm3b`: 87 cars, 0 failed, Forza sound 87 of 87. Three sound bank IDs met an installed car's by chance (HOL_2,
+  HOL_33, MER_CClassTouring): rebuilt alone under spool IDs 922..924 (`out/fm3/install_fm3.py` takes those).
+- Installed 2026-12-16 at model IDs 3000..3086 (`out/fm3/install_fm3.py install out/build-fm3b`, backups in out/fm3/game-backup);
+  top speeds from the main, police and FM3 builds (856 cars).
+
 ## Next
 
-1. The full build (`out/build-fm3`), the cars installed at model IDs from 3000 (the plugin's `archive.high_ids`).
-2. In-game check; then the installer: an FM3 build beside the police one (`install.py build_police` as the model).
+1. In-game check (garage, driving, sound, liveries, the IDs past 999 at scale).
+2. The installer: an FM3 build beside the police one (`install.py build_police` as the model), the spool IDs kept off the installed
+   cars' sound bank namespaces.
+3. The main build's ~50 race cars without their stock wheels: rebuilt with the next update.
