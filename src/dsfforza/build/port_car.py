@@ -481,7 +481,62 @@ def _extract_stamped(
     return False, written
 
 
-def extract_wheel(source: Source, media: str, cache: Path, log=print, wheel_zip: str | None = None) -> list[str]:
+def stock_wheel(game: str, media: str) -> str | None:
+    """The wheel a car's gamedb row names (Data_Car.StockWheelID -> List_Wheels.MediaName) when it is another car's: FM3's
+    #5 Porsche GT1 has the #26's, many race cars a team-mate's or a series' wheel. None when it is the car's own or unknown."""
+    from dsfforza.build import fm4_dlc
+
+    path = fm4_dlc.gamedb_path(game)
+    if not path.exists():
+        return None
+    try:
+        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            row = db.execute(
+                "SELECT w.MediaName FROM Data_Car c JOIN List_Wheels w ON w.ID = c.StockWheelID"
+                " WHERE lower(c.MediaName) = lower(?)",
+                (media,),
+            ).fetchone()
+        finally:
+            db.close()
+    except sqlite3.Error:
+        return None
+    name = row[0] if row else None
+    return name if name and name.upper() != "NULL" and name.lower() != media.lower() else None
+
+
+def _roster_sources(isos, name: str, game: str) -> list[Source]:
+    """`name`'s sources in `game` (the roster of the discs and the DLC packs, cached per process)."""
+    from dsfforza.build import fm4_dlc
+
+    cars, _ = roster(list(isos), fm4_dlc.packages())
+    car = cars.get(name.lower())
+    return [s for s in car.sources if s.game == game] if car else []
+
+
+def extract_wheel(
+    source: Source, media: str, cache: Path, log=print, wheel_zip: str | None = None, isos=None
+) -> list[str]:
+    """The car's own wheel archive (or a variant's); without one, the stock wheel its gamedb row names: looked for in the
+    car's own archive (a pack's media/wheels/<stock>/), then where the car of that name comes from (`isos`: the roster)."""
+    written = _extract_wheel(source, media, cache, log, wheel_zip)
+    if written or wheel_zip:
+        return written
+    stock = stock_wheel(source.game, media)
+    if not stock:
+        return written
+    others = [source] + ([s for s in _roster_sources(isos, stock, source.game) if s != source] if isos else [])
+    for other in others:
+        written = _extract_wheel(other, media, cache, log, stock, stock=True)
+        if written:
+            log(f"{media}: the stock wheel {stock} ({other.where})")
+            return written
+    return written
+
+
+def _extract_wheel(
+    source: Source, media: str, cache: Path, log=print, wheel_zip: str | None = None, stock: bool = False
+) -> list[str]:
     """Put the car's wheel texture (WHEEL_FILES) into its cache folder, beside the
     car files; its own stamp, so caches made before stay valid. Returns the files
     written (cached: the stamp's list; none if the car has no wheel archive)."""
@@ -511,9 +566,10 @@ def extract_wheel(source: Source, media: str, cache: Path, log=print, wheel_zip:
         target = wanted.get(rel.lower())
         return (folder / target, target) if target is not None else None
 
-    cached, written = _extract_stamped(
-        folder, WHEEL_STAMP, {"path": path, "prefix": prefix, "wanted": list(WHEEL_FILES)}, open_wheel, match
-    )
+    expected = {"path": path, "prefix": prefix, "wanted": list(WHEEL_FILES)}
+    if stock:  # the stamp of the car's own (empty) archive stays apart: WHEEL_STAMP's own key
+        expected["stock"] = wheel_zip
+    cached, written = _extract_stamped(folder, WHEEL_STAMP if not stock else WHEEL_STAMP + ".stock", expected, open_wheel, match)
     if not cached:
         log(
             f"{media}: wheel texture {', '.join(written) if written else 'not found'} ({path}{'::' + prefix if prefix else ''})"
@@ -1461,7 +1517,7 @@ def prepare_car(args, source: Source, media: str, isos, log=print) -> PreparedCa
     from dsfforza.convert import variants as _variants
 
     _variant = _variants.get(getattr(args, "variant", None))
-    extract_wheel(source, media, args.cache, log, wheel_zip=_variant.wheel_zip if _variant else None)
+    extract_wheel(source, media, args.cache, log, wheel_zip=_variant.wheel_zip if _variant else None, isos=isos)
     extract_brakes(source, media, args.cache, log)  # brake rotors behind the spokes
     extract_colour_settings(source, media, args.cache, log)  # per-colour paint (paint.colour_settings)
     if not args.no_cockpit and extract_dash(source, media, args.cache, log):  # cockpit digital displays
