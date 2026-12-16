@@ -337,6 +337,8 @@ local state = _G.dsfcarsRegister
 -- Fields that make the game's own unlock code (vehicleManager.updateVehicleUnlocks)
 -- call ProfileSettings.SetVehicleUnlocked for this ID on chapter load.
 local UNLOCK_FIELDS = { "UnlockedInChapter", "UnlockedInGarage", "UnlockByActivity" }
+-- Vanilla cars another mod (Felony Rework) makes selectable with a chapter unlock: listed from chapter 1 (registerStats).
+local GARAGE_EXTRAS = { 172, 266, 267, 268 }
 
 -- Resolve vanilla matches once vehicleStats exists (called from M.registerStats).
 local function resolvePorted()
@@ -493,6 +495,17 @@ function M.registerStats()
 		end
 		log(string.format("garage makers in alphabetical order: %d vehicleStats entries renamed", renamed))
 	end
+	-- Felony Rework makes these vanilla cars selectable but leaves them unlocked in chapter 10 (the Challenger 172 and
+	-- the ASYM Desannes 266..268), so a save before that chapter never lists them: unlocked from chapter 1 instead, the
+	-- same path as our cars (the game's updateVehicleUnlocks, and unlockInProfile now).
+	for _, id in ipairs(GARAGE_EXTRAS) do
+		local entry = vehicleStats[id]
+		if CARS[id] == nil and type(entry) == "table" and entry.Selectable
+			and type(entry.UnlockedInChapter) == "number" and entry.UnlockedInChapter > 1 then
+			entry.UnlockedInChapter = 1
+			log(string.format("vehicleStats[%d] (%s): selectable, unlocked from chapter 1", id, tostring(entry.ModelName)))
+		end
+	end
 	-- Selectable vanilla (or other mods') cars per garage group, before ours.
 	local counts = {}
 	for id, entry in pairs(vehicleStats) do
@@ -565,6 +578,14 @@ end
 function M.unlockInProfile()
 	if not (OPTIONS.writeProfile or OPTIONS.probe) then
 		return
+	end
+	if OPTIONS.writeProfile and type(vehicleStats) == "table" then
+		for _, id in ipairs(GARAGE_EXTRAS) do
+			local entry = vehicleStats[id]
+			if CARS[id] == nil and type(entry) == "table" and entry.Selectable and entry.UnlockedInChapter == 1 then
+				try(ProfileSettings.SetVehicleUnlocked, id)
+			end
+		end
 	end
 	-- The garage lists a selectable car only once the save has it unlocked: name the vanilla (or other mods') ones that
 	-- aren't, with their unlock fields (Felony Rework makes the ASYM Desannes 266..268 selectable, unlocked in chapter 10).
