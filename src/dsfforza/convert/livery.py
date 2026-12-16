@@ -117,13 +117,16 @@ LIVERY_RELAXED_MDXN = 0x2C0000  # the largest VEHC known to load in game (resear
 
 
 def race_livery(gamedb, media: str) -> bool:
-    """Whether the game database marks the car `HasRaceLivery`."""
+    """Whether the game database marks the car `HasRaceLivery` (FM3's has no such column: its `HasLivery`, which holds 66 of
+    the 69 race-livery cars FM4 shares with it, and 49 road cars more: research/fm3.md)."""
     if not gamedb:
         return False
     try:
         db = sqlite3.connect(f"file:{gamedb}?mode=ro", uri=True)
         try:
-            row = db.execute("SELECT HasRaceLivery FROM Data_Car WHERE lower(MediaName) = lower(?)", (media,)).fetchone()
+            columns = {r[1] for r in db.execute("PRAGMA table_info(Data_Car)")}
+            flag = "HasRaceLivery" if "HasRaceLivery" in columns else "HasLivery"
+            row = db.execute(f"SELECT {flag} FROM Data_Car WHERE lower(MediaName) = lower(?)", (media,)).fetchone()
         finally:
             db.close()
     except sqlite3.Error:
