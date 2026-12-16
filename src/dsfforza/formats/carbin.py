@@ -573,6 +573,10 @@ def _fm3_uv_regions(section: Section) -> None:
                 continue
             rows = np.unique(live)
             t = box(uv0[rows]) + box(uv1[rows])
+            if sub.material.lower() == "digital_gauge":
+                # FM3's displays hold no face picture in uv1 (the X5's maps half the cabin atlas, the S4's the gearbox):
+                # no second transform, so the converter draws the display dark, as an FM4 one without a picture
+                t = t[:4] + (0.0, 0.0, 0.0, 0.0)
             transforms.append(t)
             taken = owner[rows]
             clash = rows[(taken >= 0) & np.array([taken_k < 0 or transforms[taken_k] != t for taken_k in taken])]
@@ -600,7 +604,8 @@ def _fm3_uv_regions(section: Section) -> None:
             if mine.size:
                 row_t[mine] = transforms[k][:8]
         uv0 = np.column_stack(((uv0[:, 0] - row_t[:, 0]) / row_t[:, 1], (uv0[:, 1] - row_t[:, 2]) / row_t[:, 3]))
-        uv1 = np.column_stack(((uv1[:, 0] - row_t[:, 4]) / row_t[:, 5], (uv1[:, 1] - row_t[:, 6]) / row_t[:, 7]))
+        safe5, safe7 = np.where(row_t[:, 5] != 0, row_t[:, 5], 1.0), np.where(row_t[:, 7] != 0, row_t[:, 7], 1.0)
+        uv1 = np.column_stack(((uv1[:, 0] - row_t[:, 4]) / safe5, (uv1[:, 1] - row_t[:, 6]) / safe7))
         items = [
             Vertex(tuple(p), tuple(a), tuple(b), tuple(q))
             for p, a, b, q in zip(pos.tolist(), uv0.tolist(), uv1.tolist(), nrm.tolist())
