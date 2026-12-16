@@ -1,4 +1,4 @@
-// dsf_replayguard: stops fourteen crashes of Driver SF 1.04 (Driver.exe, base 0x400000) by guarding null reads.
+// dsf_replayguard: stops sixteen crashes of Driver SF 1.04 (Driver.exe, base 0x400000) by guarding null reads.
 //  A 0x749aa8  replay recorder: record whose owner pointer [rec+0x58] is null -> skip the record
 //  B 0x74af09  replay recorder: entry not in its bucket chain (walk reaches null) -> leave it, advance
 //  C 0x47b1d6  vehicle query: handle lookup returned null (wrecked/removed vehicle) -> zero outputs, return
@@ -13,6 +13,10 @@
 //  N 0x74c924  replay recorder's loop, after site M: the sub-object 0x8cd210 returns for a null vehicle (0x5a4) is read -> its flags read as 0 (crashed 2026-12-14 19:16)
 //  L 0x74ada8 / 0x74adc8  replay recorder's hash lookup (769 buckets) walking a stale object's chain: a vectored handler makes it return "not found" (crashed 2026-12-10, twice on 2026-12-12)
 //  D 0x74b130  replay recorder's record pool (108-byte cells): free list head null with a non-zero free count -> hand out a spare cell
+//  O 0x749874 / 0x749879  replay recorder's other 769-bucket lookup (0x749850, marks an entry: [node+0x68] = 1) walking a stale chain:
+//               the vectored handler returns from it as "not found" (its one caller, 0x7561e7, ignores the result) (crashed 2026-12-16 21:52)
+//  P 0x74b15c  replay recorder's record pool, the bump branch (no free cell): the cell at the pool's top pointer can't be written ->
+//               the handler drops this record and returns (its one caller, 0x74b3a1, ignores the result) (crashed 2026-12-16 17:02)
 typedef unsigned char U8; typedef unsigned int U32; typedef void* H;
 extern "C" {
 __declspec(dllimport) int __stdcall VirtualProtect(void*, U32, U32, U32*);
@@ -24,7 +28,7 @@ __declspec(dllimport) void __stdcall Sleep(U32);
 __declspec(dllimport) H __stdcall CreateThread(void*, U32, U32 (__stdcall*)(void*), void*, U32, U32*);
 __declspec(dllimport) void* __stdcall AddVectoredExceptionHandler(U32, long (__stdcall*)(void*));
 }
-static volatile U32 hits[14];
+static volatile U32 hits[16];
 static U8 spare[256 * 108];
 static U32 spareAt;
 static U8 caves[1024];
@@ -62,16 +66,24 @@ struct Rec { U32 code, flags; void* next; U32 addr; };
 struct Ptrs { Rec* rec; U8* ctx; };
 static long __stdcall veh(void* ep) {
     Ptrs* e = (Ptrs*)ep;
-    if (e->rec->code != 0xC0000005 || (e->rec->addr != 0x74ada8 && e->rec->addr != 0x74adc8)) return 0;
+    if (e->rec->code != 0xC0000005) return 0;
     U32* c = (U32*)e->ctx; // x86 CONTEXT: Esi 0xA0, Ebx 0xA4, Eax 0xB0, Ebp 0xB4, Eip 0xB8, Esp 0xC4
+    U32 at = e->rec->addr;
+    if (at == 0x749874 || at == 0x749879) { // O: eax 0 ("not found"), to the function's own epilogue (pop esi; ret 4)
+        c[0xB0 / 4] = 0; c[0xB8 / 4] = 0x74987f; hits[14]++; return -1;
+    }
+    if (at == 0x74b15c) { // P: no record; to the epilogue of this branch (pop edi; pop esi; ret 4), the counts untouched
+        c[0xB8 / 4] = 0x74b164; hits[15]++; return -1;
+    }
+    if (at != 0x74ada8 && at != 0x74adc8) return 0;
     U32* sp = (U32*)c[0xC4 / 4];
     c[0xA0 / 4] = sp[0]; c[0xB4 / 4] = sp[1]; c[0xA4 / 4] = sp[2]; c[0xB8 / 4] = sp[3]; c[0xB0 / 4] = 0; c[0xC4 / 4] = (U32)(sp + 6);
     hits[11]++;
     return -1;
 }
 static U32 __stdcall watcher(void*) {
-    U32 seen[14] = {};
-    for (;;) { Sleep(2000); for (int i = 0; i < 14; i++) if (hits[i] != seen[i]) { seen[i] = hits[i]; log("guard fired (site, total):", i, seen[i]); } }
+    U32 seen[16] = {};
+    for (;;) { Sleep(2000); for (int i = 0; i < 16; i++) if (hits[i] != seen[i]) { seen[i] = hits[i]; log("guard fired (site, total):", i, seen[i]); } }
 }
 extern "C" int __stdcall DllMain(H, U32 reason, void*) {
     if (reason != 1) return 1;
