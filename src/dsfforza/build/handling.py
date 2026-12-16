@@ -414,12 +414,18 @@ def gear_set(car: ForzaCar, top_speed_mph: float) -> tuple[list[float], float, f
 # Chase camera distance (m) taken off the host's, per Forza media name: the RUF CTR3 host's camera
 # sits too far back for these narrow 911s.
 CHASE_PULL_IN = {"POR_911GT2_12": 0.5, "POR_997Turbo_07": 0.5, "POR_997GT3RS_07": 0.5}
+# Chase camera height (m) added to the host's, per Forza media name: cars taller than their host (the #1 RS6 saloon on the
+# S5 coupe), where the host's camera sits too low (the user's report, 2026-12-16).
+CHASE_RAISE = {"AUD_1_RS6_03": 0.12}
 
 
 def pull_in_chase_camera(params: dict[int, float], media: str) -> None:
-    """Move the chase camera (p302, metres behind the car) closer for the cars in CHASE_PULL_IN."""
+    """Move the chase camera (p302, metres behind the car) closer for the cars in CHASE_PULL_IN, and up (p301) for those
+    in CHASE_RAISE."""
     if media in CHASE_PULL_IN and 302 in params:
         params[302] -= CHASE_PULL_IN[media]
+    if media in CHASE_RAISE and 301 in params:
+        params[301] += CHASE_RAISE[media]
 
 
 def build_vo3d(
