@@ -1144,6 +1144,19 @@ class DamagePlan:
                     else:
                         out[(sid, k)] = pair
                 per_section[name] = Counter(out[(sid, k)] for sid, k, *_ in picks)
+        # The structure drawn behind a bumper skin (split_exposed's "front"/"rear" zones) goes with that bumper: on the
+        # front structure or chassis it crushed less than the skin in front of it and stood out of a crushed bumper as a grey
+        # band (FM3's #16 CTS-V, 2026-12-16).
+        bumpers = {"front": self._first((35,)), "rear": self._first((36,))}
+        for section in sections:
+            for sub in section.subsections:
+                tag = getattr(sub, "exposed", None)
+                pair = bumpers.get(_kind_of(tag)) if sub.lod == lod and tag else None
+                if pair is None:
+                    continue
+                for k in range(len(sub.tri_array())):
+                    if (id(sub), k) in out:
+                        out[(id(sub), k)] = pair
         self._split_mirror_bases(sections, lod, out, per_section)
         self._assign[key] = out
         members: dict[tuple, set] = defaultdict(set)
