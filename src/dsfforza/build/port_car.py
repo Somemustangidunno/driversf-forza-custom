@@ -111,7 +111,10 @@ GAME_PREFERENCE = ("FH1", "FM4", "FH2", "FM3")  # FM3 last: the cars FM4 carried
 # FH1's traffic cars (the PT Cruiser, Taurus SHO, Leaf, Prius, Beetle ...) are low-detail versions, a third to a half of the size of the
 # FM4 car that is meant to be driven: where FH1's version of a car is smaller than this share of FM4's, FM4's is built.
 TRAFFIC_SIZE_SHARE = 0.5
-FULL_LADDER = ("4:3,8:4,16:5", "4:4,8:4,16:5", "4:4,8:5,16:5", "4:5,8:5,16:5")
+# The full entry (the damageable model the player drives) at the finest Forza LOD that fits: LOD 1 and 2 first since VEHC reads
+# up to 0x30A000 (STATIC_READ_BUFFER); before, it was LOD 3 at best while the clean exterior had LOD 1 (FM3's #16 CTS-V: LOD 2
+# fits at 0x2F4000, 2026-12-16).
+FULL_LADDER = ("4:1,8:4,16:5", "4:2,8:4,16:5", "4:3,8:4,16:5", "4:4,8:4,16:5", "4:4,8:5,16:5", "4:5,8:5,16:5")
 EXTERIOR_LADDER = (1, 2, 3, 4)
 SHADOW_LOD = 5
 # The largest VEHC read known to work. Reads up to 0x280000 go to the spool's static buffer, larger ones to a heap buffer:
