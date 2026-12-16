@@ -552,6 +552,8 @@ def _fm3_uv_regions(section: Section) -> None:
             uv1 = np.array([v.uv1 for v in pool], dtype=np.float64)
         else:
             pos, nrm, uv0, uv1 = (np.asarray(a, dtype=np.float64) for a in arrays[:4])
+        # a few sections' uv1 halves are NaN or garbage (the DB9's and the Ultimate TT RS's trunk): no box from them
+        uv0, uv1 = np.nan_to_num(uv0, nan=0.0, posinf=0.0, neginf=0.0), np.nan_to_num(uv1, nan=0.0, posinf=0.0, neginf=0.0)
 
         def box(uv: "np.ndarray") -> tuple[float, float, float, float]:
             lo, hi = uv.min(axis=0), uv.max(axis=0)

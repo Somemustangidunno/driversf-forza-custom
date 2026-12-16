@@ -67,7 +67,7 @@ def default_gamedbs() -> dict[str, Path]:
 
 
 SURVEY_CACHE = REPO / "out" / "cache" / "host-survey.json"
-SURVEY_VERSION = 7
+SURVEY_VERSION = 8
 
 # VSCT record, last byte: vehicle category (research/hosts.md). Not a bit mask:
 # the Desanne's three entries are 0x10 civilian saloon, 0x02 cop, 0x04 taxi.
@@ -583,6 +583,7 @@ def _survey(dsf: Path, lua: Path | None) -> list[dict]:
             else:
                 problems.append(f"{len(hubs)} wheels")
             roles = {r.role for r in h.records if r.type == 1}
+            rec["bumpers"] = [35 in roles, 36 in roles]  # front, rear bumper part records (damage/core.ROLES)
             rec["doors"] = len(roles & FRONT_DOOR_ROLES) + min(2, len(roles & REAR_DOOR_ROLES))
             if rec["body"] == "muscle" and rec["doors"] == 4:  # Charger SRT8 2009: a muscle saloon
                 rec["body"] = "sedan"
@@ -688,6 +689,17 @@ class ForzaInfo:
     length: float | None
     height: float | None
     notes: list[str] = field(default_factory=list)
+    # (front, rear): the model has bumperF*/bumperR* sections (the main carbin; unknown without the extracted car: both)
+    bumpers: tuple[bool, bool] = (True, True)
+
+
+def car_bumpers(folder: Path | None, media: str) -> tuple[bool, bool]:
+    """(front, rear) bumper sections in the car's main carbin (a byte search for the section names)."""
+    path = Path(folder) / f"{media.lower()}.carbin" if folder else None
+    if path is None or not path.exists():
+        return (True, True)
+    data = path.read_bytes()
+    return (b"bumperF" in data, b"bumperR" in data)
 
 
 _GAMEDB_ROWS: dict[tuple[str, int, int], tuple[dict[str, dict], dict[int, dict]]] = {}
@@ -721,7 +733,15 @@ def _gamedb_tables(path: Path) -> tuple[dict[str, dict], dict[int, dict]]:
     return hit
 
 
-def forza_info(
+def forza_info(*args, **kwargs) -> ForzaInfo:
+    """_forza_info, with the car's bumper sections (car_bumpers) when its folder is given."""
+    info = _forza_info(*args, **kwargs)
+    folder = kwargs.get("folder", args[3] if len(args) > 3 else None)
+    info.bumpers = car_bumpers(folder, info.media)
+    return info
+
+
+def _forza_info(
     media: str,
     gamedbs: dict[str, Path] | None = None,
     game: str | None = None,
@@ -1269,6 +1289,13 @@ def rank(car: ForzaInfo, hosts: list[dict], allow_special: bool = False, mode: s
     out = []
     for h in hosts:
         score, reasons = score_host(h, car, mode)
+        if mode == "host":
+            # A bumper the car has and the host has no record for can't come off: it goes to the front structure or the
+            # boot (113 cars on the Zonda Cinque 232, 129, the E-Type 205 ... never lost theirs, 2026-12-16).
+            for has, host_has, name in zip(car.bumpers, h.get("bumpers", (True, True)), ("front", "rear")):
+                if has and not host_has:
+                    score -= BUMPER_MISSING
+                    reasons.append(f"-{BUMPER_MISSING:.0f} no {name} bumper record")
         excluded = None
         if h["problems"] and mode == "host":
             excluded = "; ".join(h["problems"])
@@ -1277,6 +1304,9 @@ def rank(car: ForzaInfo, hosts: list[dict], allow_special: bool = False, mode: s
         out.append(Ranked(h["id"], round(score, 2), h, reasons, excluded))
     out.sort(key=lambda r: (r.excluded is not None, -r.score, r.id))
     return out
+
+
+BUMPER_MISSING = 10.0  # per bumper the car has and the host has no part record for (rank)
 
 
 # Cars whose best-scoring host does not suit them, and the host they take instead (mode "host" only; the sound host is chosen as
