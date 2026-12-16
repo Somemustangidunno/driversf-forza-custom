@@ -1329,6 +1329,11 @@ def to_forza(section: carbin.Section, place) -> carbin.Section:
 # Cars that wear no licence plate at all: the numbered race cars and the track-only specials
 # (media names, lower case). Their Forza plate quads are dropped and none is added (conversion.py).
 NO_PLATES = frozenset(
+    # FM3's race cars its gamedb types as production cars (CarTypeID 1): touring cars and stock cars
+    (
+        'aud_a4touring_08', 'mer_cclasstouring_08', 'che_montecarlossstockcar_07', 'dod_chargerstockcar_07',
+        'for_fusionstockcar_07', 'dod_xbox360charger_08',
+    ) +
     (
         'acu_15_arx01b_08', 'acu_26_arx01b_08', 'acu_66_arx01b_08', 'acu_66_arx02a_09',
         'acu_66_jharx02a_09', 'ast_007_amrlola_09', 'ast_007_dbr9_06', 'ast_009_amrone_11',
@@ -1373,7 +1378,7 @@ NO_PLATES = frozenset(
 # front end, the rear plate is placed as for any car.
 NO_FRONT_PLATE = frozenset(
     (
-        'acu_forzansx_05', 'acu_nsx_05', 'acu_nsx_97', 'nis_forzafairladyz_03', 'ah_3000_65', 'ah_sprite_58', 'alf_giuliatz2_65',
+        'acu_forzansx_05', 'acu_nsx_05', 'acu_nsx_97', 'nis_forzafairladyz_03', 'aud_ttrs_10', 'aud_ttultimate_10', 'ah_3000_65', 'ah_sprite_58', 'alf_giuliatz2_65',
         'alf_montreal_70', 'alf_spider_86', 'amc_javelinamx_71', 'asc_kz1r_12',
         'ast_db7zagato_03', 'ast_dbr1_58', 'ast_v12vantage_10', 'ast_v12zagato_12',
         'ast_vanquish_01', 'ast_vanquish_13', 'ast_virage_12', 'aud_r8plus_13',

@@ -125,8 +125,11 @@ def race_livery(gamedb, media: str) -> bool:
         db = sqlite3.connect(f"file:{gamedb}?mode=ro", uri=True)
         try:
             columns = {r[1] for r in db.execute("PRAGMA table_info(Data_Car)")}
-            flag = "HasRaceLivery" if "HasRaceLivery" in columns else "HasLivery"
-            row = db.execute(f"SELECT {flag} FROM Data_Car WHERE lower(MediaName) = lower(?)", (media,)).fetchone()
+            if "HasRaceLivery" in columns:
+                query = "SELECT HasRaceLivery FROM Data_Car WHERE lower(MediaName) = lower(?)"
+            else:  # FM3: HasLivery, or a Forza/Ultimate edition (CarTypeID 2: every one wears a livery; the TT RS has no flag)
+                query = "SELECT HasLivery OR CarTypeID = 2 FROM Data_Car WHERE lower(MediaName) = lower(?)"
+            row = db.execute(query, (media,)).fetchone()
         finally:
             db.close()
     except sqlite3.Error:
