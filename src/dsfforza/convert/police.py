@@ -1139,7 +1139,10 @@ def _trim_white(sections, frame, shapes, clear, own, tweaks):
     shapes = [b for b in shapes if not b.get("snap")]
     if not materials or not shapes:
         return sections, 0
-    return whiten(sections, fill_pick(frame, shapes, TRIM_FACING), exclude=clear, within=[r for b in shapes for r in _regions(frame, b)], lods=own, materials=materials)
+    # "trim_facing" in the car's entry: the trim taken only where it faces the side this much (the MP4-12C's front arch lip, black trim
+    # facing the wheel inside the door outline, went white at TRIM_FACING's 0)
+    facing = tweaks.get("trim_facing", TRIM_FACING)
+    return whiten(sections, fill_pick(frame, shapes, facing), exclude=clear, within=[r for b in shapes for r in _regions(frame, b)], lods=own, materials=materials)
 
 
 def paint_doors_roof(sections, frame, kind, tweaks=None):
