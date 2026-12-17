@@ -390,6 +390,7 @@ class Manager:
         from dsfforza.build import port_batch
 
         pools = port_batch.police_pools()
+        categories = port_batch.police_categories()
         rows = []
         for i, key in enabled:
             m = self.manifest(key)
@@ -407,6 +408,9 @@ class Manager:
             if m.get("police"):  # a police version (police.py): out of the traffic, into the pursuit pools (and in the garage, like the game's own police cars)
                 fields.append(f"police = {_lua_string(m['police'])}")
                 pool = pools.get((src.get("media") or "").lower())
+                category = categories.get((src.get("media") or "").lower())
+                if category:
+                    fields.append(f"category = {_lua_string(category)}")
                 if pool:  # the pursuit pool (tools/batches/police.txt's section): regular, sports or interceptor
                     fields.append(f"pool = {_lua_string(pool)}")
             rows.append(f"\t\t[{i}] = {{ " + ", ".join(fields) + " },")

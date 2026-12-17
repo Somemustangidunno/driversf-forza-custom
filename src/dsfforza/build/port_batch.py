@@ -480,17 +480,28 @@ def police_kinds(path: Path = POLICE_LIST) -> dict[str, str]:
     return out
 
 
-def police_pools(path: Path = POLICE_LIST) -> dict[str, str]:
-    """{media lower: pool} of the police list: the section a car is under ([regular] everyday cars, [sports], [interceptor]); the pursuit
-    pools of the felony rework (dsfcarsPolice.regular / .sports / .interceptor) are these."""
-    out, pool = {}, "regular"
+def _police_sections(path: Path) -> dict[str, str]:
+    """{media lower: section} of the police list ("regular", or "regular/saloon" since the categories)."""
+    out, section = {}, "regular"
     for line in path.read_text(encoding="utf-8").splitlines():
         words = line.split("#", 1)[0].split()
         if len(words) == 1 and words[0].startswith("["):
-            pool = words[0].strip("[]")
+            section = words[0].strip("[]")
         elif len(words) >= 2:
-            out[words[0].lower()] = pool
+            out[words[0].lower()] = section
     return out
+
+
+def police_pools(path: Path = POLICE_LIST) -> dict[str, str]:
+    """{media lower: pool} of the police list: the pool of the section a car is under ([regular/...] everyday cars, [sports/...],
+    [interceptor/...]); the pursuit pools of the felony rework (dsfcarsPolice.regular / .sports / .interceptor) are these."""
+    return {media: section.split("/", 1)[0] for media, section in _police_sections(path).items()}
+
+
+def police_categories(path: Path = POLICE_LIST) -> dict[str, str]:
+    """{media lower: category} of the police list ([sports/coupe]: "coupe"); register.lua's resident deal takes a fixed number of
+    each (POLICE_POT.quota). None for a section without one."""
+    return {media: section.split("/", 1)[1] for media, section in _police_sections(path).items() if "/" in section}
 
 
 def read_list(path: Path) -> list[tuple[str, str | None]]:

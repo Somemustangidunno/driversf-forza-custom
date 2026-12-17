@@ -228,6 +228,7 @@ local function portedCar(car)
 		speed = car.speed, strength = car.strength, drift = car.drift,  -- handling_dsf.stat_bars
 		police = car.police,   -- a police version: regular, suv, interceptor, interceptor-suv
 		pool = car.pool,       -- its pursuit pool: regular, sports or interceptor (tools/batches/police.txt)
+		category = car.category,  -- its kind of car in the pool ([sports/coupe]: "coupe"), for the resident deal's quotas
 		traffic = car.police == nil,
 	}
 end
@@ -1058,7 +1059,37 @@ POLICE_POT = { spoolCap = 40, extra = { 265, 118 },  -- the Corvette and the SWA
 	-- rest of the 40 places; at 25 the Chapter 1 set ran out ("ran out of spool slots for 278", the Solstice; 198 elsewhere)
 	order = { "interceptor", "sports", "regular", "interceptor", "sports", "interceptor", "sports", "regular",
 		"interceptor", "sports", "interceptor", "sports", "regular", "interceptor", "sports", "interceptor",
-		"sports", "regular", "interceptor", "sports" } }
+		"sports", "regular", "interceptor", "sports" },
+	-- With categories (police.txt's [pool/category] sections, 2026-12-17) the deal is a fixed number of each instead of `order`, so every
+	-- session has a car of every kind: 20 cars (5 regular, 7 sports, 8 interceptor), SUVs included (ensureSuvs adds none then).
+	quota = {
+		regular = { saloon = 2, compact = 1, classic = 1, suv = 1 },
+		sports = { saloon = 2, coupe = 3, muscle = 1, suv = 1 },
+		interceptor = { gt = 2, super = 3, hyper = 2, suv = 1 },
+	},
+	categories = {  -- the deal's order within a pool (Lua tables have none)
+		regular = { "saloon", "compact", "classic", "suv" },
+		sports = { "saloon", "coupe", "muscle", "suv" },
+		interceptor = { "gt", "super", "hyper", "suv" },
+	} }
+-- The deal's places with categories: round by round, each pool's categories that still have a place, the pools interleaved (as `order`:
+-- the first places hold every kind, in case the spool cap cannot be raised).
+local function quotaSlots()
+	local slots, round, more = {}, 1, true
+	while more do
+		more = false
+		for _, kind in ipairs({ "interceptor", "sports", "regular" }) do
+			for _, category in ipairs(POLICE_POT.categories[kind]) do
+				if (POLICE_POT.quota[kind][category] or 0) >= round then
+					table.insert(slots, { kind, category })
+					more = true
+				end
+			end
+		end
+		round = round + 1
+	end
+	return slots
+end
 
 local function raiseSpoolCap()
 	local request = type(spooling) == "table" and spooling.requestToSpoolVehicle
@@ -1149,6 +1180,44 @@ local function addPolicePot()
 	local function isClassic(id)
 		local car = CARS[id]
 		return car ~= nil and (tonumber(car.year) or 9999) < POLICE_POT.classicBefore
+	end
+	local categorised = false
+	for _, kind in ipairs({ "regular", "sports", "interceptor" }) do
+		for _, id in ipairs(pool[kind] or {}) do
+			if CARS[id] and CARS[id].category then categorised = true end
+		end
+	end
+	if categorised then
+		local byCategory = {}
+		for _, kind in ipairs({ "regular", "sports", "interceptor" }) do
+			for _, id in ipairs(pool[kind] or {}) do
+				local key = kind .. "/" .. tostring(CARS[id] and CARS[id].category)
+				byCategory[key] = byCategory[key] or {}
+				table.insert(byCategory[key], id)
+			end
+		end
+		for _, slot in ipairs(quotaSlots()) do
+			local list = byCategory[slot[1] .. "/" .. slot[2]]
+			if not list or #list == 0 then list = kindList(slot[1]) end  -- a category with none left: any car of the pool
+			if #list > 0 then
+				local id = table.remove(list, math.random(#list))
+				local all = kindList(slot[1])
+				for i, other in ipairs(all) do
+					if other == id then table.remove(all, i) break end
+				end
+				for _, rest in pairs(byCategory) do
+					for i, other in ipairs(rest) do
+						if other == id then table.remove(rest, i) break end
+					end
+				end
+				add(id)
+				table.insert(chosen, id)
+			end
+		end
+		ensureSuvs(chosen)
+		for _, id in ipairs(POLICE_POT.extra) do add(id) end
+		log("police cars resident in the mission pot (by category): " .. table.concat(chosen, ","))
+		return
 	end
 	for _, kind in ipairs(POLICE_POT.order) do
 		local list = kindList(kind)
