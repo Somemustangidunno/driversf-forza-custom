@@ -1148,6 +1148,44 @@ class DamagePlan:
         # front structure or chassis it crushed less than the skin in front of it and stood out of a crushed bumper as a grey
         # band (FM3's #16 CTS-V, 2026-12-16).
         bumpers = {"front": self._first((35,)), "rear": self._first((36,))}
+        # Body triangles inside a bumper's box (the skin and its frame) go with that bumper too: FM3's race bodies fill the
+        # front behind the bumper skin (the #16 CTS-V, the S4, the R8 Ultimate), and on the front structure that fill stood
+        # out of a crushed bumper (2026-12-17).
+        boxes = {}
+        for kind, test in (("front", lambda n: n.startswith("bumperf")), ("rear", lambda n: n.startswith("bumperr"))):
+            if bumpers[kind] is None:
+                continue
+            pts = [
+                self.place.point(v.position)
+                for s in sections
+                if test(s.name.lower())
+                for sub in s.subsections
+                if sub.lod == lod
+                for v in s.vertices_for(sub)
+            ]
+            if pts:
+                arr = np.array(pts)
+                boxes[kind] = (arr.min(axis=0), arr.max(axis=0))
+        if boxes:
+            for section in sections:
+                if section_rule(section.name)[0] != "nearest":
+                    continue
+                pool_pts = None
+                for sub in section.subsections:
+                    if sub.lod != lod:
+                        continue
+                    t_arr = sub.tri_array()
+                    if not len(t_arr):
+                        continue
+                    if pool_pts is None or pool_pts[0] is not section.vertices_for(sub):
+                        pool = section.vertices_for(sub)
+                        pool_pts = (pool, np.array([self.place.point(v.position) for v in pool]))
+                    cents = pool_pts[1][t_arr].mean(axis=1)
+                    for kind, (lo, hi) in boxes.items():
+                        inside = np.all((cents >= lo) & (cents <= hi), axis=1)
+                        for k in np.flatnonzero(inside).tolist():
+                            if (id(sub), k) in out:
+                                out[(id(sub), k)] = bumpers[kind]
         for section in sections:
             for sub in section.subsections:
                 tag = getattr(sub, "exposed", None)
