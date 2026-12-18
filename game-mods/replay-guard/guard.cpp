@@ -1,4 +1,4 @@
-// dsf_replayguard: stops sixteen crashes of Driver SF 1.04 (Driver.exe, base 0x400000) by guarding null reads.
+// dsf_replayguard: stops seventeen crashes of Driver SF 1.04 (Driver.exe, base 0x400000) by guarding null reads.
 //  A 0x749aa8  replay recorder: record whose owner pointer [rec+0x58] is null -> skip the record
 //  B 0x74af09  replay recorder: entry not in its bucket chain (walk reaches null) -> leave it, advance
 //  C 0x47b1d6  vehicle query: handle lookup returned null (wrecked/removed vehicle) -> zero outputs, return
@@ -12,7 +12,9 @@
 //  M 0x40d4d0  state getter (mov eax,[ecx+0x544]; ret) called with a null this by the replay recorder's loop at 0x74c901 (crashed 2026-12-12 14:02) -> return 0
 //  N 0x74c924  replay recorder's loop, after site M: the sub-object 0x8cd210 returns for a null vehicle (0x5a4) is read -> its flags read as 0 (crashed 2026-12-14 19:16)
 //  L 0x74ada8 / 0x74adc8  replay recorder's hash lookup (769 buckets) walking a stale object's chain: a vectored handler makes it return "not found" (crashed 2026-12-10, twice on 2026-12-12)
-//  D 0x74b130  replay recorder's record pool (108-byte cells): free list head null with a non-zero free count -> hand out a spare cell
+//  D 0x74b130  replay recorder's record pool (108-byte cells): free list head null with a non-zero free count -> hand out a spare cell;
+//               a non-null head that can't be read (the cave's own load faulted, cave+0xa4: crashed 2026-12-18 04:24 switching cameras)
+//               goes the same way through the vectored handler
 //  O 0x749874 / 0x749879  replay recorder's other 769-bucket lookup (0x749850, marks an entry: [node+0x68] = 1) walking a stale chain:
 //               the vectored handler returns from it as "not found" (its one caller, 0x7561e7, ignores the result) (crashed 2026-12-16 21:52)
 //  P 0x74b15c  replay recorder's record pool, the bump branch (no free cell): the cell at the pool's top pointer can't be written ->
@@ -32,6 +34,7 @@ __declspec(dllimport) void* __stdcall AddVectoredExceptionHandler(U32, long (__s
 static volatile U32 hits[16];
 static U8 spare[256 * 108];
 static U32 spareAt;
+static U32 dLoad, dBail; // site D's load of the free list head ([eax]) and its bail (the spare cell)
 static U8 caves[1024];
 static char logbuf[128];
 
@@ -70,6 +73,9 @@ static long __stdcall veh(void* ep) {
     if (e->rec->code != 0xC0000005) return 0;
     U32* c = (U32*)e->ctx; // x86 CONTEXT: Esi 0xA0, Ebx 0xA4, Eax 0xB0, Ebp 0xB4, Eip 0xB8, Esp 0xC4
     U32 at = e->rec->addr;
+    if (dLoad && at == dLoad) { // D: the free list head is garbage: a spare cell, as for a null head
+        c[0xB8 / 4] = dBail; return -1;
+    }
     if (at == 0x749874 || at == 0x749879) { // O: eax 0 ("not found"), to the function's own epilogue (pop esi; ret 4)
         c[0xB0 / 4] = 0; c[0xB8 / 4] = 0x74987f; hits[14]++; return -1;
     }
@@ -134,8 +140,10 @@ extern "C" int __stdcall DllMain(H, U32 reason, void*) {
     //    bail: inc; eax = next of 256 spare cells; copy the 0x19 dwords of the argument to cell+8 (the original's job); pop ebx edi esi; ret 4
     U8* D = p = (U8*)(((U32)p + 15) & ~15u);
     *p++ = 0x85; *p++ = 0xC0; *p++ = 0x74; jz = p++;
+    dLoad = (U32)p;
     *p++ = 0x8B; *p++ = 0x18; *p++ = 0x85; *p++ = 0xFF; *p++ = 0x0F; *p++ = 0x84; put32(p, 0x74b141 - ((U32)p + 4)); p += 4;
     p = jmp(p, (U32)p, 0x74b136); *jz = (U8)(p - (jz + 1));
+    dBail = (U32)p;
     p = inc(p, 3);
     *p++ = 0xA1; put32(p, (U32)&spareAt); p += 4;                       // mov eax,[spareAt]
     *p++ = 0x8D; *p++ = 0x58; *p++ = 0x01;                              // lea ebx,[eax+1]
