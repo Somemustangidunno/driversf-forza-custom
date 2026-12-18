@@ -37,16 +37,18 @@ def run(keys: list[str], m, jobs: int, tag: str, dry: bool) -> None:
         folder = GAME / "dsfcars" / "cars" / key
         car = json.loads((folder / "car.json").read_text(encoding="utf-8"))["car"]
         media = key.split(".", 2)[2]
-        sid = car["model_id"]
+        # a render ID of its own: installed cars of different builds share spool IDs (the M5 2012, the FM3 F430 GT and a police GT500
+        # are all 35), and a shared ID drew one car's model in another's picture (2026-12-18)
+        sid = 5000 + len(cars)
         cars.append({"media": media, "spool_id": sid, "game": key.split(".")[1].upper()})
-        plan.append({"chunk": str(vehc_chunk(folder / "car.sp", work / "chunks" / f"{key}.chnk")), "chunk_id": sid, "spool_id": sid, "host": car["host"]})
+        plan.append({"chunk": str(vehc_chunk(folder / "car.sp", work / "chunks" / f"{key}.chnk")), "chunk_id": car["model_id"], "spool_id": sid, "host": car["host"]})
         names[media] = x["names"]["model"]
         where[media] = folder
     manifest = work / "manifest.json"
     manifest.write_text(json.dumps({"cars": cars}))
     shards = port_batch.Shards(DSF, plan, work / "shards")
     try:
-        g.build(manifest, work / "gui", names=names, archive=shards, jobs=jobs)
+        g.build(manifest, work / "gui", names=names, archive=shards, jobs=jobs, root_limit=4000)  # only read back here
     finally:
         shards.close()
     with (work / "gui" / "gui.sp").open("rb") as stream:

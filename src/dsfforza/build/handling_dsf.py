@@ -377,6 +377,8 @@ RULES: dict[int, str] = {
     # (research/handling.md, "Steering lock").
     298: "Z",
 }
+# Springs, dampers and the three inertias: never below the host's (build, "Stability floor").
+STABILITY_FLOOR = (1, 2, 15, 16, 17)
 # CoG height (rule CY): p30 = hub height + Forza CMHeight - drive tyre radius + 0.052 m;
 # on the 48 pairs |error| 0.030 m against 0.054 for the fleet median offset. The CoG is
 # the strongest predictor of handbrake rotation in game (with p32 and the yaw inertia).
@@ -720,6 +722,14 @@ def build(
         put(30, cy, "CY")
         if 599 in b:
             put(599, cy, "CY (p599 = p30)")
+    # Stability floor: a port lighter than its host kept the host's springs, dampers and inertia scaled down with its mass (M, Z) and,
+    # light and fast, rolled over in quick direction changes at speed (the #4 C6.R: 1150 kg on the 1550 kg Corvette host, on two wheels
+    # at 180 mph). With the host's values (the user's test drive, 2026-12-18) it held. Never below the host's.
+    if not ctx.same_model:
+        for pid in STABILITY_FLOOR:
+            if pid in new and pid in b and new[pid] < b[pid]:
+                del new[pid]
+                changes[:] = [c for c in changes if c[0] != pid]
     # Drift dial: move p369 (lateral stiffness) so the car's drift index lands where the
     # fleet puts a car of its specs: "rel" the host's index moved by the fleet model's
     # difference between the two cars' specs, "abs" the fleet model's prediction. At most
