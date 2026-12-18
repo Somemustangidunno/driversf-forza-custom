@@ -193,6 +193,7 @@ CAR_NAMES = Path(__file__).resolve().parents[3] / "tools" / "batches" / "car-nam
 
 
 CAR_PRICES = CAR_NAMES.with_name("car-prices.tsv")
+MAX_PRICE = 8_000_000  # under the game Lua's number literal limit (8388606)
 
 
 def car_prices(path: Path = CAR_PRICES) -> dict[tuple[str, str], int]:
@@ -448,7 +449,9 @@ class Manager:
             ] + [f"{k} = {g[k]}" for k in ("speed", "strength", "drift") if k in g]
             price = prices.get(((src.get("game") or "").lower(), (src.get("media") or "").lower()))
             if price and not m.get("police"):
-                fields.append(f"price = {price}")
+                # the game's Lua refuses a number literal past +-8388606 (2^23 - 2): packages.lua with a 10,000,000 price
+                # didn't load and no car was registered (2026-12-18)
+                fields.append(f"price = {min(price, MAX_PRICE)}")
             if m.get("police"):  # a police version (police.py): out of the traffic, into the pursuit pools (and in the garage, like the game's own police cars)
                 fields.append(f"police = {_lua_string(m['police'])}")
                 pool = pools.get((src.get("media") or "").lower())
