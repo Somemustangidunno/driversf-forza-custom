@@ -164,6 +164,32 @@ def raised_lamp(name: str, names) -> bool:
     return base + "down" in lowered or base in lowered or base + "a" in lowered
 
 
+# Decals that Forza models at its finer LODs only: copied into the section's coarser LODs (_carry_decals)
+CARRIED_DECALS = frozenset({"badge", "badge2", "badge_chrome", "emblem", "stripe_badge", "liverybadge", "liverybadge_art"})
+
+
+def _carry_decals(section: carbin.Section) -> None:
+    """A badge or emblem a section has at its finer LODs only goes into its coarser ones too (the same triangles, the section's
+    own vertex pool): the FM3 GTO 2004's front badge is on bumperFa at LOD 1 only, and the model drawn from LOD 2 showed the
+    badge's recess and no badge (the user's check, 2026-12-18). A handful of triangles."""
+    import copy
+
+    levels = {u.lod for u in section.subsections if u.lod >= 1}
+    by_material: dict[str, list] = {}
+    for u in section.subsections:
+        if u.lod >= 1 and u.material.lower() in CARRIED_DECALS:
+            by_material.setdefault(u.material, []).append(u)
+    for subs in by_material.values():
+        coarsest = max(u.lod for u in subs)
+        source = [u for u in subs if u.lod == coarsest]
+        for k in sorted(levels):
+            if k > coarsest:
+                for u in source:
+                    c = copy.copy(u)
+                    c.lod = k
+                    section.subsections.append(c)
+
+
 def vanilla_sections(sections: list[carbin.Section]) -> list[carbin.Section]:
     """Drop upgrade variants: for parts named <base><letter>, keep variant 'a';
     drop <base>race and parts that only exist as non-'a' variants. Pop-up head
@@ -180,6 +206,8 @@ def vanilla_sections(sections: list[carbin.Section]) -> list[carbin.Section]:
         if m and m.group(1) and (m.group(1) + "a" in names or m.group(1) + "b" in names) and m.group(2) != "a":
             continue
         keep.append(s)
+    for s in keep:
+        _carry_decals(s)
     box = _car_box(keep)
     return [_without_stray_lods(s, box) for s in keep] if box is not None else keep
 
