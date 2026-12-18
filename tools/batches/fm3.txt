@@ -56,7 +56,7 @@ MAS_35_MC12_05@fm3
 MAS_9_MC12_05@fm3
 MAS_GranTurismo_08@fm3
 MCL_41_McLarenF1GTR_97@fm3
-MER_CClassTouring_08@fm3
+# MER_CClassTouring_08@fm3  (a duplicate of the FM4 #1 Mercedes-AMG C-Class touring car: the user, 2026-12-18)
 MIN_CoupeConcept_10@fm3
 NIS_12_GTR_08@fm3
 NIS_23_GTR_03@fm3

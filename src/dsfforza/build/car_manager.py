@@ -192,6 +192,24 @@ def _lua_string(text) -> str:
 CAR_NAMES = Path(__file__).resolve().parents[3] / "tools" / "batches" / "car-names.tsv"
 
 
+CAR_PRICES = CAR_NAMES.with_name("car-prices.tsv")
+
+
+def car_prices(path: Path = CAR_PRICES) -> dict[tuple[str, str], int]:
+    """{(game, media), lower case: Forza's price} of the price table (each game's Data_Car.BaseCost): the garage price with
+    register.lua's buyCars option."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {}
+    out = {}
+    for line in lines:
+        parts = line.split("	")
+        if len(parts) == 3 and not line.startswith("#") and parts[2].strip().isdigit():
+            out[(parts[0].strip().lower(), parts[1].strip().lower())] = int(parts[2])
+    return out
+
+
 def car_names(path: Path = CAR_NAMES) -> dict[str, str]:
     """{media lower: garage model name} of the name table: a generation or chassis where Forza's model name hides it
     (M3 (E92), SHELBY GT500 (S-197 II)), no years (2026-12-18). Applied to every installed car of that media name."""
@@ -413,6 +431,7 @@ class Manager:
 
         pools = port_batch.police_pools()
         categories = port_batch.police_categories()
+        prices = car_prices()
         rows = []
         for i, key in enabled:
             m = self.manifest(key)
@@ -427,6 +446,9 @@ class Manager:
                 f"year = {_lua_string(n.get('year') or '')}",
                 f"game = {_lua_string(src.get('game') or '')}",
             ] + [f"{k} = {g[k]}" for k in ("speed", "strength", "drift") if k in g]
+            price = prices.get(((src.get("game") or "").lower(), (src.get("media") or "").lower()))
+            if price and not m.get("police"):
+                fields.append(f"price = {price}")
             if m.get("police"):  # a police version (police.py): out of the traffic, into the pursuit pools (and in the garage, like the game's own police cars)
                 fields.append(f"police = {_lua_string(m['police'])}")
                 pool = pools.get((src.get("media") or "").lower())

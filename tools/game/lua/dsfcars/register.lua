@@ -83,6 +83,8 @@ local OPTIONS = {
 	                      --     while the maker list has room)
 	writeProfile = false, -- (2) ProfileSettings.SetVehicleUnlocked/Owned for garage cars: WRITES THE SAVE
 	                      --     (unlocked + owned flags, a "new vehicle" notice); back the save up first
+	buyCars = false,      -- (2) with writeProfile: the cars are unlocked, not owned, and the garage sells them at their Forza
+	                      --     price (car.price) instead of giving them; a car the save already owns stays owned
 	guardProfile = true,  -- (2) ignore Lua SetVehicleUnlocked/Owned for added IDs 304 and up (save can't hold them;
 	                      --     with dsfcars.asi's save hooks only IDs above 999)
 	modMenu = true,       -- (4) the cars in WhiteSnoop's mod menu (mo_mods.lua) Spawn Car lists
@@ -230,6 +232,7 @@ local function portedCar(car)
 		pool = car.pool,       -- its pursuit pool: regular, sports or interceptor (tools/batches/police.txt)
 		category = car.category,  -- its kind of car in the pool ([sports/coupe]: "coupe"), for the resident deal's quotas
 		traffic = car.police == nil,
+		price = car.price,     -- Forza's own price (tools/batches/car-prices.tsv): the garage's with buyCars
 	}
 end
 -- loaded(id), when given, says whether the game has that car's model; a car it hasn't is left
@@ -606,7 +609,9 @@ function M.unlockInProfile()
 		local before = try(ProfileSettings.GetVehicleUnlocked, id) .. "/" .. try(ProfileSettings.GetVehicleOwned, id)
 		if OPTIONS.writeProfile and CARS[id].selectable and id <= GARAGE_MAX_ID then
 			try(ProfileSettings.SetVehicleUnlocked, id)
-			try(ProfileSettings.SetVehicleOwned, id)
+			if not (OPTIONS.buyCars and CARS[id].price) then
+				try(ProfileSettings.SetVehicleOwned, id)
+			end
 		end
 		local after = try(ProfileSettings.GetVehicleUnlocked, id) .. "/" .. try(ProfileSettings.GetVehicleOwned, id)
 		log(string.format("id %d profile unlocked/owned: %s -> %s (writeProfile %s)", id, before, after,
