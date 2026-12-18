@@ -20,8 +20,10 @@
 //  P 0x74b15c  replay recorder's record pool, the bump branch (no free cell): the cell at the pool's top pointer can't be written ->
 //               the handler gives a spare cell, as site D (its caller, 0x74b3a1, writes through the returned cell) (crashed 2026-12-16 17:02,
 //               and at 0x74b3ef on 2026-12-18 when the first version returned the bad cell)
-//  Q 0x7a5e76  keyed list update (0x7a5e50, thiscall: list at this+0x5030, nodes matched on [node+0x18]): a key not in the list left
-//               esi null and the next store, [esi+0x60], crashed (2026-12-18 05:42, a totalled #11 Saleen) -> leave through its own exit
+//  Q 0x7a5e7c  keyed list update (0x7a5e50, thiscall: list at this+0x5030, nodes matched on [node+0x18]): a key not in the list left
+//               esi null and the store [esi+0x60] crashed (2026-12-18 05:42, a totalled #11 Saleen): the vectored handler leaves through
+//               the function's own exit (0x7a5f1d: pop edi; pop esi; ret 0xc). Not a code patch: 0x7a5e78 is the found path's jump target
+//               (the first version patched 0x7a5e76..7b and the game crashed on startup, 2026-12-18 09:38)
 typedef unsigned char U8; typedef unsigned int U32; typedef void* H;
 extern "C" {
 __declspec(dllimport) int __stdcall VirtualProtect(void*, U32, U32, U32*);
@@ -75,6 +77,9 @@ static long __stdcall veh(void* ep) {
     if (e->rec->code != 0xC0000005) return 0;
     U32* c = (U32*)e->ctx; // x86 CONTEXT: Esi 0xA0, Ebx 0xA4, Eax 0xB0, Ebp 0xB4, Eip 0xB8, Esp 0xC4
     U32 at = e->rec->addr;
+    if (at == 0x7a5e7c && c[0xA0 / 4] == 0) { // Q: esi (the node) null: out through the function's exit
+        c[0xB8 / 4] = 0x7a5f1d; hits[16]++; return -1;
+    }
     if (dLoad && at == dLoad) { // D: the free list head is garbage: a spare cell, as for a null head
         c[0xB8 / 4] = dBail; return -1;
     }
@@ -212,13 +217,7 @@ extern "C" int __stdcall DllMain(H, U32 reason, void*) {
     *p++ = 0x81; *p++ = 0xF9; put32(p, 0x10000); p += 4; *p++ = 0x72; jz = p++;
     p = jmp(p, (U32)p, 0x74c92a); *jz = (U8)(p - (jz + 1));
     p = inc(p, 13); *p++ = 0x31; *p++ = 0xD2; p = jmp(p, (U32)p, 0x74c92d);
-    // Q: inc; jmp 0x7a5f1d (pop edi; pop esi; ret 0xc)
-    static const U8 oQ[6] = {0x33, 0xf6, 0x8b, 0x44, 0x24, 0x10};
-    bool okQ = same(0x7a5e76, oQ, 6) && ((U8*)0x7a5e7c)[0] == 0x89;
-    U8* Q = p = (U8*)(((U32)p + 15) & ~15u);
-    p = inc(p, 16); p = jmp(p, (U32)p, 0x7a5f1d);
-    log("stock bytes J K M N:", okJ | okK << 4 | okM << 8 | okN << 12, okQ);
-    if (okQ) patch6(0x7a5e76, Q);
+    log("stock bytes J K M N:", okJ | okK << 4 | okM << 8 | okN << 12, 0);
     if (okN) patch6(0x74c924, N);
     if (okM) patch6(0x40d4d0, M);
     if (okJ) patch6(0x749c8e, J);
