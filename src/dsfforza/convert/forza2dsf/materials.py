@@ -159,7 +159,9 @@ def raised_lamp(name: str, names) -> bool:
         return False
     base = m.group(1).lower()
     lowered = {n.lower() for n in names}
-    return base + "down" in lowered or base in lowered
+    # also a pop-up spoiler's raised state beside its stock lowered one, <base>a (the FM3 Cayman S's wingUp / winga: the
+    # raised wing was always out)
+    return base + "down" in lowered or base in lowered or base + "a" in lowered
 
 
 def vanilla_sections(sections: list[carbin.Section]) -> list[carbin.Section]:
