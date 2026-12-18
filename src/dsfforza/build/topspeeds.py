@@ -53,7 +53,12 @@ def forza_speeds(build: Path, vanilla: dict[int, float] | None = None) -> dict[s
     for variant in VARIANTS.values():
         if variant.media_out:
             out[variant.media_out] = round(variant.top_speed, 1)
+    out.update(CUSTOM_SPEEDS)
     return out
+
+
+# Cars made from DSF's own models (out/gallardo: no build report): their fitted top speeds (handling_sim.fit_top_speed)
+CUSTOM_SPEEDS = {"LAM_GallardoLP5604_08": 207.5, "LAM_GallardoLP5502VB_09": 202.9}
 
 
 def render(vanilla: dict[int, float], forza: dict[str, float]) -> str:
