@@ -54,6 +54,12 @@ STRIPE_COLOUR_CARS = {
 }
 
 
+# Cars whose stripe mask is a paint split, not a stripe: without it the car is another car (the MC12's navy lower body, sides and tail). When a
+# build is over the size limits, the full entry (traffic, other views, the garage) takes a coarser LOD before it gives up their stripes
+# (port_car; other cars' decals and stripes give way first).
+STRIPE_IS_PAINT = frozenset({"mas_mc12_04"})
+
+
 # Parts of a car's stripe mask that are not its stripe: {media: (colour, rule(section name, the triangle's unit normal))}. The 2013 GT500's
 # mask holds its black tail panel (between the tail lamps, the trunk's rear face: the database's near-black stripe colour); laid in the
 # stripe's silver, it was a silver panel.

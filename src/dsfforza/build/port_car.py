@@ -94,6 +94,7 @@ from dsfforza.convert import (
     forza2dsf,
 )
 from dsfforza.convert import designs
+from dsfforza.convert import stripes as _stripes
 from dsfforza.convert import forza_materials as fm
 from dsfforza.formats.chnk import ENTRY_LIMIT, entry_size, layout, read_chunk, write_chunk
 from dsfforza.formats.forzazip import ForzaZip
@@ -1134,6 +1135,17 @@ def build_car(
                 raise SystemExit(f"{car.name}: the interior entry is over the limits; it is the host's own")
             log(f"{car.name}: the converted interior is over the limits; keeping the host's interior")
             use_cockpit = False
+            continue
+        if (
+            use_decals == 2
+            and 0 in over
+            and fi + 1 < len(full_ladder)
+            and car.name.lower() in _stripes.STRIPE_IS_PAINT
+            and report.get("decals")
+        ):
+            # a paint split held as a stripe (stripes.STRIPE_IS_PAINT): the full entry steps a LOD first
+            fi += 1
+            log(f"{car.name}: over the limits; the full entry at the next LOD, keeping its two-colour paint (stripes.STRIPE_IS_PAINT)")
             continue
         if use_decals and over & {0, 2} and report.get("decals"):
             # livery decals and racing stripes are the first detail to give way: they never

@@ -2973,10 +2973,15 @@ def build_gui(
 
     # Without the merged archive the renders read each car's chunk directly alongside vanilla SSIC.
     shards = None if archive.is_file() else DirectChunks(dsf, merged["plan"])
+    from dsfforza.build.car_manager import car_names
+
+    table = car_names()  # the garage names (tools/batches/car-names.tsv): the pictures' nameplates read them as the car manager does
+    names = {c["media"]: table[c["media"].lower()] for c in json.loads(Path(manifest).read_text())["cars"] if c["media"].lower() in table}
     try:
         gui_assets.build(
             manifest,
             out_dir / "gui",
+            names=names,
             log=gui_log,
             archive=archive if shards is None else shards,
             wide_glyphs=getattr(args, "wide_glyphs", False),
