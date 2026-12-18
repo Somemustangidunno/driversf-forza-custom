@@ -16,7 +16,8 @@
 //  O 0x749874 / 0x749879  replay recorder's other 769-bucket lookup (0x749850, marks an entry: [node+0x68] = 1) walking a stale chain:
 //               the vectored handler returns from it as "not found" (its one caller, 0x7561e7, ignores the result) (crashed 2026-12-16 21:52)
 //  P 0x74b15c  replay recorder's record pool, the bump branch (no free cell): the cell at the pool's top pointer can't be written ->
-//               the handler drops this record and returns (its one caller, 0x74b3a1, ignores the result) (crashed 2026-12-16 17:02)
+//               the handler gives a spare cell, as site D (its caller, 0x74b3a1, writes through the returned cell) (crashed 2026-12-16 17:02,
+//               and at 0x74b3ef on 2026-12-18 when the first version returned the bad cell)
 typedef unsigned char U8; typedef unsigned int U32; typedef void* H;
 extern "C" {
 __declspec(dllimport) int __stdcall VirtualProtect(void*, U32, U32, U32*);
@@ -72,8 +73,17 @@ static long __stdcall veh(void* ep) {
     if (at == 0x749874 || at == 0x749879) { // O: eax 0 ("not found"), to the function's own epilogue (pop esi; ret 4)
         c[0xB0 / 4] = 0; c[0xB8 / 4] = 0x74987f; hits[14]++; return -1;
     }
-    if (at == 0x74b15c) { // P: no record; to the epilogue of this branch (pop edi; pop esi; ret 4), the counts untouched
-        c[0xB8 / 4] = 0x74b164; hits[15]++; return -1;
+    if (at == 0x74b15c) { // P: the record goes into a spare cell (as site D's), which the function returns: its caller (0x74b3a6 on)
+        // writes through the returned cell, so it must be a real one (2026-12-18: returning the pool's bad top crashed at 0x74b3ef)
+        U8* cell = spare + (spareAt % 256) * 108;
+        spareAt = (spareAt + 1) & 255;
+        const U32* src = *(const U32**)(c[0xC4 / 4] + 0xC);  // the record argument ([esp+0xc] in this branch: esi, edi pushed)
+        U32* dst = (U32*)(cell + 8);
+        for (int i = 0; i < 0x19; i++) dst[i] = src[i];
+        c[0xB0 / 4] = (U32)cell;   // eax: the cell
+        c[0xB8 / 4] = 0x74b164;    // pop edi; pop esi; ret 4 (the pool's top and counts untouched, as site D leaves them)
+        hits[15]++;
+        return -1;
     }
     if (at != 0x74ada8 && at != 0x74adc8) return 0;
     U32* sp = (U32*)c[0xC4 / 4];
