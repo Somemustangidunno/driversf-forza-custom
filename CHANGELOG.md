@@ -2,6 +2,22 @@
 
 The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's full notes and the cars it rebuilds).
 
+## v1.0.7
+
+- **Forza Motorsport 3 Ultimate Collection** as a source game, an advanced installer option: `--fm3-ultimate` (or the menu's advanced section) also builds the 86 FM3 cars no other game has, including the Ultimate Collection's race liveries. It needs both Ultimate Collection discs (Play Disc and Content Install Disc) in `assets/`. FM3's models (half-float vertices, their own UV regions), wheels (the stock wheel the gamedb names), engine sounds (FSB3), liveries (`HasLivery`) and digital displays (drawn dark) are read; the FM3 C-Class touring car is left out (a duplicate of FM4's).
+- **Model IDs 3000..9999**: the car manager gives them out once 1..999 are taken (the plugin's `archive.high_ids`; `dsfcars.ini` max_id 10000), so the FM3 cars fit beside the others.
+- **Finer cars** (patch 019, every car): the driven model tries Forza's LOD 1 and 2 first (it was LOD 3 at best), and the game reads car models up to 0x30A000 (the heap path): 334 cars were held to coarser LODs or a smaller livery by the old limit. **Bumper crush**: the structure drawn behind a bumper skin and the body inside a bumper's box crush and fall with that bumper.
+- **Hosts with bumper records** (patch 017): a car whose host has no record for a bumper it has ranks that host lower; 74 cars and 4 police versions move (their bumpers can come off now).
+- **Grilles** (patch 022): mesh grilles show Forza's own diamond and honeycomb patterns (Shared.zip's, FM3's loose files) instead of one flat colour: 414 cars, 40 police versions.
+- **Handling** (patch 023): springs, dampers and inertia are never below the host's. A port lighter than its host had them scaled down with its mass and, light and fast, rolled over in quick direction changes (the #4 C6.R at 180 mph); 704 cars, 54 police versions.
+- **Fixes** (patches 018, 020, 021): front plates off the Aveo5, SRT-4 and SRT-4 ACR, HKS Genesis, GTO 2004 and 1968, Solstice 2006, 997 GT2 2008, TOM'S T020 MR2, MC12, X5, CTS-V 2004, TT RS, Forza NSX and Fairlady Z, FM3 Boxster S; no plates on the TOM'S W123 MR-S, FM3's touring and stock cars and the 911 GT1-98; the M5 rear plates at vanilla's size (a plate's size setting now applies however it is placed); the MC12 keeps its navy lower body on the outside view; the Cayman S's pop-up wing stays down; badges Forza models at its finer LODs only are carried into the coarser ones (the GTO 2004's front badge); the Tiger Mustang's steering wheel no longer steers sideways; sun banners on the #1 Zakspeed Viper GTS-R and #81 Panoz; the FG Falcon V8 Supercars move to the Commodores' host (they had no driver model on the Neon); higher chase cameras on the #1 RS6, #10 Tiger Mustang and #24 S60 R.
+- **Garage names**: a name table gives the generation or chassis where Forza's name hides it (M3 (E92), SHELBY GT500 (S-197 II)), the race class of the race cars (C6.R (GT1), XANAVI NISMO GT-R (R34 GT500)), no years; the nameplates and garage pictures show the new names. BMW Motorsport is filed under BMW.
+- **Buying the Forza cars**: an option (`dsfcars\config.lua`: `register = { writeProfile = true, buyCars = true }`): the cars are unlocked, not given, and the garage sells them at their Forza price (each game's `BaseCost`, at most 8,000,000: the game's Lua refuses larger numbers).
+- **Police**: the resident deal takes a fixed number of each kind of car (regular: 2 saloons, a compact, a classic, an SUV; sports: 2 saloons, 3 coupes, a muscle car, an SUV; interceptor: 2 GTs, 3 supercars, 2 hypercars, an SUV); every resident type can spawn at once (Felony Rework's type cap 6 -> 26); the MP4-12C's arch lip stays black; the RS6's livery box fill is gone.
+- **Traffic**: race-livery cars stay out of the traffic by default.
+- **Crash guard**: four more sites (the replay recorder's other bucket lookup, its record pool's bump branch and a garbage free-list head, and a keyed list update after a car is totalled), all through the exception handler.
+- **Felony Rework patch**: a shift probe (`[Scanner] shiftprobe` lines in Driver.log) for the shift invincibility bug.
+
 ## v1.0.6a
 
 - 2013 GT500 and its Launch Edition: the black tail panel between the tail lamps is black again. Forza's stripe mask holds it (the database's near-black stripe colour), so it was laid in the stripes' silver; `stripes.STRIPE_PANELS` gives the mask's part on the trunk's rear face its own colour.
