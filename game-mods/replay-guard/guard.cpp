@@ -1,4 +1,4 @@
-// dsf_replayguard: stops seventeen crashes of Driver SF 1.04 (Driver.exe, base 0x400000) by guarding null reads.
+// dsf_replayguard: stops eighteen crashes of Driver SF 1.04 (Driver.exe, base 0x400000) by guarding null reads.
 //  A 0x749aa8  replay recorder: record whose owner pointer [rec+0x58] is null -> skip the record
 //  B 0x74af09  replay recorder: entry not in its bucket chain (walk reaches null) -> leave it, advance
 //  C 0x47b1d6  vehicle query: handle lookup returned null (wrecked/removed vehicle) -> zero outputs, return
@@ -20,6 +20,8 @@
 //  P 0x74b15c  replay recorder's record pool, the bump branch (no free cell): the cell at the pool's top pointer can't be written ->
 //               the handler gives a spare cell, as site D (its caller, 0x74b3a1, writes through the returned cell) (crashed 2026-12-16 17:02,
 //               and at 0x74b3ef on 2026-12-18 when the first version returned the bad cell)
+//  Q 0x7a5e76  keyed list update (0x7a5e50, thiscall: list at this+0x5030, nodes matched on [node+0x18]): a key not in the list left
+//               esi null and the next store, [esi+0x60], crashed (2026-12-18 05:42, a totalled #11 Saleen) -> leave through its own exit
 typedef unsigned char U8; typedef unsigned int U32; typedef void* H;
 extern "C" {
 __declspec(dllimport) int __stdcall VirtualProtect(void*, U32, U32, U32*);
@@ -31,7 +33,7 @@ __declspec(dllimport) void __stdcall Sleep(U32);
 __declspec(dllimport) H __stdcall CreateThread(void*, U32, U32 (__stdcall*)(void*), void*, U32, U32*);
 __declspec(dllimport) void* __stdcall AddVectoredExceptionHandler(U32, long (__stdcall*)(void*));
 }
-static volatile U32 hits[16];
+static volatile U32 hits[20];
 static U8 spare[256 * 108];
 static U32 spareAt;
 static U32 dLoad, dBail; // site D's load of the free list head ([eax]) and its bail (the spare cell)
@@ -98,8 +100,8 @@ static long __stdcall veh(void* ep) {
     return -1;
 }
 static U32 __stdcall watcher(void*) {
-    U32 seen[16] = {};
-    for (;;) { Sleep(2000); for (int i = 0; i < 16; i++) if (hits[i] != seen[i]) { seen[i] = hits[i]; log("guard fired (site, total):", i, seen[i]); } }
+    U32 seen[20] = {};
+    for (;;) { Sleep(2000); for (int i = 0; i < 20; i++) if (hits[i] != seen[i]) { seen[i] = hits[i]; log("guard fired (site, total):", i, seen[i]); } }
 }
 extern "C" int __stdcall DllMain(H, U32 reason, void*) {
     if (reason != 1) return 1;
@@ -210,7 +212,13 @@ extern "C" int __stdcall DllMain(H, U32 reason, void*) {
     *p++ = 0x81; *p++ = 0xF9; put32(p, 0x10000); p += 4; *p++ = 0x72; jz = p++;
     p = jmp(p, (U32)p, 0x74c92a); *jz = (U8)(p - (jz + 1));
     p = inc(p, 13); *p++ = 0x31; *p++ = 0xD2; p = jmp(p, (U32)p, 0x74c92d);
-    log("stock bytes J K M N:", okJ | okK << 4 | okM << 8 | okN << 12, 0);
+    // Q: inc; jmp 0x7a5f1d (pop edi; pop esi; ret 0xc)
+    static const U8 oQ[6] = {0x33, 0xf6, 0x8b, 0x44, 0x24, 0x10};
+    bool okQ = same(0x7a5e76, oQ, 6) && ((U8*)0x7a5e7c)[0] == 0x89;
+    U8* Q = p = (U8*)(((U32)p + 15) & ~15u);
+    p = inc(p, 16); p = jmp(p, (U32)p, 0x7a5f1d);
+    log("stock bytes J K M N:", okJ | okK << 4 | okM << 8 | okN << 12, okQ);
+    if (okQ) patch6(0x7a5e76, Q);
     if (okN) patch6(0x74c924, N);
     if (okM) patch6(0x40d4d0, M);
     if (okJ) patch6(0x749c8e, J);
