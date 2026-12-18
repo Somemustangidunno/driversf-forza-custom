@@ -1,7 +1,7 @@
 diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 --- a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 +++ b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-@@ -4,8 +4,949 @@
+@@ -4,8 +4,993 @@ function FelonyRework_initFelonyBackupManager()
    addUserUpdateFunction("FelonyRework_managingFelonyBackup", FelonyRework_felonyBackupManagerChecks, 120)
  end
  
@@ -935,7 +935,51 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  end
 +end
 +
++-- Shift probe (the shift invincibility bug, 2026-12-18: shift out of a car, hit it, shift back: full health and no more damage):
++-- the last three cars the player drove, every second, a line when one changed:
++--   [Scanner] shiftprobe id=<car> model=<id> drive=<Y now driven|N> damage=<0..1> pv=<13 numbers> sv=<13 numbers>
++-- and "[Scanner] shiftprobe into id=<car> model=<id> damage=<0..1>" each time the player's car changes. Set FelonyRework_shiftProbe = false to stop it.
++FelonyRework_shiftProbe = true
++shiftProbeAt = nil
++shiftProbeCars = {}
++shiftProbeLast = {}
++shiftProbeDriven = nil
++function FelonyRework_shiftProbeStep()
++  if not FelonyRework_shiftProbe then
++    return
++  end
++  local driven = localPlayer.currentVehicle and localPlayer.currentVehicle.gameVehicle
++  if driven ~= shiftProbeDriven then
++    shiftProbeDriven = driven
++    if driven then
++      print(string.format("[Scanner] shiftprobe into id=%s model=%s damage=%.2f", scannerCarId(driven), tostring(driven.model_id), driven.damage or -1))
++      local kept = { driven }
++      for _, car in ipairs(shiftProbeCars) do
++        if car ~= driven and #kept < 3 then table.insert(kept, car) end
++      end
++      shiftProbeCars = kept
++    else
++      print("[Scanner] shiftprobe out (zap)")
++    end
++  end
++  if shiftProbeAt ~= nil and g_NetworkTime - shiftProbeAt < 1 and g_NetworkTime >= shiftProbeAt then
++    return
++  end
++  shiftProbeAt = g_NetworkTime
++  local get, sim = GameVehicleResource.getPanelState, GameVehicleResource.getPanelStateSim
++  for _, car in ipairs(shiftProbeCars) do
++    pcall(function()
++      local line = string.format("damage=%.2f pv=%s sv=%s", car.damage or -1, get and panelProbeText(get, car) or "-", sim and panelProbeText(sim, car) or "-")
++      if shiftProbeLast[car] ~= line then
++        shiftProbeLast[car] = line
++        print(string.format("[Scanner] shiftprobe id=%s model=%s drive=%s %s", scannerCarId(car), tostring(car.model_id), car == driven and "Y" or "N", line))
++      end
++    end)
++  end
++end
++
  function FelonyRework_felonyBackupManagerChecks()
++  pcall(FelonyRework_shiftProbeStep)
 +  FelonyRework_pursuitTraffic()
 +  FelonyRework_pursuitCensus()
 +  FelonyRework_dismissRegularsStep()
@@ -951,7 +995,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
      if localPlayer.primaryFelony.getawayGameVehicle then
  	  if localPlayer.primaryFelony.settings.getawayMode == "Cop" or localPlayer.primaryFelony.settings.chaseMode == "Cop" then
  	    FelonyRework_felonyBackupManager()
-@@ -21,6 +962,21 @@
+@@ -21,6 +1006,21 @@ function FelonyRework_felonyBackupManagerChecks()
  	  felonyChaseBackupEnable = false
  	  felonyChaseCurrentVehicleOrEvader = nil
  	  forceUpdateSpooledPoliceVehicles = false
@@ -973,7 +1017,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
  	  getawayFastVehicle = false
  	  getawayHeavyVehicle = false
  	  InterceptorBackup = false
-@@ -61,6 +1017,7 @@
+@@ -61,6 +1061,7 @@ function FelonyRework_felonyBackupManager()
  	  SWATBackupCheckComplete = true
  	end
    end
@@ -981,7 +1025,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if Chase.IsAChaseActive() then
      if task then
  	  if not felonyChaseBackupMissionCheck then
-@@ -106,102 +1063,89 @@
+@@ -106,102 +1107,89 @@ end
  
  getawayFastVehicle = false
  interceptorBackupInvalid = false
@@ -1124,12 +1168,11 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 -        end
 -	  end
 -	end
--  end
--  if interceptorBackupValid and not InterceptorBackup then
 +  })
 +  if allowed == nil then
 +    allowed = Chase.IsAChaseActive() or Getaway.IsAGetawayActive()
-+  end
+   end
+-  if interceptorBackupValid and not InterceptorBackup then
 +  interceptorBackupValid = allowed
 +  -- the Corvette (the interceptor) is in the pursuit from felony level 5 on
 +  local interceptorHeat = FelonyRework_pursuitLevel and FelonyRework_pursuitLevel() or 0
@@ -1158,7 +1201,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    end
  end
  
-@@ -209,82 +1153,972 @@
+@@ -209,82 +1197,972 @@ getawayHeavyVehicle = false
  SWATBackup = false
  SWATBackupInvalid = false
  function FelonyRework_felonySWATBackup()
@@ -1196,21 +1239,45 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 -			break
 -		  else
 -			SWATBackupValid = false
+-          end
+-	    end
+-	  else
+-	    if Getaway.IsAGetawayActive() and not felony_getaway.getCurrentHeatLevel() == nil then
+-		  if felony_getaway.getCurrentHeatLevel >= 4 then
+-		    SWATBackupValid = true
+-		  end
+-		end  
+-		if Chase.IsAChaseActive() then
+-		  SWATBackupValid = true
+-		end
+-	  end
+-	end
 +  })
 +  if allowed == nil then
 +    -- free roam: the SWAT truck comes with felony level 5, with the Corvette
 +    local heat = FelonyRework_pursuitLevel and FelonyRework_pursuitLevel() or 0
 +    allowed = (Chase.IsAChaseActive() or Getaway.IsAGetawayActive()) and heat >= FelonyRework_corvetteFromLevel
-+  end
+   end
 +  SWATBackupValid = allowed
-+  if SWATBackupValid and not SWATBackup then
+   if SWATBackupValid and not SWATBackup then
+-    if not TrafficSpooler.IsMissionVehicleLoaded(118) then 
+-	  TrafficSpooler.SetAsPlayerVehicle(118)
+-	  FelonyVehicleSpawnManager.AddModelType(118, 1, nil)
+-	  SWATBackup = true
+-	  print("Fake SWAT were not spooled but have been added")
+-	elseif TrafficSpooler.IsMissionVehicleLoaded(118) then
 +    if not TrafficSpooler.IsMissionVehicleLoaded(118) then
 +      FelonyRework_requestSpecial(118)
 +    elseif TrafficSpooler.IsMissionVehicleLoaded(118) then
-+      FelonyVehicleSpawnManager.AddModelType(118, 1, nil)
+       FelonyVehicleSpawnManager.AddModelType(118, 1, nil)
+-	  SWATBackup = true
+-	  print("Fake SWAT have been added")
 +      SWATBackup = true
 +      print("Fake SWAT have been added")
-+    else
+     else
+-	  SWATBackup = false
+-	  print("We didn't add fake SWAT; something has likely failed")
+-	end
 +      SWATBackup = false
 +      print("We didn't add fake SWAT; something has likely failed")
 +    end
@@ -1395,7 +1462,9 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  -- the pool again every few seconds: the getaway sets its own when it changes level
 +  if corvettePoolAt == nil or g_NetworkTime - corvettePoolAt >= FelonyRework_corvettePoolSeconds then
 +    setCorvettePool(true)
-+  end
+   end
+-  if not getawayHeavyVehicle == true then
+-	SWATBackupCheckComplete = true
 +  if corvetteHeatTierApplied == 0 or corvetteListAt == nil or g_NetworkTime - corvetteListAt >= FelonyRework_corvettePoolSeconds then
 +    -- the list backup and roadblocks draw from: the Corvette, the SWAT truck if the cops had one, and the
 +    -- police interceptors loaded now (they change every few minutes)
@@ -2001,30 +2070,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +          if #added < room then
 +            FelonyVehicleSpawnManager.AddModelType(id, 1, nil)
 +            table.insert(added, id)
-           end
--	    end
--	  else
--	    if Getaway.IsAGetawayActive() and not felony_getaway.getCurrentHeatLevel() == nil then
--		  if felony_getaway.getCurrentHeatLevel >= 4 then
--		    SWATBackupValid = true
--		  end
--		end  
--		if Chase.IsAChaseActive() then
--		  SWATBackupValid = true
--		end
--	  end
--	end
--  end
--  if SWATBackupValid and not SWATBackup then
--    if not TrafficSpooler.IsMissionVehicleLoaded(118) then 
--	  TrafficSpooler.SetAsPlayerVehicle(118)
--	  FelonyVehicleSpawnManager.AddModelType(118, 1, nil)
--	  SWATBackup = true
--	  print("Fake SWAT were not spooled but have been added")
--	elseif TrafficSpooler.IsMissionVehicleLoaded(118) then
--      FelonyVehicleSpawnManager.AddModelType(118, 1, nil)
--	  SWATBackup = true
--	  print("Fake SWAT have been added")
++          end
 +        else
 +          table.insert(waiting, id)
 +        end
@@ -2157,13 +2203,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  else
 +    if heat >= FelonyRework_policeReplaceFrom and heat <= FelonyRework_policeReplaceTo then
 +      FelonyRework_policeReplace(heat)
-     else
--	  SWATBackup = false
--	  print("We didn't add fake SWAT; something has likely failed")
--	end
--  end
--  if not getawayHeavyVehicle == true then
--	SWATBackupCheckComplete = true
++    else
 +      FelonyRework_policeRevert()
 +    end
 +    if corvetteHeatTierApplied ~= 0 or corvettePoolTouched or corvetteListTouched then
@@ -2196,7 +2236,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if SWATBackupCheckComplete then
      SWATBackupCheckComplete = false
    end
-@@ -394,7 +2228,7 @@
+@@ -394,7 +2272,7 @@ function FelonyRework_felonyChaseBackupManager()
      felonyChaseBackupValid = false
    end
    if validCopModelSet and felonyChaseBackupValid and validCopModelsChecked then
