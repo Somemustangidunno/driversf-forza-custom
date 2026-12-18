@@ -884,7 +884,11 @@ def scaled_family(family: str, scale: float) -> str:
 
 
 def base_family(family: str | None) -> str | None:
-    return family.split(SCALED_SEP, 1)[0] if family else family
+    if not family:
+        return family
+    from dsfforza.convert import grilles  # a grille pattern's block (grilles.grille_family) belongs to its base family
+
+    return family.split(SCALED_SEP, 1)[0].split(grilles.SEP, 1)[0]
 
 
 def family_scale(family: str) -> float:
@@ -912,8 +916,12 @@ class AtlasCache:
 
     def get(self, family: str) -> tuple[int, int, bytearray]:
         if family not in self._cache:
+            from dsfforza.convert import grilles
+
             base = base_family(family)
-            if base != family:
+            if grilles.SEP in family:  # a grille pattern's block (grilles.block_image)
+                self._cache[family] = grilles.block_image(grilles.pattern_file(self.car_dir, family.split(grilles.SEP, 1)[1]))
+            elif base != family:
                 import numpy as np
 
                 width, height, rgba = self.get(base)

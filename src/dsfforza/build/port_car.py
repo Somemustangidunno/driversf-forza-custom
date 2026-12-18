@@ -650,6 +650,7 @@ DASH_MEDIA = "dash_media"  # per game: shared dashboard textures and the vector 
 DASH_MEDIA_ZIPS = (  # (zip on the disc, member prefix, folder under DASH_MEDIA)
     ("media/cars/shared.zip", "dashboards/", "shared/dashboards"),
     ("media/ui/fonts.zip", "", "fonts"),
+    ("media/cars/shared.zip", "grille", "shared/grilles"),  # the mesh grilles' patterns (convert/grilles.py)
 )
 
 
@@ -676,16 +677,21 @@ def extract_dash_media(isos: list[Path], game: str, cache: Path) -> Path | None:
     vector fonts (Media/UI/Fonts.zip) under <cache>/<game>/dash_media/, from the first
     disc of that game that has them."""
     target = cache / game.lower() / DASH_MEDIA
-    if (target / "done").exists():
+    wanted = {f"{path}:{member}" for path, member, _ in DASH_MEDIA_ZIPS}
+    try:
+        done = set(json.loads((target / "done").read_text()))
+    except (OSError, ValueError):
+        done = set()
+    if wanted <= done:
         return target
     from dsfforza.build.forza_roster import discs_of
 
-    found = set()
+    found = set(done) & wanted
     for iso in discs_of(isos, game):  # by default.xex, disc 1 first
         image = XIso(iso)
         try:
             for path, member, sub in DASH_MEDIA_ZIPS:
-                if path in found:
+                if f"{path}:{member}" in found:
                     continue
                 try:
                     archive = ForzaZip(image.open(image.find(path)))
@@ -698,7 +704,15 @@ def extract_dash_media(isos: list[Path], game: str, cache: Path) -> Path | None:
                     out = target / sub / name[len(member) :]
                     out.parent.mkdir(parents=True, exist_ok=True)
                     write_atomic(out, archive.read(info))
-                found.add(path)
+                found.add(f"{path}:{member}")
+            if "media/cars/shared.zip:grille" not in found:  # FM3 keeps them loose: Media/Cars/Shared/grille1_alpha.xds ...
+                loose = [f for f in image.files() if f.path.lower().startswith("media/cars/shared/grille")]
+                for f in loose:
+                    out = target / "shared/grilles" / f.path.split("/")[-1]
+                    out.parent.mkdir(parents=True, exist_ok=True)
+                    write_atomic(out, image.read(f, 0, f.size))
+                if loose:
+                    found.add("media/cars/shared.zip:grille")
         finally:
             image.close()
     if not found:

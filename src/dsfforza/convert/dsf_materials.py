@@ -2009,6 +2009,23 @@ class Texturing:
             return dataclasses.replace(m, kind="swatch", colour=stripes.colour_of(m.technique))
         if technique in GREY_TECHNIQUES and self.atlases is not None and m.kind == "textured":
             return self._art_swatch(section, sub, m)
+        from dsfforza.convert import grilles
+
+        pattern = grilles.pattern_of(technique)
+        if (
+            pattern
+            and sub.lod <= grilles.MAX_LOD
+            and self.atlases is not None
+            and self.classifier is None
+            and grilles.pattern_file(self.atlases.car_dir, pattern)
+        ):
+            # a mesh grille with its own pattern (grilles.py): the block of repeats in the atlas, laid triangle by triangle
+            xo, xs, yo, ys = m.uv_transform
+            b = grilles.BLOCK
+            return TileWrapped(
+                technique=m.technique, role=fm.TEXTURED, family=grilles.grille_family(fm.NODAMAGE, pattern), kind="textured",
+                uv_transform=(xo / b, xs / b, yo / b, ys / b), bounds=(0.0, 0.0, 1.0, 1.0),
+            )
         tiling_lamp = m.role == fm.TEXTURED and fm.base_family(m.family) == fm.LIGHTS and m.kind == "tiling"
         if tiling_lamp and self.atlases is not None and self.classifier is None:
             return unwrap_tiles(section, sub, m, lights_image(self.atlases)) or self._tiling_swatch(section, sub, m)

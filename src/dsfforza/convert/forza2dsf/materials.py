@@ -206,8 +206,11 @@ def vanilla_sections(sections: list[carbin.Section]) -> list[carbin.Section]:
         if m and m.group(1) and (m.group(1) + "a" in names or m.group(1) + "b" in names) and m.group(2) != "a":
             continue
         keep.append(s)
+    from dsfforza.convert import grilles
+
     for s in keep:
         _carry_decals(s)
+        grilles.split_section(s)  # cut at the pattern's blocks, so the grille's own pattern can be laid (grilles.py)
     box = _car_box(keep)
     return [_without_stray_lods(s, box) for s in keep] if box is not None else keep
 
