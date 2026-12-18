@@ -189,6 +189,24 @@ def _lua_string(text) -> str:
     return '"' + "".join(out) + '"'
 
 
+CAR_NAMES = Path(__file__).resolve().parents[3] / "tools" / "batches" / "car-names.tsv"
+
+
+def car_names(path: Path = CAR_NAMES) -> dict[str, str]:
+    """{media lower: garage model name} of the name table: a generation or chassis where Forza's model name hides it
+    (M3 (E92), SHELBY GT500 (S-197 II)), no years (2026-12-18). Applied to every installed car of that media name."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {}
+    out = {}
+    for line in lines:
+        if line.strip() and not line.startswith("#") and "	" in line:
+            media, name = line.split("	", 1)
+            out[media.strip().lower()] = name.strip()
+    return out
+
+
 class Manager:
     """The state of one game folder; every change writes the state and the outputs again."""
 
@@ -235,6 +253,10 @@ class Manager:
                 m = json.loads((self.cars_dir / key / dsfcar.MANIFEST).read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 m = None
+            if isinstance(m, dict):
+                renamed = car_names().get(((m.get("source") or {}).get("media") or "").lower())
+                if renamed and isinstance(m.get("names"), dict):  # the name table (tools/batches/car-names.tsv) over Forza's model name
+                    m["names"] = dict(m["names"], model=renamed)
             self._manifests[key] = m if isinstance(m, dict) else None
         return self._manifests[key]
 
