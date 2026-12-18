@@ -157,9 +157,15 @@ def plan(cars: list[dict], strings: dict[int, str], used_codes: set[int], used_s
             entry["Model"], entry["ModelName"] = vanilla
         else:
             entry["ModelName"] = names.id_of(model)
-            if model not in plate_codes and (folder / "plate.png").exists():
+            renamed = bool(n.get("renamed_from"))  # the name table's name: the package's plate.png shows Forza's, so a new plate
+            if model not in plate_codes and (renamed or (folder / "plate.png").exists()):
                 plate_codes[model], code = code, code + 1
-                glyphs[plate_codes[model]] = _image((folder / "plate.png").read_bytes(), "plate")
+                if renamed:
+                    image = _gui().nameplate(model)
+                    image.kind = "plate"
+                    glyphs[plate_codes[model]] = image
+                else:
+                    glyphs[plate_codes[model]] = _image((folder / "plate.png").read_bytes(), "plate")
             if model in plate_codes:
                 entry["ModelGlyph"] = plate_codes[model]
         if (folder / "picture.dds").exists():

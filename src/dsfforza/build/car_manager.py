@@ -256,7 +256,7 @@ class Manager:
             if isinstance(m, dict):
                 renamed = car_names().get(((m.get("source") or {}).get("media") or "").lower())
                 if renamed and isinstance(m.get("names"), dict):  # the name table (tools/batches/car-names.tsv) over Forza's model name
-                    m["names"] = dict(m["names"], model=renamed)
+                    m["names"] = dict(m["names"], model=renamed, renamed_from=m["names"].get("model"))
             self._manifests[key] = m if isinstance(m, dict) else None
         return self._manifests[key]
 
