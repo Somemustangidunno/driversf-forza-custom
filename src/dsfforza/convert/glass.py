@@ -1967,7 +1967,7 @@ if __name__ == "__main__":
 
 BANNER_SECTION = "bannerF"  # a body part, not glass, to the damage plan
 BANNER_COLOUR = "dsf_panel~0E0E10"  # a flat, opaque dark cell (the police black): the sun banner is a solid colour
-BANNER_SHARES = {"f430gt": 0.38, "f1gtr": 0.3}  # car folder (lower case) contains -> the top share of the windscreen that is the banner
+BANNER_SHARES = {"f430gt": 0.38, "f1gtr": 0.3, "dod_1_vipergtsr": 0.3, "pan_81_esperantegtlm": 0.3}  # the #1 Zakspeed Viper, #81 Panoz: the user, 2026-12-18  # car folder (lower case) contains -> the top share of the windscreen that is the banner
 
 
 def banner_strip(sections):
