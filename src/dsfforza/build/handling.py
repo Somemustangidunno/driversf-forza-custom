@@ -416,7 +416,7 @@ def gear_set(car: ForzaCar, top_speed_mph: float) -> tuple[list[float], float, f
 CHASE_PULL_IN = {"POR_911GT2_12": 0.5, "POR_997Turbo_07": 0.5, "POR_997GT3RS_07": 0.5}
 # Chase camera height (m) added to the host's, per Forza media name: cars taller than their host (the #1 RS6 saloon on the
 # S5 coupe), where the host's camera sits too low (the user's report, 2026-12-16).
-CHASE_RAISE = {"AUD_1_RS6_03": 0.12}
+CHASE_RAISE = {"AUD_1_RS6_03": 0.12, "FOR_10_Mustang_04": 0.12, "VOL_24_S60R_04": 0.06}
 
 
 def pull_in_chase_camera(params: dict[int, float], media: str) -> None:

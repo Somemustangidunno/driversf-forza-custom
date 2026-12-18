@@ -1333,7 +1333,7 @@ NO_PLATES = frozenset(
     # FM3's race cars its gamedb types as production cars (CarTypeID 1): touring cars and stock cars
     (
         'aud_a4touring_08', 'mer_cclasstouring_08', 'che_montecarlossstockcar_07', 'dod_chargerstockcar_07',
-        'for_fusionstockcar_07', 'dod_xbox360charger_08', 'por_996gt1_98',
+        'for_fusionstockcar_07', 'dod_xbox360charger_08', 'por_996gt1_98', 'toy_mrstomsw123_02',
     ) +
     (
         'acu_15_arx01b_08', 'acu_26_arx01b_08', 'acu_66_arx01b_08', 'acu_66_arx02a_09',
@@ -1379,7 +1379,10 @@ NO_PLATES = frozenset(
 # front end, the rear plate is placed as for any car.
 NO_FRONT_PLATE = frozenset(
     (
-        'acu_forzansx_05', 'acu_nsx_05', 'acu_nsx_97', 'nis_forzafairladyz_03', 'aud_ttrs_10', 'aud_ttultimate_10', 'bmw_x5_09', 'cad_ctsv_04', 'por_boxsters_03', 'mas_mc12_04', 'ah_3000_65', 'ah_sprite_58', 'alf_giuliatz2_65',
+        'acu_forzansx_05', 'acu_nsx_05', 'acu_nsx_97', 'nis_forzafairladyz_03', 'aud_ttrs_10', 'aud_ttultimate_10', 'bmw_x5_09', 'cad_ctsv_04', 'por_boxsters_03', 'mas_mc12_04',
+        # the user's checks, 2026-12-18
+        'che_aveo5_09', 'dod_srt4_03', 'dod_srt4acr_05', 'hyu_genesiscoupehks_10', 'pon_gto_04', 'pon_solstice_06',
+        'pon_gto_68', 'por_997gt2_08', 'toy_mr2tomst020_95', 'ah_3000_65', 'ah_sprite_58', 'alf_giuliatz2_65',
         'alf_montreal_70', 'alf_spider_86', 'amc_javelinamx_71', 'asc_kz1r_12',
         'ast_db7zagato_03', 'ast_dbr1_58', 'ast_v12vantage_10', 'ast_v12zagato_12',
         'ast_vanquish_01', 'ast_vanquish_13', 'ast_virage_12', 'aud_r8plus_13',
