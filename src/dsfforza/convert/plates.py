@@ -1036,6 +1036,7 @@ def plan_end(
     base = host.size if host.size[0] > 0.15 else DEFAULT_SIZE
     if base[0] > 0.45:  # a vanilla oddity (Super Car 01's front: 0.99 m, several pieces)
         base = DEFAULT_SIZE
+    base = (base[0] * scale, base[1] * scale)  # PLATE_PLACEMENT "scale", whatever places the plate (pocket, window, by hand)
     if forza_mesh is not None:
         _, mesh, name = forza_mesh
         v = np.array([view_coords(end, p) for t in mesh for p in t])
@@ -1070,7 +1071,7 @@ def plan_end(
         source, (cs, cy), b, size, note = found
     elif at is not None:
         source, (cs, cy), b = "manual", at, 0.0
-        size = (base[0] * scale, base[1] * scale)
+        size = base
         note = "placed by hand"
     else:
         source, cs = "host", 0.0
@@ -1378,7 +1379,7 @@ NO_PLATES = frozenset(
 # front end, the rear plate is placed as for any car.
 NO_FRONT_PLATE = frozenset(
     (
-        'acu_forzansx_05', 'acu_nsx_05', 'acu_nsx_97', 'nis_forzafairladyz_03', 'aud_ttrs_10', 'aud_ttultimate_10', 'bmw_x5_09', 'cad_ctsv_04', 'por_boxsters_03', 'ah_3000_65', 'ah_sprite_58', 'alf_giuliatz2_65',
+        'acu_forzansx_05', 'acu_nsx_05', 'acu_nsx_97', 'nis_forzafairladyz_03', 'aud_ttrs_10', 'aud_ttultimate_10', 'bmw_x5_09', 'cad_ctsv_04', 'por_boxsters_03', 'mas_mc12_04', 'ah_3000_65', 'ah_sprite_58', 'alf_giuliatz2_65',
         'alf_montreal_70', 'alf_spider_86', 'amc_javelinamx_71', 'asc_kz1r_12',
         'ast_db7zagato_03', 'ast_dbr1_58', 'ast_v12vantage_10', 'ast_v12zagato_12',
         'ast_vanquish_01', 'ast_vanquish_13', 'ast_virage_12', 'aud_r8plus_13',
@@ -1447,6 +1448,8 @@ NO_FRONT_PLATE = frozenset(
 # "scale": the plate's size against the host's, "out": m further towards the viewer, "panel": "chassis" to give the plate the chassis' damage
 # panel (the Veyron's whole rear is the chassis; its plate went with the host's rear bumper panel, which holds nothing else)}. See plate_placement().
 PLATE_PLACEMENT: dict = {'acu_tsx_10': {'front': {'at': [0.0, 0.0906]}},
+ 'bmw_m5_12': {'rear': {'scale': 0.76}},  # its host's plate filled the pocket at 0.357 m: about vanilla's 0.27 (the user, 2026-12-18)
+ 'bmw_m5design_12': {'rear': {'scale': 0.81}},  # 0.333 m: the same 0.27
  'alf_155_92': {'rear': {'at': [0.0, 0.122]}},
  'alf_brerati_09': {'front': {'at': [0.0, -0.0086]}},
  'alf_giulietta_11': {'front': {'at': [0.0, 0.091]}},
