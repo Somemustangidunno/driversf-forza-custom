@@ -106,6 +106,7 @@ ASI_SOURCE = REPO / "tools" / "asi"
 ASI_OUT = REPO / "out" / "asi" / "dsfcars.asi"
 BUNDLED_ASI = REPO / "plugin" / "dsfcars.asi"  # in a release zip (src/dsfforza/build/package.py)
 DEFAULT_LIST = REPO / "tools" / "batches" / "all.txt"
+FM3_LIST = REPO / "tools" / "batches" / "fm3.txt"  # --fm3-ultimate: the Forza Motorsport 3 Ultimate Collection's cars FM4 doesn't have
 DEFAULT_OUT = REPO / "out" / "build"
 LOG_DIR = REPO / "out" / "logs"
 SAVE_BACKUPS = REPO / "out" / "save-backups"
@@ -737,6 +738,14 @@ class Run:
             else:
                 info.append("discs " + " + ".join(found))
                 info += notes
+            if getattr(args, "fm3_ultimate", False):
+                fm3 = {d.disc for d in discs if d.game == "FM3"}
+                if not {1, 2} <= fm3:
+                    problems.append(
+                        "--fm3-ultimate needs both discs of Forza Motorsport 3 Ultimate Collection (the Play Disc and the Content "
+                        f"Install Disc) in {REPO / 'assets'}; found {', '.join(f'disc {n}' for n in sorted(fm3)) or 'none'}. The "
+                        "Ultimate Collection (Ultimate Edition) is the one whose cars the list was made from."
+                    )
         info += dlc_preflight(forza_roster.dlc_packages(), self.dlc_use())
         lists = self.lists()
         gone = [p for p in lists if not Path(p).is_file()]
@@ -774,9 +783,10 @@ class Run:
     def lists(self) -> list[Path]:
         """The car lists the build gets: --list, else the default list unless --car names
         the cars."""
+        fm3 = [FM3_LIST] if getattr(self.args, "fm3_ultimate", False) else []
         if self.args.list:
-            return list(self.args.list)
-        return [] if self.args.car else [DEFAULT_LIST]
+            return list(self.args.list) + fm3
+        return ([] if self.args.car else [DEFAULT_LIST]) + fm3
 
     def dlc_use(self) -> str:
         """How the FM4 DLC packs found are used: "off" (--no-fm4-dlc), "named" (--list/--car
@@ -1467,7 +1477,7 @@ ADVANCED_FLAGS = frozenset({
     "--list", "--car", "--out", "--reuse", "--no-reuse", "--verify-reuse", "--verify-pack", "--asi", "--rebuild-plugin",
     "--update-cars", "--patch-log", "--since-patch", "--check-cars", "--build-only", "--install-only", "--build", "--save-dir",
     "--no-save-backup", "--no-write-profile", "--no-download", "--hook-archive", "--asi-loader", "--skip-hook",
-    "--no-crash-guard", "--no-unlimiter",
+    "--no-crash-guard", "--no-unlimiter", "--fm3-ultimate",
 })
 
 
@@ -1500,6 +1510,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     pick.add_argument("--list", type=Path, action="append", help="car list, one per line (default: all.txt)")
     pick.add_argument("--car", action="append", metavar="NAME[@fh1|@fm4]", help="a car (repeatable)")
+    pick.add_argument(
+        "--fm3-ultimate",
+        action="store_true",
+        help=f"also build the cars of Forza Motorsport 3 Ultimate Collection / Ultimate Edition that FM4 doesn't have ({_fm3_count()} cars; "
+        "needs both Ultimate Collection discs in assets/)",
+    )
     pick.add_argument(
         "--no-fm4-dlc",
         action="store_true",
@@ -1677,6 +1693,14 @@ def passthrough(args) -> int:
     return 0
 
 
+def _fm3_count() -> str:
+    """How many cars tools/batches/fm3.txt lists (the --fm3-ultimate help and menu say so)."""
+    try:
+        return str(sum(1 for line in FM3_LIST.read_text(encoding="utf-8").splitlines() if line.split("#", 1)[0].strip()))
+    except OSError:
+        return "the"
+
+
 def _police_count() -> str:
     """How many cars tools/batches/police.txt lists (the menu says so; it was a number typed in once and went out of date)."""
     try:
@@ -1698,6 +1722,7 @@ MENU_MAIN = (
     ("--full-speed", "full speed: 10 cars at a time at Normal priority (don't use the PC meanwhile)"),
 )
 MENU_ADVANCED = (
+    ("--fm3-ultimate", f"also build the Forza Motorsport 3 Ultimate Collection / Ultimate Edition cars ({_fm3_count()} cars; both Ultimate Collection discs in assets/)"),
     ("--no-reuse", "convert every car again (ignore the earlier build)"),
     ("--verify-pack", "after a pack that reused the last build's, make a full pack too and compare"),
     ("--rebuild-plugin", "build dsfcars.asi here (needs Visual Studio Build Tools)"),
