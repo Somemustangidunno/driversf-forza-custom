@@ -434,8 +434,9 @@ def _apply_layout(slices, uv, w: int, h: int, layout):
     return width, height, rects
 
 
-def _pack_slices(path, image, slices, *, repeat=False, layout=None, opaque=False):
-    """PWL to DSF sRGB, preserving the original BC3 alpha block bits at mip zero."""
+def _pack_slices(path, image, slices, *, repeat=False, layout=None, opaque=False, drawn=False):
+    """PWL to DSF sRGB, preserving the original BC3 alpha block bits at mip zero; `drawn`: `image` is not the file's (art of ours in it, the SFPD
+    fork), so its alpha is its own."""
     cache_key = None
     if repeat and layout is None:
         try:
@@ -469,7 +470,11 @@ def _pack_slices(path, image, slices, *, repeat=False, layout=None, opaque=False
         width, height, rects = _apply_layout(slices, uv, w, h, layout)
     rgba = np.zeros((height, width, 4), np.uint8)
     blocks, sw, sh, fmt = _untiled(path)
-    src = np.frombuffer(blocks, np.uint8).reshape(h // 4, w // 4, 16) if fmt == b"DXT5" and (sw, sh) == (w, h) else None
+    src = (
+        np.frombuffer(blocks, np.uint8).reshape(h // 4, w // 4, 16)
+        if fmt == b"DXT5" and (sw, sh) == (w, h) and not drawn
+        else None
+    )
     for (x, y), (dx, dy), (u, v) in rects:
         if x >= 0 and x + dx <= w and y >= 0 and y + dy <= h:
             rgba[v : v + dy, u : u + dx] = image[y : y + dy, x : x + dx]
@@ -692,7 +697,7 @@ def _trim_maps(group, w, h, *, opaque: bool = True):
     yield "", all_slices, layout
 
 
-def _pack_body(result, folder, image, routes):
+def _pack_body(result, folder, image, routes, *, drawn=False):
     """Pack the race RGB charts separately from the livery and cabin (#315).
 
     Frame can share the original sheet if it wraps or cannot be
@@ -727,17 +732,17 @@ def _pack_body(result, folder, image, routes):
                 shared.extend(parts)
                 family = fm.NODAMAGE
             else:
-                result.textures[family] = _pack_slices(path, image, parts, layout=layout, opaque=opaque)
+                result.textures[family] = _pack_slices(path, image, parts, layout=layout, opaque=opaque, drawn=drawn)
             result.materials[key] = (family, result.materials[name][1])
     if shared:
-        result.textures[fm.NODAMAGE] = _pack_slices(path, image, shared)
+        result.textures[fm.NODAMAGE] = _pack_slices(path, image, shared, drawn=drawn)
 
 
-def _pack_family(result, folder, family, groups, image, routes):
+def _pack_family(result, folder, family, groups, image, routes, *, drawn=False):
     if not routes:
         return
     if family == fm.NODAMAGE:
-        _pack_body(result, folder, image, routes)
+        _pack_body(result, folder, image, routes, drawn=drawn)
     elif family == "solid":
         result.textures[family] = dds.dds_file(bytes([255]) * 64, 4, 4)
     else:
@@ -745,9 +750,12 @@ def _pack_family(result, folder, family, groups, image, routes):
         result.textures[family] = pack(path, image, routes, repeat=family in groups)
 
 
-def plan(folder, sections, lods, wheels, *, encode=True):
+def plan(folder, sections, lods, wheels, *, encode=True, ctx=None):
+    """`ctx`: the conversion's designs.Context (the SFPD fork): the atlas with the design's art in it, the Super Snake's badges."""
     result = Plan()
-    atlases = fm.AtlasCache(folder, read_only=True)
+    atlases = fm.AtlasCache(folder, read_only=True, ctx=ctx)
+    plain = fm.AtlasCache(folder, read_only=True)
+    drawn = False
     body_settings = fm.shader_settings(folder)
     native = trims.settings(folder)
     root = folder.parent / trims.FOLDER
@@ -774,6 +782,7 @@ def plan(folder, sections, lods, wheels, *, encode=True):
                     except FileNotFoundError:
                         continue
                     image = np.frombuffer(raw, np.uint8).reshape(h, w, 4)
+                    drawn = ctx is not None and family == fm.NODAMAGE and raw != plain.get(family)[2]
                 uv = source_uv(section, sub)
                 if not np.isfinite(uv).all():
                     continue
@@ -796,7 +805,7 @@ def plan(folder, sections, lods, wheels, *, encode=True):
                 result.routes[id(sub)] = r
                 result.materials[tech] = (family, s)
         if encode:
-            _pack_family(result, folder, family, groups, image, routes)
+            _pack_family(result, folder, family, groups, image, routes, drawn=drawn and family == fm.NODAMAGE)
     if encode and trims.CARBON & result.materials.keys():
         result.textures[trims.NORMAL] = trims.normal_map(root / trims.NORMAL)
     return result
