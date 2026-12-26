@@ -8,24 +8,20 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
 
 ## Felony Rework and pursuits
 
+- **In the game since 2026-12-26, to be tried** (`FelonyRework_takeoverTiers`, `...ByLevel`, `...busted*` in felonybackupmanager.lua): takeovers by
+  top speed (250 mph: felony 6, 220: 5, federal; 205: 4, 190: 3, state; 175: level 2) at 25% past the level's start; vision, sight and
+  cooldown by level; busted in 3 s when stopped; the state takeover also when felony 3 is reached naturally; more of Cross; Rivals' music louder
+  under a line. Is `patrollerRadius` the police's vision as it feels in the game, and do `radius` and `outsideRadiusTime` take effect mid-chase?
+
 - [big] Spike strips and EMPs: reconsider them (the scanner blocks their lines now: `line_blacklist`). Spike strips need chatter work too:
   the units must say a roadblock's position correctly.
 - [ask] Cop mode: look into ways to improve it (playing as the cop: `research/cop-mode.md` holds the ideas).
 - Cop cars spawned as two Tanners and a Pontiac Solstice (the user reverted `FelonyRework_policeTypeCap`; a Driver.log copy is in the game folder).
 - Unit hit and wreck reactions feel delayed.
-- [small] The cooldown timer should get longer as the heat rises.
-- [small] Cars at 250 mph or more escalate to felony 6 (still a federal takeover).
-- [small] Federal takeovers go to felony 5; cars close to the federal requirement get a state takeover at felony 4.
-- [small] Felony 2 jumps for cars a bit below the felony 3 requirement.
-- The state takeover doesn't play when felony 3 is reached naturally.
-- [small] Willpower for takeovers: 25% over, not 50%.
 - On a partial escape, the pursuing units spawn heading straight at the player (a Felony Rework feature): move that to the full escape.
 - Traffic police don't patrol in free roam; their spawn rate during pursuits is low.
 - A Chrysler 300C cop car was driven by a female NPC (Driver - Copy (3).log).
 - Check for AI rubberbanding.
-- [small] Police vision should rise with each felony level.
-- [small] The player should be bustable more easily when standing still.
-- [small] Cross should issue orders more often.
 - Fed damage check-ins on Cross when he's hit, even at felony 4 without feds; feds occasionally checking in at felony 4.
 - Regular units should announce heat changes more often.
 
@@ -36,7 +32,6 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
 - Delayed callouts for missed or hit roadblocks.
 - A first hit that wrecks a unit at once plays the "hit" line, not the "wreck" line.
 - The "being spotted" bar freezes on screen.
-- [small] NFS Rivals' pursuit theme a little louder while the units talk.
 - Full chatter-transcript analysis against the 10-codes list the user gave: compare with the said logs (`dsf-scanner/logs/said-*.tsv`,
   every session since 2026-12-26).
 
