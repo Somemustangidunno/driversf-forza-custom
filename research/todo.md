@@ -10,7 +10,7 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
 
 - **In the game since 2026-12-26, to be tried** (`FelonyRework_takeoverTiers`, `...ByLevel`, `...busted*` in felonybackupmanager.lua): takeovers by
   top speed (250 mph: felony 6, 220: 5, federal; 205: 4, 190: 3, state; 175: level 2) at 25% past the level's start; vision, sight and
-  cooldown by level; busted in 3 s when stopped; the state takeover also when felony 3 is reached naturally; more of Cross; Rivals' music louder
+  cooldown by level; busted (5 s) by units up to 45 m away and only below 13 mph; the state takeover also when felony 3 is reached naturally; more of Cross; Rivals' music louder
   under a line. Is `patrollerRadius` the police's vision as it feels in the game, and do `radius` and `outsideRadiusTime` take effect mid-chase?
 
 - [big] Spike strips and EMPs: reconsider them (the scanner blocks their lines now: `line_blacklist`). Spike strips need chatter work too:
