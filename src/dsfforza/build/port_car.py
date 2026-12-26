@@ -1242,7 +1242,9 @@ def build_car(
 # mass 1.08 -> 1.16 (a little sturdier: there is no durability setting but the mass), grip 1.05 -> 1.12.
 # Patch 24: no torque boost (18: 1.18 -> 1.0) and the classes' extra torque halved: the units crashed and rammed like wrecking balls.
 # The boosts were made to keep up while the AI could not drive past 207 mph, which it now can; the top speed each car is fitted to
-# stays, so handling_sim.fit_top_speed reaches it with longer gearing and less drag instead (the same top speed, less acceleration).
+# stays. What made the units strong was the fit itself: with gearing and drag at their limits it added up to 2 x the torque (the
+# installed 76 police cars: 2.1 x their civilian version's, median). Now it lowers the rolling resistance first
+# (POLICE_ROLLING_FLOOR): 1.27 x the torque, median, for the same top speeds (simulated).
 POLICE_BOOST = {0: 1.16, 18: 1.0, 160: 1.15, 368: 1.12, 369: 1.12}
 # Patch 12: on top of that, by class (the kind in tools/batches/police.txt; the open-top cars are sports cars), so the units keep up with the cars of
 # their class (a Super Snake at 235 mph left every regular car and half the interceptors behind). Per class: (extra torque factor, flat mph added to the
@@ -1259,6 +1261,7 @@ POLICE_CAR = {  # a car that needs its own: the Explorer is the slowest; the X5 
     "for_explorer_10": (1.10, 20, 185, 0.8),
     "bmw_x5m_11": (1.075, 20, 225, 0.7),
 }
+POLICE_ROLLING_FLOOR = 0.3  # the least rolling resistance (p13 x) the police cars' top speed fit may give before it adds torque
 LIFT_TORQUE = 0.3  # a lifted car's extra torque: its lift (as a ratio) x this (patch 24: 0.6 -> 0.3, with the classes')
 
 
@@ -1296,7 +1299,7 @@ def police_boost(stream, full, log, top_speed_mph: float | None = None, media: s
     if top_speed_mph:
         from dsfforza.build import handling_sim
 
-        params, done["top_speed_fit"] = handling_sim.fit_top_speed(params, fit_mph)
+        params, done["top_speed_fit"] = handling_sim.fit_top_speed(params, fit_mph, POLICE_ROLLING_FLOOR)
     vo3d_entry.payload = handling.VO3D(vo3d.spool_id, params, vo3d.version).build()
     log(f"  police: stats boosted {done}")
     return done

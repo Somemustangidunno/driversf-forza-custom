@@ -81,5 +81,5 @@
   "vol_s60_11",
   "vw_golfgti_06"
  ],
- "notes": "port_car.POLICE_BOOST[18] 1.18 -> 1.0, POLICE_CLASS/POLICE_CAR extra torque halved, LIFT_TORQUE 0.6 -> 0.3: the units crashed and rammed like wrecking balls. The boosts were made to keep up while the AI could not drive past 207 mph, which it now can; the top speed each police car is fitted to stays (handling_sim.fit_top_speed reaches it with longer gearing and less drag). Every police version (77). Install: `install --update-cars --patch-log 24 --police --plain` (with --fm3-ultimate if the game has the FM3 cars)."
+ "notes": "port_car.POLICE_BOOST[18] 1.18 -> 1.0, POLICE_CLASS/POLICE_CAR extra torque halved, LIFT_TORQUE 0.6 -> 0.3, and POLICE_ROLLING_FLOOR 0.3: the units crashed and rammed like wrecking balls. Most of their torque came from the top speed fit (handling_sim.fit_top_speed), which added up to 2 x once gearing and drag were at their limits: the installed police cars have 2.1 x their civilian version's torque (median). The fit now lowers the rolling resistance (p13) before it adds torque: 1.27 x (median, worst 1.84), 60-100 mph in 3.7 s instead of 2.4 s, the same top speeds (all simulated, not yet driven). Every police version (77). Install: `install --update-cars --patch-log 24 --police --plain` (with --fm3-ultimate if the game has the FM3 cars)."
 }
