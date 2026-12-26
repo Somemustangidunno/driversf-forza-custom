@@ -736,8 +736,11 @@ class ChaseBinding:
         uvs = dm.triangle_uv(m, raw_uvs)
         r = region_of(t, m.family, uvs)
         if r is None:
-            self.flat_triangles += 1
             key, suv = self._flat_uv(section, sub)
+            if key is None and t.regions.get(m.family):  # the SFPD fork: no flat cell, its UVs drifted off the atlas regions
+                self.atlas_triangles += 1
+                return drifted_uvs(t, m.family, uvs)
+            self.flat_triangles += 1
             return [suv] * len(uvs), key
         self.atlas_triangles += 1
         size, scale = t.src_sizes[m.family], t._scale_of(r)

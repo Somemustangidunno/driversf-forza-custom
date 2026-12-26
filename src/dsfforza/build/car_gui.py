@@ -424,7 +424,7 @@ def clear(game: Path) -> None:
 
     game = Path(game)
     shutil.rmtree(game / GENERATED, ignore_errors=True)
-    for rel in (HUD_LUA, PICTURES_LIST, STRINGS_LIST, GLYPHS_LIST):
+    for rel in (HUD_LUA, MAKERS_LUA, PICTURES_LIST, STRINGS_LIST, GLYPHS_LIST):  # (MAKERS_LUA: the SFPD fork's)
         (game / rel).unlink(missing_ok=True)
     for compat in (game / GLYPHS_LIST.parent).glob(EMBLEM_COMPAT_GLOB):
         compat.unlink(missing_ok=True)

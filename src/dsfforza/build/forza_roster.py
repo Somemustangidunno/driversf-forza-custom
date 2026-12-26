@@ -428,7 +428,8 @@ def choose_source(
         for s in sources
     ]
     rank = {g: i for i, g in enumerate(order)}
-    best = min(sources, key=lambda s: (not s.playable, len(missing[id(s)]), rank.get(s.game, len(rank)), s.dlc))
+    # the SFPD fork: a disc version before a DLC pack's, whichever game (the FH2 disc's cars over the FH1 DLC packs')
+    best = min(sources, key=lambda s: (not s.playable, len(missing[id(s)]), s.dlc, rank.get(s.game, len(rank))))
     return best, notes
 
 
