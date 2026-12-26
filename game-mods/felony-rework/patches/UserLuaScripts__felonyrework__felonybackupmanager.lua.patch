@@ -1275,7 +1275,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    end
  end
  
-@@ -209,82 +1197,1030 @@ getawayHeavyVehicle = false
+@@ -209,82 +1197,1032 @@ getawayHeavyVehicle = false
  SWATBackup = false
  SWATBackupInvalid = false
  function FelonyRework_felonySWATBackup()
@@ -1680,24 +1680,26 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +-- right behind the fifth, at +0x1a10): a sixth overwrites the count, a seventh is written far outside the list. Cops then spawned as Tanner's
 +-- car and Solstices, and memory was damaged. AddModelType is wrapped here, so no script puts more than five in.
 +FelonyRework_spawnListSize = 5
-+function FelonyRework_limitSpawnList()  -- (called by the first scanner step)
-+  if FelonyVehicleSpawnManager.FelonyRework_add then
++function FelonyRework_limitSpawnList()  -- (called once, by the first scanner step)
++  -- The game's own functions are kept in locals: its table takes new functions for its own names but silently drops any other name (kept
++  -- there as FelonyRework_add they were nil, every call failed, and the game hung on LOADING, 2026-12-26).
++  local list = FelonyVehicleSpawnManager
++  local add, clear = list.AddModelType, list.ClearModelTypes
++  if type(add) ~= "function" or type(clear) ~= "function" then
 +    return
 +  end
-+  FelonyVehicleSpawnManager.FelonyRework_add = FelonyVehicleSpawnManager.AddModelType
-+  FelonyVehicleSpawnManager.FelonyRework_clear = FelonyVehicleSpawnManager.ClearModelTypes
 +  local count = 0
-+  FelonyVehicleSpawnManager.ClearModelTypes = function(...)
++  list.ClearModelTypes = function(...)
 +    count = 0
-+    return FelonyVehicleSpawnManager.FelonyRework_clear(...)
++    return clear(...)
 +  end
-+  FelonyVehicleSpawnManager.AddModelType = function(id, ...)
++  list.AddModelType = function(id, ...)
 +    if count >= FelonyRework_spawnListSize then
 +      print("Spawn list full, model left out: " .. tostring(id))
 +      return
 +    end
 +    count = count + 1
-+    return FelonyVehicleSpawnManager.FelonyRework_add(id, ...)
++    return add(id, ...)
 +  end
 +end
 +FelonyRework_policeTypeCap = 5  -- what the game's list holds (see FelonyRework_spawnListSize); the draw below changes them every few seconds, so every loaded car still comes
