@@ -1,7 +1,7 @@
 diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 --- a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 +++ b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-@@ -4,8 +4,1066 @@ function FelonyRework_initFelonyBackupManager()
+@@ -4,8 +4,1067 @@ function FelonyRework_initFelonyBackupManager()
    addUserUpdateFunction("FelonyRework_managingFelonyBackup", FelonyRework_felonyBackupManagerChecks, 120)
  end
  
@@ -860,6 +860,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  end
 +  if not wreckWatchOn then
 +    wreckWatchOn = true
++    print("Spawn list limit: " .. tostring(pcall(FelonyRework_limitSpawnList)))
 +    addUserUpdateFunction("FelonyRework_wreckWatch", function() pcall(FelonyRework_wreckWatch) end, 6)
 +  end
 +end
@@ -1274,7 +1275,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    end
  end
  
-@@ -209,82 +1197,1010 @@ getawayHeavyVehicle = false
+@@ -209,82 +1197,1030 @@ getawayHeavyVehicle = false
  SWATBackup = false
  SWATBackupInvalid = false
  function FelonyRework_felonySWATBackup()
@@ -1675,11 +1676,31 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +-- Levels 1 to 4 mix FelonyRework_policeVanillaCount of the game's own patrol cars with FelonyRework_policeRegularCount of ours.
 +-- A model is requested like the Corvette is (spooled), and joins the pool once loaded.
 +FelonyRework_policeRotateSeconds = 3
-+-- The game's spawn manager holds only a few model types: with nine (the game's four cop cars and five Forza ones)
-+-- it crashed twice, a few seconds after the pool was made (ReplayVehicleManager, a vehicle that was not registered);
-+-- the base game and the Corvette pool never have more than five or six. So at most FelonyRework_policeTypeCap types
-+-- are in the tables at a time; the rotation changes which ones, every FelonyRework_policeRotateSeconds.
-+FelonyRework_policeTypeCap = 26  -- (was 6) every resident cop car type at once: 20 Forza + the game's 4 + SWAT + Corvette (2026-12-17, the user's call; back to 6 if pursuits crash)
++-- The game's spawn list has room for five model types and does not check it (Driver.exe 0x8026f0: 0x528 bytes each from +0x48, their count
++-- right behind the fifth, at +0x1a10): a sixth overwrites the count, a seventh is written far outside the list. Cops then spawned as Tanner's
++-- car and Solstices, and memory was damaged. AddModelType is wrapped here, so no script puts more than five in.
++FelonyRework_spawnListSize = 5
++function FelonyRework_limitSpawnList()  -- (called by the first scanner step)
++  if FelonyVehicleSpawnManager.FelonyRework_add then
++    return
++  end
++  FelonyVehicleSpawnManager.FelonyRework_add = FelonyVehicleSpawnManager.AddModelType
++  FelonyVehicleSpawnManager.FelonyRework_clear = FelonyVehicleSpawnManager.ClearModelTypes
++  local count = 0
++  FelonyVehicleSpawnManager.ClearModelTypes = function(...)
++    count = 0
++    return FelonyVehicleSpawnManager.FelonyRework_clear(...)
++  end
++  FelonyVehicleSpawnManager.AddModelType = function(id, ...)
++    if count >= FelonyRework_spawnListSize then
++      print("Spawn list full, model left out: " .. tostring(id))
++      return
++    end
++    count = count + 1
++    return FelonyVehicleSpawnManager.FelonyRework_add(id, ...)
++  end
++end
++FelonyRework_policeTypeCap = 5  -- what the game's list holds (see FelonyRework_spawnListSize); the draw below changes them every few seconds, so every loaded car still comes
 +FelonyRework_policeRegularCount = 99  -- every loaded one is a candidate: all are resident
 +FelonyRework_policeSportsCount = 99
 +FelonyRework_policeInterceptorCount = 99

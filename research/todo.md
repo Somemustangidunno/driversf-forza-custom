@@ -16,7 +16,8 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
 - [big] Spike strips and EMPs: reconsider them (the scanner blocks their lines now: `line_blacklist`). Spike strips need chatter work too:
   the units must say a roadblock's position correctly.
 - [ask] Cop mode: look into ways to improve it (playing as the cop: `research/cop-mode.md` holds the ideas).
-- Cop cars spawned as two Tanners and a Pontiac Solstice (the user reverted `FelonyRework_policeTypeCap`; a Driver.log copy is in the game folder).
+- **Fixed 2026-12-26, to be seen in the game**: cop cars spawned as Tanner's car or a Solstice. The game's spawn list holds five models and does not
+  check it (Driver.exe 0x8026f0); the pool is five now, drawn again every 3 s, and AddModelType is capped.
 - Unit hit and wreck reactions feel delayed.
 - On a partial escape, the pursuing units spawn heading straight at the player (a Felony Rework feature): move that to the full escape.
 - Traffic police don't patrol in free roam; their spawn rate during pursuits is low.
