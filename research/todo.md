@@ -49,7 +49,9 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
 - [rebuild] Saleen S281 (LOD 3 now, 1 after): the livery shows more on the LOD model than on the real one.
 - Lotus Exige S: an odd shadow effect for scratches.
 - [rebuild] Police liveries may look broken because they load at a lower LOD: right, the installed police cars are LOD 3 to 5.
-- Manufacturer text from the real badge textures (HP2010 Viper Final Edition: `downloads\Screenshot 2026-12-25 205939.png`, `205953.png`).
+- [rebuild] **Done 2026-12-27**: nameplates from the cars' real badges (`tools/batches/nameplate-badges.tsv`), prices for the two Gallardos, the Leaf's
+  motor sound and single gear.
+- The Tesla Roadster (DLC): check that it gets the motor sound and one gear too; `gamedb` of its pack, not tested.
 - SRT-4: its bumper never falls off.
 - Shift invincibility (a probe is installed: `[Scanner] shiftprobe` lines).
 - FG Falcon: test the FM4 #5 on host 162.
