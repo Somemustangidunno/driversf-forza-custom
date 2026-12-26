@@ -1604,8 +1604,8 @@ def cockpit_overrides(name: str, gamedbs: list[Path]) -> CockpitOverrides:
             continue
         con = sqlite3.connect(f"file:{Path(db).as_posix()}?mode=ro", uri=True)
         try:
-            columns = {r[1] for r in con.execute("PRAGMA table_info(CameraOverrides)")}
-            if columns and "SplitscreenCamCockpitOffsetX" not in columns:
+            # FM3's gamedb: <cache>/fm3/gamedb.slt or out/db/fm3_gamedb.slt (by its path: a test gamedb may lack columns too)
+            if "fm3" in (Path(db).parent.name.lower(), Path(db).stem.lower().split("_")[0]):
                 skipped = f"{Path(db).name} is FM3's (its own camera): fleet median"
                 continue
             try:

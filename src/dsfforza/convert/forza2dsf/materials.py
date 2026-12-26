@@ -705,7 +705,7 @@ def _car_box(sections):
                 pool = section.vertices_for(sub)
                 used = {i for tri in sub.triangles() for i in tri}
                 if used:
-                    pts.append(np.array([pool[i].position for i in used], dtype=float))
+                    pts.append(np.array([getattr(pool[i], "position", pool[i]) for i in used], dtype=float))
     if not pts:
         return None
     pts = np.concatenate(pts)
@@ -728,7 +728,7 @@ def _without_stray_lods(section: carbin.Section, box) -> carbin.Section:
         pool = section.vertices_for(sub)
         used = {i for tri in sub.triangles() for i in tri}
         if used:
-            pts = np.array([pool[i].position for i in used], dtype=float)
+            pts = np.array([getattr(pool[i], "position", pool[i]) for i in used], dtype=float)
             if ((pts.min(0) > hi + STRAY_REACH) | (pts.max(0) < lo - STRAY_REACH)).any():
                 stray.add(sub.lod)
     if not stray:

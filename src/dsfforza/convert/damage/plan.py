@@ -2134,7 +2134,7 @@ class DamagePlan:
         cabin = []  # the `interior` section: (name, tris, normals), door cards
         trunk_z = None  # z range of the Forza car's trunk lid (a lid the rear window may sit in), None without one (the SFPD fork)
         for s in sections:
-            if s.name.lower().startswith("trunk"):
+            if s.name.lower().startswith("trunk") and hasattr(s, "vertices_for"):
                 zs = [self.place.point(v.position)[2] for sub in s.subsections if sub.lod == lod for v in s.vertices_for(sub)]
                 if zs:
                     trunk_z = (min(zs), max(zs))
