@@ -531,6 +531,45 @@ class ExposedVisible(unittest.TestCase):
         self.assertIsNone(tags["black"])  # blocked only by fixed grille1, not trunk or bumperRa
         self.assertEqual(tags["frame"], "rear-z")  # hidden by bumperRa, reassigned from bay to rear
 
+    def test_native_bay_not_retagged_to_bay_by_ray_occlusion(self):
+        # Issue #1061: a native_bay trim triangle that initially wins a non-bay zone
+        # (front bumper) in zone_votes, but whose true ray occluder is the hood (bay),
+        # must drop its zone tag rather than being retagged to "bay" and losing UV0.
+        body = [
+            # Hood covers z = -1.8..-0.6 at y = 0.8 (Forza -z is front -> DSF +z = +0.6..+1.8).
+            _quad_section(
+                "hooda", [("body", [(-0.8, 0.8, -1.8), (-0.8, 0.8, -0.6), (0.8, 0.8, -0.6), (0.8, 0.8, -1.8)])]
+            ),
+            # Front bumper spans z = -2.2..-1.9 at y = 0.1..0.78 (front face at z = -2.2, DSF z = +2.2).
+            _quad_section(
+                "bumperFa", [("body", [(-0.8, 0.1, -2.2), (0.8, 0.1, -2.2), (0.8, 0.78, -2.2), (-0.8, 0.78, -2.2)])]
+            ),
+            _quad_section(
+                "body",
+                [
+                    # Side walls, rear wall, front inner wall (z = -2.10), and nose header (z = -2.2..-1.8).
+                    ("body", [(-0.8, 0.1, -2.2), (-0.8, 0.8, -2.2), (-0.8, 0.8, -0.6), (-0.8, 0.1, -0.6)]),
+                    ("body", [(0.8, 0.1, -2.2), (0.8, 0.1, -0.6), (0.8, 0.8, -0.6), (0.8, 0.8, -2.2)]),
+                    ("body", [(-0.8, 0.1, -0.6), (0.8, 0.1, -0.6), (0.8, 0.8, -0.6), (-0.8, 0.8, -0.6)]),
+                    ("body", [(-0.8, 0.1, -2.10), (0.8, 0.1, -2.10), (0.8, 0.8, -2.10), (-0.8, 0.8, -2.10)]),
+                    ("body", [(-0.8, 0.8, -2.2), (-0.8, 0.8, -1.8), (0.8, 0.8, -1.8), (0.8, 0.8, -2.2)]),
+                    # Upward-facing engine-bay frame shelf spanning z = -2.05..-1.65 at y = 0.5:
+                    # - in zone_votes: z in [-2.05, -1.8) is only under front bumper (behind z = -2.2),
+                    #   while z in [-1.8, -1.65] is under BOTH hood (priority 0 -> bay) and front bumper,
+                    #   so "front" gets > 50% of sample votes and wins initial zone_votes;
+                    # - in ray occlusion: facing straight +y, rays hit hooda ("bay"), NOT bumperFa.
+                    ("frame", [(-0.5, 0.5, -2.05), (-0.5, 0.5, -1.65), (0.5, 0.5, -1.65), (0.5, 0.5, -2.05)]),
+                ],
+            ),
+        ]
+        # Without native_bay, the triangle is retagged from "front" to "bay+y" by ray occlusion.
+        no_native, _ = damage.split_exposed(body, self.place, engine="front", native_bay=())
+        self.assertEqual(self.tags(no_native)["frame"], "bay+y")
+        # With native_bay containing "frame" (case-insensitively), it must keep its native UV0.
+        for nb in ({"frame"}, {"Frame"}):
+            with_native, _ = damage.split_exposed(body, self.place, engine="front", native_bay=nb)
+            self.assertIsNone(self.tags(with_native)["frame"])
+
 
 def _record(
     type_: int, role: int, subtree: int, slot: int = -1, model: int = -1, flags: int = 0, hinge: int = -1, pops=(0, 0)
@@ -789,6 +828,76 @@ class MirrorMount(unittest.TestCase):
         fields = damage._tree_fields([r.raw for r in h.records])
         self.assertEqual([damage._read_tree_fields(r.raw) for r in h.records], fields)
 
+    def test_move_subtree_skips_leading_lights_and_gauges(self):
+        # Issue #1059: like Van 02 rec 44 -> rec 40 and Truck 01 rec 45 -> rec 40, moving a
+        # type-1 subtree under a parent with leading type-17 lights (or type-18 gauges)
+        # must insert after them so upvh_writer.Tree.decode stays valid.
+        from dsfforza.formats.upvh_writer import Tree
+
+        root = _w_node(4, 0, collision_tag=100)
+        chassis = _w_node(1, 38, 0, 0, collision_tag=1, bodies=_body_bytes(1))
+        hl = _w_node(1, 51, 1, 1, collision_tag=2, bodies=_body_bytes(2))
+        hl.children.append(_w_node(17, 0, lights=struct.pack("<10II5I", *([0] * 16))))
+        mirror = _w_node(1, 40, 2, 2, collision_tag=3, bodies=_body_bytes(3), mirrors=_mirror_bytes(0.8))
+        gauge_cluster = _w_node(1, 185, 3, 3, hinges=_hinge_bytes(1))
+        gauge_cluster.children.append(_w_node(18, 0, seats=bytes(48)))
+        extra = _w_node(1, 0, 4, 4, collision_tag=4, bodies=_body_bytes(4))
+        chassis.children = [hl, mirror, gauge_cluster, extra]
+        root.children = [chassis]
+        data = Tree(struct.pack("<4s8xI80x", b"AWHF", 26), root).encode()
+        h0 = upvh.parse(data)
+        hl_idx = next(r.index for r in h0.records if r.role == 51)
+        light_idx = next(r.index for r in h0.records if r.type == 17)
+        mirror_idx = next(r.index for r in h0.records if r.role == 40)
+        cluster_idx = next(r.index for r in h0.records if r.role == 185)
+        extra_idx = next(r.index for r in h0.records if r.role == 0 and r.type == 1)
+
+        out = damage.move_subtree(data, mirror_idx, hl_idx)
+        self.assertIsNotNone(out)
+        Tree.decode(out)
+        h1 = upvh.parse(out)
+        self.assertEqual([r.type for r in h1.records[hl_idx : hl_idx + 3]], [1, 17, 1])
+
+        out2 = damage.move_subtree(data, extra_idx, cluster_idx)
+        self.assertIsNotNone(out2)
+        Tree.decode(out2)
+        h2 = upvh.parse(out2)
+        self.assertEqual([r.type for r in h2.records[cluster_idx : cluster_idx + 3]], [1, 18, 1])
+
+        # Moving under a type-17 light leaf is invalid.
+        self.assertIsNone(damage.move_subtree(data, mirror_idx, light_idx))
+
+    def test_move_subtree_preserves_pdl_order_across_wheels(self):
+        # Issue #1059: wheel (type 2) records carry PDL collision models. Moving a part
+        # with a collision model must not cross a wheel and invert reverse-record PDL order.
+        from dsfforza.formats.upvh_writer import Tree
+
+        root = _w_node(4, 0, collision_tag=100)
+        chassis = _w_node(1, 38, 0, 0, collision_tag=1, bodies=_body_bytes(1))
+        mirror = _w_node(1, 41, 1, 1, collision_tag=2, bodies=_body_bytes(2), mirrors=_mirror_bytes(-0.8))
+        hub = _w_node(1, 155, 2, 2, hinges=_hinge_bytes(1))
+        wheel = _w_node(2, 27, 0, 0, collision_tag=3, bodies=_body_bytes(3), hinges=_hinge_bytes(2), wheels=bytes(32))
+        hub.children = [wheel]
+        door = _w_node(1, 32, 3, 3, collision_tag=4, bodies=_body_bytes(4))
+        chassis.children = [mirror, hub, door]
+        root.children = [chassis]
+        data = Tree(struct.pack("<4s8xI80x", b"AWHF", 26), root).encode()
+        h0 = upvh.parse(data)
+        mirror_idx = next(r.index for r in h0.records if r.role == 41)
+        hub_idx = next(r.index for r in h0.records if r.role == 155)
+        wheel_idx = next(r.index for r in h0.records if r.type == 2)
+        door_idx = next(r.index for r in h0.records if r.role == 32)
+
+        # Moving door (after wheel) under hub inserts it AFTER wheel, keeping PDL order intact.
+        out = damage.move_subtree(data, door_idx, hub_idx)
+        self.assertIsNotNone(out)
+        Tree.decode(out)
+        h1 = upvh.parse(out)
+        self.assertEqual([r.type for r in h1.records[hub_idx : hub_idx + 3]], [1, 2, 1])
+
+        # Moving mirror (before wheel) under wheel would cross the wheel's PDL model -> None.
+        self.assertIsNone(damage.move_subtree(data, mirror_idx, wheel_idx))
+
 
 def _w_node(kind: int, role: int, slot: int = -1, model: int = -1, *, collision_tag: int | None = None, **entries):
     from dsfforza.formats.upvh_writer import Node
@@ -1037,6 +1146,32 @@ class MirrorRenumber(unittest.TestCase):
         models = [r.model for r in h.records if r.type == 1]
         self.assertEqual(models, [0, 1, 1, 2])
 
+    def test_move_subtrees_renumber_accepts_32_slot_hierarchy(self):
+        # Issue #1060: g_PanelTransforms[32] supports slots 0..31 (32 slots total).
+        from dsfforza.formats.upvh_writer import Tree
+
+        root = _w_node(4, 0, collision_tag=100)
+        chassis = _w_node(1, 38, 0, 0, collision_tag=1, bodies=_body_bytes(1))
+        bonnet = _w_node(1, 4, 1, 1, collision_tag=2, bodies=_body_bytes(2), hinges=_hinge_bytes(1))
+        m_neg = _w_node(1, 41, 2, 2, collision_tag=3, bodies=_body_bytes(3), mirrors=_mirror_bytes(-0.8))
+        m_pos = _w_node(1, 40, 3, 3, collision_tag=4, bodies=_body_bytes(4), mirrors=_mirror_bytes(0.8))
+        bonnet.children = [m_neg, m_pos]
+        chassis.children = [bonnet]
+        for s in range(4, 32):
+            chassis.children.append(_w_node(1, 0, s, s, collision_tag=s + 1, bodies=_body_bytes(s + 1)))
+        root.children = [chassis]
+        data = Tree(struct.pack("<4s8xI80x", b"AWHF", 26), root).encode()
+        h0 = upvh.parse(data)
+        self.assertEqual(max(r.slot for r in h0.records if r.type == 1), 31)
+        m_neg_idx = next(r.index for r in h0.records if r.role == 41)
+        chassis_idx = next(r.index for r in h0.records if r.role == 38)
+        res = damage.move_subtrees_renumber(data, [(m_neg_idx, chassis_idx)])
+        self.assertIsNotNone(res)
+        out, _ = res
+        Tree.decode(out)
+        h1 = upvh.parse(out)
+        self.assertEqual([r.slot for r in h1.records if r.type == 1], list(range(32)))
+
     def test_plan_mirrors_remounts_and_renumbers_blocked_mirror(self):
         import io
         from unittest.mock import patch
@@ -1132,45 +1267,411 @@ class Hull(unittest.TestCase):
 
     def test_root_hull_maps_onto_the_forza_box(self):
         # One box primitive the size of the host box, mapped onto a longer and narrower body.
+        import math
+
         model = bytearray(0x10 + 0x60)
         struct.pack_into("<IIfI", model, 0, 0x70, 0x60, 2.5, 1)
         struct.pack_into("<16f", model, 0x10, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.0, 0.1, 0.0, 1)
+        struct.pack_into("<II", model, 0x10 + 0x40, 0x60, 0x900)
         struct.pack_into("<3f", model, 0x10 + 0x50, 1.0, 0.6, 2.2)
         host = damage.Box((-1.0, -0.5, -2.2), (1.0, 0.7, 2.2))
         forza = damage.Box((-0.9, -0.5, -2.8), (0.9, 0.7, 2.6))
         damage._map_collision(model, 0, host, forza)
         centre = struct.unpack_from("<3f", model, 0x10 + 0x30)
         extent = struct.unpack_from("<3f", model, 0x10 + 0x50)
+        radius = struct.unpack_from("<f", model, 8)[0]
         for got, want in zip(centre, (0.0, 0.1, -0.1), strict=True):
             self.assertAlmostEqual(got, want, places=5)
         for got, want in zip(extent, (0.9, 0.6, 2.7), strict=True):
             self.assertAlmostEqual(got, want, places=5)
+        self.assertAlmostEqual(radius, math.sqrt(0.9**2 + 0.6**2 + 2.7**2), places=5)
 
     def test_mapped_hull_ends_no_lower_than_the_host_hull(self):
-        # A deck box tilted 0.3 rad about x and a lower-body box; the Forza body reaches lower,
-        # so the mapped boxes would too: their bottoms stop at the host hull's, tops kept.
+        # Compound root: prim 0 aggregate (flags 0) + lower-body box + deck box tilted 0.3 rad about x.
+        # The Forza body reaches lower, so the mapped children would too: their bottoms stop at
+        # the host hull's, tops kept, and prim 0 + radius match the final child union (00BD5200).
         import math
 
         c, s = math.cos(0.3), math.sin(0.3)
-        model = bytearray(0x10 + 2 * 0x60)
-        struct.pack_into("<IIfI", model, 0, len(model), 2 * 0x60, 2.5, 2)
-        struct.pack_into("<16f", model, 0x10, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.0, -0.1, 0.0, 1)
-        struct.pack_into("<3f", model, 0x10 + 0x50, 1.0, 0.4, 2.2)
-        struct.pack_into("<16f", model, 0x70, 1, 0, 0, 0, 0, c, -s, 0, 0, s, c, 0, 0.0, 0.3, -1.7, 1)
-        struct.pack_into("<3f", model, 0x70 + 0x50, 0.8, 0.4, 0.6)
+        model = bytearray(0x10 + 3 * 0x60)
+        struct.pack_into("<IIfI", model, 0, len(model), 3 * 0x60, 9.9, 3)
+        struct.pack_into("<II", model, 0x10 + 0x40, 0x60, 0)
+        struct.pack_into("<16f", model, 0x70, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.0, -0.1, 0.0, 1)
+        struct.pack_into("<II", model, 0x70 + 0x40, 0x60, 0x900)
+        struct.pack_into("<3f", model, 0x70 + 0x50, 1.0, 0.4, 2.2)
+        struct.pack_into("<16f", model, 0xD0, 1, 0, 0, 0, 0, c, -s, 0, 0, s, c, 0, 0.0, 0.3, -1.7, 1)
+        struct.pack_into("<II", model, 0xD0 + 0x40, 0x60, 0x900)
+        struct.pack_into("<3f", model, 0xD0 + 0x50, 0.8, 0.4, 0.6)
+        damage.rebuild_pdl_bounds(model, 0)
         floor = damage._collision_bottom(model, 0)
         self.assertAlmostEqual(floor, -0.5, places=5)
         host = damage.Box((-1.0, -0.5, -2.2), (1.0, 0.7, 2.2))
         forza = damage.Box((-1.0, -0.9, -2.2), (1.0, 0.7, 2.2))
         damage._map_collision(model, 0, host, forza)
-        tops = [damage._primitive_bottom(model, p)[0] for p in (0x10, 0x70)]
+        tops = [damage._primitive_bottom(model, p)[0] for p in (0x70, 0xD0)]
         self.assertLess(min(tops), floor)
-        top_before = [-damage._primitive_bottom(_flipped(model, p), 0)[0] for p in (0x10, 0x70)]
+        top_before = [-damage._primitive_bottom(_flipped(model, p), 0)[0] for p in (0x70, 0xD0)]
         raised = damage._floor_collision(model, 0, floor)
         self.assertGreater(raised, 0.0)
-        for p, top in zip((0x10, 0x70), top_before, strict=True):
+        for p, top in zip((0x70, 0xD0), top_before, strict=True):
             self.assertGreaterEqual(damage._primitive_bottom(model, p)[0], floor - 1e-5)
             self.assertAlmostEqual(-damage._primitive_bottom(_flipped(model, p), 0)[0], top, places=5)
+        # Prim 0 aggregate and radius agree with the lifted child union to float32 rounding.
+        c0 = struct.unpack_from("<3f", model, 0x10 + 0x30)
+        e0 = struct.unpack_from("<3f", model, 0x10 + 0x50)
+        self.assertAlmostEqual(c0[1] - e0[1], floor, places=5)
+        self.assertAlmostEqual(struct.unpack_from("<f", model, 8)[0], math.dist((0, 0, 0), e0), places=5)
+
+    def test_rebuild_pdl_bounds_handles_rotated_body_and_cylinders(self):
+        # Cylinder along local Y rotated 90 deg about Z (axle along X): AABB half-extents are (h, r, r).
+        import math
+
+        import numpy as np
+
+        model = bytearray(0x10 + 0x60)
+        struct.pack_into("<IIfI", model, 0, len(model), 0x60, 0.0, 1)
+        struct.pack_into("<16f", model, 0x10, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
+        struct.pack_into("<II", model, 0x10 + 0x40, 0x60, 0x901)
+        struct.pack_into("<3f", model, 0x10 + 0x50, 0.15, 0.35, 0.0)
+        damage.rebuild_pdl_bounds(model, 0)
+        self.assertAlmostEqual(struct.unpack_from("<f", model, 8)[0], math.sqrt(0.15**2 + 2 * 0.35**2), places=5)
+        self.assertAlmostEqual(damage._collision_bottom(model, 0), -0.35, places=5)
+
+        # Rotated single-box panel body: radius is car-space AABB half-diagonal and inertia is m/3*(ej^2+ek^2).
+        c, s = math.cos(0.4), math.sin(0.4)
+        body_rot = np.array([[1.0, 0.0, 0.0], [0.0, c, s], [0.0, -s, c]])
+        panel = bytearray(0x10 + 0x60)
+        struct.pack_into("<IIfI", panel, 0, len(panel), 0x60, 99.0, 1)
+        struct.pack_into("<16f", panel, 0x10, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
+        struct.pack_into("<II", panel, 0x10 + 0x40, 0x60, 0x900)
+        struct.pack_into("<3f", panel, 0x10 + 0x50, 0.7, 0.1, 0.8)
+        damage.rebuild_pdl_bounds(panel, 0, body_rot=body_rot)
+        hy = 0.1 * abs(c) + 0.8 * abs(s)
+        hz = 0.1 * abs(s) + 0.8 * abs(c)
+        self.assertAlmostEqual(struct.unpack_from("<f", panel, 8)[0], math.sqrt(0.7**2 + hy**2 + hz**2), places=5)
+        ix, iy, iz = damage.panel_box_inertia(panel, 0, 15.0)
+        self.assertAlmostEqual(ix, 5.0 * (0.1**2 + 0.8**2), places=5)
+        self.assertAlmostEqual(iy, 5.0 * (0.7**2 + 0.8**2), places=5)
+        self.assertAlmostEqual(iz, 5.0 * (0.7**2 + 0.1**2), places=5)
+
+    def test_floor_collision_ignores_flag_bit1_ramps(self):
+        # Prim 2 has +0x46 bit 1 (PDL_FLAG_NO_STATIC = 0x20000, trailer ramp/floor): ignored by floor check.
+        model = bytearray(0x10 + 3 * 0x60)
+        struct.pack_into("<IIfI", model, 0, len(model), 3 * 0x60, 0.0, 3)
+        struct.pack_into("<II", model, 0x10 + 0x40, 0x60, 0)
+        struct.pack_into("<16f", model, 0x70, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.0, 0.2, 0.0, 1)
+        struct.pack_into("<II", model, 0x70 + 0x40, 0x60, 0x900)
+        struct.pack_into("<3f", model, 0x70 + 0x50, 1.0, 0.5, 2.0)
+        struct.pack_into("<16f", model, 0xD0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.0, -0.7, -3.0, 1)
+        struct.pack_into("<II", model, 0xD0 + 0x40, 0x60, 0x20900)
+        struct.pack_into("<3f", model, 0xD0 + 0x50, 1.0, 0.2, 1.0)
+        self.assertAlmostEqual(damage._collision_bottom(model, 0), -0.3, places=5)
+        self.assertEqual(damage._floor_collision(model, 0, -0.3), 0.0)
+        self.assertAlmostEqual(struct.unpack_from("<f", model, 0xD0 + 0x34)[0], -0.7, places=5)
+
+    def test_panel_box_inertia_non_identity_r_prim_and_flat_glass(self):
+        import math
+
+        import numpy as np
+
+        from dsfforza.convert.damage import tree
+
+        # Non-identity R_prim (30 deg rotation about X): I_body = diag(R_prim^T * I_local * R_prim).
+        theta = math.radians(30.0)
+        c, s = math.cos(theta), math.sin(theta)
+        r_prim = np.array([[1.0, 0.0, 0.0], [0.0, c, s], [0.0, -s, c]])
+        ex, ey, ez, mass = 0.6, 0.1, 0.8, 12.0
+        panel = bytearray(0x10 + 0x60)
+        struct.pack_into("<IIfI", panel, 0, len(panel), 0x60, 0.0, 1)
+        struct.pack_into(
+            "<16f",
+            panel,
+            0x10,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            c,
+            s,
+            0.0,
+            0.0,
+            -s,
+            c,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+        )
+        struct.pack_into("<II", panel, 0x10 + 0x40, 0x60, 0x900)
+        struct.pack_into("<3f", panel, 0x10 + 0x50, ex, ey, ez)
+        ix_l = (mass / 3.0) * (ey**2 + ez**2)
+        iy_l = (mass / 3.0) * (ex**2 + ez**2)
+        iz_l = (mass / 3.0) * (ex**2 + ey**2)
+        want = np.diag(r_prim.T @ np.diag([ix_l, iy_l, iz_l]) @ r_prim)
+        got = tree.panel_box_inertia(panel, 0, mass)
+        self.assertIsNotNone(got)
+        for a, b in zip(got, want.tolist(), strict=True):
+            self.assertAlmostEqual(a, b, places=5)
+        self.assertNotAlmostEqual(got[1], iy_l, places=3)  # confirms R_prim actually rotated inertia
+
+        # Flat glass pane (one extent == 0.0, matching vanilla sid=118/185/186): still positive inertia.
+        flat = bytearray(0x10 + 0x60)
+        struct.pack_into("<IIfI", flat, 0, len(flat), 0x60, 0.0, 1)
+        struct.pack_into("<16f", flat, 0x10, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
+        struct.pack_into("<II", flat, 0x10 + 0x40, 0x60, 0x900)
+        struct.pack_into("<3f", flat, 0x10 + 0x50, 0.0, 0.085542, 1.189892)
+        flat_i = tree.panel_box_inertia(flat, 0, 5.0)
+        self.assertIsNotNone(flat_i)
+        self.assertAlmostEqual(flat_i[0], 2.37193, places=4)
+        self.assertAlmostEqual(flat_i[1], 2.35974, places=4)
+        self.assertAlmostEqual(flat_i[2], 0.01219, places=4)
+
+    def test_panel_body_mass_and_hinge_defaults(self):
+        import math
+
+        from dsfforza.convert.damage import tree
+
+        # Small box (vol < 0.25 m^3) floors at 5.0 kg; large box uses 20.0 * 8*ex*ey*ez.
+        small = bytearray(0x10 + 0x60)
+        struct.pack_into("<IIfI", small, 0, len(small), 0x60, 0.0, 1)
+        struct.pack_into("<II", small, 0x10 + 0x40, 0x60, 0x900)
+        struct.pack_into("<3f", small, 0x10 + 0x50, 0.1, 0.1, 0.2)
+        self.assertEqual(tree.panel_body_mass(small, 0), 5.0)
+
+        large = bytearray(small)
+        struct.pack_into("<3f", large, 0x10 + 0x50, 0.5, 0.25, 0.5)  # vol = 8 * 0.0625 = 0.5 m^3 -> 10.0 kg
+        self.assertAlmostEqual(tree.panel_body_mass(large, 0), 10.0, places=5)
+
+        # Wheel cylinder: 2 * pi * r^2 * h * 20.0
+        wheel = bytearray(0x10 + 0x60)
+        struct.pack_into("<IIfI", wheel, 0, len(wheel), 0x60, 0.0, 1)
+        struct.pack_into("<II", wheel, 0x10 + 0x40, 0x60, 0x901)
+        struct.pack_into("<3f", wheel, 0x10 + 0x50, 0.2, 0.4, 0.0)  # vol = 2*pi*0.16*0.2 = 0.201 -> 5.0
+        self.assertEqual(tree.panel_body_mass(wheel, 0), 5.0)
+        struct.pack_into("<3f", wheel, 0x10 + 0x50, 0.25, 0.5, 0.0)  # vol = 2*pi*0.25*0.25 = 0.3927 -> 7.854 kg
+        self.assertAlmostEqual(tree.panel_body_mass(wheel, 0), 20.0 * 2.0 * math.pi * 0.25 * 0.25, places=4)
+
+        # Confirmed-static Driver.exe 0089AAE0/0089A8E0 hinge defaults.
+        self.assertEqual(tree.hinge_defaults(31), (0.0, 0.0))
+        self.assertEqual(tree.hinge_defaults(33), (0.0, 0.0))
+        self.assertAlmostEqual(tree.hinge_defaults(4)[0], 0.18 * math.pi, places=5)
+        self.assertEqual(tree.hinge_defaults(4)[1], 24.0)
+        self.assertEqual(tree.hinge_defaults(5)[1], 15.0)
+        self.assertAlmostEqual(tree.hinge_defaults(35)[0], 0.04 * math.pi, places=5)
+        self.assertEqual(tree.hinge_defaults(35)[1], 4000.0)
+        self.assertEqual(tree.hinge_defaults(27, record_type=2), (0.0, 0.0))
+
+    def test_pure_x_obb_recovers_sloped_bonnet(self):
+        import math
+
+        import numpy as np
+
+        from dsfforza.convert.damage import tree
+
+        # Sloped bonnet slab tilted -18 deg around X: pure_x_obb recovers exact slope & tight thickness.
+        pitch = math.radians(-18.0)
+        c, s = math.cos(pitch), math.sin(pitch)
+        r_true = np.array([[1.0, 0.0, 0.0], [0.0, c, s], [0.0, -s, c]])
+        ctr_true = np.array([0.0, 0.45, 1.3])
+        ext_true = np.array([0.75, 0.04, 0.65])
+        corners_local = np.array(
+            [
+                [sx * ext_true[0], sy * ext_true[1], sz * ext_true[2]]
+                for sx in (-1, 1)
+                for sy in (-1, 1)
+                for sz in (-1, 1)
+            ]
+        )
+        pts_car = corners_local @ r_true.T + ctr_true
+        r_got, c_got, e_got = tree.pure_x_obb(pts_car)
+        self.assertAlmostEqual(math.atan2(r_got[1, 2], r_got[1, 1]), pitch, places=4)
+        for a, b in zip(c_got, ctr_true, strict=True):
+            self.assertAlmostEqual(a, b, places=5)
+        for a, b in zip(e_got, ext_true, strict=True):
+            self.assertAlmostEqual(a, b, places=5)
+
+    def test_pure_x_obb_handles_planar_tilted_glass_and_steep_slabs(self):
+        import math
+
+        import numpy as np
+
+        from dsfforza.convert.damage import tree
+
+        # Perfectly planar 35 deg windscreen quad -> len(hull) == 2 in YZ.
+        pitch = math.radians(35.0)
+        c, s = math.cos(pitch), math.sin(pitch)
+        r_true = np.array([[1.0, 0.0, 0.0], [0.0, c, s], [0.0, -s, c]])
+        ctr = np.array([0.0, 0.72, 0.55])
+        quad_local = np.array([[-0.7, 0.0, -0.4], [0.7, 0.0, -0.4], [-0.7, 0.0, 0.4], [0.7, 0.0, 0.4]])
+        r_got, c_got, e_got = tree.pure_x_obb(quad_local @ r_true.T + ctr)
+        self.assertAlmostEqual(math.atan2(r_got[1, 2], r_got[1, 1]), pitch, places=5)
+        for a, b in zip(c_got, ctr, strict=True):
+            self.assertAlmostEqual(a, b, places=5)
+        for a, b in zip(e_got, (0.7, 0.0, 0.4), strict=True):
+            self.assertAlmostEqual(a, b, places=5)
+
+        # Steep 60 deg slab: |pitch| <= 45 deg selects -30 deg (swapping local Y/Z) with exact volume/tightness.
+        steep = math.radians(60.0)
+        cs, ss = math.cos(steep), math.sin(steep)
+        r_steep = np.array([[1.0, 0.0, 0.0], [0.0, cs, ss], [0.0, -ss, cs]])
+        ext_steep = np.array([0.7, 0.04, 0.4])
+        slab = (
+            np.array(
+                [
+                    [sx * ext_steep[0], sy * ext_steep[1], sz * ext_steep[2]]
+                    for sx in (-1, 1)
+                    for sy in (-1, 1)
+                    for sz in (-1, 1)
+                ]
+            )
+            @ r_steep.T
+            + ctr
+        )
+        rs_got, cs_got, es_got = tree.pure_x_obb(slab)
+        self.assertAlmostEqual(math.atan2(rs_got[1, 2], rs_got[1, 1]), math.radians(-30.0), places=5)
+        for a, b in zip(cs_got, ctr, strict=True):
+            self.assertAlmostEqual(a, b, places=5)
+        for a, b in zip(es_got, (0.7, 0.4, 0.04), strict=True):
+            self.assertAlmostEqual(a, b, places=5)
+
+    def test_single_box_rejects_degenerate_and_f32_underflow_without_mutating_buffer(self):
+        import math
+
+        import numpy as np
+
+        from dsfforza.convert.damage import tree
+
+        # Helper: sentinel buffer holding body (0xB0) + single-box PDL (0x70).
+        def _sentinel_buf() -> bytearray:
+            buf = bytearray(0xB0 + 0x70)
+            struct.pack_into("<4f", buf, 0x40, 1.25, 2.5, 3.75, 12.0)
+            struct.pack_into("<IIfI", buf, 0xB0, 0x70, 0x60, 7.5, 1)
+            struct.pack_into("<16f", buf, 0xC0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.1, 0.2, 0.3, 1)
+            struct.pack_into("<II", buf, 0xC0 + 0x40, 0x60, 0x900)
+            struct.pack_into("<3f", buf, 0xC0 + 0x50, 0.5, 0.4, 0.3)
+            return buf
+
+        # Float32 inertia underflow & subnormal reciprocal overflow (00BD1B70 unchecked divss).
+        for bad_ext in ((1e-23, 0.5, 0.0), (1e-20, 0.5, 0.0), (-0.1, 0.5, 0.3), (math.nan, 0.5, 0.3)):
+            pdl = bytearray(0x70)
+            struct.pack_into("<IIfI", pdl, 0, 0x70, 0x60, 1.0, 1)
+            struct.pack_into("<16f", pdl, 0x10, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
+            struct.pack_into("<II", pdl, 0x10 + 0x40, 0x60, 0x900)
+            struct.pack_into("<3f", pdl, 0x10 + 0x50, *bad_ext)
+            self.assertIsNone(tree.panel_box_inertia(pdl, 0, 5.0), bad_ext)
+
+            buf = _sentinel_buf()
+            before = bytes(buf)
+            self.assertIsNone(
+                tree.write_single_box_panel(buf, 0, 0xB0, (np.eye(3), np.zeros(3), np.array(bad_ext))),
+                bad_ext,
+            )
+            self.assertEqual(bytes(buf), before, bad_ext)
+
+        # Degenerate 1-point and rotated 1D YZ line (must clamp rotation noise -> 0, leave buffer untouched).
+        pitch = math.radians(35.0)
+        c, s = math.cos(pitch), math.sin(pitch)
+        r35 = np.array([[1.0, 0.0, 0.0], [0.0, c, s], [0.0, -s, c]])
+        line_pts = np.array([[0.2, 0.0, -0.5], [0.2, 0.0, 0.0], [0.2, 0.0, 0.5]]) @ r35.T
+        for pts in ([[0.1, 0.2, 0.3]], line_pts):
+            box = tree.pure_x_obb(pts)
+            buf = _sentinel_buf()
+            before = bytes(buf)
+            self.assertIsNone(tree.write_single_box_panel(buf, 0, 0xB0, box))
+            self.assertEqual(bytes(buf), before)
+
+    def test_host_free_panel_patch_upvh_replaces_donor_boxes(self):
+        import math
+
+        import numpy as np
+
+        from dsfforza.formats.upvh_writer import Tree
+
+        # Donor has wildly wrong bonnet box (huge, wrong tilt, wrong mass, stale radius) and
+        # host-128-like giant headlight box. Both are rebuilt directly from Forza vertices.
+        pitch = math.radians(-18.0)
+        c, s = math.cos(pitch), math.sin(pitch)
+        r_true = np.array([[1.0, 0.0, 0.0], [0.0, c, s], [0.0, -s, c]])
+        ctr_true, ext_true = np.array([0.0, 0.45, 1.3]), np.array([0.75, 0.04, 0.65])
+        pts_car = (
+            np.array(
+                [
+                    [sx * ext_true[0], sy * ext_true[1], sz * ext_true[2]]
+                    for sx in (-1, 1)
+                    for sy in (-1, 1)
+                    for sz in (-1, 1)
+                ]
+            )
+            @ r_true.T
+            + ctr_true
+        )
+
+        root = _w_node(4, 0, collision_tag=100)
+        chassis = _w_node(1, 38, 0, 0, collision_tag=1, bodies=_body_bytes(1))
+        bonnet = _w_node(1, 4, 1, 1, collision_tag=2, bodies=_body_bytes(2))
+        headlight = _w_node(1, 51, 2, 2, collision_tag=3, bodies=_body_bytes(3))
+        for n, ext in ((bonnet, (2.0, 0.5, 2.0)), (headlight, (0.5, 0.2, 2.0))):
+            pdl = bytearray(0x10 + 0x60)
+            struct.pack_into("<IIfI", pdl, 0, 0x70, 0x60, 99.0, 1)
+            struct.pack_into("<16f", pdl, 0x10, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.2, 0.3, 0.4, 1)
+            struct.pack_into("<II", pdl, 0x10 + 0x40, 0x60, 0x900)
+            struct.pack_into("<3f", pdl, 0x10 + 0x50, *ext)
+            n.collision = bytes(pdl)
+            body = bytearray(0xB0)
+            struct.pack_into("<16f", body, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
+            struct.pack_into("<4f", body, 0x40, 9.0, 9.0, 9.0, 50.0)
+            n.entries["bodies"] = bytes(body)
+        chassis.children = [bonnet, headlight]
+        root.children = [chassis]
+        data = Tree(struct.pack("<4s8xI80x", b"AWHF", 26), root).encode()
+
+        h0 = upvh.parse(data)
+        hl_pts = [
+            (-0.6 + sx * 0.12, 0.4 + sy * 0.08, 1.9 + sz * 0.15) for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)
+        ]
+        plan = _plan({}, {(0, 0): 38, (1, 1): 4, (2, 2): 51})
+        for r in h0.records:
+            if r.type == 1:
+                plan.panels[(r.slot, r.model)].records = [r]
+        plan.boxes = {(1, 1): pts_car.tolist(), (2, 2): hl_pts}
+        plan.report = {}
+        plan.independent = None
+        plan.opts = damage.DamageOptions(hull=False)
+        out, rep = plan.patch_upvh(data)
+
+        h1 = upvh.parse(out)
+        b_rec = next(r for r in h1.records if r.role == 4)
+        hl_rec = next(r for r in h1.records if r.role == 51)
+        self.assertEqual(rep[f"record {b_rec.index}"]["collision_source"], "forza_box")
+        self.assertEqual(rep[f"record {hl_rec.index}"]["collision_source"], "forza_box")
+
+        bb = h1.table("bodies")[b_rec.body]
+        b_mat = np.array(struct.unpack_from("<16f", bb, 0)).reshape(4, 4)
+        self.assertAlmostEqual(math.atan2(b_mat[1, 2], b_mat[1, 1]), pitch, places=4)
+        for a, b in zip(-b_mat[3, :3] @ b_mat[:3, :3].T, ctr_true, strict=True):
+            self.assertAlmostEqual(a, b, places=4)
+        b_coll = h1.pdl_offset + 0x10 + b_rec.collision
+        self.assertEqual(struct.unpack_from("<3f", out, b_coll + 0x10 + 0x30), (0.0, 0.0, 0.0))
+        for a, b in zip(struct.unpack_from("<3f", out, b_coll + 0x10 + 0x50), ext_true, strict=True):
+            self.assertAlmostEqual(a, b, places=4)
+        ix, iy, iz, mass = struct.unpack_from("<4f", bb, 0x40)
+        self.assertAlmostEqual(mass, 5.0, places=5)
+        self.assertAlmostEqual(ix, (5.0 / 3.0) * (0.04**2 + 0.65**2), places=4)
+        self.assertAlmostEqual(iy, (5.0 / 3.0) * (0.75**2 + 0.65**2), places=4)
+        self.assertAlmostEqual(iz, (5.0 / 3.0) * (0.75**2 + 0.04**2), places=4)
+
+        hb = h1.table("bodies")[hl_rec.body]
+        h_mat = np.array(struct.unpack_from("<16f", hb, 0)).reshape(4, 4)
+        for a, b in zip(-h_mat[3, :3] @ h_mat[:3, :3].T, (-0.6, 0.4, 1.9), strict=True):
+            self.assertAlmostEqual(a, b, places=4)
+        hl_coll = h1.pdl_offset + 0x10 + hl_rec.collision
+        for a, b in zip(struct.unpack_from("<3f", out, hl_coll + 0x10 + 0x50), (0.12, 0.08, 0.15), strict=True):
+            self.assertAlmostEqual(a, b, places=4)
+        self.assertAlmostEqual(
+            struct.unpack_from("<f", out, hl_coll + 8)[0], math.sqrt(0.12**2 + 0.08**2 + 0.15**2), places=5
+        )
 
 
 class Uv1DecalProtection(unittest.TestCase):

@@ -59,6 +59,13 @@ from dsfforza.convert.damage.host import (
     wing_articulated,
 )
 from dsfforza.convert.damage.host_cache import DamageOptions, host_setup
+from dsfforza.convert.damage.hull import (
+    build_root_hull,
+    can_replace_root_hull,
+    pack_root_hull_pdl,
+    replace_root_hull_in_upvh,
+    y_ground_from_upvh,
+)
 from dsfforza.convert.damage.markers import FRONT_BUMPER_ROLE, patch_markers
 from dsfforza.convert.damage.parts import (
     CARD_DEPTH,
@@ -80,6 +87,8 @@ from dsfforza.convert.damage.parts import (
     within_span,
 )
 from dsfforza.convert.damage.tree import (
+    PDL_CAR_BOX_FLAGS,
+    TILTED_PANEL_ROLES,
     _collision_bottom,
     _floor_collision,
     _map_collision,
@@ -88,8 +97,12 @@ from dsfforza.convert.damage.tree import (
     _scale_collision,
     compact,
     move_subtrees_renumber,
+    panel_body_mass,
+    panel_box_from_points,
+    panel_box_inertia,
     robust_box,
     trimmed_box,
+    write_single_box_panel,
 )
 from dsfforza.convert.damage.uv import _closest, _tri_arrays, closest_on_triangle, local_materials, stored_normal
 from dsfforza.formats import upvh as upvh_mod
@@ -107,6 +120,18 @@ _SEAM_FWD13 = tuple(off for off in itertools.product((-1, 0, 1), repeat=3) if of
 _KEEP_HEAD_MOUNT_ROLES = frozenset({37, 50, 51})
 _MOUNT_SKIP_SECTIONS = frozenset({"interior", "steering_wheel", "cagerace"})
 _MOUNT_CHUNK_PAIRS = 65_536
+_FIELD_TOKENS = itertools.count(1)
+
+
+def _field_token(f) -> int | tuple[str, int]:
+    """Monotonic per-instance cache key for a HostField, immune to id() address reuse."""
+    d = getattr(f, "__dict__", None)
+    if d is None:
+        return ("id", id(f))
+    tok = d.get("_cache_token")
+    if tok is None:
+        tok = d["_cache_token"] = next(_FIELD_TOKENS)
+    return tok
 
 
 # --- the SFPD fork's (ported onto upstream v1.0.2) ---
@@ -883,11 +908,146 @@ def _body_boxes(body, place, engine: str | None) -> tuple[Box | None, Box | None
     return forza_box, forza_hull_box, _exposed_boxes_from_secs(sec_boxes, engine)
 
 
+def _box_corners(box: Box) -> list[tuple[float, float, float]]:
+    lo, hi = box.lo, box.hi
+    return [(x, y, z) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]
+
+
+def _box_surface_tris(box: Box) -> np.ndarray:
+    """12 outward-facing surface triangles (12, 3, 3) of an axis-aligned Box."""
+    x0, y0, z0 = box.lo
+    x1, y1, z1 = box.hi
+    return np.array(
+        [
+            ((x1, y0, z0), (x1, y1, z0), (x1, y1, z1)),
+            ((x1, y0, z0), (x1, y1, z1), (x1, y0, z1)),
+            ((x0, y0, z1), (x0, y1, z1), (x0, y1, z0)),
+            ((x0, y0, z1), (x0, y1, z0), (x0, y0, z0)),
+            ((x0, y1, z0), (x0, y1, z1), (x1, y1, z1)),
+            ((x0, y1, z0), (x1, y1, z1), (x1, y1, z0)),
+            ((x0, y0, z1), (x0, y0, z0), (x1, y0, z0)),
+            ((x0, y0, z1), (x1, y0, z0), (x1, y0, z1)),
+            ((x0, y0, z1), (x1, y0, z1), (x1, y1, z1)),
+            ((x0, y0, z1), (x1, y1, z1), (x0, y1, z1)),
+            ((x1, y0, z0), (x0, y0, z0), (x0, y1, z0)),
+            ((x1, y0, z0), (x0, y1, z0), (x1, y1, z0)),
+        ],
+        dtype=np.float64,
+    )
+
+
+def _build_host_free_field(panels: dict[tuple, Panel], layout, upvh_data: bytes) -> HostField:
+    """Build a donor-free HostField purely from Forza panel boxes and shut-line triangles
+    (zero reads of any donor MODL vertex/index buffer, s12, or UV1)."""
+    from dsfforza.convert.damage.hierarchy_gen import _glass_side
+
+    h = upvh_mod.parse(upvh_data)
+    body_box = layout.body_box
+    centre = np.asarray(body_box.centre, dtype=np.float64)
+    half_size = np.maximum(np.asarray(body_box.size, dtype=np.float64) * 0.5, 1e-3)
+
+    points: list[tuple[float, float, float]] = []
+    disp: list[tuple[float, float, float]] = []
+    pairs_out: list[tuple[int, int]] = []
+    by_pair: dict[tuple[int, int], Grid] = {}
+    pair_box_cache: dict[tuple[int, int], Box] = {}
+    all_norm: list[tuple[float, float, float]] = []
+    tris: list[tuple] = []
+
+    for pair, panel in sorted(panels.items()):
+        if panel.role == 8:
+            side = _glass_side(h, panel.record)
+            spec = layout.windscreen if side == "front" else layout.rear_glass
+            box = spec[0] if spec is not None else None
+        else:
+            box = layout.panels.get(panel.role)
+        if box is None:
+            continue
+        pair_box_cache[pair] = box
+        corners = _box_corners(box)
+        base_idx = len(points)
+        norm_c = [tuple(((corners[i][a] - centre[a]) / half_size[a]) for a in range(3)) for i in range(len(corners))]
+        points.extend(corners)
+        disp.extend([(0.0, 0.0, 0.0)] * len(corners))
+        pairs_out.extend([pair] * len(corners))
+        all_norm.extend(norm_c)
+        by_pair[pair] = Grid(norm_c, list(range(base_idx, base_idx + len(corners))))
+
+        if panel.role not in BODY:
+            continue
+        is_paint = panel.role != 37
+        raw_tris = None if panel.role == 37 else layout.panel_tris.get(panel.role)
+        tri_arr = raw_tris if (raw_tris is not None and len(raw_tris)) else _box_surface_tris(box)
+        e1 = tri_arr[:, 1] - tri_arr[:, 0]
+        e2 = tri_arr[:, 2] - tri_arr[:, 0]
+        cr = np.cross(e1, e2)
+        clen = np.sqrt((cr * cr).sum(axis=1))
+        valid = clen > 1e-12
+        if not valid.any():
+            continue
+        t_ok = tri_arr[valid]
+        n_ok = cr[valid] / clen[valid, None]
+        nt = (t_ok - centre) / half_size
+        nt_list = nt.tolist()
+        nm_list = n_ok.tolist()
+        for tri_c, nm in zip(nt_list, nm_list, strict=True):
+            tris.append(
+                (
+                    (
+                        (tri_c[0][0], tri_c[0][1], tri_c[0][2]),
+                        (tri_c[1][0], tri_c[1][1], tri_c[1][2]),
+                        (tri_c[2][0], tri_c[2][1], tri_c[2][2]),
+                    ),
+                    pair,
+                    (nm[0], nm[1], nm[2]),
+                    is_paint,
+                )
+            )
+
+    f = HostField(
+        points=points,
+        disp=disp,
+        pairs=pairs_out,
+        box=body_box,
+        by_pair=by_pair,
+        all_grid=Grid(all_norm, list(range(len(all_norm)))) if all_norm else None,
+        uv1=None,
+        local=set(),
+        tris=tris,
+    )
+    f._pair_box_cache = pair_box_cache
+    return f
+
+
+def _remap_host_free_field(f: HostField, moved: np.ndarray) -> HostField:
+    """Remap all panel pair keys in a host-free HostField after UPVH renumbering."""
+
+    def mp(pair: tuple[int, int]) -> tuple[int, int]:
+        return (int(moved[0, pair[0]]), int(moved[1, pair[1]]))
+
+    out = HostField(
+        points=f.points,
+        disp=f.disp,
+        pairs=[mp(p) for p in f.pairs],
+        box=f.box,
+        by_pair={mp(k): v for k, v in f.by_pair.items()},
+        all_grid=f.all_grid,
+        uv1=None,
+        local=set(),
+        tris=[(corners, mp(pair), nrm, is_paint) for corners, pair, nrm, is_paint in f.tris],
+    )
+    old_cache = f.__dict__.get("_pair_box_cache")
+    if old_cache is not None:
+        out._pair_box_cache = {mp(k): v for k, v in old_cache.items()}
+    return out
+
+
 class DamagePlan:
     """Everything the damage conversion needs from the host, read before the
     converter replaces the host's geometry."""
 
     independent: panel_binding.Allocation | None = None
+    _host_free_mesh: bool = False
 
     def __init__(
         self,
@@ -904,6 +1064,7 @@ class DamagePlan:
         *,
         host_cache: dict | None = None,
         exclude_box_sections: frozenset[str] = frozenset(),
+        host_free_layout=None,
     ):
         from dsfforza.convert import designs, forza2dsf
 
@@ -913,38 +1074,25 @@ class DamagePlan:
         self.car = car
         # the mirrors stay whole in a crash (the design's: designs.Design.mirror_whole; none given: the car's plain design)
         self.mirror_whole = designs.resolve(car.name).mirror_whole if mirror_whole is None else mirror_whole
+        # Fallback to self.opts.engine (e.g. FH4 where opts.gamedbs is withheld) drives
+        # _patch_markers only; an explicit `engine` argument always wins.
+        self.engine = engine or self.opts.engine
         self.log = log
+        self._host_free_mesh = host_free_layout is not None
+        self._hf_panel_boxes: dict[int, Box] = dict(host_free_layout.panels) if host_free_layout is not None else {}
         nonr = child(full, "NONR")
         self._entries = stream, full, exterior, interior
         self.upvh = payload(stream, child(nonr, "UPVH"))
-        cache_key = None
-        if host_cache is not None:
-            cache_key = (
-                "damage_host",
-                frozenset(local_materials(stream, full)),
-                frozenset(local_materials(stream, exterior)),
-                interior is not None,
-            )
-            cached = host_cache.get(cache_key)
-        else:
-            cached = None
-        if cached is not None:
-            self.panels, self.full_field, self.ext_field, self.int_uv1, int_local = cached
-            if int_local is not None:
-                self.int_local = int_local
-        else:
-            self.panels = host_panels(self.upvh, payload(stream, child(nonr, "MODL")))
-            self.full_field, self.ext_field, self.int_uv1 = host_setup(stream, full, exterior, interior)
-            int_local = local_materials(stream, interior) if interior is not None else None
-            if int_local is not None:
-                self.int_local = int_local
-            if host_cache is not None and cache_key is not None:
-                host_cache[cache_key] = (self.panels, self.full_field, self.ext_field, self.int_uv1, int_local)
+        self._init_host_fields(stream, full, exterior, interior, nonr, host_cache, host_free_layout)
         self.chassis = (0, 0) if (0, 0) in self.panels else min(self.panels)
         # The Forza car's box (placed), over its finest body LOD, plus projection boxes for
         # exposed inner geometry (split_exposed, _expose).
-        self._host_cache = host_cache
+        self._host_cache, self._exclude_box_sections = host_cache, frozenset(exclude_box_sections)
         box_body = [s for s in car.body if s.name not in exclude_box_sections] if exclude_box_sections else car.body
+        # Intentionally pass the explicit `engine` argument (not `self.engine`) to
+        # _body_boxes so exposed-bay projection boxes stay matched with
+        # forza2dsf/conversion.py's damage.split_exposed(..., engine=...) until FH4
+        # exposed-bay wiring lands in a separate PR.
         if host_cache is not None:
             box_key = ("dmg_boxes", tuple(id(s) for s in box_body), place.dy, place.dz, engine)
             boxes_hit = host_cache.get(box_key)
@@ -960,7 +1108,7 @@ class DamagePlan:
         else:
             self.forza_box, self.forza_hull_box, self.exposed_boxes = _body_boxes(box_body, place, engine)
             self._grids: dict[tuple, Grid] = {}
-            self._motion: dict = {}  # id(HostField) -> {frozenset of roles: median host border crush}
+            self._motion: dict = {}  # _field_token(HostField) -> {frozenset of roles: median host border crush}
         self._assign: dict[tuple, dict] = {}
         self._members: dict[tuple, dict] = {}
         self.boxes: dict[tuple, list] = defaultdict(list)  # pair -> placed points (finest LOD built)
@@ -976,6 +1124,37 @@ class DamagePlan:
         self.report: dict = {"panels": {}}
         self._mirror_plan_report: dict = {}
 
+    def _init_host_fields(self, stream, full, exterior, interior, nonr, host_cache, host_free_layout) -> None:
+        """Initialise panel map and crush/UV1 fields from either Forza layout (host-free) or the donor."""
+        if self._host_free_mesh:
+            self.panels = host_panels(self.upvh, payload(stream, child(nonr, "MODL")))
+            self.full_field = self.ext_field = _build_host_free_field(self.panels, host_free_layout, self.upvh)
+            self.int_uv1 = None
+            return
+        cache_key = None
+        if host_cache is not None:
+            cache_key = (
+                "damage_host",
+                frozenset(local_materials(stream, full)),
+                frozenset(local_materials(stream, exterior)),
+                interior is not None,
+            )
+            cached = host_cache.get(cache_key)
+        else:
+            cached = None
+        if cached is not None:
+            self.panels, self.full_field, self.ext_field, self.int_uv1, int_local = cached
+            if int_local is not None:
+                self.int_local = int_local
+            return
+        self.panels = host_panels(self.upvh, payload(stream, child(nonr, "MODL")))
+        self.full_field, self.ext_field, self.int_uv1 = host_setup(stream, full, exterior, interior)
+        int_local = local_materials(stream, interior) if interior is not None else None
+        if int_local is not None:
+            self.int_local = int_local
+        if host_cache is not None and cache_key is not None:
+            host_cache[cache_key] = (self.panels, self.full_field, self.ext_field, self.int_uv1, int_local)
+
     def bind_panels(self, groups: tuple[panel_binding.PanelGroup, ...], *, seed: bytes) -> bool:
         """Install the complete plan before the first lighting or geometry assignment."""
         if not groups:
@@ -990,8 +1169,11 @@ class DamagePlan:
             panels = host_panels(allocation.hierarchy, allocation.modl)
             identity = np.tile(np.arange(256, dtype=np.uint8), (2, 1))
             if not np.array_equal(allocation.moved, identity):
-                fields = panel_binding.rebind_fields(stream, (full, exterior, interior), allocation.moved)
-                self.full_field, self.ext_field, self.int_uv1 = fields
+                if self._host_free_mesh:
+                    self.full_field = self.ext_field = _remap_host_free_field(self.full_field, allocation.moved)
+                else:
+                    fields = panel_binding.rebind_fields(stream, (full, exterior, interior), allocation.moved)
+                    self.full_field, self.ext_field, self.int_uv1 = fields
         except (ValueError, OverflowError) as exc:
             self.report["independent_panels"] = {"fallback": str(exc)}
             return False
@@ -1024,15 +1206,30 @@ class DamagePlan:
         from dsfforza.formats import panel_animation
 
         roles = {g.owner_role for g in groups}
-        if 124 in roles and wing_articulated(self.car.folder) is not True:
+        if (
+            124 in roles
+            and not getattr(getattr(self.car, "scene", None), "panel_groups", None)
+            and wing_articulated(self.car.folder) is not True
+        ):
             raise ValueError("no in-race source wing")
         r37_groups = [g for g in groups if g.owner_role == 37]
+        hl_groups = [g for g in r37_groups if any(t.kind == panel_animation.POPUP_HEADLAMP for t in g.tracks)]
         if (
-            any(t.kind == panel_animation.POPUP_HEADLAMP for g in r37_groups for t in g.tracks)
+            hl_groups
             and not getattr(getattr(self.car, "scene", None), "panel_groups", None)
             and headlight_articulated(self.car.folder) is not True
         ):
-            raise ValueError("no in-race source headlight")
+            # Allow geometry-derived FM4 pure-hinge pop-up groups only when every
+            # target section is an explicit `<base>down` paired with `<base>up` in
+            # `self.car.sections` (#940).
+            from dsfforza.convert import active_aero
+
+            pair_downs, _ = active_aero.popup_swap_pairs(
+                getattr(self.car, "sections", ()), self.car.body, self.car.folder
+            )
+            hl_sections = {name for g in hl_groups for name in g.sections}
+            if not hl_sections or not hl_sections <= set(pair_downs):
+                raise ValueError("no in-race source headlight")
         swap_groups = [g for g in r37_groups if any(t.kind == panel_animation.POPUP_SWAP for t in g.tracks)]
         if swap_groups and not (any(g.vmask == 0xFFFF for g in swap_groups) and any(g.vmask == 0 for g in swap_groups)):
             raise ValueError("mesh-swap pop-up requires both stowed (0xFFFF) and raised (0x0000) groups")
@@ -1571,7 +1768,7 @@ class DamagePlan:
         """Host part-0 triangles of the allowed panels (paint: only the shared
         paint ones), with cell boxes for _votes and a lazy cell hash grid for _vote."""
         sig = (frozenset(allowed), bool(paint))
-        key = (id(f), sig[0], "tris", sig[1])
+        key = (_field_token(f), sig[0], "tris", sig[1])
         if key not in self._grids:
             f_idx_cache = f.__dict__.setdefault("_tri_index_cache", {})
             if sig in f_idx_cache:
@@ -1708,7 +1905,7 @@ class DamagePlan:
             if sub.lod == lod
             for idx in (getattr(sub, "indices", None),)
         )
-        return ("dmg_assign", id(self.full_field), tuple(id(s) for s in sections), lod, geo_sig)
+        return ("dmg_assign", _field_token(self.full_field), tuple(id(s) for s in sections), lod, geo_sig)
 
     def _assign_cache_get(self, sections, lod: int):
         hc = self._host_cache
@@ -1968,7 +2165,19 @@ class DamagePlan:
         return cached[2]
 
     def _assign_nearest_fast(
-        self, section, lod: int, roles, f: HostField, dy: float, dz: float, pool_cache: dict, pending, keys_of
+        self,
+        section,
+        lod: int,
+        roles,
+        f: HostField,
+        dy: float,
+        dz: float,
+        pool_cache: dict,
+        pending,
+        keys_of,
+        *,
+        exclude=None,
+        skip_subs=None,
     ) -> bool:
         from dsfforza.convert import forza_materials as fm
 
@@ -1984,7 +2193,7 @@ class DamagePlan:
         sec_vid_chunks: list[np.ndarray] = []
         sec_qcode_chunks: list[np.ndarray] = []
         for sub in section.subsections:
-            if sub.lod != lod:
+            if sub.lod != lod or (skip_subs and id(sub) in skip_subs):
                 continue
             t_arr = sub.tri_array()
             n_t = len(t_arr)
@@ -2020,7 +2229,7 @@ class DamagePlan:
         good_arr = good_chunks[0] if len(good_chunks) == 1 else np.concatenate(good_chunks)
         areas_list = (area_chunks[0] if len(area_chunks) == 1 else np.concatenate(area_chunks)).tolist()
         paint_arr = paint_chunks[0] if len(paint_chunks) == 1 else np.concatenate(paint_chunks)
-        allowed = {p.pair for p in self.panels_with(roles)} & set(f.by_pair) or {self.chassis}
+        allowed = ({p.pair for p in self.panels_with(roles)} & set(f.by_pair) - (exclude or set())) or {self.chassis}
         labels = [
             pr or self.chassis
             for pr in self._nearest_pairs_arrays(cents_arr, allowed, f, nrms_arr, good_arr, paint_arr)
@@ -2043,6 +2252,163 @@ class DamagePlan:
         )
         keys_of[section.name] = ("arr", tri_vids, q2000_verts)
         return True
+
+    def _assign_fh4_body_doors(
+        self, sections, lod: int, dy: float, dz: float, pool_cache: dict, active_doors: dict, out, per_section: dict
+    ) -> tuple[set[int], dict, dict[str, Counter]]:
+        """Assign proved rigid FH4 front-door body subsections directly to their swinging door."""
+        from dsfforza.convert import fh4_doors, fh4_glass
+
+        skip_subs: set[int] = set()
+        by_pair: dict[tuple, list[np.ndarray]] = defaultdict(list)
+        door_counts: dict[str, Counter] = {}
+        for section in sections:
+            if section_rule(section.name)[0] != "nearest":
+                continue
+            counts = Counter()
+            for sub in section.subsections:
+                if sub.lod != lod or not isinstance(sub, fh4_glass.DoorSection):
+                    continue
+                pair = active_doors.get(sub.origin.bone)
+                if pair is None:
+                    continue
+                t_arr = sub.tri_array()
+                n_t = len(t_arr)
+                if not n_t:
+                    continue
+                skip_subs.add(id(sub))
+                out.set_sub_uniform(id(sub), pair, n_t)
+                counts[pair] += n_t
+                _, cached = self._get_placed_pool(section, sub, pool_cache, dy, dz)
+                placed_arr = cached[1]
+                by_pair[pair].append(
+                    (placed_arr[t_arr[:, 0]] + placed_arr[t_arr[:, 1]] + placed_arr[t_arr[:, 2]]) / 3.0
+                )
+            if counts:
+                door_counts[section.name] = counts
+                per_section[section.name] = counts.copy()
+        door_spans = {pair: fh4_doors.span_from_centroids(chunks) for pair, chunks in by_pair.items()}
+        return skip_subs, door_spans, door_counts
+
+    def _assign_nearest_slow(
+        self,
+        section,
+        lod: int,
+        roles,
+        f: HostField,
+        dy: float,
+        dz: float,
+        pool_cache: dict,
+        pending,
+        keys_of,
+        exclude,
+        skip_subs,
+    ) -> None:
+        from dsfforza.convert import forza_materials as fm
+
+        tris, shape = [], []
+        for sub in section.subsections:
+            if sub.lod != lod or (skip_subs and id(sub) in skip_subs):
+                continue
+            t_arr = sub.tri_array()
+            if not len(t_arr):
+                continue
+            pid, cached_pool = self._get_placed_pool(section, sub, pool_cache, dy, dz)
+            placed_arr = cached_pool[1]
+            sid = id(sub)
+            i0, i1, i2 = t_arr[:, 0], t_arr[:, 1], t_arr[:, 2]
+            p0, p1, p2 = placed_arr[i0], placed_arr[i1], placed_arr[i2]
+            cents = (p0 + p1 + p2) / 3.0
+            cents_list = list(zip(cents[:, 0].tolist(), cents[:, 1].tolist(), cents[:, 2].tolist(), strict=True))
+            cr = np.cross(p1 - p0, p2 - p0)
+            clen = np.sqrt((cr * cr).sum(axis=1))
+            good = clen > 1e-12
+            safe = np.where(good, clen, 1.0)[:, None]
+            nrms = np.where(good[:, None], cr / safe, 0.0)
+            nrms_list = [
+                nrm if ok else None
+                for nrm, ok in zip(
+                    zip(nrms[:, 0].tolist(), nrms[:, 1].tolist(), nrms[:, 2].tolist(), strict=True),
+                    good.tolist(),
+                    strict=True,
+                )
+            ]
+            is_paint = fm.classify(sub.material)[0] == fm.PAINT
+            areas = (clen * 0.5).tolist()
+            q_arr_p = np.rint(placed_arr * 2000.0).astype(np.int64)
+            q2000 = list(zip(q_arr_p[:, 0].tolist(), q_arr_p[:, 1].tolist(), q_arr_p[:, 2].tolist(), strict=True))
+            i0_l, i1_l, i2_l = i0.tolist(), i1.tolist(), i2.tolist()
+            for k in range(len(t_arr)):
+                a0, a1, a2 = i0_l[k], i1_l[k], i2_l[k]
+                tris.append((sid, k, cents_list[k]))
+                shape.append(
+                    (
+                        nrms_list[k],
+                        areas[k],
+                        [q2000[a0], q2000[a1], q2000[a2]],
+                        is_paint,
+                        [(pid, a0), (pid, a1), (pid, a2)],
+                    )
+                )
+        if not tris:
+            return
+        allowed = ({p.pair for p in self.panels_with(roles)} & set(f.by_pair) - exclude) or {self.chassis}
+        labels = [
+            pair or self.chassis
+            for pair in self._nearest_pairs(
+                [t[2] for t in tris], allowed, f, [s[0] for s in shape], [s[3] for s in shape]
+            )
+        ]
+        labels, merged = smooth_labels(labels, [s[1] for s in shape], [s[2] for s in shape])
+        self.report.setdefault("islands_merged", {})[str(lod)] = (
+            self.report.get("islands_merged", {}).get(str(lod), 0) + merged
+        )
+        comps = part_components([s[4] for s in shape])
+        pending.append((section.name, tris, [s[1] for s in shape], comps, labels))
+        keys_of[section.name] = [(s[4], s[2]) for s in shape]
+
+    def _repartition_fh4_body(
+        self,
+        sections,
+        lod: int,
+        f: HostField,
+        dy: float,
+        dz: float,
+        pool_cache: dict,
+        active_doors: dict,
+        out,
+        per_section,
+    ):
+        """Re-run nearest-surface body voting at finest LOD excluding proved swinging front doors."""
+        active_pairs = set(active_doors.values())
+        self.report.setdefault("islands_merged", {})[str(lod)] = 0
+        skip_subs, door_spans, door_counts = self._assign_fh4_body_doors(
+            sections, lod, dy, dz, pool_cache, active_doors, out, per_section
+        )
+        pending, keys_of = [], {}
+        use_fast = "_nearest_pairs" not in self.__dict__ and hasattr(self, "_grids")
+        for section in sections:
+            kind, roles = section_rule(section.name)
+            if kind != "nearest":
+                continue
+            if use_fast and self._assign_nearest_fast(
+                section,
+                lod,
+                roles,
+                f,
+                dy,
+                dz,
+                pool_cache,
+                pending,
+                keys_of,
+                exclude=active_pairs,
+                skip_subs=skip_subs,
+            ):
+                continue
+            self._assign_nearest_slow(
+                section, lod, roles, f, dy, dz, pool_cache, pending, keys_of, active_pairs, skip_subs
+            )
+        return pending, keys_of, door_spans, door_counts
 
     @staticmethod
     def _apply_cabin_door_cards(cabin: list, doors: list, span: dict, out, per_section: dict) -> None:
@@ -2150,6 +2516,21 @@ class DamagePlan:
         dy, dz = self.place.dy, self.place.dz
         mixed_lamps = self._mixed_lamps()
         pool_cache: dict[int, list] = {}
+        door_bones = getattr(getattr(self.car, "scene", None), "door_bones", ())
+        active_doors = {}
+        active_pairs: set = set()
+        door_sub_ids: set[int] = set()
+        door_spans: dict = {}
+        door_counts: dict[str, Counter] = {}
+        if door_bones and lod != finest:
+            from dsfforza.convert import fh4_doors
+
+            active_doors = fh4_doors.swinging_doors(self, door_bones)
+            active_pairs = set(active_doors.values())
+            if active_doors:
+                door_sub_ids, door_spans, door_counts = self._assign_fh4_body_doors(
+                    sections, lod, dy, dz, pool_cache, active_doors, out, per_section
+                )
         for section in sections:
             kind, roles = section_rule(section.name)
             is_interior_sec = section.name.lower() == "interior"
@@ -2180,7 +2561,19 @@ class DamagePlan:
                 and kind == "nearest"
                 and "_nearest_pairs" not in self.__dict__
                 and hasattr(self, "_grids")
-                and self._assign_nearest_fast(section, lod, roles, f, dy, dz, pool_cache, pending, keys_of)
+                and self._assign_nearest_fast(
+                    section,
+                    lod,
+                    roles,
+                    f,
+                    dy,
+                    dz,
+                    pool_cache,
+                    pending,
+                    keys_of,
+                    exclude=active_pairs,
+                    skip_subs=door_sub_ids,
+                )
             ):
                 continue
             rear = []
@@ -2188,7 +2581,7 @@ class DamagePlan:
             need_full_shape = mixed or kind not in ("fixed", "side") or is_interior_sec
             tris, shape = [], []  # (sub id, index, centroid); (unit normal, area, corner keys, paint)
             for sub in section.subsections:
-                if sub.lod != lod:
+                if sub.lod != lod or (kind == "nearest" and id(sub) in door_sub_ids):
                     continue
                 t_arr = sub.tri_array()
                 if not len(t_arr):
@@ -2322,7 +2715,9 @@ class DamagePlan:
                 if section.name.lower() == "interior":
                     cabin.append((section.name, tris, [s[0] for s in shape]))
                 continue
-            allowed = {p.pair for p in self.panels_with(roles)} & set(f.by_pair)
+            allowed = {p.pair for p in self.panels_with(roles)} & set(f.by_pair) - (
+                active_pairs if kind == "nearest" else set()
+            )
             if (
                 124 in roles
                 and section.name.lower().startswith(("wing", "spoiler"))
@@ -2377,12 +2772,21 @@ class DamagePlan:
                     for p in sorted(swings)
                     if stats[1][p]
                 }
+                if door_bones:
+                    from dsfforza.convert import fh4_doors
+
+                    active_doors = fh4_doors.swinging_doors(self, door_bones)
+                    active_pairs = set(active_doors.values())
+                    if active_doors:
+                        pending, keys_of, door_spans, door_counts = self._repartition_fh4_body(
+                            sections, lod, f, dy, dz, pool_cache, active_doors, out, per_section
+                        )
+            rem_swing = self.swinging - active_pairs
             relabelled = [
-                part_relabel(labels, areas, comps, self.swinging, self.chassis)
-                for _, _, areas, comps, labels in pending
+                part_relabel(labels, areas, comps, rem_swing, self.chassis) for _, _, areas, comps, labels in pending
             ]
-            span = part_spans([(t, a, c, lab) for (_, t, a, c, _), lab in zip(pending, relabelled)], self.swinging)
-            swings = {p.pair for p in self.panels_with(SWINGS)}
+            span = part_spans([(t, a, c, lab) for (_, t, a, c, _), lab in zip(pending, relabelled)], rem_swing)
+            swings = {p.pair for p in self.panels_with(SWINGS)} - active_pairs
             for (name, tris, areas, comps, before), labels in zip(pending, relabelled):
                 labels = part_trim(tris, areas, comps, labels, span, self.chassis)
                 tears = self.report.setdefault("door_tears_m", {}).setdefault(str(lod), [0.0, 0.0])
@@ -2390,11 +2794,11 @@ class DamagePlan:
                 if isinstance(k_entry, tuple) and len(k_entry) == 3 and k_entry[0] == "arr":
                     edges_arr = surface_edges_arrays(k_entry[1], k_entry[2])
                     tears[0] += tear_length_arrays(before, edges_arr, swings)
-                    tears[1] += tear_length_arrays(labels, edges_arr, self.swinging)
+                    tears[1] += tear_length_arrays(labels, edges_arr, rem_swing)
                 else:
                     edges = surface_edges(k_entry)
                     tears[0] += tear_length(before, k_entry, swings, edges=edges)
-                    tears[1] += tear_length(labels, k_entry, self.swinging, edges=edges)
+                    tears[1] += tear_length(labels, k_entry, rem_swing, edges=edges)
                 if isinstance(tris, tuple) and len(tris) == 3 and tris[0] == "arr":
                     off_l = 0
                     for sid, cnt in tris[1]:
@@ -2403,11 +2807,16 @@ class DamagePlan:
                 else:
                     for (sid, k, _), pair in zip(tris, labels):
                         out[(sid, k)] = pair
-                per_section[name] = Counter(labels)
+                per_section[name] = Counter(labels) + door_counts.get(name, Counter())
+            span.update(door_spans)
         else:
-            span = {}
-        doors = [d for d in span if self.panels[d].role in DOORS]
+            span = dict(door_spans)
+        doors = [d for d in span if self.panels[d].role in DOORS and d not in active_pairs]
         self._apply_cabin_door_cards(cabin, doors, span, out, per_section)
+        if active_doors:
+            from dsfforza.convert import fh4_doors
+
+            fh4_doors.assign_interior_doors(sections, lod, active_doors, out, per_section)
         # The finest assignment has now resolved the moving door pairs.
         # Leave other draws (including trim in the same section) to the
         # original majority and span votes, before caching part membership.
@@ -2423,6 +2832,10 @@ class DamagePlan:
                 for sub in s.subsections
                 if sub.lod == lod and sub.material == "window"
             }
+        if active_doors:
+            from dsfforza.convert import fh4_doors
+
+            pane_owners.update(fh4_doors.majority_door_subs(sections, lod, active_doors))
         for group, members_ in majority.items():
             total = sum((v for _, _, v in members_), Counter())
             pair = total.most_common(1)[0][0]
@@ -2610,7 +3023,9 @@ class DamagePlan:
         return pair_sub_tris, sub_pair_ks
 
     # -- geometry --
-    def _geometry(self, builder, sections, lod, f: HostField, record_box: bool = False, **kwargs) -> dict[tuple, list]:
+    def _geometry(
+        self, builder, sections, lod, f: HostField, record_box: bool = False, vista=None, **kwargs
+    ) -> dict[tuple, list]:
         """Per panel: add_geometry over that panel's triangles, then s9, s12 and
         normal deltas written into the new vertices."""
         assign = self.assignment(sections, lod)
@@ -2640,16 +3055,24 @@ class DamagePlan:
             )
         for pair in sorted(by_pair):
             secs = [s for s in sections if id(s) in by_pair[pair]]
+            triangles = pair_sub_tris.get(pair, {})
+            coarse = vista.separate(secs, triangles) if vista else None
             subs = self.f2d.add_geometry(
                 builder,
                 secs,
                 lod,
                 self.place,
                 wheel=False,
-                sub_tris=pair_sub_tris.get(pair, {}),
+                sub_tris=triangles,
                 glass_slots=glass_slots,
                 **kwargs,
             )
+            if coarse:
+                original = self.f2d.add_geometry(
+                    builder, secs, lod, self.place, wheel=False, sub_tris=coarse, glass_slots=glass_slots, **kwargs
+                )
+                vista.coarse.update(s.uid for s in original)
+                subs.extend(original)
             pts = self._finish(builder, subs, pair, f, record_box=record_box)
             if record_box:
                 self._record_box(pair, pts)
@@ -2985,7 +3408,10 @@ class DamagePlan:
     def _border_motion(self, f: HostField) -> dict:
         """{frozenset of the two roles: median crush (m) of the host's vertices
         where panels of those roles meet} over the host's rigid panels."""
-        key = id(f)
+        if self._host_free_mesh:
+            self.report["host_free_mesh"] = True
+            return {}
+        key = _field_token(f)
         if key in self._motion:
             out = self._motion[key]
             self.report.setdefault(
@@ -3155,18 +3581,39 @@ class DamagePlan:
             w[sel] = t * t * (3.0 - 2.0 * t)
         return w
 
+    def _synth_disp_for_pair(self, pair, pos_v: np.ndarray) -> np.ndarray:
+        """Synthesize host-free crush displacement `(N, 3)` via `mesh_fields.synthesize_crush`."""
+        from dsfforza.convert.damage import mesh_fields
+
+        if not len(pos_v):
+            return np.empty((0, 3), dtype=np.float64)
+        role = self.panels[pair].role if pair in self.panels else mesh_fields.CHASSIS_ROLE
+        roles = np.full(len(pos_v), role, dtype=np.int32)
+        s12_pos, _ = mesh_fields.synthesize_crush(
+            pos_v,
+            None,
+            roles,
+            self.forza_box,
+            panel_boxes=self._hf_panel_boxes,
+        )
+        return s12_pos - pos_v
+
     def _disp(self, f: HostField, pair, p) -> tuple:
         """Crush displacement (s12 - position) at placed point p: the host
         panel's, inverse-distance weighted over its nearest vertices in
         normalised coordinates, scaled by the car size ratio."""
         cache = self.__dict__.setdefault("_disp_cache", {})
-        key = (id(f), pair, p)
+        key = (_field_token(f), pair, p)
         if key not in cache:
-            src, flip = self._source(f, pair)
-            grid = f.by_pair[src] if src is not None else f.all_grid
-            q = self._forza_norm(p)
-            hits = grid.nearest((-q[0], q[1], q[2]) if flip else q, self.opts.k)
-            cache[key] = self._weighted_disp(f, grid, flip, hits, f.box.scale_to(self.forza_box))
+            if self._host_free_mesh:
+                d = self._synth_disp_for_pair(pair, np.asarray([p], dtype=np.float64))[0]
+                cache[key] = (float(d[0]), float(d[1]), float(d[2]))
+            else:
+                src, flip = self._source(f, pair)
+                grid = f.by_pair[src] if src is not None else f.all_grid
+                q = self._forza_norm(p)
+                hits = grid.nearest((-q[0], q[1], q[2]) if flip else q, self.opts.k)
+                cache[key] = self._weighted_disp(f, grid, flip, hits, f.box.scale_to(self.forza_box))
         return cache[key]
 
     @staticmethod
@@ -3227,6 +3674,8 @@ class DamagePlan:
         n = len(pos_v)
         if not n:
             return np.empty((0, 3), dtype=np.float64)
+        if self._host_free_mesh:
+            return self._synth_disp_for_pair(pair, pos_v)
         _, first, inv = np.unique(raw_codes, return_index=True, return_inverse=True)
         pos_u = pos_v[first]
         src, flip = self._source(f, pair)
@@ -3277,11 +3726,27 @@ class DamagePlan:
             qs = [(-q[0], q[1], q[2]) for q in qs]
         return qs, qs
 
+    def _disp_prefetch_host_free(self, cache: dict, fid: int, keys) -> None:
+        by_pair: dict[tuple, list] = defaultdict(list)
+        seen_k: set[tuple] = set()
+        for pair, p in keys:
+            ck = (fid, pair, p)
+            if ck not in cache and ck not in seen_k:
+                seen_k.add(ck)
+                by_pair[pair].append(p)
+        for pair, pts_list in by_pair.items():
+            disp_arr = self._synth_disp_for_pair(pair, np.asarray(pts_list, dtype=np.float64).reshape(-1, 3))
+            for p, row in zip(pts_list, disp_arr.tolist(), strict=True):
+                cache[(fid, pair, p)] = (row[0], row[1], row[2])
+
     def _disp_prefetch(self, f: HostField, keys) -> None:
         """_disp for many (pair, p) at once into its cache (Grid.nearest_arrays per
         host grid; exact math.dist on the k winners matches _disp bit-for-bit)."""
         cache = self.__dict__.setdefault("_disp_cache", {})
-        fid = id(f)
+        fid = _field_token(f)
+        if self._host_free_mesh:
+            self._disp_prefetch_host_free(cache, fid, keys)
+            return
         groups = defaultdict(dict)  # (source panel, flip) -> {p: [pairs]}
         for pair, p in keys:
             if (fid, pair, p) not in cache:
@@ -3416,10 +3881,11 @@ class DamagePlan:
         lamp: bool = False,
     ):
         """(UV1, host chart) or None."""
+        fid = _field_token(f)
         key = (
-            (id(f), pair, material, p, any_panel, normal, chart, True)
+            (fid, pair, material, p, any_panel, normal, chart, True)
             if lamp
-            else (id(f), pair, material, p, any_panel, normal, chart)
+            else (fid, pair, material, p, any_panel, normal, chart)
         )
         cache = self.__dict__.setdefault("_uv1_cache", {})
         if key not in cache:
@@ -3432,7 +3898,7 @@ class DamagePlan:
         """_uv1 for many (p, pair, material, any_panel, normal, chart[, lamp]) at once into
         its cache (Uv1Field.lookup_many)."""
         cache = self.__dict__.setdefault("_uv1_cache", {})
-        fid = id(f)
+        fid = _field_token(f)
         todo_keys = []
         todo_raw = []
         seen = set()
@@ -3572,8 +4038,56 @@ class DamagePlan:
                 groups[(mat, False)].append((si, ni, pos_v[ni], raw_codes[ni], b0[ni], b1[ni]))
         return groups, sub_sizes
 
+    def _finish_uv1_host_free(self, builder, parsed_subs: list, pair) -> dict[int, tuple]:
+        """Synthesize host-free planar decal UV1 arrays for all 32-byte subs of one panel."""
+        from dsfforza.convert.damage import mesh_fields
+        from dsfforza.convert.plates import PLATE_UV
+
+        buf = builder.buffers.get(32)
+        if buf is None:
+            return {}
+        role = self.panels[pair].role if pair in self.panels else mesh_fields.CHASSIS_ROLE
+        o9, o5, _ = LAYOUT[32]
+        u8 = np.frombuffer(buf, dtype=np.uint8)
+        n_buf = len(buf) // 32
+        uv0_all = np.ndarray((n_buf, 2), dtype="<f2", buffer=buf, offset=8, strides=(32, 2))
+        u0, v0, u1, v1 = PLATE_UV
+        plate_mats = {self.f2d.PAINT, self.f2d.SHARED_EXTERIOR["paint"]}
+        results: dict[int, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
+        for si, (sub, _idx, v_arr, _raw_codes, pos_v, _seam_pos) in enumerate(parsed_subs):
+            if sub.stride != 32 or not len(v_arr):
+                continue
+            offs = v_arr * 32
+            is_lit = u8[offs + (o9 + 2)] > 0
+            nrm = _stored_normals_arr(u8[offs + o5], u8[offs + (o5 + 1)])
+            roles = np.full(len(v_arr), role, dtype=np.int32)
+            if sub.material in plate_mats:
+                sub_uv0 = uv0_all[v_arr].astype(np.float64)
+                is_plate = (
+                    (sub_uv0[:, 0] >= u0 - 1e-3)
+                    & (sub_uv0[:, 0] <= u1 + 1e-3)
+                    & (sub_uv0[:, 1] >= v0 - 1e-3)
+                    & (sub_uv0[:, 1] <= v1 + 1e-3)
+                )
+            else:
+                is_plate = None
+            uv_arr = mesh_fields.synthesize_decal_uv1(
+                pos_v,
+                nrm,
+                roles,
+                self.forza_box,
+                is_lit_lamp=is_lit,
+                is_plate=is_plate,
+                panel_boxes=self._hf_panel_boxes,
+            )
+            results[si] = (uv_arr, np.zeros(len(v_arr), dtype=np.int32), np.ones(len(v_arr), dtype=bool))
+        del u8, uv0_all
+        return results
+
     def _finish_uv1_batch(self, builder, parsed_subs: list, pair, f: HostField) -> dict[int, tuple]:
         """Compute UV1 and host chart arrays for all 32-byte subs of one panel in coalesced batches."""
+        if self._host_free_mesh:
+            return self._finish_uv1_host_free(builder, parsed_subs, pair)
         if f.uv1 is None:
             return {}
         groups, sub_sizes = self._group_uv1_subs(builder, parsed_subs, f)
@@ -3691,7 +4205,7 @@ class DamagePlan:
         f: HostField,
     ) -> tuple[dict[int, tuple], dict[tuple[int, int, int], tuple | None]]:
         """Coalesce UV1 seam queries across all 32-byte submodels of one panel."""
-        if f.uv1 is None or not uv1_results:
+        if self._host_free_mesh or f.uv1 is None or not uv1_results:
             return {}, {}
         sub_seams, by_grp = self._collect_panel_seams(builder, parsed_subs, uv1_results, f)
         panel_hits: dict[tuple[int, int, int], tuple | None] = {}
@@ -3901,7 +4415,7 @@ class DamagePlan:
         points: list = []
         rigid = self._rigid(pair)
         b0_bnd, b1_bnd = self.bound(pair)
-        fid = id(f)
+        fid = _field_token(f)
         parsed_subs, non_seam_pos, non_seam_rc, seam_disp_asks = self._parse_finish_subs(
             builder, subs, pair, rigid=rigid
         )
@@ -4052,7 +4566,7 @@ class DamagePlan:
                 if copies[key] is not None:
                     builder.indices[t + j] = copies[key] - sub.base_vertex
 
-    def _merge(self, builder, panel_subs: dict[tuple, list]) -> list:
+    def _merge(self, builder, panel_subs: dict[tuple, list], *, sources=None) -> list:
         """Part-0 submodels: every panel's triangles again, one submodel per
         material (split when the vertex span passes 16 bits), on the same vertices."""
         by_material = defaultdict(list)
@@ -4100,13 +4614,111 @@ class DamagePlan:
                 )
                 builder.subs.append(new)
                 merged.append(new)
+                if sources is not None:
+                    sources.append((new, group))
         return merged
+
+    def plate_panel(self, plate, lod: int) -> tuple[int, int]:
+        """Resolve the damage panel pair `(slot, model)` for a host-free `Plate`."""
+        from dsfforza.convert import plates as plates_mod
+
+        kind, roles = section_rule(f"{plate.surface}{plates_mod.SECTION_SUFFIX}{plate.end}")
+        centre = plate.point(0.0, 0.0, lod)
+        if kind == "fixed":
+            return self._first(roles) or self.chassis
+        if kind == "side":
+            return self._side_panel(roles, centre) or self.chassis
+        if kind == "majority":
+            cands = [p for p in self.panels_with(roles) if self._host_box(p.pair) is not None]
+            if cands:
+
+                def _box_dist2(panel: Panel) -> float:
+                    box = self._host_box(panel.pair)
+                    assert box is not None
+                    return sum(
+                        (
+                            (box.lo[a] - centre[a]) ** 2
+                            if centre[a] < box.lo[a]
+                            else ((centre[a] - box.hi[a]) ** 2 if centre[a] > box.hi[a] else 0.0)
+                        )
+                        for a in range(3)
+                    )
+
+                return min(cands, key=_box_dist2).pair
+        return self._first(roles) or self.chassis
+
+    def append_host_free_plates(
+        self,
+        builder,
+        panel_subs: dict[tuple, list],
+        plates_list: list,
+        lod: int,
+        *,
+        exterior: bool,
+    ) -> None:
+        """Synthesize host-free stride-32 plate submodels via `plates.synthesize_plate_mesh`
+        with panel-matched `s9`, synthesized `s12` crush targets, and `PLATE_CLEAN_UV1`."""
+        from dsfforza.convert import plates as plates_mod
+        from dsfforza.convert.damage import mesh_fields
+
+        if not plates_list:
+            return
+        for plate in plates_list:
+            pair = self.plate_panel(plate, lod)
+            b0, b1 = self.bound(pair)
+            s9 = (b0, b1, 0, 1)
+            base_pm = plates_mod.synthesize_plate_mesh(
+                plate, lod=lod, exterior=exterior, s9=s9, uv1=plates_mod.PLATE_CLEAN_UV1
+            )
+            pos_arr = np.asarray(base_pm.positions, dtype=np.float64)
+            nrm_arr = np.asarray(base_pm.normals, dtype=np.float64)
+            role = self.panels[pair].role if pair in self.panels else mesh_fields.CHASSIS_ROLE
+            roles = np.full(len(pos_arr), role, dtype=np.int32)
+            s12_pos, _ = mesh_fields.synthesize_crush(
+                pos_arr,
+                nrm_arr,
+                roles,
+                self.forza_box,
+                panel_boxes=self._hf_panel_boxes,
+            )
+            pm = plates_mod.synthesize_plate_mesh(
+                plate,
+                lod=lod,
+                exterior=exterior,
+                s9=s9,
+                uv1=plates_mod.PLATE_CLEAN_UV1,
+                crush_positions=[tuple(row) for row in s12_pos.tolist()],
+            )
+            idx_list = list(struct.unpack(f"<{len(pm.indices) // 2}H", pm.indices))
+            sub = builder.add_flat(pm.material, pm.vertices, idx_list)
+            if not np.allclose(s12_pos, pos_arr, atol=1e-6):
+                verts = list(range(sub.base_vertex, sub.base_vertex + pm.vertex_count))
+                _write_normal_deltas(
+                    builder.buffers[sub.stride],
+                    sub.stride,
+                    LAYOUT[sub.stride][1],
+                    sub.base_vertex,
+                    idx_list,
+                    verts,
+                    pos_arr,
+                    s12_pos,
+                )
+            panel_subs.setdefault(pair, []).append(sub)
+            self.drawn.add(pair)
 
     def full_lod(self, builder, part_lods: dict, mask: int, lod: int, **kwargs) -> None:
         """Full entry, one detail mask: per-panel MODL parts plus the merged part 0."""
+        hf_plates = kwargs.pop("host_free_plates", None)
         if kwargs.get("lamps") is not None:
             self._lamps = kwargs["lamps"]
-        panel_subs = self._geometry(builder, self.car.body, lod, self.full_field, record_box=True, **kwargs)
+        vista = kwargs.pop("vista", None)
+        panel_subs = self._geometry(
+            builder, self.car.body, lod, self.full_field, record_box=True, vista=vista, **kwargs
+        )
+        if hf_plates:
+            self.append_host_free_plates(builder, panel_subs, hf_plates, lod, exterior=False)
+        if vista:
+            vista.install(self, builder, panel_subs, kwargs["textures"])
         for pair, subs in panel_subs.items():
             part = self.panels[pair].part if pair in self.panels else None
             if part is not None and part != 0:
@@ -4119,12 +4731,18 @@ class DamagePlan:
     def exterior(self, builder, lod: int, sections=None, **kwargs) -> list:
         """Exterior entry: the merged body only (vanilla exteriors have no panel parts).
         sections: the body's sections to draw (default all; cockpit.chase leaves out the LOD-1 cabin)."""
+        hf_plates = kwargs.pop("host_free_plates", None)
         panel_subs = self._geometry(
             builder, self.car.body if sections is None else sections, lod, self.ext_field, **kwargs
         )
-        merged = self._merge(builder, panel_subs)
+        if hf_plates:
+            self.append_host_free_plates(builder, panel_subs, hf_plates, lod, exterior=True)
+        sources = [] if builder.dial_trace else None
+        merged = self._merge(builder, panel_subs, sources=sources)
         drop = {id(s) for subs in panel_subs.values() for s in subs}
         compact(builder, [s for s in builder.subs if id(s) not in drop])
+        if sources is not None:
+            builder.rebase_dial(sources)
         return merged
 
     @staticmethod
@@ -4166,11 +4784,55 @@ class DamagePlan:
                 u_map[v] = mat
         return buffers, users
 
+    def _interior_uv1_host_free(self, stream, interior) -> int:
+        """Synthesize host-free planar decal UV1 on the rebuilt interior entry's 32-byte vertices."""
+        from dsfforza.convert.damage import mesh_fields
+
+        buffers, users = self._collect_interior_uv1_buffers(stream, interior)
+        written = 0
+        bonnet_box = self._hf_panel_boxes.get(mesh_fields.BONNET_ROLE)
+        for uid, (vxdt, stride, o_uv1, o5) in buffers.items():
+            u_map = users[uid]
+            if not u_map:
+                continue
+            buf = bytearray(payload(stream, vxdt))
+            n_buf = len(buf) // stride
+            v_arr = np.asarray(sorted(u_map), dtype=np.int64)
+            raw_all = np.ndarray((n_buf, 3), dtype="<i2", buffer=buf, offset=0, strides=(stride, 2))
+            pos_v = raw_all[v_arr].astype(np.float64) / POSITION_UNITS
+            u8 = np.frombuffer(buf, dtype=np.uint8)
+            if o5 is not None:
+                nrm_arr = _stored_normals_arr(u8[v_arr * stride + o5], u8[v_arr * stride + o5 + 1])
+            else:
+                nrm_arr = np.zeros((len(v_arr), 3), dtype=np.float64)
+            roles = np.full(len(v_arr), mesh_fields.CHASSIS_ROLE, dtype=np.int32)
+            if bonnet_box is not None:
+                lo_b = np.asarray(bonnet_box.lo, dtype=np.float64) - 0.02
+                hi_b = np.asarray(bonnet_box.hi, dtype=np.float64) + 0.02
+                roles[((pos_v >= lo_b) & (pos_v <= hi_b)).all(axis=1)] = mesh_fields.BONNET_ROLE
+            uv_arr = mesh_fields.synthesize_decal_uv1(
+                pos_v,
+                nrm_arr,
+                roles,
+                self.forza_box,
+                panel_boxes=self._hf_panel_boxes,
+            )
+            np.ndarray((n_buf, 2), dtype="<f2", buffer=buf, offset=o_uv1, strides=(stride, 2))[v_arr] = uv_arr.astype(
+                "<f2"
+            )
+            written += len(v_arr)
+            del raw_all, u8
+            vxdt.payload = bytes(buf)
+        self.report["interior_uv1"] = written
+        return written
+
     def interior_uv1(self, stream, interior) -> int:
         """Decal-atlas UV1 for the rebuilt interior entry's 32-byte vertices (its
         outer shell's paint: the bonnet seen from the cockpit), from the host
         interior's shell by nearest triangle of the same material class, any
         panel. Call after the interior is rebuilt. Returns vertices written."""
+        if self._host_free_mesh:
+            return self._interior_uv1_host_free(stream, interior)
         if self.int_uv1 is None:
             return 0
         f = self.__dict__.get("_int_field")
@@ -4283,49 +4945,121 @@ class DamagePlan:
         entry["centre"] = [round(c, 3) for c in new_c]
         return True
 
+    @staticmethod
+    def _resize_panel_collision(r, out: bytearray, h, scale) -> None:
+        """Scale a panel's PDL primitives (donor fallback for compound/cylinder/
+        shared-model panels), rebuild 00BD5200 bounds/radius in car space, and update
+        body mass (`max(5, 20*V)`) and single-box cuboid inertia."""
+        coll_at = h.pdl_offset + 0x10 + r.collision
+        body_rot = None
+        if r.body >= 0:
+            bat = h.offsets["bodies"] + r.body * 0xB0
+            body_rot = np.array(struct.unpack_from("<12f", out, bat), dtype=float).reshape(3, 4)[:, :3]
+        _scale_collision(out, coll_at, scale, body_rot=body_rot)
+        if r.body >= 0:
+            mass = panel_body_mass(out, coll_at)
+            if mass is not None:
+                struct.pack_into("<f", out, bat + 0x4C, mass)
+            else:
+                mass = struct.unpack_from("<f", out, bat + 0x4C)[0]
+            exact_i = panel_box_inertia(out, coll_at, mass)
+            if exact_i is not None:
+                struct.pack_into("<3f", out, bat + 0x40, *exact_i)
+
+    def _patch_hinge(self, r, out, h, hb, fb, pair, centred, entry) -> None:
+        at = h.offsets["hinges"] + r.hinge * 0x30
+        old = struct.unpack_from("<3f", out, at)
+        # The animation pivot is already in placed vehicle coordinates.
+        group = self.independent.groups.get(pair) if self.independent else None
+        door_hinges = getattr(getattr(self.car, "scene", None), "door_hinges", None) or {}
+        fh4_hinge = door_hinges.get(r.role) if door_hinges and pair in getattr(self, "swinging", ()) else None
+        if group is not None:
+            new = group.pivot
+        elif fh4_hinge is not None:
+            new = self.place.point(fh4_hinge.pivot)
+            ax = (-fh4_hinge.axis[0], fh4_hinge.axis[1], -fh4_hinge.axis[2])
+            struct.pack_into("<3f", out, at + 0x10, *ax)
+            entry["hinge_source"] = "fh4"
+            entry["hinge_axis"] = [round(c, 4) for c in ax]
+        elif hb is not None:
+            new = hb.to(fb, old)
+            if abs(old[0]) < 0.02 and centred:
+                new = (old[0],) + new[1:]  # keep centred hinges centred
+            if math.dist(old, new) > MAX_HINGE_MOVE:
+                entry["hinge_kept"] = round(math.dist(old, new), 3)  # implausible: keep the host's
+                new = old
+        else:
+            return
+        struct.pack_into("<3f", out, at, *new)
+        entry["hinge"] = [round(c, 3) for c in new]
+        entry["hinge_moved"] = round(math.dist(old, new), 3)
+
+    @staticmethod
+    def _try_direct_panel_box(r, panel, pts, out: bytearray, h, entry: dict) -> bool:
+        """Build a single-box panel's rigid body and PDL collision box directly from
+        its intact Forza vertices (host-free, no donor scaling or COLLISION_SCALE).
+        Returns True when written, False to fall back to donor scaling."""
+        if len(panel.records) != 1 or r.body < 0 or r.collision < 0:
+            return False
+        if upvh_mod.read_alt_collision(r.raw) >= 0:
+            return False
+        coll_at = h.pdl_offset + 0x10 + r.collision
+        if out[coll_at + 12] != 1 or struct.unpack_from("<I", out, coll_at + 0x10 + 0x44)[0] != PDL_CAR_BOX_FLAGS:
+            return False
+        box = panel_box_from_points(pts, tilted=r.role in TILTED_PANEL_ROLES)
+        if box is None:
+            return False
+        bat = h.offsets["bodies"] + r.body * 0xB0
+        written = write_single_box_panel(out, bat, coll_at, box)
+        if written is None:
+            return False
+        mass, _ = written
+        _, centre_car, half_ext = box
+        entry["centre"] = [round(float(c), 3) for c in centre_car]
+        entry["extents"] = [round(float(e), 3) for e in half_ext]
+        entry["mass"] = round(mass, 3)
+        entry["collision_source"] = "forza_box"
+        return True
+
+    def _patch_panel_record(self, r, panel, pair, pts, hb, fb, out: bytearray, h) -> dict:
+        entry = {"role": role_name(r.role)}
+        # Centred hinges and bodies stay centred while the Forza panel
+        # spans the centre line too; a host twin exhaust taken by the
+        # RX-7's one-sided pipe gets its body moved onto the pipe.
+        centred = fb.lo[0] < 0 < fb.hi[0]
+        if r.hinge >= 0:
+            self._patch_hinge(r, out, h, hb, fb, pair, centred, entry)
+        if self._try_direct_panel_box(r, panel, pts, out, h, entry):
+            return entry
+        if hb is None:
+            return entry
+        scale = tuple(min(COLLISION_SCALE[1], max(COLLISION_SCALE[0], c)) for c in hb.scale_to(fb))
+        resize = r.body < 0 or self._move_body(r, out, h, hb, fb, scale, centred, entry)
+        if resize and r.collision >= 0:
+            self._resize_panel_collision(r, out, h, scale)
+            entry["collision_scale"] = [round(s, 3) for s in scale]
+        return entry
+
     def patch_upvh(self, data: bytes) -> tuple[bytes, dict]:
-        """Move each panel's hinge pivot, rigid body (centre, inertia) and
-        collision boxes from the host panel's box to the Forza panel's, by
-        relative position in the box. With opts.hull, scale the root hull too."""
+        """Build host-free single-box panel bodies/PDLs directly from Forza panel
+        vertices (with donor-box scaling fallback for compounds/cylinders/shared
+        models), and map panel hinge pivots. With opts.hull, build the host-free
+        root collision hull directly from Forza geometry (with donor-box fallback
+        only on non-standard trailer/ramp/cylinder donor roots)."""
         h = upvh_mod.parse(data)
         out = bytearray(data)
         report = {}
-        pdl = h.pdl_offset
         for pair, pts in sorted(self.boxes.items()):
             panel = self.panels.get(pair)
             hb, fb = self._host_box(pair), robust_box(pts)
-            if panel is None or hb is None or fb is None:
+            if panel is None or fb is None:
                 continue
             for r in panel.records:
                 if r.role in NOT_MOVED or r.type != 1:
                     continue
                 if r.role == 38 and not self.opts.hull:
                     continue  # the chassis body/box is the car's; only with the hull option
-                entry = {"role": role_name(r.role)}
-                # Centred hinges and bodies stay centred while the Forza panel
-                # spans the centre line too; a host twin exhaust taken by the
-                # RX-7's one-sided pipe gets its body moved onto the pipe.
-                centred = fb.lo[0] < 0 < fb.hi[0]
-                if r.hinge >= 0:
-                    at = h.offsets["hinges"] + r.hinge * 0x30
-                    old = struct.unpack_from("<3f", out, at)
-                    # The animation pivot is already in placed vehicle coordinates.
-                    group = self.independent.groups.get(pair) if self.independent else None
-                    new = group.pivot if group else hb.to(fb, old)
-                    if not group and abs(old[0]) < 0.02 and centred:
-                        new = (old[0],) + new[1:]  # keep centred hinges centred
-                    if not group and math.dist(old, new) > MAX_HINGE_MOVE:
-                        entry["hinge_kept"] = round(math.dist(old, new), 3)  # implausible: keep the host's
-                        new = old
-                    struct.pack_into("<3f", out, at, *new)
-                    entry["hinge"] = [round(c, 3) for c in new]
-                    entry["hinge_moved"] = round(math.dist(old, new), 3)
-                scale = tuple(min(COLLISION_SCALE[1], max(COLLISION_SCALE[0], c)) for c in hb.scale_to(fb))
-                resize = r.body < 0 or self._move_body(r, out, h, hb, fb, scale, centred, entry)
-                if resize and r.collision >= 0:
-                    _scale_collision(out, pdl + 0x10 + r.collision, scale)
-                    entry["collision_scale"] = [round(s, 3) for s in scale]
-                report[f"record {r.index}"] = entry
+                report[f"record {r.index}"] = self._patch_panel_record(r, panel, pair, pts, hb, fb, out, h)
         out, mirrors = self._remount_mirrors(bytes(out))
         planned_mirrors = self.__dict__.get("_mirror_plan_report")
         if planned_mirrors:
@@ -4333,19 +5067,7 @@ class DamagePlan:
         report["mirrors"] = mirrors
         out = bytearray(out)
         if self.opts.hull:
-            root = h.records[0]
-            if root.collision >= 0:
-                host_box, forza_box = trimmed_box(self.full_field.points), self.forza_hull_box
-                at = pdl + 0x10 + root.collision
-                floor = _collision_bottom(out, at)
-                _map_collision(out, at, host_box, forza_box)
-                raised = _floor_collision(out, at, floor)
-                report["hull"] = {
-                    k: [[round(c, 3) for c in b.lo], [round(c, 3) for c in b.hi]]
-                    for k, b in (("host", host_box), ("forza", forza_box))
-                }
-                if raised:
-                    report["hull"]["bottom_raised"] = round(raised, 3)
+            out = self._patch_root_hull(out, report)
         data = bytes(out)
         data = self.independent.finish(data) if self.independent else data
         out = bytearray(data)
@@ -4354,6 +5076,56 @@ class DamagePlan:
         data = self._patch_markers(data, report)
         self.report["upvh"] = report
         return data, report
+
+    def _patch_root_hull(self, out: bytearray, report: dict) -> bytearray:
+        """Build a host-free compound root collision hull directly from Forza geometry
+        on all standard ``0x900`` car box roots, falling back to donor-box mapping only
+        for special non-box / ramp / trailer-guard / linked-primitive roots."""
+        raw = bytes(out)
+        h = upvh_mod.parse(raw)
+        if not h.records or h.records[0].collision < 0:
+            return out
+        car = getattr(self, "car", None)
+        place = getattr(self, "place", None)
+        if car is not None and place is not None and can_replace_root_hull(h, raw):
+            y_g = y_ground_from_upvh(raw)
+            if y_g is not None:
+                spec = build_root_hull(
+                    car,
+                    place,
+                    y_ground=y_g,
+                    exclude_sections=getattr(self, "_exclude_box_sections", frozenset()),
+                )
+                if spec is not None:
+                    pdl = pack_root_hull_pdl(spec)
+                    report["hull"] = {
+                        "source": "forza_silhouette",
+                        "boxes": len(spec.boxes),
+                        "clearance": round(spec.clearance, 4),
+                        "y_floor": round(spec.y_floor, 4),
+                        "y_belt": round(spec.y_belt, 4),
+                        "y_roof": round(spec.y_roof, 4),
+                        "forza": [
+                            [round(c, 3) for c in spec.body_box.lo],
+                            [round(c, 3) for c in spec.body_box.hi],
+                        ],
+                    }
+                    return bytearray(replace_root_hull_in_upvh(raw, pdl))
+        host_box, forza_box = trimmed_box(self.full_field.points), self.forza_hull_box
+        at = h.pdl_offset + 0x10 + h.records[0].collision
+        floor = _collision_bottom(out, at)
+        _map_collision(out, at, host_box, forza_box)
+        raised = _floor_collision(out, at, floor)
+        report["hull"] = {
+            "source": "donor_map",
+            **{
+                k: [[round(c, 3) for c in b.lo], [round(c, 3) for c in b.hi]]
+                for k, b in (("host", host_box), ("forza", forza_box))
+            },
+        }
+        if raised:
+            report["hull"]["bottom_raised"] = round(raised, 3)
+        return out
 
     def _patch_markers(self, data: bytes, report: dict) -> bytes:
         car = getattr(self, "car", None)
@@ -4368,7 +5140,14 @@ class DamagePlan:
                 if hb is not None and fb is not None:
                     bumper_boxes = (hb, fb)
                     break
-        data, markers = patch_markers(data, car, place, bumper_boxes=bumper_boxes, lamps=getattr(self, "_lamps", None))
+        data, markers = patch_markers(
+            data,
+            car,
+            place,
+            bumper_boxes=bumper_boxes,
+            lamps=getattr(self, "_lamps", None),
+            engine=getattr(self, "engine", None),
+        )
         if markers:
             report["markers"] = markers
         return data
@@ -4500,10 +5279,14 @@ class DamagePlan:
         nonr = child(full, "NONR")
         modl_data = payload(stream, child(nonr, "MODL"))
         new_panels = host_panels(new_upvh, modl_data)
-        fields = panel_binding.rebind_fields(stream, (full, exterior, interior), moved)
         self.upvh = child(nonr, "UPVH").payload = new_upvh
         self.panels = new_panels
-        self.full_field, self.ext_field, self.int_uv1 = fields
+        if self._host_free_mesh:
+            self.full_field = self.ext_field = _remap_host_free_field(self.full_field, moved)
+            self.int_uv1 = None
+        else:
+            fields = panel_binding.rebind_fields(stream, (full, exterior, interior), moved)
+            self.full_field, self.ext_field, self.int_uv1 = fields
         self.chassis = (0, 0) if (0, 0) in self.panels else min(self.panels)
         self._host_cache = None
         self._assign.clear()

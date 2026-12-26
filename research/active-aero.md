@@ -165,15 +165,118 @@ cars of `9e7c2aa0` enables **21 active-aero cars** (up from 3 in #837;
 | `VW_Corrado_95` | 274 | 1 | `1:240` | 0.1735 | 0.0000 | Trackless host with CHMSL light child; XML 2.0 s |
 | `MIN_CoupeJCW_12` | 275 | 6 | `1:120` | 0.2216 | 0.0001 | Trackless host with CHMSL light child; `arm1` LookAt flip |
 
-Five matched `RearWing` cars remain outside this path due to donor
-hierarchy limits:
+Five matched `RearWing` cars were previously outside the single-124 path due to donor
+hierarchy limits (`MCL_F1_93` on `224`, `VW_Beetle_04` on `258`, `VW_IECorrado_95`
+on `171`, `AUD_RS5_11` on `119`, and `POR_Panamera_10` on `206`). All five are now
+covered by the host-owner and slot-reclamation extensions below.
 
-* `MCL_F1_93` (host `224`): donor air-brake flap uses `role=0` (`rec[3]`)
-  rather than `role=124`.
-* `VW_Beetle_04` (`258`), `VW_IECorrado_95` (`171`), `AUD_RS5_11` (`119`):
-  host has no `role=124` spoiler record.
-* `POR_Panamera_10` (`206`): 8 moving wing meshes on a host with
-  `max_slot=24` (`24 + 8 = 32`) exceeds DSF's 32-transform shader limit.
+## Native non-124 owners, no-124 structural hosts, and Option B slot reclamation (confirmed-static)
+
+### 150-host vanilla UPVH survey
+
+Scanning all 150 vanilla vehicles in `out/vanilla/Install/dngvehicles.sp` (`kind == 0`
+full `NONR/UPVH` + `NONR/MODL`):
+
+| Category | Hosts | Details |
+| --- | ---: | --- |
+| Unique `role=124` spoiler | 47 | `43` allocate cleanly (`4` hosts `163, 181, 244, 265` have non-5/38 parent, unchanged); `94/94` (1-part & 2-part) byte-identical to prior path |
+| Multiple `role=124` spoilers | 1 | Host `217` (two `role=124` records) — rejected cleanly as ambiguous |
+| No `role=124`, unique native non-124 aero record | 1 | Host `224` `rec[3]` (`role=0`, `anim=[0]`, `slot=1`, `model=1`, `hinge=0`, `body=1`, `vmask=0xFFFF`, parent `role=38`, `0` children, native `40`-tick timing `0.33333334 s` preserved) |
+| No `role=124`, trackless hosts | 101 | `100/101` allocate cleanly under structural owners (`74` boot `role=5` + `26` chassis `role=38` fallback under trunk-contact; `100/101` under chassis-contact); only fire truck `186` (`max_vis=31`, no `role=5`) is rejected on the 32-bit visible model limit |
+
+Across all 150 vanilla hosts, the secondary native-owner predicate (applied only when
+`len(r124) == 0`: unique `type=1` record with non-empty bound `anim` descriptors all in
+`kind in (0, 1)`, `slot > 0`, `body >= 0`, `collision >= 0`, `hinge >= 0`, `lod_link < 0`,
+`vmask == 0xFFFF`, parent `role in (5, 38)`, and only `type=17` children) uniquely selects
+host `224` `rec[3]` (filtering out `160` `kind=3` bodyless scoop, `202` `kind=3`, `289`
+`kind=2` tow ramp, and `188/287/302` `kind=4` rotating beacons).
+
+### No-124 structural owners (`role=5` boot vs `role=38` chassis) and `Driver.exe` `008A456B`
+
+Static disassembly of `Driver.exe` PC 1.04 (`008759B0..00875A40`, `0089D8B0..0089D920`,
+`008E5F40..008E5F85`, `008A3D6E..008A3F27`, `008A43C0..008A4648`) establishes how panel
+detachment interacts with bodyless (`body == -1`) hinged children:
+
+1. On panel detachment (`state == 4`), `0089D8F0 -> 008E5F40(vehicle+0x1300, model, 4)`
+   clears bit `model` in the 64-bit visibility mask copied into snapshot `+0xA0..+0xA4`.
+   `008759F0..00875A21` skips every record with `body == -1` (`cmp ax, -1; je 0x875a21`),
+   so a bodyless child with its own distinct `model` bit never has its bit cleared when its
+   parent detaches.
+2. In the active transform-stack loop (`008A43F6..008A4500`, `[ebp+0x18c] == 0`), a detached
+   `role=5` boot's `008A3D6E` check zeroes `g_PanelTransforms[boot.slot]` (`0049A440`) and
+   pushes that zero matrix onto the transform stack (`008A44D7`), collapsing descendants.
+   **However**, in the no-stack fast loop (`008A450D..008A4648`, `[ebp+0x18c] != 0`),
+   `008A456B..008A4597` tests **only** `bit(record.model)` in `[ebp+0xA0..+0xA4]` and leaves
+   `g_PanelTransforms[slot]` at `M_world` if set — which would leave a detached-boot child
+   with an independent model bit floating in mid-air.
+3. Mounting boot-contacting wings under `owner_role=5` (`reuse_owner=False`) and inserting
+   their bodyless hinged children immediately after any leading `type=17` light children of
+   `role=5` (before any pre-existing `type=1` child, e.g. host `203`) lets all wing children
+   **share `boot.model`** contiguously in preorder. Consequently:
+   - `008E5F40` clearing `bit(boot.model)` on `state == 4` hides the wing in **both**
+     `008A3D6E` and `008A456B` (zero floating wing in every render path);
+   - opening/swinging the boot pushes `boot`'s hinge transform onto the stack (`008A44D7`),
+     so the wing tilts up with the boot;
+   - `s12 = rest` on `_bodyless_child` keeps crush displacement zero while consuming `0`
+     extra `< 32` visible model bits;
+   - leaving `role=5` out of `reserved_owners` keeps stationary `trunk` geometry on `role=5`.
+4. Mounting body-contacting wings (or hosts lacking a unique un-animated `role=5` boot under
+   `role=38`, i.e. 22 bootless hosts, 3 multi-boot hosts `230/271/280`, `290` with a `role=0`
+   boot parent, and `289` with a `kind=2` animated boot ramp) under `owner_role=38`
+   (`reuse_owner=False`) appends children at the end of `role=38.children`, sharing `1` new
+   visible model index (`< 32`). Chassis `(0, 0)` never detaches, so `008A456B` never
+   desyncs.
+5. Parent choice (`role=5` vs `role=38`) is derived purely from Forza's carbin geometry via
+   `MOUNT_TOUCH = 0.02 m` vertex contact against `trunk` vs `body` (`(hits, -min_dist)`),
+   selecting `role=5` only when `trunk` has strictly stronger within-2 cm contact and the
+   donor has a valid unique `role=5` boot, falling back to `role=38` otherwise.
+
+### Option B slot reclamation for multi-part `role=124` assemblies (`POR_Panamera_10` on host `206`)
+
+Static disassembly of `008A43F6..008A4500`, `008A3E5E..008A3EC5`, and `0040A5D0`/`00408F70`
+confirms that when a hinged `role=124` record (`hinge >= 0`) has hinged bodyless children,
+`008A44CC..008A44E0` pushes `&g_PanelTransforms[owner.slot]` onto the transform stack, and
+`008A3EB5` multiplies each child's local hinge matrix on the left in row-vector convention
+(`M_local_row @ M_parent_row`), which in column-vector coordinates is exact nested composition
+`M_child_world = M_parent_world @ M_rel`. `upvh.tree_fields` computes the exact nested
+`+0x16`/`+0x18` hinge pop counts automatically (e.g. `pops = 3` at the last child on host
+`206`, where `role=5` boot -> `role=124` spoiler -> 7 wing children are all hinged).
+
+When `owner_role == 124`, `len(pivots) > 1`, and `max_slot + len(pivots) == 32` (overflowing
+DSF's 32-transform shader limit by 1, e.g. `POR_Panamera_10` 8 meshes on host `206` with
+`max_slot=24`), `active_aero.groups` looks for a unique drawn wing mesh whose GR2 bone path
+(`path[:-1]`) is a strict prefix of every other drawn wing mesh's bone path (true on
+`POR_Panamera_10`, where `bone_winga_LOD0` is the ancestor of all 7 other meshes):
+
+* The root mesh binds directly to the `role=124` owner (`reuse_owner=True`, reclaiming
+  `slot=22` and adding 1 hinge), sampled with its absolute pose `M_parent(t_i)`.
+* The remaining `N - 1` (`7`) descendants emit as bodyless hinged children (`reuse_owner=False`)
+  under `role=124`, sharing `role=124`'s visible model index (`27`, keeping `max_vis = 31 < 32`),
+  with exact per-tick relative transforms `M_rel(t_i) = M_parent(t_i)^-1 @ M_child(t_i)`
+  (rigid inverse `[R^T, -R^T t; 0, 1]`).
+* Total slots drop from `24 + 8 = 32` (rejected) to `24 + 7 = 31 < 32` (`0..31`), hinges
+  `20 + 8 = 28 <= 32`, and `max_vis = 31 < 32`. Non-hierarchical 8-part assemblies (no unique
+  bone-path ancestor) do not reclaim and reject cleanly on the 32-slot limit. Existing
+  single-124 multi-part hosts with `max_slot + N < 32` stay untouched (byte-identical).
+
+### Offline verification (all 150 real vanilla hosts)
+
+* **Host `224` (`MCL_F1_93` air brake):** uniquely resolves `rec[3]` (`(1, 1)`), preserves
+  native `40`-tick timing, `modl` unchanged, `upvh.lint_vehicle` `0` non-glass problems.
+* **Hosts `119`, `171`, `258` (and all 101 trackless no-124 hosts):** `100/101` allocate
+  cleanly (`74` under `role=5` including `119, 171, 258, 203`; `26` fallback to `role=38`;
+  only fire truck `186` with `max_vis=31` rejects cleanly); `upvh.lint_vehicle` `0` non-glass
+  problems on `119`, `171`, `258`.
+* **Host `206` (`POR_Panamera_10` 8-part hierarchical wing):** allocates in `31 < 32` slots
+  (`0..31`), `max_vis = 31 < 32`, `hinges = 28 <= 32`, `upvh.lint_vehicle` `0` non-glass
+  problems; exact world-space composition `D_parent(t_i) @ D_rel(t_i) == D_child(t_i)` across
+  all `121` ticks × `7` children has max matrix error `3.745e-8` (`0.000020 mm`; deployed
+  `t = 1.0` `2.284e-8`, `0.000012 mm`).
+* **Single-124 byte-identity:** `94/94` cases (`47` single-124 hosts × 1-part & 2-part)
+  are SHA-256 byte-identical (`UPVH` + `MODL`) to `origin/master`.
+* **Deferred:** In-game VM playback on `MCL_F1_93`, `AUD_RS5_11`, `VW_IECorrado_95`,
+  `VW_Beetle_04`, and `POR_Panamera_10` awaits a host with FM4/FH1 ISOs; FH4 active wings
+  follow in PR 2 of #823.
 
 ## `POR_997Turbo_07` stationary base under the moving posts (confirmed-static)
 
@@ -274,3 +377,136 @@ bodyless-child path to support `owner_role=37` (front structure,
 `Tree.encode(preserve_indices=True)`, keeping all existing hinge indices
 (gauges, hubs, doors, spoilers) unchanged. See `research/lights.md`,
 "Production pop-up / hidden headlamp animation".
+
+## FH4 stock active rear wings and air brakes (confirmed-static & confirmed-runtime)
+
+### GSF state-machine extraction (`fh4_gsf.read_aero_stages`, confirmed-static)
+
+Unlike FM4/FH1 (`CarAnimationEvents.xml` + `CarAttribs.xml`), FH4 stores its
+in-race active-aero controller inside each car's Granny State Machine
+(`animations/*.gsf`, both LE32 and LE64 variants; 1-section headers such as
+`DON_D8GTO_13` and `NUL_Car_00` return `()`). `fh4_gsf.read_aero_stages`
+reuses `_Graph` and walks `LODSelect/InRace_Focus` to its unique `ActiveAero`
+(or `active aero`) child `state_machine`, ignoring sibling `vent` and
+`frontActiveAero` state machines:
+
+* Parses `containerToken.ChildTokens`, `nodeToken.Transitions`,
+  `tr_onconditional` / `tr_onloop`, `scalar_compare` (`0:<, 1:>, 2:<=, 3:>=`,
+  with transition-level negation `op ^ 3`), `anim_source`, and `blend_graph`.
+* Rejects `linear_remap` steering/lateral-G sliders (`PAG_Huayra_12`,
+  `PAG_HuayraBC_16`, `ZEN_TSRS_19`, `LOT_EspritBond_77`), non-speed/brake
+  parameters (`throttleinput`, `weather`, `enginestart`), and speed-window
+  retractors (`highSpeed -> wing_close`, matching FM4/FH1's `FER_Enzo_02`
+  rule). Non-retracting top-speed trim states (`highSpeed_open` on
+  `POR_918Spyder_14`, `BUG_Chiron_17`, `BUG_VeyronSS_11`) stay outside DSF's
+  single speed bit (`+C50`), matching FM4/FH1's `DownforceThree` treatment.
+* **Reversible speed (`kind 1`) + optional staged air brake (`kind 0`)**: from
+  the `StartState` rest node, requires a unique speed-open transition to a
+  deployed wing clip (following a single `tr_onloop` into its hold state when
+  present) with a unique speed-close return transition, plus an optional
+  `speed & brake` transition from the deployed state to a distinct air-brake
+  clip with a brake-release return.
+* **Pure speed-gated air brake (`kind 0` only)**: when no speed-open stage
+  leaves `StartState`, matches a unique `speed & brake` transition from rest to
+  a wing air-brake clip with a brake-release return (covering pure air brakes
+  such as `MCL_Wellington_18`, `BUG_Divo_19`, `LEG_Senna_19`, `ATS_GT_18`,
+  `RAE_Tachyon_19`, as well as `MCL_P1_13` / `MCL_P1Owen_13`'s `rest_pose ->
+  wing_airBrake` 0.333 s stage while ignoring their `> 135 mph` DRS state).
+
+### Multi-level skeleton chains, exterior routing, and rake pitch (`fh4_aero.py`, confirmed-static)
+
+`fh4_aero.prepare` reads `scene/*_skeleton.gr2` via `fh4_skeleton.read_skeleton`
+and loads only the selected stage `.gr2` clips via `fh4.ClipData` +
+`forza_gr2._curve`. For each affected bone `b` (all moving bones plus their
+skeleton descendants, verifying constant unit scale along every ancestor chain
+and rejecting front-only assemblies where every moving bone origin lies at
+Forza `z < 0`, such as `ALF_Giulia_16`, `ALF_Giulia_16_FE`, `TOY_SupraRZ_98`):
+
+* **Multi-level bone composition**: composes full ancestor chains from
+  `scene/*_skeleton.gr2` (covering 2–4 level parent-child linkages such as
+  `BUG_Chiron_17`, `BUG_VeyronSS_11`, `POR_Panamera_17`, `MER_AMGGT_15`):
+  `M_forza(b, t) = B @ W(b, t) @ I_b @ B^-1` with `B = diag(1, 1, -1, 1)`.
+* **Exterior-only rigid routing (`section_for_bone`)**: in exterior `lods` only
+  (never `driver` cockpit routing), non-skinned meshes
+  (`skinning_elements_count == 0`) whose `modelbin` bone matches an affected
+  skeleton bone's name and bind origin route to `wing_fh4_<bone>`. Flexible
+  skinned ailerons (`MCL_Speedtail_19`, `skinning_elements_count > 0`) are
+  cleanly skipped. Embedded `SecondaryLights` CHMSL meshes bound to a moving
+  wing bone route onto the same `wing_fh4_<bone>` section, so
+  `generated_lights.py` automatically parents their `type=17` light leaves onto
+  that moving wing record (9 FH4 cars).
+* **Rake-pitch conjugation and owner selection (`fh4_aero.groups`)**: reuses
+  `active_aero._wing_owner` (native `124`/`224`, structural `role=5` boot vs
+  `role=38` chassis via exact 2 cm spatial-hash `_contact_score`, and Option B
+  slot reclamation when `max_slot + N == 32`). Conjugates each bind-to-pose
+  transform by the FH4 rake pitch `M_pitched = P_rake @ M_forza @ P_rake^-1`
+  and rotates the hinge pivot by `P_rake`, then samples via
+  `active_aero._rotvec` + `_align_rotvec` (handling LookAt flips on
+  `AUD_RS7_13` and `POR_992_19`).
+* **Exact 2 cm spatial hash (`active_aero._contact_score`)**: replaces the
+  `O(N * M)` brute-force broadcast with an exact `2 cm` 3D voxel hash
+  (`dict[tuple[int, int, int], np.ndarray]`), preserving bit-for-bit identical
+  contact scores across all 29 FM4/FH1 active-aero sources (`0` mismatches)
+  while eliminating the ~60 s stall on high-poly FH4 cars such as
+  `LEG_Senna_19`.
+
+### 761-car FH4 offline survey (`out/fh4-aero-survey.json`)
+
+Running `fh4_aero.prepare`, `fh4_aero.groups`, `independent.allocate`, and
+`upvh.lint_vehicle` across all 761 FH4 archives enables **45 active-aero cars**
+(`111` moving panels across `134` tracks; `MCL_Speedtail_19` prepares a GSF
+stage but emits `0` rigid groups because its carbon ailerons are skinned):
+
+* **Stage breakdown**: `7` staged speed + air brake (`kind 1` + `kind 0`:
+  `BUG_Chiron_17`, `BUG_VeyronSS_11`, `fer_fxxk_16`, `FOR_Phoenix_16`,
+  `FOR_PhoenixWP_16`, `MCL_720Spider_19`, `POR_Cayenne_18`), `29` pure speed
+  (`kind 1`), `9` pure speed-gated air brake (`kind 0`: `ATS_GT_18`,
+  `BUG_Divo_19`, `LEG_Senna_19`, `MCL_P1_13`, `MCL_P1Owen_13`,
+  `MCL_Wellington_18`, `MCL_WellingtonAE3_18`, `MCL_WellingtonSE3_18`,
+  `RAE_Tachyon_19`).
+* **Owner roles**: `17` native `role=124`, `20` chassis `role=38`, `8` boot
+  `role=5`; `9` cars carry moving `type=17` CHMSL light children on the wing
+  (`FOR_Phoenix_16`, `FOR_PhoenixWP_16`, `LAM_Urus_12`, `MCL_720S_18`,
+  `MCL_720S_RETAIL_18`, `MCL_720Spider_19`, `POR_918Spyder_14`,
+  `POR_CarreraGT_03`, `RIM_Concept2_19`).
+* **Precision & lint**: max orthogonality error `max |R^T R - I| = 1.03e-5`
+  (`AUD_RS7_13`, well below `1e-4`); worst per-tick and deployed vertex error
+  `0.000333 mm` (`0.33 um`, `AUD_RS7_13`); `0` non-glass `upvh.lint_vehicle`
+  errors across all `45/45` enabled cars; `0` regressions across all `29`
+  FM4/FH1 active-aero sources.
+
+### Paired FH4 build and headless VM playback (confirmed-runtime)
+
+Paired 6-car FH4 fleet builds at `5843223c` (`out/before-aero`) and
+`bd118d98` (`out/after-aero`) covering `BUG_Chiron_17` (host 196, `role=124`,
+staged `1+0`, 3 panels), `FOR_Phoenix_16` (host 228, `role=124`, staged `1+0` +
+CHMSL, 3 panels), `MCL_720S_18` (host 147, `role=38`, speed `1` + CHMSL, 5
+panels), `POR_918Spyder_14` (host 148, `role=5` boot, speed `1` + CHMSL, 4
+panels), `MCL_Wellington_18` (host 147, `role=38`, pure air-brake `0`, 2
+panels), and fixed-wing control `aud_r8v10plus_16`:
+
+* All `6/6` packages and all `6/6` merged archive IDs pass `port_car.run_lint`
+  with `0 problem(s)`.
+* Fixed-wing control `aud_r8v10plus_16` is SHA-256 byte-identical (`car.sp`
+  and VEHC visual digest unchanged).
+* All `5/5` active-aero cars match their `before` exterior scenes triangle-for-triangle
+  at rest (`only_before = 0, only_after = 0` across all `1,478,938` exterior
+  triangles: `BUG_Chiron_17` `280,216`, `FOR_Phoenix_16` `328,160`,
+  `MCL_720S_18` `281,221`, `POR_918Spyder_14` `236,249`, `MCL_Wellington_18`
+  `353,092`).
+* Headless VM playback (`vm2-20261226-095720`, `panel_playback.lua`, IDs
+  `1..5`, `crashed=False`) verified all 5 active-aero cars in-game:
+  * `BUG_Chiron_17` (ID 1): flush at `20 m/s` braking (`d2brake`), raised on
+    both telescoping pistons at `30 m/s` idle (`n0idle`), pitched steeply into
+    air-brake at `30 m/s` braking (`n2brake`), and returned to speed pose on
+    brake release (`n5idle`).
+  * `FOR_Phoenix_16` (ID 2): flush in `d2brake`, raised in `n0idle`, pitched
+    into steep air-brake in `n2brake` with its red CHMSL bar lit on the raised
+    wing, and returned to speed pose in `n5idle`.
+  * `MCL_720S_18` (ID 3, `role=38`, 5 panels) and `POR_918Spyder_14` (ID 4,
+    `role=5` boot, 4 panels): flush in `d2brake`, cleanly raised with all
+    support arms attached in `n0idle`, holding speed pose with their CHMSL
+    bars lit under `30 m/s` braking in `n2brake`.
+  * `MCL_Wellington_18` (ID 5, pure `kind 0`): flat cruise trim in `d2brake`
+    and `n0idle`, steeply pitched into air-brake in `n2brake`, and returned
+    flat in `n5idle`.

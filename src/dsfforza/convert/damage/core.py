@@ -76,9 +76,14 @@ NOT_MOVED = {1, 185, 188, 190, 155, 156}
 # Vertex layout of the converter's damage-capable strides: offsets of s9, s5, s12.
 LAYOUT = {32: (16, 20, 24), 28: (12, 16, 20)}
 K_NEAREST = 6
-COLLISION_SCALE = (0.67, 1.5)  # clamp for a panel's collision box scale
-# The root hull is mapped between boxes that leave out this share of the vertices at each
-# end per axis: 8 stray vertices 0.4 m above the Spark's roof made its hull that tall.
+# TODO(fit, #903): clamp for donor-scaling fallback on non-single-box panel PDLs
+# (compound panels, cylinders, shared-model groups, alt_collision; ~0.3% of panels).
+# Single-box panels (99.7%) now build directly from Forza panel vertices in tree.py.
+COLLISION_SCALE = (0.67, 1.5)
+# TODO(fit, #903): outlier trim retained only for the donor-mapping fallback on
+# non-standard (trailer/ramp/cylinder) donor root hulls; standard car hosts and
+# --host-free-hierarchy now build root hulls directly in damage/hull.py without
+# percentile trimming (#210, #903 Item 4c).
 HULL_TRIM = 0.002
 FACING_WEIGHT = 0.15  # normalised-distance penalty per unit of normal mismatch (UV1 lookup)
 MAX_HINGE_MOVE = 0.35  # m; a panel hinge mapped further than this keeps the host's

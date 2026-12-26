@@ -43,9 +43,16 @@ if not rawget(_G, "dsfcarsUserOpen") then
 	local original = user_open
 	rawset(_G, "dsfcarsUserOpen", original)
 	rawset(_G, "user_open", function(name, ...)
-		collectgarbage("stop")
+		local depth = (rawget(_G, "dsfcarsGcDepth") or 0) + 1
+		rawset(_G, "dsfcarsGcDepth", depth)
+		if depth == 1 then collectgarbage("stop") end
 		local called, ok, value = pcall(original, name, ...)
-		collectgarbage("restart")   -- also when the file raised: a stopped collector fills the Lua heap
+		depth = (rawget(_G, "dsfcarsGcDepth") or 1) - 1
+		rawset(_G, "dsfcarsGcDepth", depth)
+		if depth <= 0 then
+			rawset(_G, "dsfcarsGcDepth", 0)
+			collectgarbage("restart")   -- also when the file raised: a stopped collector fills the Lua heap
+		end
 		if not called then
 			error(ok, 0)   -- the caller sees the same error as without the wrapper
 		end
@@ -66,8 +73,13 @@ end
 --		manufacturerName = "Nissan", modelName = "370Z (Forza)",
 --		manufacturer = nil,           -- badge glyph (vehicleStats.Manufacturer); nil keeps source's
 --		year = "2009",
+--		cylinders = "V6", drivetrain = "RWD",
+--		powerImperial = "332", powerMetric = "248",
+--		torqueImperial = "270", torqueMetric = "366",
+--		weightImperial = "3267", weightMetric = "1482",
+--		onlineGroup = "231207",
 --		speed = 0.62, strength = 0.45, drift = 0.7,   -- HUD/garage bars, 0..1
---		tier = 2, price = 5000,       -- garage shop tier and price
+--		tier = 3, price = 15000,      -- garage shop tier (1..5) and Willpower price
 --		traffic = true,               -- add to interesting-vehicle regions
 --		regions = nil,                -- nil = automatic (regionCars), or a list like {1, 2, 4}
 --	},
@@ -166,7 +178,7 @@ local function vanillaMatch(car)
 	local exact, near, nearGap
 	for id, entry in pairs(vehicleStats) do
 		local picture = type(entry) == "table" and entry.Picture1
-		if type(picture) == "string" and id < 1000 and not (car.ids and car.ids[id]) then
+		if type(picture) == "string" and type(id) == "number" and id < 1000 and not (car.ids and car.ids[id]) then
 			local prefix, rest = string.match(string.lower(picture), "^([^_]+)_(.*)$")
 			if prefix == make and make ~= "" then
 				if token(rest) == model and model ~= "" then
@@ -225,12 +237,19 @@ local function portedCar(car)
 		source = car.host, media = car.media,
 		make = car.make, model = car.model, yearText = car.year,
 		year = car.year ~= "" and car.year or nil,
+		cylinders = car.cylinders,
+		drivetrain = car.drivetrain,
+		powerImperial = car.powerImperial, powerMetric = car.powerMetric,
+		torqueImperial = car.torqueImperial, torqueMetric = car.torqueMetric,
+		weightImperial = car.weightImperial, weightMetric = car.weightMetric,
+		onlineGroup = car.onlineGroup,
+		tier = car.tier, price = car.price,
 		speed = car.speed, strength = car.strength, drift = car.drift,  -- handling_dsf.stat_bars
 		police = car.police,   -- a police version: regular, suv, interceptor, interceptor-suv
 		pool = car.pool,       -- its pursuit pool: regular, sports or interceptor (tools/batches/police.txt)
 		category = car.category,  -- its kind of car in the pool ([sports/coupe]: "coupe"), for the resident deal's quotas
-		traffic = car.police == nil,
-		price = car.price,     -- Forza's own price (tools/batches/car-prices.tsv): the garage's with buyCars
+		picture1 = car.picture1, picture2 = car.picture2, picture3 = car.picture3,
+		traffic = car.traffic ~= false and car.police == nil,
 	}
 end
 -- loaded(id), when given, says whether the game has that car's model; a car it hasn't is left
@@ -342,6 +361,14 @@ local UNLOCK_FIELDS = { "UnlockedInChapter", "UnlockedInGarage", "UnlockByActivi
 -- Vanilla cars another mod (Felony Rework) makes selectable with a chapter unlock: listed from chapter 1 (registerStats).
 local GARAGE_EXTRAS = { 172, 266, 267, 268 }
 
+local function hasHostFreeMeta(car)
+	return car.cylinders ~= nil or car.drivetrain ~= nil
+		or car.powerMetric ~= nil or car.powerImperial ~= nil
+		or car.torqueMetric ~= nil or car.torqueImperial ~= nil
+		or car.weightMetric ~= nil or car.weightImperial ~= nil
+		or car.tier ~= nil or car.price ~= nil or car.onlineGroup ~= nil
+end
+
 -- Resolve vanilla matches once vehicleStats exists (called from M.registerStats).
 local function resolvePorted()
 	if not PORTED then
@@ -355,7 +382,9 @@ local function resolvePorted()
 			local exact, near = vanillaMatch({ make = car.make, model = car.model, year = car.yearText, ids = own })
 			if exact then
 				car.source = exact
-				car.year = nil
+				if not hasHostFreeMeta(car) then
+					car.year = nil
+				end
 			else
 				-- The host's entry under this car's own names: the make's badge if DSF
 				-- has the make, and no nameplate (hud.lua's, when it covers the car,
@@ -401,28 +430,57 @@ local function hudEntry(id, car)
 end
 
 local function buildStats(id, car)
-	local source = vehicleStats[car.source]
-	if type(source) ~= "table" then
-		log(string.format("id %d: no vehicleStats[%s] to copy", id, tostring(car.source)))
-		return nil
-	end
 	local entry = {}
-	for key, value in pairs(source) do
-		entry[key] = value
+	if car.source ~= nil then
+		local source = vehicleStats[car.source]
+		if type(source) ~= "table" then
+			log(string.format("id %d: no vehicleStats[%s] to copy", id, tostring(car.source)))
+			return nil
+		end
+		for key, value in pairs(source) do
+			entry[key] = value
+		end
+	else
+		-- Fully host-free entry with no donor row: seed neutral defaults for every
+		-- field read by Driver.exe FUN_006C63D0 / FUN_006F07D0 / FUN_006F3BC0.
+		entry = {
+			Manufacturer = BLANK_GLYPH, Model = BLANK_GLYPH,
+			ManufacturerName = "", ModelName = "",
+			Year = "", Cylinders = "", Drivetrain = "",
+			PowerImperial = "0", PowerMetric = "0",
+			TorqueImperial = "0", TorqueMetric = "0",
+			WeightImperial = "0", WeightMetric = "0",
+			OnlineGroup = "231203",
+			Picture1 = "", Picture2 = "", Picture3 = "",
+			Price = 500, Tier = 1,
+			Speed = 0.5, Strength = 0.5, Drift = 0.5,
+		}
 	end
 	for _, key in ipairs(UNLOCK_FIELDS) do
 		entry[key] = nil
 	end
 	if car.manufacturerName then entry.ManufacturerName = car.manufacturerName end
 	if car.modelName then entry.ModelName = car.modelName end
-	if car.manufacturer then entry.Manufacturer = car.manufacturer end
-	if car.modelIndex then entry.Model = car.modelIndex end
-	if car.year then entry.Year = car.year end
-	if car.speed then entry.Speed = car.speed end
-	if car.strength then entry.Strength = car.strength end
-	if car.drift then entry.Drift = car.drift end
-	if car.tier then entry.Tier = car.tier end
-	if car.price then entry.Price = car.price end
+	if type(car.manufacturer) == "number" then entry.Manufacturer = car.manufacturer end
+	if type(car.modelIndex) == "number" then entry.Model = car.modelIndex end
+	if car.year and car.year ~= "" then entry.Year = car.year end
+	if car.cylinders and car.cylinders ~= "" then entry.Cylinders = car.cylinders end
+	if car.drivetrain and car.drivetrain ~= "" then entry.Drivetrain = car.drivetrain end
+	if car.powerImperial and car.powerImperial ~= "" then entry.PowerImperial = car.powerImperial end
+	if car.powerMetric and car.powerMetric ~= "" then entry.PowerMetric = car.powerMetric end
+	if car.torqueImperial and car.torqueImperial ~= "" then entry.TorqueImperial = car.torqueImperial end
+	if car.torqueMetric and car.torqueMetric ~= "" then entry.TorqueMetric = car.torqueMetric end
+	if car.weightImperial and car.weightImperial ~= "" then entry.WeightImperial = car.weightImperial end
+	if car.weightMetric and car.weightMetric ~= "" then entry.WeightMetric = car.weightMetric end
+	if car.onlineGroup and car.onlineGroup ~= "" then entry.OnlineGroup = car.onlineGroup end
+	if car.picture1 and car.picture1 ~= "" then entry.Picture1 = car.picture1 end
+	if car.picture2 and car.picture2 ~= "" then entry.Picture2 = car.picture2 end
+	if car.picture3 and car.picture3 ~= "" then entry.Picture3 = car.picture3 end
+	if type(car.speed) == "number" then entry.Speed = car.speed end
+	if type(car.strength) == "number" then entry.Strength = car.strength end
+	if type(car.drift) == "number" then entry.Drift = car.drift end
+	if type(car.tier) == "number" then entry.Tier = car.tier end
+	if type(car.price) == "number" then entry.Price = car.price end
 	-- Garage picture, HUD badge and model glyph made by src/dsfforza/game/gui_assets.py
 	-- (dsfcars\hud.lua; needs its gui.sp and Fonts.fchunk copies installed).
 	local hud = hudEntry(id, car)
@@ -539,7 +597,8 @@ function M.registerStats()
 			end
 			car.selectable = entry.Selectable
 			vehicleStats[id] = entry
-			log(string.format("vehicleStats[%d] <- [%d] (%s / %s, selectable %s)", id, car.source,
+			local srcLabel = car.source ~= nil and string.format("[%d]", car.source) or "[host-free]"
+			log(string.format("vehicleStats[%d] <- %s (%s / %s, selectable %s)", id, srcLabel,
 				tostring(entry.ManufacturerName), tostring(entry.ModelName), tostring(entry.Selectable)))
 		end
 	end
@@ -656,14 +715,15 @@ local function injectRegions(regions)
 	local front = {}
 	-- With more than regionCars cars, car k (in ID order) goes to every m-th
 	-- region, offset by k, so each region gets about regionCars of them.
+	local allowUnpinned = TRAFFIC.ports ~= false and (OPTIONS.regionCars == nil or OPTIONS.regionCars > 0)
 	local traffic = {}
 	for _, id in ipairs(sortedIds()) do
 		local car = CARS[id]
-		if car.traffic ~= false and (TRAFFIC.ports ~= false or type(car.regions) == "table") then
+		if car.traffic ~= false and (allowUnpinned or type(car.regions) == "table") then
 			table.insert(traffic, id)
 		end
 	end
-	local m = math.max(1, math.ceil(#traffic / math.max(1, OPTIONS.regionCars or #traffic)))
+	local m = allowUnpinned and math.max(1, math.ceil(#traffic / math.max(1, OPTIONS.regionCars or #traffic))) or 1
 	for k, id in ipairs(traffic) do
 		local car = CARS[id]
 		do
@@ -943,10 +1003,13 @@ function M.probeOnce()
 	for id, car in pairs(CARS) do
 		local va = type(vehiclesAvailable) == "table" and vehiclesAvailable[id] or nil
 		local vv = type(Vehicles) == "table" and Vehicles[id] or nil
-		log(string.format("id %d: vehiclesAvailable %s%s, Vehicles %s, getVehicleStats %s, source %d profile %s/%s",
+		local srcProfile = car.source ~= nil
+			and (try(ProfileSettings.GetVehicleUnlocked, car.source) .. "/" .. try(ProfileSettings.GetVehicleOwned, car.source))
+			or "n/a"
+		log(string.format("id %d: vehiclesAvailable %s%s, Vehicles %s, getVehicleStats %s, source %s profile %s",
 			id, type(va), type(va) == "table" and (" name=" .. tostring(va.name)) or "", type(vv),
-			type(getVehicleStats) == "function" and type(getVehicleStats(id)) or "n/a", car.source,
-			try(ProfileSettings.GetVehicleUnlocked, car.source), try(ProfileSettings.GetVehicleOwned, car.source)))
+			type(getVehicleStats) == "function" and type(getVehicleStats(id)) or "n/a", tostring(car.source),
+			srcProfile))
 	end
 	if type(civilianTraffic) == "table" then
 		local names = {}

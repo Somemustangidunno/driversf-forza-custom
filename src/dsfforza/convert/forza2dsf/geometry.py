@@ -526,10 +526,21 @@ def _lookup_sky(pool_skies, skies, pool_id: int, idx: int, pool, normal, *, disc
     return vertex_sky(pool[idx], pool, normal)
 
 
+def _lookup_route(routes, sub):
+    """Look up a decal/trim Route for `sub`, falling back to `_source_sub` for lazily-culled
+    ChaseCabin copies (`cockpit.visibility.cull_sections`)."""
+    if not routes:
+        return None
+    route = routes.get(id(sub))
+    if route is None and (src := getattr(sub, "_source_sub", None)) is not None:
+        route = routes.get(id(src))
+    return route
+
+
 def _append_angles(angles, sub, pool, indices, routes):
     from dsfforza.convert import trims
 
-    if sub.material.lower() in trims.CARBON and id(sub) in routes:
+    if sub.material.lower() in trims.CARBON and _lookup_route(routes, sub) is not None:
         angles.append(trims.angles(pool, indices))
 
 
@@ -828,7 +839,6 @@ def _encode_sub_fused(
     new_s9_idx,
     sub,
     place: Placement,
-    routes,
     route,
     *,
     wheel: bool,
@@ -855,7 +865,7 @@ def _encode_sub_fused(
     baked_arg = sky_src.get(id(pool)) if sky_src is not None else None
     uv0_mode, const_uv, uvc_arg, uv1_mode, uv1_mask = _resolve_uv_encode_mode(
         uv0_out,
-        tag_not_none if (wheel or not route) else False,
+        False if route else tag_not_none,
         wheel=wheel,
         disc=disc,
         do_tyre=do_tyre,
@@ -871,7 +881,7 @@ def _encode_sub_fused(
         tyre_uv_corners=tyre_uv_corners,
     )
     ang_arg = None
-    if stride == 32 and id(sub) in routes:
+    if stride == 32 and route is not None:
         from dsfforza.convert import trims
 
         if sub.material.lower() in trims.CARBON:
@@ -931,7 +941,7 @@ def _prepare_fast_items(
         if is_paint:
             grey_uv = stripe_uv(sub.material)  # a neutral racing stripe on the shared paint (None otherwise)
         shown = getattr(sub, "exposed_uv", None) if (exposed and not wheel) else None
-        route = routes.get(id(sub))
+        route = _lookup_route(routes, sub)
         sub_key = (id(pool), x_off, x_scale, y_off, y_scale, role, shown, grey_uv, route.origin if route else None)
         sub_key_counts[sub_key] = sub_key_counts.get(sub_key, 0) + 1
         item_meta.append((section, sub, tris_idx, k_arr, pool, role, grey_uv, shown, route, sub_key))
@@ -1031,6 +1041,7 @@ def _try_add_material_fast(
     chunks: list[list[np.ndarray]] = [[] for _ in range(7)]
     raw_chunks: list[bytes] = []
     idx_chunks: list[np.ndarray] = []
+    pending = []
     batch_remap: dict[tuple, np.ndarray] = {}
     cur_verts = 0
     tangent_angles = []
@@ -1080,6 +1091,10 @@ def _try_add_material_fast(
         if rres is None:
             return None
         out_idx, new_i, first_pos, new_s9, new_s9_idx, tag_not_none = rres
+        if trace := getattr(sub, "dial_trace", None):
+            prior = idx_chunks if use_fused_c else chunks[6]
+            start = len(builder.indices) + sum(chunk.size for chunk in prior)
+            pending.append(trace(pool, start, tris_idx, out_idx))
         if use_fused_c:
             idx_chunks.append(out_idx)
             if len(new_i):
@@ -1096,7 +1111,6 @@ def _try_add_material_fast(
                     new_s9_idx,
                     sub,
                     place,
-                    routes,
                     route,
                     wheel=wheel,
                     disc=disc,
@@ -1145,6 +1159,8 @@ def _try_add_material_fast(
 
     if cur_verts > 0xFFFF:
         raise ValueError(f"{items[0][0].name}: {cur_verts} vertices in one submodel")
+    # If any fast remap failed the slow path will collect its own trace.
+    builder.dial_trace.extend(pending)
     if use_fused_c:
         if not idx_chunks:
             return []
@@ -1456,8 +1472,10 @@ def add_geometry(
                 )
                 pool = section.vertices_for(sub)
                 pool_id = id(pool)
+                routes_map = getattr(textures, "decals", {})
+                route = _lookup_route(routes_map, sub)
                 angles = None
-                if sub.material.lower().startswith("carbon_fiber") and id(sub) in getattr(textures, "decals", {}):
+                if sub.material.lower().startswith("carbon_fiber") and route is not None:
                     from dsfforza.convert import trims
 
                     angles = trims.angles(pool, slice(None))
@@ -1468,7 +1486,6 @@ def add_geometry(
                 grey_uv = chrome_uv(sub.material) if is_chrome else None
                 if is_paint:
                     grey_uv = stripe_uv(sub.material)  # a neutral racing stripe on the shared paint (None otherwise)
-                route = getattr(textures, "decals", {}).get(id(sub))
                 disc = wheel and is_blur_disc(sub)  # wheel_blur_section: fades in, or always drawn
                 base_s9 = _resolve_base_s9(section, sub, skin, disc=disc, fade_rim=fade_rim, role=role, route=route)
                 is_plate = sub.material == PLATE_TECHNIQUE
@@ -1508,6 +1525,7 @@ def add_geometry(
                 )
                 sky_disc = disc_skies if disc else None
 
+                trace = getattr(sub, "dial_trace", None)
                 for k, tri in tri_pairs if tri_pairs is not None else enumerate(sub.triangles()):
                     if only_ks_set is not None and k not in only_ks_set:
                         continue
@@ -1578,7 +1596,7 @@ def add_geometry(
                                 uv0 = TRIM_UV
                             elif is_chrome:
                                 uv0 = grey_uv
-                            elif tag is not None and tag != "decal":
+                            elif tag is not None and tag != "decal" and route is None:
                                 uv1 = uv0  # atlas-textured; the Lights material's UV1 feeds its decal map
                             if shown:
                                 uv0 = shown
@@ -1595,6 +1613,9 @@ def add_geometry(
                             v_s9.append(s9)
                             v_sky.append(sky)
                         tris_flat.append(idx)
+                    if trace:
+                        start = len(builder.indices) + len(tris_flat) - 3
+                        builder.dial_trace.append(trace(pool, start, tri, tris_flat[-3:]))
             if window is not None:
                 for corners, _region in window.triangles():
                     if merge and len(v_pos) > 0xFFFF - 3:

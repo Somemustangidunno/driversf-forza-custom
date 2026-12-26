@@ -1,6 +1,6 @@
 # Cockpit view: interior entry, steering wheel, gauges, head camera
 
-Updated: 2026-12-21
+Updated: 2026-12-26
 
 How DSF draws the cockpit view, where Forza keeps the same data, and what
 `src/dsfforza/convert/cockpit/` (`--cockpit` in `forza2dsf.py`, on by default in
@@ -29,14 +29,22 @@ How DSF draws the cockpit view, where Forza keeps the same data, and what
     against main-carbin `nodamage.xds`/`Lights.xds` via `_CockpitAtlasCache`)
     and skin the outer shell's `<base>down` sections to `DOWN`'s `(slot, model)`
     so stowed lids vanish when `Headlights == 1` (#909).
-  - Outer shell: main carbin's remaining body sections at LOD 5
-    (`CockpitOptions.shell_lod`), stepping finer while `shell_blocks_view` or
-    `shell_lids_cockpit` (3+ of 9 rays from eye to wheel stopped, #157) triggers
-    (20 of 573 cars step finer: 17 windscreen, 3 lid). Over the MDXN limit
-    (`0x12D000` vanilla max, `--mdxn-limit` override or the batch plugin
-    budget of `0x2000000`) or the rounded VEHC read limit, vertex
-    clustering (`DECIMATE_LADDER`) runs, then the shell coarsens unless it blocks
-    the view.
+  - Outer shell: main carbin's remaining exterior sections (excluding sections
+    matching Forza's 20-substring LOD-0 cabin allowlist `fm.is_cockpit_cabin`
+    when `cf.lod0_atlases` is true, and stripping main-carbin `body`'s
+    low-poly `interior`-technique subsection when main-carbin `interior` has 0
+    triangles at that LOD) at LOD 1 (`CockpitOptions.shell_lod = 1`),
+    visibility-culled from the driver's head eyes alongside the cockpit
+    (reducing LOD-1 shell triangles by 88%: median `16,660 -> 2,067` tris,
+    eliminating coarse LOD-5 chords across gauges, fenders, pillars, and
+    windscreens on 437/697 cars, #1035). Flat shell trims and badges sample
+    main-carbin `nodamage.xds` / `Lights.xds` (`atlases._main`). Callers that
+    explicitly request a coarser `shell_lod > 1` still step finer while
+    `shell_blocks_view` or `shell_lids_cockpit` (#157) triggers. Over the MDXN
+    limit (`0x12D000` vanilla max, `--mdxn-limit` override or the batch plugin
+    budget of `0x2000000`) or the rounded VEHC read limit, vertex clustering
+    (`DECIMATE_LADDER`) runs on both cockpit and culled shell without dropping
+    back to LOD 5.
   - Placeholder Forza cockpit (`is_stub`): main carbin's cabin at finest LOD, or
     the host's vanilla interior when `same_vehicle` is true (Express, F-350,
     Taurus SHO).
@@ -71,9 +79,13 @@ How DSF draws the cockpit view, where Forza keeps the same data, and what
   match Forza's `0°` cockpit pitch, and `CockpitWheelPosition/RotationOffset`
   applied to the cockpit `steering_wheel` (#503).
 - **Steering wheel & hands:** Skinned to the host's steering record at Forza's
-  size in both views. Hinge and all host steering markers sit on the Forza hub
-  shifted along the column only, so the wheel turns about its hub and every
-  steering marker moves (host 132 has two, #318). `p538`/`p559` = 0; `p95`/`p87`
+  size in both views. Real FM4/FH1 cockpits read Forza's authored rotation pivot
+  and axis (`SteeringWheelPositionLOD0` at `0x228`/`0x22C` and
+  `SteeringWheelAxisLOD0` at `0x238`/`0x23C`, `header_wheel`, #507), falling
+  back to geometry PCA (`fit_wheel_points`) only when header data is absent
+  (FH4, stubs, host interiors). Hinge and all host steering markers sit on the
+  Forza hub shifted along the column only, so the wheel turns about its hub and
+  every steering marker moves (host 132 has two, #318). `p538`/`p559` = 0; `p95`/`p87`
   pass the rim to `dsfcars.asi [hands]`, which places cockpit arms and chase/AI
   drivers' hands on it (#99, #117). The driver seat follows DSF's own
   `seat_for_marker` relation (`VANILLA_MARKER_FROM_SEAT`) on the steering
@@ -223,6 +235,41 @@ radians(p436)` for near (`0x005b8b0c..0x005b8b38`, `0x005aba02`), 0.140 m
 at full look. The visibility cube itself still clips at 0.010 m. Neither
 the extra origin nor this check guarantees coverage throughout a turn.
 
+**Steady-state driving DriverEye speed advance (#937, confirmed static and runtime).**
+In `Driver.exe` 1.04 (`0x005b6660..0x005b6792`, `0x005b8a3e..0x005b8b06`, `0x008d4470`),
+the speed term `p542` advances the DriverEye camera **forward** along the yawed viewing
+direction (`+Z` DSF / `-Z` Forza, opposite the legacy rearward "speed pullback" comment):
+
+```text
+dZ_DSF(q, s) = max(-u, 0) * p583 + cos(yaw) * p542 * s * (1 - q) <= max(p583, p542 * s)
+```
+
+where `q = abs(u)` and `s` is the speed fraction (0.0000 mm excess across all 150 vanilla
+hosts). Confirmed-runtime on 5 archived cars across 8 runs (Clio 197 host 179, `AST_DBS_09`
+host 135, MX-5 host 179, RX-7 host 278, I-PACE host 250): forward `+Z` sign, `p542` field
+identity, LHD/RHD independence, and linear scaling up to 13.5 m/s (`resid = +0.13 mm` at
+steady 20 mph).
+
+When `round(p542, 6) > max(GFORCE_SWAY_MAX, round(p583, 6))`, `cull_offsets(vo3d)` adds
+the steady-state full-speed forward eye `(0.0, 0.0, -round(p542, 6))` while preserving the
+parked right-look eye `(0.0, 0.0, -round(p583, 6))`, the 5 legacy rearward samples, and
+the 12-eye no-host preview set (`CULL_OFFSETS`). Intermediate `-p542` eyes where
+`p542 <= max(0.100, p583)` and collision-sway forward eyes (`-p542 - 0.10`) are not added.
+
+Scope: 51/150 vanilla hosts (13 move 12 → 13 eyes, 38 move 13 → 14 eyes; 99 unchanged),
+172/759 stock FH4 assignments (72 move 12 → 13 eyes, 100 move 13 → 14 eyes; 587 unchanged),
+and 228/721 legacy FM4/FH1 build assignments (54/170 FH1, 174/551 FM4; 39 move 12 → 13,
+189 move 13 → 14; 493 unchanged). Adding 1 eye adds 6 cube faces per pose (+7.7–8.3%
+culling work on affected cars, including the 5 popup poses where used). Matched packed
+FH4 builds (`out/before-5` vs `out/after-5`) kept kind 0 and kind 2 byte-identical on all
+5 cars and kept unchanged controls (`REN_Clio197_07` host 179, `JAG_IPACE_18` host 250)
+byte-identical in `.chnk`; affected cars gained only interior triangles with 0 lost:
+`LAM_LP7004_12` (host 134, 12 → 13) +543 tris (`44,832 → 45,375`, MDXN +18 KiB, +450
+opaque pixels at `+0.150 m` closing the dash/wiper holes), `AST_DBS_09` (host 135, 13 → 14)
++203 tris (`52,503 → 52,706`, MDXN +6 KiB, +269 opaque pixels at `+0.175 m` closing the
+overhead mirror-stem hole), and `FER_F50_95` (host 134, 12 → 13) +212 tris (`43,687 →
+43,899`, MDXN +4 KiB).
+
 ## Forza side
 
 Confirmed-static. `<car>_cockpit.carbin` (LOD 0 only) parses with
@@ -301,6 +348,53 @@ centre, not a pivot. The main carbin's `interior`, `seatL/R`, `steering_wheel`
   from `0.423 -> 0.827` (`AUD_RS6_03`), `0.750 -> 1.000` (`AUD_S4_04`),
   `0.500 -> 1.000` (`LAM_DiabloGTR_99`), and `0.692 -> 1.000` (`HON_NSXR_05`),
   and fixes the negative rim drop on `NIS_3_GTR_08` (`PosY = -0.05`).
+- **Steering wheel rotation axis (`SteeringWheelPositionLOD0` & `SteeringWheelAxisLOD0`, confirmed-static, #507):**
+  Immediately following `SteeringWheelPositionLOD0` (`0x228` FM4 v2 / `0x22C` FH1 v3),
+  the cockpit carbin header stores `CDriverControls::SteeringWheelAxisLOD0` (`4 x f32` BE
+  at `0x238` FM4 v2 / `0x23C` FH1 v3; `carbin.read_header_wheel_axis`): a unit steering-column
+  axis pointing toward the driver (`+z`) directly in carbin space. Across all **729** cached
+  FM4/FH1 car folders (**709** real non-stub cockpits, 10 stubs, 10 missing):
+  - **709/709** real cockpits carry valid `(position, axis)` pairs (`||a||` in
+    `0.99999988..1.00000010`, `max |w| = 0.0`, `az > 0` on 709/709). Direct carbin-space
+    `ax` sign is confirmed on all 13 `|ax| > 0.005` cars (`fh1/JAG_DType_56` `0.00°` vs
+    `10.92°` negated, `fh1/AUS_MiniCooperS_65` `0.02°` vs `10.00°` negated).
+  - `header_wheel` preserves Forza's exact rotation line `(position, axis)` and places
+    `centre = position + depth * axis` in the rim plane (`rad >= RIM_RADIUS_FRAC * r_max`;
+    boss axial offset spans `-51.44..+118.72 mm`, median `+0.44 mm`, e.g. `CHE_CamaroSS_10`
+    `+83 mm`), retiring PCA, `COLUMN_DEPTH = 0.30`, and `WHEEL_DEPTH = 0.22` from all 709
+    real FM4/FH1 cockpits (kept only in the header-less `fit_wheel_points` fallback for
+    FH4, stubs, host interiors, and `steering_axle`). `_fit_cockpit_wheel` transforms
+    `(position, axis)` identically through `CockpitWheelPosition/RotationOffset` on all
+    118 override cars (incl. `MCL_F1_93` `+0.1 rad`: `0.17°` / `1.13 mm` vs post-move PCA).
+  - **709-car before (`fit_wheel`) vs after (`header_wheel`) deltas:**
+    - Axis angle: median `0.34°`, p90 `1.42°`, p99 `3.65°`, max `10.91°` (`AUD_2_R8_06`,
+      vertical LMP1 butterfly yoke `(0, 0, 1)` where PCA tilted `10.9°`), `37 > 2°`.
+    - Centre distance: median `0.61 mm` (perp `0.26 mm`), p90 `12.41 mm`, p99 `38.98 mm`,
+      max `54.65 mm` (`MIT_GTO_97`, `rim_scatter 66.13 -> 26.61 mm`; `VW_Corrado_95`
+      `49.18 mm`, `65.81 -> 23.71 mm`; `FOR_5_FGFalcon_11` 1 m column `0.986 m` handled
+      without slicing), `140 > 5 mm`.
+    - Radius `|diff|`: median `1.38 mm`, p90 `5.88 mm`, max `17.84 mm` (`LOT_EVORAS_11`,
+      eccentric flat-bottom wheel); `rim_scatter` median `23.90 -> 23.56 mm`, max
+      `66.13 -> 50.66 mm`.
+    - Main-carbin `fit_main_wheel` seeded by `header_wheel.axis`: `709/709` fit cleanly
+      (`r = 0.1014..0.2315 m`, max move `0.3522 m`, `0/709` rejected, `0/709` retries,
+      including `FOR_MustangBOSS429_70` at `r = 0.1638 m`), retiring the fitted
+      `1.3 * r + 0.05` retry window.
+  - **Paired 6-car build verification (`out/before` `6d02ea2d` vs `out/after` `0d88904f`:**
+    `FOR_5_FGFalcon_11`, `AUD_2_R8_06`, `MIT_GTO_97`, `VW_Corrado_95`, `MCL_F1_93`,
+    `DOD_Durango_99` control):
+    - `6/6` pass batch archive lint (`0` failures); `DOD_Durango_99` (stub cockpit) is
+      byte-identical across all three entries (`k0`/`k1`/`k2`); all 5 real-cockpit cars
+      keep `k1` (interior) byte-identical at rest, updating only `k0` (`UPVH`/`VO3D`/`VXDT`)
+      and `k2` (`VXDT`).
+    - `render_compare diff` (`out/rc/wheel-axis-507`): `5 changed (0 drawn differently,
+      5 alike), 1 unchanged` (`FOR_5_FGFalcon_11` `2.729 -> 2.729`, `AUD_2_R8_06`
+      `1.585 -> 1.585`, `MIT_GTO_97` `1.4 -> 1.4`, `VW_Corrado_95` `0.59 -> 0.59`,
+      `MCL_F1_93` `0 -> 0`).
+    - `dsff steering_axle` cockpit `ring_error` (rim eccentricity around the hinge axis):
+      drops from median `0.99 cm` / max `2.65 cm` (`MIT_GTO_97` `2.65 -> 0.45 cm`,
+      `VW_Corrado_95` `1.93 -> 0.43 cm`, `AUD_2_R8_06` `1.0 -> 0.3 cm`, `3 > 0.5 cm`) to
+      median `0.30 cm` / max `0.45 cm` (`0/6 > 0.5 cm`).
 - **Why `RIM_DROP_DEG = 7.9°` was removed:** Using the wrong `wheel.centre`
   anchor placed the raw Forza eye 5.77 cm too low (703-car rim drop median
   `+3.69°`, min `-11.01°`, 667/703 below `7.9°`). With `PartId=9`,
@@ -312,9 +406,12 @@ centre, not a pivot. The main carbin's `interior`, `seatL/R`, `steering_wheel`
 
 ## What the converter does
 
-`cockpit.fit()` measures the wheel (`fit_wheel_points`, picking lowest
-`rim_scatter` across full-point PCA, refitted rim plane, and driver-end 0.22 m
-slice for wheels carrying a column > 0.30 m deep, PR #69), needles (from the
+`cockpit.fit()` measures the wheel (`header_wheel` from the cockpit carbin
+header's `SteeringWheelPositionLOD0` / `SteeringWheelAxisLOD0` on real FM4/FH1
+cockpits, falling back to `fit_wheel_points` — picking lowest `rim_scatter`
+across full-point PCA, refitted rim plane, and driver-end 0.22 m slice for
+wheels carrying a column > 0.30 m deep, PR #69 — only when header data is
+absent), needles (from the
 cockpit carbin header's `Gauges` table via `header_gauge`, falling back to
 `fit_gauge` pose rotation only when absent or inconsistent with the meshes),
 side mirror centres, eye, digital displays, and shell LOD.
@@ -340,8 +437,9 @@ side mirror centres, eye, digital displays, and shell LOD.
    workaround for windscreen streaks).
 4. **Visibility culling (`visible_triangles`):** 256² cube-map ID buffer from the
    head camera (`cf.eye`) + `cull_offsets(vo3d)` (`Driver.exe` 1.04 G-force sway
-   `±10 cm` X/Z, `±7 cm` Y, retained rearward samples at `max(p542, p583)`
-   and the parked right-look advance `p583`), glass transparent, near-plane triangle clipping, sub-pixel
+   `±10 cm` X/Z, `±7 cm` Y, retained rearward samples at `max(p542, p583)`,
+   parked right-look advance `p583`, and steady-state speed-forward advance `p542`
+   when `p542 > max(0.100, p583)`), glass transparent, near-plane triangle clipping, sub-pixel
    triangles kept within 3% depth slack, everything within 25 cm + 1-ring
    neighbours kept. Across 40 cars, hole pixels dropped from median 1,497
    (worst 5,748) to <=23 edge noise; kept triangles grow ~50% (e.g. IS F
@@ -2154,9 +2252,11 @@ at `(0, 0.469, 0.428)` in seat frame). Forza's `CarAttribs.xml`
 
 1. `p538`/`p559` are always zeroed (`hand_params`) so the wheel draws at Forza's
    position.
-2. `fit_wheel_points` (PR #69) evaluates full-point PCA, refitted rim plane, and
-   driver-end 0.22 m slice (for sections >0.30 m deep carrying a column: 5 FG
-   Falcon racers, TT-R 2004), keeping lowest `rim_scatter`.
+2. `header_wheel` (#507) reads `SteeringWheelPositionLOD0` and
+   `SteeringWheelAxisLOD0` directly from the cockpit carbin header on all 709
+   real FM4/FH1 cockpits; `fit_wheel_points` (PR #69: full-point PCA, refitted
+   rim plane, and driver-end 0.22 m slice for sections >0.30 m deep) stays only
+   as the header-less fallback (FH4, stubs, host interiors).
 3. Early in-plane `hand_shift` (capped 6 cm) and `hand_wheel_scale` were
    superseded by hub-centric rotation + `dsfcars.asi [hands]` below.
 4. User reports not reproduced: WRX "upside down" wheel (upright offline and in
@@ -2637,10 +2737,10 @@ fitting"; 570 cockpit reports from 2026-11-01 build).
 | `VIRTUAL_MIN_AREA`, `VIRTUAL_MAX_TILT_DEG`, `VIRTUAL_MIN_SIGHT`, `FACE_FRONT_DEPTH`, `_touching_groups` 1 cm, `VIRTUAL_INSET`, dial proportions/colours | | removed 2026-11-19 | virtual dials removed | #505, #507 |
 | Dash-scene clock & standalone race counters (`dash_scene.apply_state`): `TEXT_CLOCK` `"12:00"`, lap/place/lap-time defaults (blanked in DSF via `BLANK_TEXT`) | | fitted (TODO) | `g_fDigiData` holds rpm/speed/gear only (`FUN_00891670`); fuel, water/oil/oil-pressure bars & texts, external temp (°F/°C), odometer/trip (mi/km), G-accel and boost are now derived from FM4/FH1 XEX (`Undriven digital-dash readouts` above) | #506 |
 | `LIT_DIFFERENCE`, `SEGMENT_*`, `STATIC_DETAIL`, `STATIC_SHARE`, `CELL_BLUR`, `CELL_SHOWN`, `EDGE_SHOWN`, `PIECE_SIZE`, `MAX_BAR_COLUMNS`, `PALETTE`, morphology radii on unsupported mixed tracks | | fitted (TODO) | 102 `METER_TACH` + 3 `METER_SHIFT_LIGHTS` scenes use transforms, masks or nested flashing sub-components not yet covered by `dash_tracks`; `_shown_box` now serves legacy `edge_pieces()` only (digit/gear cells clip via exact triangle partition); sRGB flag, `SHIFT_LIGHTS_REDLINE_FRAC = 0.9` + `frac > 1.0` `FLASH` trigger, `Dash.number()`, vfont curves/metrics, `BAR_LIT_FROM`/`BAR_MAX`, `NEEDLE_ASPECT`, undriven readouts, and Anark Xenos EDRAM blend/resolve (#813) derived | #506 |
-| `FLAT_COCKPIT` wood fallback (`wood.xds` absent from cache), `dsf_dial_bezel`, `FLAT_DEFAULT`, `DISPLAY_COLOUR`, `cutout_colour` `(34, 34, 36)` | | fitted (TODO) | mirror glass (`GLOBAL_Chassis_Chrome` 147/147 vanilla interiors), tiling chrome (`GLOBAL_LOD_Chrome` 99/147), Forza procedural/shared trims (`Normal.xml` + `ShaderSettings.xml` + `Shared.zip`), and car-atlas flat trims (`mottled`, `stitching`, `bump_stitching`, tiling `metal`/`plastic`/`leather` via `interior_LOD0`/`nodamage_LOD0`) derived (#507); `wood.xds` not yet extracted by `port_car.py`, `cockpit_digital_gauge` has no off-state texture, `cutout_colour` needs per-region backing in `dsf_materials` | #507 |
-| `visibility.visible_triangles` `near_keep` 0.25 m, `tiny_slack` 3%, chase cull `tiny_slack` 0.5%, `CHASE_AZIMUTHS` 12 | | fitted (TODO) | rasteriser visibility guards. `CULL_OFFSETS` / `HEAD_OFFSETS` retain the sway and rearward samples (#507). Host-aware `cull_offsets` also samples parked right look (`0x005b8252..0x005b82a7`, #937). Per-host chase camera `chase_camera` (`p302`, `p301 + p304`) derived from `Driver.exe` `0x005b2c2f` / `0x005af51b` (#507) | #507 |
-| `shell_lod` 5, DXT1 atlas, interior weight 4, `COCKPIT_GLOSS_MATERIALS` 6, `headlights` off | | budget (TODO) | MDXN/resolution budgets toward `INTERIOR_MDXN_LIMIT` (`0x12D000`); 147/147 vanilla `_Interior` textures are 512² DXT5 and GPCH 169 masks specular (`0.03`, power 24) by diffuse alpha (9 kind-1 DXT1s are small digital-dial textures); 0/703 cars exceed 6 outside cockpit gloss materials; 147 FH1 cars carry `headlight*` in `cockpit.carbin` (28 with non-glass tris visible from the eye) and stay skipped from the un-culled LOD-5 shell so coarse shell headlights do not poke through exterior LOD-1 headlights when kind 1 renders inside kind 2 (#507) | #507 |
-| `MAIN_WHEEL_RADIUS`, `MAIN_WHEEL_MAX_MOVE`, `1.3 r + 5 cm`, rim >=75% radius, `COLUMN_DEPTH` / `WHEEL_DEPTH` | | fitted (TODO) | 722-car survey measured continuous distributions (main radii `0.101..0.232 m`, moves max `0.349 m`, 0/703 rejected; driver-end slice wins on 15/703 cars with `0.34..0.97 m` columns); main wheel `blur*` workaround removed in #431 (derived from `CCarBodyModel` -> `missing` in `forza_materials.py`) | #507 |
+| `cutout_colour` `(34, 34, 36)` | | fitted (TODO) | mirror glass (`GLOBAL_Chassis_Chrome` 147/147 vanilla interiors), tiling chrome (`GLOBAL_LOD_Chrome` 99/147), Forza procedural/shared trims (`Normal.xml` + `ShaderSettings.xml` + `Shared.zip`), car-atlas flat trims (`mottled`, `stitching`, `bump_stitching`, tiling `metal`/`plastic`/`leather` via `interior_LOD0`/`nodamage_LOD0`), on-demand `wood.xds` extraction + Xenos PWL linear decode (`port_car.extract_wood`, `interior._load_wood_linear`), outside `wood` -> `missing` (`MISSING_BLACK_LINEAR`), unbound cabin `CockpitWoodSampler` -> `(0, 0, 0, 255)`, `DISPLAY_COLOUR = (0, 0, 0, 255)` (`cockpit_digital_gauge` PS `FH1 0x9f250` / `FM4 0x25cdc`), and `FLAT_DEFAULT = MISSING_BLACK_RGBA` `(3, 3, 3, 255)` derived (#507); `dsf_dial_bezel` re-tagged to #505 alongside `POD_BEZEL`; `cutout_colour` needs per-region backing in `dsf_materials` | #507 |
+| `visibility.visible_triangles` `near_keep` 0.25 m, `tiny_slack` 3%, chase cull `tiny_slack` 0.5%, `CHASE_AZIMUTHS` 12 | | fitted (TODO) | rasteriser visibility guards. `CULL_OFFSETS` / `HEAD_OFFSETS` retain the sway and rearward samples (#507). Host-aware `cull_offsets` also samples parked right look (`0x005b8252..0x005b82a7`, #937) and steady-state speed advance `p542` (`0x005b6660..0x005b6792`, `0x005b8a3e..0x005b8b06`, #937). Per-host chase camera `chase_camera` (`p302`, `p301 + p304`) derived from `Driver.exe` `0x005b2c2f` / `0x005af51b` (#507) | #507 |
+| DXT1 atlas, interior weight 4, `COCKPIT_GLOSS_MATERIALS` 6, `headlights` off | | budget (TODO) | MDXN/resolution budgets toward `INTERIOR_MDXN_LIMIT` (`0x12D000`); `shell_lod` moved to visibility-culled LOD 1 (#1035); 147/147 vanilla `_Interior` textures are 512² DXT5 and GPCH 169 masks specular (`0.03`, power 24) by diffuse alpha (9 kind-1 DXT1s are small digital-dial textures); 0/703 cars exceed 6 outside cockpit gloss materials; 147 FH1 cars carry `headlight*` in `cockpit.carbin` (28 with non-glass tris visible from the eye) and stay skipped by default (#507) | #507 |
+| `MAIN_WHEEL_RADIUS`, `MAIN_WHEEL_MAX_MOVE`, `RIM_RADIUS_FRAC` (0.75), header-less fallback `COLUMN_DEPTH` / `WHEEL_DEPTH` | | fitted (TODO) | `SteeringWheelPositionLOD0` + `SteeringWheelAxisLOD0` (`0x228`/`0x238` FM4, `0x22C`/`0x23C` FH1) retire PCA and `COLUMN_DEPTH` / `WHEEL_DEPTH` from all 709/709 real FM4/FH1 cockpits (`header_wheel`), and `fit_main_wheel`'s `1.3 r + 5 cm` retry window is removed (0/709 retries; main radii `0.1014..0.2315 m`, moves max `0.3522 m`, 0/709 rejected); `RIM_RADIUS_FRAC` (`0.75`) beat radial-gap/Otsu/histogram alternatives on 709 cockpits and stays `TODO(fit, #507)` alongside `MAIN_WHEEL_*` and the header-less fallback guards; main wheel `blur*` workaround removed in #431 (derived from `CCarBodyModel` -> `missing` in `forza_materials.py`) | #507 |
 | `steering_axle` `NEAR` 0.3, `TURN_DEG` 105 | | tooling | survey bounds only (chase grips now use `BODY_GRIPS`/`BODY_GRIP_OUT` and head uses `OCCUPANT_HEAD_ABOVE_SEAT`/`OCCUPANT_CROWN_CAP`, #509) | — |
 | `trim_art` ART/GREY/DETAIL/METAL thresholds, `METAL_WORDS`, `ART_MIN_OPAQUE`, `KEEP_TRIM*`, seen-test views | | fitted / unknown | exterior-wide; depends on `dsf_materials` & shader RE | #508 |
 
@@ -2663,6 +2763,8 @@ fitting"; 570 cockpit reports from 2026-11-01 build).
   vertical scale `|1 + [0x00f08c94]| = 0.7 -> 0.07 m` at `0x005b84c2..0x005b8870`,
   retained rearward sampling distance `max(p542, p583)` up to `0.275 m` on host 286,
   host-specific right-look advance `p583` at `0x005b8252..0x005b82a7` (#937),
+  steady-state speed-forward advance `p542` at `0x005b6660..0x005b6792` /
+  `0x005b8a3e..0x005b8b06` / `0x008d4470` when `p542 > max(0.100, p583)` (#937),
   collision clamp `0x005b6c20` `x=0, y=±0.125, z=-0.30..+0.125`),
   per-host rest chase camera (`chase.chase_camera`: `p302` distance `4.70..18.50 m`
   med `5.88 m`, `p301 + p304` height `1.25..8.32 m` med `1.71 m`, `Driver.exe`
@@ -2708,7 +2810,15 @@ fitting"; 570 cockpit reports from 2026-11-01 build).
   `cockpit_cloth` `0xa8890` / `cockpit_solid` `0xaba4c` / `cockpit_stitching`
   `0xa321c`/`0x27ec0` `PaintScale=0.50`, `cockpit_bump_stitching` `0xa5148`/`0x29fb4`
   linear CTAB default `StitchColor=0.70` vs sRGB XML overrides, `cockpit_wood`
-  `0xac154`/`0x2d740` `PaintScale=0.25` × `wood.xds`, `cockpit_carbon_fiber`
+  `0xac154`/`0x2d740` `PaintScale=0.25` (per-car `ShaderSettings.xml` overrides on 38 cars) ×
+  Xenos PWL linear mean of on-demand extracted `wood.xds` (`port_car.extract_wood`,
+  `wood_source.json`, `Wood.xds`/`wood.xds` casing, fetch `dword0 & 0xFF == 0xFE`
+  `Sign{X,Y,Z}=3` on `144/144` FM4/FH1 files; `3` cabin zips genuinely lacking `wood.xds`
+  evaluate unbound `CockpitWoodSampler` `(0, 0, 0) * PaintScale = (0, 0, 0, 255)`; outside
+  `wood` on `FH1/FER_F40_87` `a_pillar:wood` falls back to `missing` `(3, 3, 3, 255)`),
+  `DISPLAY_COLOUR = (0, 0, 0, 255)` (`cockpit_digital_gauge` PS `FH1 0x9f250` / `FM4 0x25cdc`),
+  `FLAT_DEFAULT = MISSING_BLACK_RGBA` `(3, 3, 3, 255)` (`missing` PS `FH1 0xf5490` / `FM4 0x1c9cc`),
+  `cockpit_carbon_fiber`
   `0xaca1c`/`0x2e078` 0.05/0.10 and `cockpit_carbon_fiber{2,3}` `0xad508`/`0xadff4`
   0.20/0.30 (verified to `2.2e-16` with `xenos.Machine`: `carbonFiber.xds` `alpha >= 0.5`
   splits 2048/4096 pixels 50/50 between tangent `T` and bitangent `B`, direct diffuse
@@ -2740,10 +2850,12 @@ fitting"; 570 cockpit reports from 2026-11-01 build).
   (`CCamDriver::vt[28]`), `CarPartPositions[PartId=9]` anchor
   (`CCamDriver::vt[27]`) / `CDriverControls` hand midpoint,
   `CockpitWheelPosition/RotationOffset` (`SetSteeringWheelAngle` `0x823143f8` /
-  `XMMatrixRotationX` `0x82363db0`), level `p433..435` look-at (`Driver.exe`
-  `0x005b6324` / Forza `CCamCockpit::vt[29]`).
-- **Choices among Forza evidence:** `fit_wheel_points` (`rim_scatter`,
-  `COLUMN_DEPTH`), main wheel without `ALPHA_TESTED` decals (#86), `is_stub`
+  `XMMatrixRotationX` `0x82363db0`), `SteeringWheelPositionLOD0` (`0x228`/`0x22C`)
+  and `SteeringWheelAxisLOD0` (`0x238`/`0x23C`, `carbin.read_header_wheel_axis`,
+  `header_wheel`, 709/709 non-stub cached cockpits, #507), level `p433..435`
+  look-at (`Driver.exe` `0x005b6324` / Forza `CCamCockpit::vt[29]`).
+- **Choices among Forza evidence:** header-less fallback `fit_wheel_points`
+  (`rim_scatter`, `COLUMN_DEPTH`), main wheel without `ALPHA_TESTED` decals (#86), `is_stub`
   (`STUB_EXTENT`, `STUB_TRIANGLES`), shell windscreen/lid ray tests (`LID_RAYS`:
   0 vs >=6), `FACE_MAX_ANISOTROPY`/`FACE_MIN_DENSITY`, `COWL_SECTIONS` (#147),
   `NEEDLE_ASPECT` 4.0 (13/13 plain needles `>= 4.91` vs 159/159 covers/fans
@@ -2919,6 +3031,79 @@ at rest and both controls `MAZ_RX7_97` / `NIS_370Z_10` byte-identical).
 All 16/16 FH1 `0x4C48` cars (`out/after-fh1-16`) rebuild identically (0 mm
 decimation, 0 straddling triangles, exact triangle-count match with PR #912).
 
+## Outer shell: visibility-culled LOD 1 (#1035)
+
+Confirmed-static across all 721 cached FH1+FM4 cars (697 non-stub measured, 13
+stubs, 11 missing tick tables) and confirmed-runtime on VM 2
+(`vm2-20261225-160658` before vs `vm2-20261225-161009` after).
+
+- **Root cause:** Forza's `<car>_cockpit.carbin` (LOD 0) pairs with the
+  exterior carbin's finest body (`<car>_lod0.carbin` / main-carbin LOD 1),
+  never far-distance LOD 5 (~500 triangles for the whole body). Previously
+  `CockpitOptions.shell_lod` defaulted to `5` (`TODO(fit, #507)`) only because
+  `shell` was never visibility-culled; `shell_closes()` stepped finer on just
+  26/697 cars (15 to LOD 1, 11 to LOD 4), leaving 671/697 at LOD 5. Across the
+  697 non-stub cached cars, coarse LOD-5 shell chords intruded `>= 5 mm` in
+  front of the `(cockpit LOD 0 + shell LOD 1)` DriverEye reference (`70°` hFOV,
+  16:9) over `>= 1%` of the frame on **437/697 cars (63%)** and `>= 5%` on
+  **153/697 cars (22%)** — slicing across gauges (`MER_300SLR_55` 2.1%,
+  `RAD_SR8LM_10` 4.9%), front-fender louvers (`ACU_15/26/66_ARX01b_08`
+  5.3–5.9%, `RAD_SR8LM_10`), windscreens and A-pillars (`PEU_10_908_11` 28.0%,
+  `AST_007/6_AMRLola` 26.5%, `SUZ_1_SX4_11` 26.1%, `POR_17_962C_87` 17.1%,
+  `FIA_595_68` 9.6%, `CHE_BelAir_57` 9.7%, `DOD_ChargerSRT8_06` 8.7%), and
+  open-top cowls (`LOT_2Eleven_09` 5.0%, `LOT_Eleven_56` 4.1%).
+- **Derived rules (`cockpit/interior.py`, `cockpit/visibility.py`):**
+  1. **`shell_lod = 1` + head-eye visibility culling:** `_cull_shell` culls the
+     LOD-1 shell against stationary uncropped cockpit sections (excluding
+     animated pop-up headlamp lids, including FM4 `0x4C53` stowed `swap_down_set`
+     lids which vanish when `Headlights == 1`, so pocket geometry behind stowed
+     lids — e.g. 25 triangles on `FM4/MAZ_RX7_90` — is preserved) plus the
+     stationary shell itself across `cull_offsets(vo3d_data)`. Across 697
+     non-stub cars, culled LOD-1 shell drops from median `16,660` (p90 `18,599`,
+     max `24,242`) to median `2,067` (p90 `3,577`, max `11,707`) triangles — a
+     median delta of `+1,150` tris over unculled LOD 5 while saving up to
+     `16,980` tris on cars that previously stepped to unculled LOD 1. When
+     `DECIMATE_LADDER` runs (`cell > 0`), `decimate_section(..., lod=lod)`
+     clusters the culled LOD-1 shell alongside the cockpit instead of falling
+     back to chord-bridging LOD 5.
+  2. **Forza LOD-0 cabin allowlist on `shell`:** When `cf.lod0_atlases` is
+     true, `_shell_plan` excludes main-carbin sections matching
+     `fm.is_cockpit_cabin` (`FH1 0x82da03d0` / `FM4 0x828f9c30`), which never
+     appear in `<car>_lod0.carbin` — removing stray unskinned static
+     `steering_wheel001` (5 cars: `FIA_500AbarthSS_10`,
+     `FIA_ShowCase500AbarthSS_10`, `FOR_Coupe_40`, `POR_911GT2_95`,
+     `POR_996GT3_04`) and duplicate main-carbin `seatL`/`seatR` (11 cars).
+  3. **Merged exterior-view cabin `body:interior`:** When `cf.lod0_atlases` is
+     true and main-carbin `interior` has `0` triangles at `lod`,
+     `_strip_merged_cabin_shell` drops `body`'s low-poly `interior`-technique
+     subsection (`1/721` cars: `FM4/POR_17_911GT3RSR_11`, `1,546` tris covering
+     22.4% of DriverEye, absent from `POR_17_911GT3RSR_11_lod0.carbin`), while
+     preserving legitimate exterior headrest/hatch `interior` subsections
+     present in `_lod0.carbin` (`PAN_11_LMP_03`, `AST_DBR1_58`,
+     `CHE_CorvetteZR1_09`).
+  4. **Main-carbin atlas sampling for flat shell trims/badges:** `_collect_flat_colours`
+     samples `atlases._main` (`nodamage.xds` / `Lights.xds`) for all flat shell
+     subsections instead of cockpit `nodamage_LOD0.xds` (which landed
+     `POR_911GT2_95` `body:weatherstrip` wipers on white `(255, 255, 255)`
+     filler instead of `(3, 5, 6)` and fell back to `FLAT_DEFAULT` on shell
+     badges). `derived_flat_colour` unwraps `fm.technique_source(sub.material)`
+     for procedural trims and `fm.texel_scale`, and `CockpitBinding` routes
+     non-paint/glass/chrome/skip shell subsections directly to `flat_map`
+     instead of `Texturing.material()`, preventing `dsf_trim_grey~*` /
+     `dsf_trim_gloss~*` subsections from colliding with cockpit `nodamage_LOD0`
+     swatches (`POR_17_962C_87`, `MER_300SLR_55`, `DOD_ChargerSRT8_06`,
+     `PEU_10_908_11`, `POR_17_911GT3RSR_11`).
+- **Verification (11-car `out/before` vs `out/after`):** Kind 0 and kind 2 are
+  byte-identical on all 11 cars; kind-1 MDXN grew by `+34..+150 KiB` (0 mm
+  decimation, 11/11 lint ok). `render_compare run --entries interior` dropped
+  to `0.00` on `POR_17_962C_87`, `FIA_595_68`, `PEU_10_908_11`, `POR_911GT2_95`,
+  and `DOD_ChargerSRT8_06`, with zero exterior shell intrusions remaining on
+  `MER_300SLR_55`, `RAD_SR8LM_10`, `ACU_15_ARX01b_08`, `POR_17_911GT3RSR_11`,
+  `LOT_Eleven_56`, and `NIS_370Z_10`. Paired headless VM probe (`vm2-20261225-160658`
+  vs `vm2-20261225-161009`) confirmed clean DriverEye view in game on
+  `MER_300SLR_55`, `RAD_SR8LM_10`, `ACU_15_ARX01b_08`, `POR_17_962C_87`, and
+  `FIA_595_68`.
+
 ## Risks and open questions
 
 1. **Gauges:** DSF needles are linear, so uneven Forza dials are approximated
@@ -2933,9 +3118,10 @@ decimation, 0 straddling triangles, exact triangle-count match with PR #912).
    alpha `r2.w`. DXT1 forces full `0.03` specular across the cabin to save
    175 KiB toward `INTERIOR_MDXN_LIMIT` (`0x12D000`) (`TODO(fit, #507)`).
 3. **Visibility culling:** `cull_offsets(vo3d)` covers `Driver.exe` 1.04's
-   G-force head sway (`±0.10 m` X/Z, `±0.07 m` Y) and parked full-right
-   eye (`p583` forward, #937). Rearward samples still use `max(p542, p583)`
-   (`CULL_OFFSETS` defaults to the 150-host max `0.275 m`).
+   G-force head sway (`±0.10 m` X/Z, `±0.07 m` Y), parked full-right
+   eye (`p583` forward, #937), and steady-state driving speed advance (`p542`
+   forward when `p542 > max(0.100, p583)`, #937). Rearward samples still use
+   `max(p542, p583)` (`CULL_OFFSETS` defaults to the 150-host max `0.275 m`).
    Look-back (`0x005b6420`, `p451..453`) jumps behind the cabin and is not included.
 4. **Interior paint:** Samples `PAINT_TEXEL_UV` on `GLOBAL_Chassis_LOD1`, as
    vanilla interiors do (`lights.md`, "Paint").
@@ -2943,7 +3129,216 @@ decimation, 0 straddling triangles, exact triangle-count match with PR #912).
    after #318); head camera and hand rig accept negative `marker.x`.
 6. **Interior door cards:** Left on the chassis record rather than skinned to
    door records (full-entry door cards follow Forza door parts, `damage.md`).
-7. **Label cut-out colour:** Chosen by eye (#507).
+7. **Label cut-out colour:** Retired in `#507` PR C (`FORZA_Decal_LOD1` GPU
+   `clip(t.a - 0.5)` in kind 1; see section below).
 8. **Open issues:**
    #287 (HUD/pod sizing & Panoz LMP), #431 (Taurus SHO `blur_lip` chase wheel),
    #505–#508 (fitted-rule audit items), #547 (DSF Enhanced FOV scalar).
+
+## Digital dash tracks: BGF action flags, shift lights, static nested sub-components, and mixed meters (#506 PR A)
+
+Confirmed-static across all **416/416** cached FM4 + FH1 `.bgf` scenes (zero
+shader ABI change to `FORZA_Dashboard` / `FORZA_Dashboard2K`):
+
+1. **BGF slide reference `(u8 kind, u8 enabled, u16 index)` (`anark.parse_slides`, `dash_scene._build_slide_index`):**
+   Each 4-byte entry in a BGF slide entry's reference list is big-endian `>BBH`
+   `(kind, enabled, index)`, not `(u16 on, u16 track_index)`. Across all 19,124
+   slide references in 416 cached `.bgf` files:
+   - `kind == 0` (`0x0000`: 9,992; `0x0001`: 6,800): **16,792/16,792** index
+     `bgf["tracks"][index]` with `tracks[index]["elem"] == entry["elem"]` (0
+     mismatches, 0 OOB).
+   - `kind == 1` (`0x0100`: 1,166; `0x0101`: 1,166): **2,332/2,332** index the
+     flat action list of `bgf["events"]` (`events_elem == entry["elem"]` or
+     `elems[events_elem].parent == entry["elem"]`, 0 mismatches, 0 OOB).
+   Previously, `if on` treated `0x0100`/`0x0101` as enabled track indices,
+   causing `IndexError` crashes on `fm4/NIS_32_R390GT1_98` and
+   `fm4/POR_17_962C_87` (where `len(tracks) == 6` and event action indices reach
+   `11`) and binding unrelated tracks on 100 scenes with events. Separating
+   `kind == 0` into `entry["tracks"]` and `kind == 1` into `entry["actions"]`
+   (raising `ValueError` on unexpected kinds, plus guarding `on == 1`) brings
+   loadable scenes from **414/416 -> 416/416** (0 crashes).
+2. **`METER_SHIFT_LIGHTS` exact native coverage `116 -> 117/119`:**
+   - **Inactive slide entry (`fm4/SUZ_1_SX4_11`):** `Rectangle_RED2` has
+     `active == 0` on `PROGRESS` and `active == 1` (with its transform) only on
+     `FLASH`. Treating `active == 0` as constant `opacity = 0` on that slide and
+     extracting its layer and foreground on its active slide (`FLASH`), while
+     verifying non-opacity properties agree across active slides, moves
+     `SUZ_1_SX4_11` onto native `FORZA_Dashboard` (`<= 1.60/255` max EDRAM diff
+     across `0%..100%`, mid-ramp windows, and `flash_ms = 50, 125, 150`).
+   - **Deferred (`fm4/WIE_GTMF5_10`, `fm4/WIE_GTMF5_11`):** Both animate
+     `opacity` (`20 -> 70`, `0 -> 50`) alongside `diffuse.r/g/b` under FM4's
+     squared-alpha EDRAM (`oC0.w = (tex.a * op)^2`), which is non-affine in
+     linear EDRAM interpolation (`33.5..34.5/255` mid-ramp error). Both remain
+     cleanly on fallback rather than shipping an approximation.
+3. **Static-child nested `e.type == 7` sub-components & fixpoint partial extraction on mixed meters:**
+   - **Static-child nested `e.type == 7` (`fm4/CHE_4_CorvetteZR1_11`,
+     `fm4/POR_26_GT1_98`):** When a nested `e.type == 7` sub-component has 0
+     active tracks on its active slide, scaling its parent `PROGRESS` curve by
+     the descendant chain's constant static opacity preserves `parent_slide` and
+     `tach_max` exactly (`<= 1.32/255` max EDRAM diff including mid-ramps),
+     raising full-native `METER_TACH` from **13/115 -> 15/115**.
+   - **Looping `mode == 0` nested `e.type == 7` flash shutters:** Rejected in
+     `dash_tracks.py` rather than reusing `SHIFT_LIGHTS`'s `0.9 * redline`
+     threshold (which differs from Forza's `METER_TACH` `parent_slide` RPM gate
+     by `352..1,770 RPM`). Left for a future shader ABI carrying the parent RPM
+     gate.
+   - **Fixpoint partial LED extraction on mixed meters:** Opacity LEDs whose
+     layer boxes have zero overlap with the remaining fallback's changed pixels
+     across `digital_dash.RPM_STEPS` (iterated to a fixpoint so a dropped
+     candidate can never overlap a kept layer) are extracted onto native
+     `FORZA_Dashboard` while keeping `METER_TACH` off `layers.meters`. This
+     moves **16 scenes** (`fm4/AUD_3_R18TDI_11`, `fm4/MCL_59_MP412C_11`,
+     `fm4/MER_35_SLSAMG_11` [6 LEDs], `fm4/AST_009_AMROne_11`,
+     `fm4/FER_62_F458_11`, 10 MFD cars, and `fh1/AST_V12Zagato_12`) onto exact
+     native LEDs with **0 `bar_layer_overlaps`**, while leaving overlapping
+     overlays (`HON_S2000_03`, `LEX_LFA_10`, `VIP_Viper_13`) on fallback.
+   - **Dense EDRAM verification across all 19/19 newly moved/extracted scenes:**
+     `<= 1.60/255` max EDRAM diff across `[0%, 25%, 50%, 75%, 90%, 95%, 100%]`,
+     exact mid-ramp timestamps, and `flash_ms = 0, 125`.
+   - **Remaining under `#506`:** looping `mode == 0` nested `e.type == 7` flash
+     shutters (parent-RPM-gated shader ABI), FM4 squared-alpha `opacity + RGB`
+     ramps (`WIE_GTMF5_10`/`11`), continuous-wipe transform/mask tachometers,
+     2D `GEARED_RPM_PROGRESS_BAR`, and `TEXT_CLOCK`.
+
+## Derived cockpit flat colours: `wood.xds` PWL decode, `DISPLAY_COLOUR`, and `FLAT_DEFAULT` (#507 PR B)
+
+Confirmed-static across all **722** cached FM4 + FH1 cars (`shaders_v16.fxobj`,
+`Shared.zip/textures.xml`, `Shared.zip/ShaderSettings/Normal.xml`, and all 148
+car archives with cockpit `wood` subsections):
+
+1. **On-demand `wood.xds` extraction (`port_car.extract_wood`, `WOOD_STAMP = "wood_source.json"`):**
+   - Across 722 cached FM4/FH1 cars, **148** have non-empty `wood` subsections
+     in `<car>_cockpit.carbin` (**0** in main `<car>.carbin`): **144** carry
+     `wood.xds` (or capitalized `Wood.xds`) inside their Forza car archive
+     (previously `0/148` extracted into `out/cache`, causing 100% to hit the
+     fake brown `(84, 48, 26)` fallback — turning turned-aluminum, white
+     rollcage, and dark Alcantara cabins brown), **3** cabin zips genuinely lack
+     `wood.xds` (`FM4/MER_C32AMG_04` `interior:wood` 1,370 tris,
+     `FM4/MIN_Clubman_11` `interior:wood` 66 tris, `FH1/VW_SciroccoR_11`
+     `interior:wood` 81 tris), and **1** (`FH1/FER_F40_87` `a_pillar:wood`,
+     3,956 tris) is an exterior cockpit section whose zip has no `wood.xds`.
+   - `extract_wood` mirrors `badge2.xds` / `extract_brakes`: extracts both
+     `wood.xds` and `Wood.xds` to canonical `wood.xds` under its own
+     `wood_source.json` stamp (`game`, portable package basename, archive
+     `path`, `check_files=True`) with zero full-roster cache invalidation and
+     stale-`wood.xds` cleanup when a car's source changes to one lacking it.
+2. **Exact Xenos PWL linear mean (`interior._load_wood_linear`, `geometry._procedural_flat_colour`):**
+   - All **144/144** FM4/FH1 `wood.xds` headers set Xenos fetch constant
+     `dword0` (`+0x1C` BE) to `0x810000FE`, `0x820000FE`, or `0x840000FE`
+     (`dword0 & 0xFF == 0xFE`: `Sign{X,Y,Z} = 3 = GPUSIGN_GAMMA`, `SignW = 0`).
+   - `_load_wood_linear` decodes each RGB channel with `Sign == 3` through
+     `lamp_shaders._pwl_gamma_to_linear` (falling back to linear `byte / 255`
+     for non-PWL `Sign == 0` channels) and averages in linear light before
+     applying `cockpit_wood` `PaintScale / CABIN_BASE_PAINT_SCALE` (`0.25 / 0.50`
+     default, overridden by per-car `ShaderSettings.xml` on 38 cars; `FH1 0xac154`,
+     `FM4 0x2d740`). Across the 144 cars, exact linear PWL averaging fixes a
+     median `12.0` / max `57.0` RGB channel error vs naive sRGB-byte averaging
+     (e.g. `FM4/CHE_BelAir_57` `(84, 83, 84) -> (140, 140, 140)`,
+     `FM4/DOD_2_ViperCC_08` `(64, 64, 64) -> (115, 115, 115)`). Resulting RGBs
+     span `(11, 11, 11)` to `(255, 255, 255)` (e.g. `FM4/HYU_VelosterRMR_11`
+     `(255, 255, 255)`, `FM4/SPY_Aileron_12` `(155, 164, 175)`, `FH1/AUD_R8GT_11`
+     `(58, 58, 58)`, `FM4/ALF_GTA_65` `(178, 101, 57)`).
+   - **Outside `wood` (`FH1/FER_F40_87` `a_pillar:wood`):** Forza's LOD-0
+     remapper (`FH1 0x82da03d0`) leaves outside sections un-prefixed (`wood`),
+     which does not exist in `shaders_v16.fxobj`, so Forza renders `missing`
+     (`MISSING_BLACK_LINEAR = (0.001, 0.001, 0.001)` -> `(3, 3, 3, 255)`).
+   - **3 missing-`wood.xds` cabin cars:** `Shared.zip/textures.xml` binds
+     `CockpitWoodSampler` strictly to `%CARFOLDER%/wood.xds` with no shared
+     fallback; an unbound Xenos sampler (`Type = 0`) returns `(0, 0, 0)`, so
+     `cockpit_wood` evaluates `0 * PaintScale = (0, 0, 0, 255)` (retiring the
+     fitted `(84, 48, 26, 255)` fallback from `FLAT_COCKPIT`).
+3. **`DISPLAY_COLOUR`, `FLAT_DEFAULT`, and `dsf_dial_bezel`:**
+   - `DISPLAY_COLOUR = (0, 0, 0, 255)`: `cockpit_digital_gauge` PS (`FH1 0x9f250`,
+     `FM4 0x25cdc`) samples only `digitalGaugeSampler` (`DigitalGaugeTexture`
+     cleared to `(0, 0, 0, 0)`) multiplied by `DigitalGaugeScale = 0.09` with no
+     base colour in `interior_LOD0` (`11` cockpit no-BGF + `329` chase cars;
+     retires `TODO(fit, #507)`).
+   - `FLAT_DEFAULT = MISSING_BLACK_RGBA = (3, 3, 3, 255)`: matches `CCarBodyModel`
+     `missing` PS (`FH1 0xf5490`, `FM4 0x1c9cc`; `0` real cockpit hits across 722
+     cars; retires `TODO(fit, #507)`).
+   - `dsf_dial_bezel` `(30, 30, 32, 255)` re-tagged from `#507` to `#505`
+     (synthetic converter pod housing alongside `POD_BEZEL`).
+4. **Paired 7-car build & `render_compare diff` (`out/before` `a9a3223e` vs `out/after` `cb93d82e`):**
+   - `7/7` pass `port_car.run_lint` (`0` problems), `7/7` full entries (`k0`)
+     byte-identical, `NIS_370Z_10` control `k0`/`k2` byte-identical and
+     `renders_alike` (`0%` pixel diff).
+   - `render_compare diff` (`out/rc/cockpit-flat-colours-507`): `7 changed
+     (5 drawn differently, 2 alike), 0 unchanged`: `HYU_VelosterRMR_11`
+     (`added rear3q 53%`, `dE 15.8`, white interior/rollcage), `FER_F40_87`
+     (`trims cockpit 16%`, `dE 3.5`, black `a_pillar`/wipers), `SPY_Aileron_12`
+     (`cockpit 10%`, `added rear3q 13%`, turned-aluminum dash), `AUD_R8GT_11`
+     (`cockpit 10%`, dark Alcantara wheel/seats), `ALF_GTA_65` (`cockpit 4.6%`,
+     `cabin 6.4%`, warm walnut wheel), `SAA_93TurboX_08` & `NIS_370Z_10` alike.
+
+## Kind-1 `FORZA_Decal_LOD1` alpha-tested cockpit cutouts (`cutout_colour` retired, #507 PR C)
+
+Confirmed-static and confirmed-runtime (`vm1-20261226-134348` vs `vm1-20261226-134704`):
+
+1. **Why fitted `cutout_colour = (34, 34, 36, 0)` failed across the roster:**
+   - Kind 1's `_Interior` atlas is DXT1 (no alpha channel), so `Texturing` previously
+     replaced alpha-0 cutout texels with a fitted dark grey `(34, 34, 36, 0)` on
+     `alpha_only` regions, leaving grey boxes over brushed-metal, light, or live-painted
+     surfaces, and leaving shared UV rectangles (`interior:badge` sharing a region with
+     opaque cabin trims, or `hooda`/`a_pillar` `emblem` / `stripe_badge`) completely
+     unclipped without live garage paint.
+2. **Engine, stride, skinning, and shader derivation (confirmed-static):**
+   - **Stride-32 VXCK & passes:** `149/150` vanilla kind-1 interiors (100% of car hosts;
+     only trailer `1123` lacks stride 32) carry a stride-32 `VXCK`, and `_Interior` MACOs
+     define the same 6 `COLOUR_PASSES` + 2 `DEPTH` passes (`0xc41d2da4`, `0x55b3fefd`) as
+     `FORZA_Decal_LOD1` (`GPCH 0xF024A041`) + `FORZA_DecalDepth` (`0xF024A044`).
+   - **Skinning & lighting:** `FORZA_Decal_LOD1` transforms positions and normals by
+     `g_PanelTransforms[(int)v.panel.x * 3]` (from `s9`, uploaded unconditionally for kind 1
+     mask `0x40`, supporting `steering_wheel` rotation and animated pop-ups), and GPCH 169
+     (`_Interior` PS) uses the identical PSSM + hemisphere ambient + directional diffuse
+     equation as `FORZA_Decal_LOD1`. It draws opaque (`MODL extra = 5`, 0 transparent slots).
+   - **Per-technique equations (`decals.cockpit_spec`):**
+     - Outside sections (`hooda`, `a_pillar`, `mirrorL`/`R`, ...; `badge`, `badge2`,
+       `emblem`, `stripe_badge`, `brake_badge`): reuse exterior `decals.spec(tech, settings)`,
+       preserving live garage paint blend and clear-coat optics.
+     - Cabin `badge` / `cockpit_badge` (`FH1 0xDB13C` / `FM4 0x3D050`): `PaintScale = 0.5`
+       relative to `_Interior`'s `CABIN_BASE_PAINT_SCALE = 0.50` (`ink = PaintScale / 0.50`,
+       default `1.0`), `SpecularAmount = 0.17`, `SpecularPower = 20.0`, `FresnelScalar = 0.0`,
+       `clip = 0.5`.
+     - Cabin `z_gauge_emissive_alpha` (`cockpit_gauge_emissive_alpha`, `Normal.xml`):
+       `CockpitPlasticPaintScale = 1.0`, `CockpitSpecularAmount2 = 0.13`,
+       `CockpitSpecularPower2 = 38.0`, `FresnelScalar = 0.0`, `clip = 0.5`.
+   - **Packing, empty cutout culling, FH4, `ChaseCabin`, and mip shedding:**
+     - `decals.plan_cockpit` packs each family (`interior`, `nodamage`, `badge2`,
+       `MAIN_NODAMAGE`) at 1:1 into block-aligned DXT5 with `dwCaps |= 0x8000` (sRGB fetch);
+       FM4/FH1 `.xds` sources convert Xenos PWL RGB to sRGB and copy mip-0 BC3 alpha blocks
+       verbatim, while FH4 `fm.decoded_atlas` buffers pack directly as sRGB without double
+       PWL conversion.
+     - Exact conservative D3D9 bilinear `alpha >= 128` support (`paint_mask`) drops
+       100%-transparent cutout subsections (e.g. `FOR_SVTRaptor_12` `hooda:stripe_badge`).
+     - Routed subsections return `(fm.SKIP, None)` to `Texturing`, freeing `_Interior` atlas
+       space and letting `ChaseBinding` fall through to `CockpitBinding`; `CockpitAtlasLayout`
+       maps UVs dynamically from `raw_uv0` + `uv_transform` so lazily-culled `ChaseCabin`
+       copies (`ensure_culled()`) work identically to unculled sections.
+     - Installed under unused kind-1 UID namespaces `seed[3] ^ 0x74` (`TEXC`) and
+       `seed[3] ^ 0x75` (`MACO`). On `mdxn_limit`/`read_limit` overflow, `decals.fit_cockpit`
+       sheds kind-1 decal mips (keeping `>= 1` mip) before `DECIMATE_LADDER` decimates geometry.
+3. **719-car FM4/FH1 offline survey (`0` errors, `0` regressions):**
+   - `705/719` cockpit carbins have `COCKPIT_CUTOUT` subsections (`705` improved, `14` zero
+     cutouts, `0` leftover non-tiling `ALPHA_TESTED` techniques outside `COCKPIT_CUTOUT`):
+     - `692` cabin `badge` cars (`134,506` tris), `560` `steering_wheel` emblem/badge cars,
+       `424` hood/A-pillar/mirror cutout cars (`377` with live garage paint blend: `376`
+       `emblem` / `217,517` tris, `89` `badge` / `6,218` tris, `3` `stripe_badge` / `1,132`
+       tris, `1` `badge2` / `62` tris), `98` `z_gauge_emissive_alpha` cars (`15,422` tris);
+       `20` empty alpha-0 cutout subsections dropped across `17` cars.
+   - Kind-1 decal DDS size across `705` cars: full mips median `340.1 KiB`, p90 `510.2 KiB`,
+     max `1,700.2 KiB`; 1-mip shedding minimum median `4.1 KiB`, p90 `6.2 KiB`, max `20.2 KiB`.
+4. **Paired 6-car fleet build, `render_compare diff`, and headless VM verification:**
+   - Fleet (`out/before` `6d43dcdd` vs `out/after`): `AMC_Gremlin_73`, `FOR_SVTRaptor_12`,
+     `TOY_6_Supra_05`, `PAG_17_ZondaGR_03`, `AUD_2_R10_08`, and untouched control
+     `LOT_2Eleven_09`. `6/6` pass `port_car.run_lint` (`0` problems), `6/6` stay at `0 mm`
+     decimation with whole cockpit cabin, and `LOT_2Eleven_09.chnk` is SHA-256 byte-identical.
+   - `render_compare diff` (`out/rc/cockpit-decal-507`): `5 changed (2 drawn differently,
+     3 alike), 1 unchanged`: `FOR_SVTRaptor_12` **`2.269 -> 1.802`** (`gauges cockpit day
+     72%`, `dark 68%`, `cabin front3q day 4%`), `AMC_Gremlin_73` **`3.607 -> 3.455`**
+     (`badges cockpit day 8%`, `dark 8%`), `TOY_6_Supra_05` (`3.744 -> 3.744`),
+     `PAG_17_ZondaGR_03` (`0.613 -> 0.613`), `AUD_2_R10_08` (`0 -> 0`).
+   - Headless VM (`vm1-20261226-134348` before vs `vm1-20261226-134704` after, `-Palette 1
+     -DriveSeconds 3 -DriveKey Left`, 0 crashes across all 5 cars): confirmed crisp GPU
+     alpha-test over live yellow hood paint (`AMC_Gremlin_73`), clean stalk/dash/hazard
+     labels (`TOY_6_Supra_05`, `FOR_SVTRaptor_12`, `AUD_2_R10_08`), and clean `s9`
+     steering-wheel rotation with zero z-fighting or skinning artifacts.

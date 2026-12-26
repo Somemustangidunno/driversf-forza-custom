@@ -7,10 +7,14 @@ import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from dsfforza.convert.forza2dsf.materials import vanilla_sections
 from dsfforza.convert.forza2dsf.wheels import ROTOR_CARBINS
 from dsfforza.formats import carbin
+
+if TYPE_CHECKING:
+    import numpy as np
 
 # --- the Forza car --------------------------------------------------------------
 
@@ -85,6 +89,34 @@ def find_file(folder: Path, relative: str) -> Path | None:
     return here
 
 
+@dataclass(frozen=True)
+class PlateLocator:
+    """Forza-space exterior plate base slab extracted from a stock scene attachment.
+
+    Stored on SceneInputs (never on car.body) so --no-plates and plateless hosts
+    never emit source plate geometry.
+    """
+
+    positions: np.ndarray  # (N, 3) float64 unique vertices in Forza model space
+    normals: np.ndarray  # (N, 3) float64 vertex normals in Forza model space
+    bone: str = ""  # skeleton bone name (e.g. "boneTrunk", "boneBumperF_license")
+
+
+@dataclass(frozen=True)
+class SceneCalipers:
+    """Pre-transformed stock brake calipers from an FH4 scene (hub-relative Forza space).
+
+    Each corner section carries FH4 LOD0 (`lod=0`, in `lod0_vertices`) for the
+    exterior entry and FH4 LOD1 (`lod=1`, in `lod_vertices`, falling back to
+    LOD0 on corners lacking LOD1) for the full entry. UVs are pre-packed into
+    the sRGB DXT5 `atlas` DDS (`dwCaps |= 0x8000`).
+    """
+
+    sections: dict[str, carbin.Section]
+    atlas: bytes
+    axles: frozenset[str] = frozenset({"front", "rear"})
+
+
 @dataclass
 class SceneInputs:
     """Decoded stock scene data supplied in lieu of disc sidecars."""
@@ -99,7 +131,13 @@ class SceneInputs:
     digital_panel: object | None = None  # FH4 printed instrument markings
     exterior_backing: list = field(default_factory=list)  # drawn only after damage assignment
     door_panes: frozenset[str] = frozenset()  # ordinary FH4 panes rigidly attached to a front door
+    door_bones: frozenset[str] = frozenset()  # proved rigid FH4 front-door bones ("boneDoorLF", "boneDoorRF")
+    door_hinges: dict = field(default_factory=dict)  # UPVH role (31/32) -> fh4_doors.DoorHinge (Forza space)
     right_spinners: dict[str, carbin.Section] = field(default_factory=dict)  # RF/RR, only the handed CH2 draws
+    rake_pose: tuple[float, float, float] | None = None  # (y_pivot, mid_z, theta) applied by fh4._apply_rake_pitch
+    plate_locators: tuple[PlateLocator, ...] = ()  # FH4 stock Plate base slabs (never in car.body)
+    calipers: SceneCalipers | None = None  # FH4 stock non-spinning brake calipers
+    forzavista: list = field(default_factory=list)  # FH4 SLOD for damage panels in the full entry
 
 
 @dataclass
@@ -248,11 +286,15 @@ class CarDims:
     tyre_centre: tuple[float, float, float] = (0.0, 0.0, 0.0)
     # FH4 LM/RM spindle outer track and longitudinal position in model space.
     middle_axle: tuple[float, float] | None = None
+    # Nominal tyre widths used by ForzaTech (FH1 0x8265CD20) to anchor hubs at
+    # (TrackOuter - W_nom) / 2 even when the drawn wheel mesh stays unscaled (None on FM4/FH1).
+    anchor_front_width: float | None = None
+    anchor_rear_width: float | None = None
 
     @property
     def track(self) -> float:
-        """Hub to hub, at the model's tyre width (convert scales the wheel to Data_Car's)."""
-        return self.track_outer - self.tyre_width
+        """Hub to hub, using the nominal anchor width when set, else the model's tyre width."""
+        return self.track_outer - (self.anchor_front_width or self.tyre_width)
 
 
 def _tyre_bounds(wheel_sections) -> tuple[tuple[float, float, float], tuple[float, float, float]]:

@@ -1,6 +1,6 @@
 # Vehicle model format (VEHC -> MDXN/NONR)
 
-Updated: 2026-12-21
+Updated: 2026-12-25
 
 Decoded from `Saloon 15` (ASYM Desanne, spool ID 266, VEHC 3–5) with
 `src/dsfforza/formats/vehicle_mesh.py` and verified across all 150 vanilla vehicles.
@@ -277,7 +277,7 @@ Presence across 150 vanilla interiors (147 with `cockpit.head_camera` eye z):
 
 | Window | With set | Without set |
 | --- | ---: | --- |
-| windscreen | 141 | 3 (161 smear-only; 1 exterior slot; 1 other) |
+| windscreen | 143 | 0 (161's sole interior pane `(2, 2)` is its hardtop rear window; its exterior windscreen `(0, 6)` has no interior `GLOBAL_Glass_LOD5` mesh; 6 interiors have no glass) |
 | rear window | 117 | 21 (10 smear-only, 11 exterior slot) |
 | side glass reaching or ahead of eye z | 267 | 19 (18 passenger-side on 17 cars, 15 smear-only, 3 exterior slot) |
 | side glass wholly behind eye z | 2 | 72 (66 exterior slot, 4 smear-only, 2 other) |
@@ -327,19 +327,23 @@ re-rank off `248 (0, 6)`. Confirmed in game via paired headless VM `-GlassLadder
 (`vm2-20261221-073353` before vs `vm2-20261221-073721` after on `FOR_GT40_66`, `KOE_CCX_06`,
 `PLY_Barracuda_68`, `BMW_30CSL_71`, `BMW_M3E30_91`: `stage=finished, crashed=False`).
 
-**Centreline-spanning windscreen selection (`host_kinds`, `_spans_centre`, #855):** Across all
-150 vanilla interiors (144 with glass, 6 without), every windscreen spans the car's `x = 0`
-longitudinal centreline (`min(x) < 0 < max(x)`): all 143 with `ov > 0` (`role=8`) plus `161
-(2, 2)` (`ov=0`, `x=[-0.45, +0.45]`). Picking the frontmost non-sideways window by `centre[2]`
+**Centreline-spanning forward-facing windscreen selection (`host_kinds`, `_spans_centre`, #855, #937):** Across all
+150 vanilla interiors (144 with glass, 6 without), all 143 interior windscreens (`ov > 0`, `role=8`) span the car's `x = 0`
+longitudinal centreline (`min(x) < 0 < max(x)`) and face forward (`normal.z >= +0.302`); `161 (2, 2)` (`ov=0`, `0.2774 m²`,
+`x=[-0.45, +0.45]`, `z=[-1.01, -0.79]`, `normal=(0, +0.675, -0.738)`) is the removable hardtop's **rear** window (its
+actual front windscreen is exterior `s9=(0, 6)`, `UPVH idx=16 role=8`, `0.5691 m²`, `z=[+0.06, +0.50]`, `normal=(0, +0.736, +0.677)`,
+with no interior `GLOBAL_Glass_LOD5` mesh). Picking the frontmost non-sideways window by `centre[2]`
 alone allowed one-sided `ov=0` glass pieces ahead of the windscreen — right headlight `216
 (10, 12)` (`role=51`, `x=[-0.80, -0.47]`, `cz=+1.823`) and spotlight/mirror `302 (0, 0)`
 (`role=38`, `x=[+0.79, +0.94]`, `cz=+0.711`) — to steal `kind="front"`, relegating the actual
 windscreens `216 (0, 3)` (`cz=+0.835`, `ov=586`) and `302 (0, 9)` (`cz=+0.648`, `ov=1,061`)
-into the `"rear"` donor pool. Restricting `host_kinds()`'s frontmost selection to
-centreline-spanning windows (falling back to all non-sideways windows if none span `x = 0`)
+into the `"rear"` donor pool, and mislabelled `161 (2, 2)` as `"front"`. Restricting `host_kinds()`'s
+and `_donor_sets_for_car()`'s frontmost selection to forward-facing (`normal.z > 0`)
+centreline-spanning windows (falling back to all forward-facing non-sideways windows if none span `x = 0`)
 restores `216 (0, 3)` and `302 (0, 9)` to `kind="front"` (donor pool `141 -> 143` front,
-`115 -> 113` rear; `0 / 215,734` identity-move drops across all 527 donors) while preserving
-`161 (2, 2)` as `kind="front"`. Roster survey (712 converted cached cockpits, 2,779 matched
+`115 -> 113` rear; `0 / 215,734` identity-move drops across all 527 donors) and classifies
+`161 (2, 2)` as `kind="rear"`, making `car=183` Mini Car 04 (`0.3587 m²`, `685` ov tris) the true
+smallest vanilla front windscreen. Roster survey (712 converted cached cockpits, 2,779 matched
 windows; 693 `lod0` non-stub, 2,699 windows): 9 cars / 9 windows change donor — 2 rear windows
 leave `216 (0, 3)` for genuine rear donors (`fm4/HON_NSXR_92` `glassr/rear` -> `230 (0, 20)`,
 `fm4/CHE_2_MonteCarloSS_11` `lexanr/rear` -> `192 (0, 23)`), and 7 windscreens switch from
@@ -520,6 +524,65 @@ parts by UID (32-bit halves swapped; `upvh.md`). Part UIDs are unique global key
 the vanilla archive (6,139 in 450 entries) — clones must never reuse the host's (`upvh.md`).
 Oriented boxes give part extents (e.g. Desanne part 0 = 5.14 x 2.08 x 1.51 m whole car;
 parts 3, 5, 17, 19 = four doors; part 31 = wheel).
+
+### Runtime use of MODL part boxes and unreferenced parts (confirmed-static)
+
+Static analysis of `Driver.exe` 1.04 across `00493FC0` (`'MODL'` fourCC handler),
+`004940C0`/`006A5A70` (load), `00494110`/`006A5210` (unload), `006A52B0` (per-part
+init), and all **22 functions in `.text` that reference the global `Part*` table
+`0x0113A1F8`** resolves both questions for host-free vehicle generation (#903):
+
+1. **MODL part header fields (`0x60` bytes):**
+   - `+0x00..+0x3F` (`vec4[4]` origin + 3 box axes; `w = (1, 0, 0, 0)` on 5,520/5,521
+     vanilla parts): validated on load by `006A52B0` (`006A531D..006A58DD`), which
+     checks each axis length against `1e-4` and orthogonalizes degenerate axes to
+     `0.001` via `00483E90` (236 of 5,521 vanilla parts trigger this fallback).
+   - `+0x50..+0x58` (`f32[3]`): LOD distance scale multipliers. Always `(0, 0, 0)` on
+     disk (5,521/5,521 vanilla parts); `006A52DC..006A5318` overwrites `0.0f` to
+     `1.0f` at load time, read by `006A5010` (`006A503D`).
+   - `+0x5C` (`u32` trailer, `5` on 5,340 parts and `1` on 181 parts): bitfield flags
+     (bit 0 = initialized; bits 2..5 set by `00697E40` from `00581AA7` on world props).
+2. **MODL part oriented boxes (`+0x00..+0x3F`) are NOT read at runtime on vehicles:**
+   - World props, characters, and map geometry (`00563A41`, `00581AF0`, `00590380`,
+     `00592640`, `00593B70`, `00594570`, `00594800`, `00598110`, `006B7490`) copy
+     `Part + 0x00..+0x3F` (`rep movsd` 16 dwords) and transform via `00BA13B0` for
+     frustum culling (`006B6D20`).
+   - Vehicles never take those paths:
+     - Vehicle frustum submission (`008C7430`) builds the vehicle OBB from vehicle
+       grid/bounds (`008CBE20 -> 008CBF40`) and single-radius bounds (`008CA4C0`,
+       `[ecx+0x3D4]`), never from a MODL part.
+     - Vehicle LOD selection (`0087A1A4` main vehicle, `0086C99C` detached panel)
+       calls `006A5180` -> `006A5010` with `Part* = NULL` (`push 0` at `0087A190`
+       and `0086C988`), skipping `Part + 0x50..+0x58` as well.
+     - Vehicle part drawing (`008A51FE`, `008A5F4A`, `008A6406`, `008A8D6A`,
+       `0086CA3E` -> `00697F10`, and `008A0B4B` direct) invokes renderer `vtable+0x18`
+       (`006C0690` / `006C0DE0`), which reads **only** `Part + 0x48` (`lod_count`)
+       and `Part + 0x4C` (`lod_ptr`), never `+0x00..+0x3F` or `+0x5C`.
+   - Therefore, vehicle MODL part boxes only need to contain finite floats on load
+     (and non-degenerate axes if avoiding the `006A52B0` fallback); they have zero
+     runtime effect on vehicle culling, raycasts, damage, or LOD selection.
+3. **Unreferenced `kind=0` MODL parts (620 parts across 150/150 vanilla cars) are
+   100% unreachable dead exporter duplicates:**
+   - `004940C0` -> `006A5A70` iterates the `MODL` part array once on load to
+     register every UID via `00494390` into `0x0113A1F8`, and `00494110` ->
+     `006A5210` iterates it once on unload to clear `0x0113A1F8`. No other code in
+     `Driver.exe` 1.04 indexes a `MODL` chunk directly; every runtime consumer
+     resolves parts strictly by 8-byte UID via `00494390` (vehicles draw UIDs only
+     from UPVH record `+0x00` via `008A2490` mode 0 / `008907F0` / `008A8D41`,
+     `lod_links` via `0088D140` / `008A2490` modes 1–2 / `008A4660` / `008A63AB`,
+     `attachments` via `0089E478`, and one hardcoded UID `0x246EE7F618331200` at
+     `008A197E`).
+   - Across all 150 vanilla vehicles (`dngvehicles.sp`):
+     - All **808 / 808** `kind=1` (`SID+2000`) exterior MODL parts match `UPVH`
+       `lod_links` (32-bit halves swapped, per `008A6382..008A63AB`).
+     - All **620 / 620** unreferenced `kind=0` MODL parts (4 per car on 140 cars —
+       including Desanne 266 parts 7, 8, 23, 25 — and 6 per car on 10 six-wheel
+       cars) match the car's role-38 chassis in exact OBB, LOD masks `(4, 8, 16, 1)`,
+       submodel counts, vertex buffers, base vertices, and materials (with duplicated
+       index slices), and their 8-byte UIDs appear **zero times** anywhere else in
+       the vehicle's full or exterior entries (`620 / 620`).
+   - A host-free MODL builder does not need to emit these unreferenced duplicate
+     parts.
 
 ## Materials (confirmed-static)
 

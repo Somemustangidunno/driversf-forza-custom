@@ -26,13 +26,30 @@ JSON records comparisons and uncovered source cases per vehicle.
 
 ## Round trip
 
-Each node owns the template record, its indexed entries, its collision model
+Each node owns the record, its indexed entries, its collision model
 and its ordered children. Flattening writes the record count, subtree sizes,
-wheel-descendant bit, nine table counts and indices, both animation counts,
-and the PDL header, lengths and record offsets. Hinge pops and the direct
-type-1 child bit come from `upvh.tree_fields` **after** assigning hinges.
-Part UIDs are written in swapped order. Unknown record and header words,
-table payloads, animation descriptors and keys remain explicit input.
+wheel-descendant bit, nine table counts and indices (with markers as `u8` at
+`+0x28` per `00890326`), both animation counts, and the PDL header, lengths
+and record offsets. Hinge pops and the direct type-1 child bit come from
+`upvh.tree_fields` **after** assigning hinges. Part UIDs are written in
+swapped order.
+
+With `derive_flags=True` (and host-free constructors `make_header` and
+`make_record`), `Tree.encode()` also derives the full confirmed-static 32-bit
+`+0x0C` descendant bitmask (`upvh.subtree_masks`: bit `d.type - 1` plus bit 30
+for any hinged descendant, 10,959/10,959 vanilla exact), syncs `+0x10` bit 2
+(`FLAG_HAS_MIRROR`) with `"mirrors" in node.entries`, and clears load-time
+damage-zone bits 22..23 (`0088E401..0088E439`). `upvh.tree_fields` bit 0 is
+aligned with `upvh.subtree_masks` (strict type-1 descendant rather than direct
+child only), and `upvh.parse` reads header `+0x28` as `u8` markers (skipping
+`+0x29` optional count per `00890326`), so `Tree.decode(Tree.encode(derive_flags=True))`
+round-trips cleanly on all valid trees including `body -> marker -> part` chains.
+Rebuilding all 150 vanilla hierarchies from scratch with `make_header` +
+`make_record` + `encode(preserve_indices=True, derive_flags=True)` (zero host
+template bytes) matches every confirmed-static runtime-read header and record
+byte across all 10,959 vanilla records (`tests/test_upvh_writer.py`). Default
+`encode()` (with `derive_flags=False`) preserves existing template bits for
+compatibility with incremental passes (`generated_lights._invariants`).
 
 The check compares the complete UPVH with the original bytes. It also
 resolves record UIDs against the full MODL, rewrites every table in
@@ -65,8 +82,12 @@ which record actually uses that entry.
 
 - Every referenced collision model starts at the next model boundary in
   reverse record order. On 273 the root points at offset 2,464, followed
-  by an unreferenced model at 2,960, both relative to PDL+16. All 24 models
-  survive. Dropping the last model or counting only references loses data.
+  by a trailing model at 2,960, both relative to PDL+16. Static RE confirms
+  that 2,960 is not unreferenced: record 29 (role 41 mirror) points to it
+  via `+0x38` (`i32` alternate/damaged PDL collision offset, read at
+  `00883904`, `0089B1CD`, `0089B7A0`, `0089C7CA`, `0089D635`), the sole
+  non-`-1` value in the 150-car fleet (and the sole non-identity `body[+0x50]`
+  matrix). All 24 models survive in `trailing_models`.
 - The three outer headlights of nested same-role pairs on 210 and 217
   have +0x18 = 1 where the hinge stack predicts zero. Preserve these
   imported exceptions. Never infer an extra pop for a new headlight.
@@ -344,3 +365,109 @@ independently of the removed cover. The [visible support gap on the
 997](https://github.com/xob0t/driversf-forza/issues/823#issuecomment-7891305658)
 predates the new binding. The donor behaviour gives no reason to move
 all chassis-mounted wings under the boot.
+
+## Single-template host-free generator (`hierarchy_gen.py`, #903)
+
+*December 2026, confirmed-runtime for the 2-car PoC.*
+`src/dsfforza/convert/damage/hierarchy_gen.py` assembles a complete AWHF
+hierarchy directly from a Forza car's geometry (`detect_layout` ->
+`generate_hierarchy` -> `build_modl_skeleton`) using `upvh_writer.make_header`,
+`make_record`, `Node`, and `Tree.encode(derive_flags=True)` — with **zero**
+blind-copied header or record bytes, **zero** dead `kind=0` MODL shadow parts,
+and **zero** unread donor markers (`69–76`, `92`).
+
+- **Pluggable `RoleTemplate` separation & PR #1110 physics integration:**
+  `ROLE_TEMPLATES_266` holds only the per-role structural schema (record type,
+  slot/detach/mirror/hinge/body/collision/LOD-link presence, hinge axis, and
+  PDL shape, verified against vanilla `266` Desanne with 0 mismatches by
+  `load_role_templates_from_upvh`, plus vanilla fleet modes for roles `124`
+  and `52`/`53`). All physical panel properties are derived host-free via
+  `damage.tree` (PR #1110): `panel_box_from_points` (pure-X tilted OBBs for
+  roles `4`/`5`/`8`, car-aligned AABBs otherwise), `panel_body_mass`
+  (`max(5 kg, 20 kg/m³ * V)`), `panel_box_inertia` (exact solid-cuboid
+  inertia), and confirmed-static `hinge_defaults`. `ROOT_HULL_266_PRIMS` /
+  `ROOT_HULL_266_BOX` supply the compound root hull until Item 4c lands, and
+  per-role `PanelOverride` / `root_pdl` hooks remain available.
+- **Direct geometry-driven topology:** Door counts (`2` vs `4`, plus van side
+  doors) come from `host_select.forza_info` / `_carbin_doors_from_car`; door
+  and wing boxes come from vertex-index shut-line components (`part_components_arrays`)
+  of Forza's `body` mesh; mirrors (`40`/`41`) are mounted directly under their
+  physical parent (`31`/`32` door, `33`/`34` wing, `4` bonnet, or `38` chassis)
+  via `MOUNT_TOUCH`/`MOUNT_REACH` before flattening; open-top cars omit absent
+  glass panels/markers; wheel cylinders use exact `00BD5200` bounds
+  (`make_cylinder_pdl`) and exact solid-cylinder principal inertia
+  (`Ix = m r²/2`, `Iy = Iz = m(3r² + w²)/12`); canonical `default_seed_lights`
+  supply host-free seed lights before `generated_lights` replaces them.
+- **Active markers only:** Emits only `Driver.exe` 1.04-read marker roles
+  (`10`/`11` seats, `46` front coupling, `47` steering, `63`/`64`/`65`/`67`
+  glass, `77` exhaust `<= 4`, `81` engine, `85` light-trail attachments).
+- **Roster-wide offline validation (721 / 721 cached FH1+FM4 cars, 0 failures):**
+  Every generated car (with PR #1110 panel physics + `default_seed_lights`)
+  passes `upvh.parse`, `Tree.decode(data).encode(derive_flags=True) == data`,
+  and `validate_invariants(..., strict_wheels=True, strict_modl=True)` (all
+  runtime-meaningful `host_free.py` rules, wheel `hinge.pivot == wheel.hub == -body.pos`
+  alignment, and zero-dead-part MODL UID / LOD-link / attachment checks):
+  - Slots: max `24` (`<= 31`); panel-data models: max `27` (`<= 63`); records:
+    `52..67` (with 17 canonical seed lights; `35..50` without lights, vs `77`
+    on donor 266).
+  - Pure-X tilted panel OBBs derived directly from Forza vertex clouds:
+    `2,651` total (`1,317` glass role 8, `684` bonnet role 4, `650` boot role 5).
+  - Body classes covered: 213 coupes, 112 hatches, 111 race, 99 supercars, 69
+    sedans, 47 convertibles, 39 muscle, 18 SUVs, 7 pickups, 3 vans, 1 wagon, 1
+    truck, 1 bus (`54` open-top, `347` split rear wheels; all `374` shared-wheel
+    cars use `front_tyre` for rear wheel cylinder, inertia, and hub height).
+  - Doors: `606` 2-door, `115` 4-door.
+  - Headlights: `711` cars with symmetric `(50, 51)` pairs (including forward-split
+    merged `glassLHL` on `CHE_Express2500Cargo_05`, `BUS_TOUR_12`, `DOD_Durango_99`),
+    `10` FH1 traffic/utility cars with none (origin-dummy placeholders rejected).
+  - Direct mirror mounts (`1,335` exterior wing mirrors; 3 centreline interior/cowl
+    mirrors spanning `x = 0` rejected): `280` (+x door `31`), `264` (-x door `32`),
+    `751` chassis (`38`), `38` bonnet (`4`), `2` front wings (`33`/`34`).
+- **End-to-end opt-in pipeline wiring (`--host-free-hierarchy`, confirmed-runtime):**
+  Wired behind `--host-free-hierarchy` (default `False`, zero change to default
+  production output) across `forza2dsf`, `port_car`, and `port_batch`, isolated
+  in `builder_version.car_key` / `carstore` via `requested_options`:
+  - `install_host_free_hierarchy` replaces the cloned donor's UPVH and
+    full/interior/exterior MODL skeletons (carrying donor part-0 and needle-part
+    LODs temporarily for pre-rebuild readers), preserves donor `host_hub_y` so
+    staggered-tyre ground height matches the host VO3D, remaps donor `s9[0:2]`
+    by role, and spatially seeds any generated panel role absent from the donor
+    (e.g. role `124` active aero or 4-door rear doors on 2-door donors) so
+    `DamagePlan` reads crush `s12` and decal `UV1` cleanly on every panel.
+  - `finalize_host_free_upvh` restores direct Forza-space poses on panel hinges,
+    root hull PDL (`opts.hull`), and role-46 coupling marker after
+    `DamagePlan.patch_upvh` (preventing `hb.to(fb)` double-transforms while
+    keeping `independent` aero/pop-up pivots and FH4 door hinges intact).
+  - **8-archetype offline + `render_compare diff` verification:**
+    `NIS_370Z_10` (2-door coupe), `BMW_M5_12` (4-door sedan), `MER_300SLR_55`
+    (open-top roadster), `CHE_Express2500Cargo_05` (cargo van w/ side doors &
+    merged `glassLHL`), `VW_GolfR_10` (hatchback), `FER_512TR_91` (FM4
+    mesh-swap pop-up headlamps), `MAZ_Miata_94` (FH1 animated pop-up
+    headlamps), and `MCL_MP412C_11` (FH1 4-piece active-aero wing) all build
+    cleanly (`8/8 ok`, `0` fallbacks, `0` `upvh lint` problems, `0/0/0` dead
+    MODL parts, `0` unread markers, `generated_lights=True` on all 8) and
+    `render_compare diff` (`out/rc/host-free-hierarchy-v2`) reports **`0 drawn
+    differently, 8 alike`** (`0.000` score delta across all 8 cars and views).
+  - **24-car single-host `266` pipeline smoke test:** Running
+    `install_host_free_hierarchy` -> `DamagePlan(hull=True)` -> `plan_mirrors`
+    -> `LampPlan` -> `generated_lights.assign` -> `patch_upvh` ->
+    `finalize_host_free_upvh` -> `generated_lights.rebuild` against single
+    template `266` Desanne across 24 diverse FH1+FM4 cars (all 8 archetypes
+    plus `BUG_VeyronSS_11`, `LEX_LFA_10`, `POR_997Turbo_07`, `MAZ_RX7_97`,
+    `BUS_TOUR_12`, `KEN_T440_12`, `DOD_Durango_99`, `AUD_A4Avant_04`,
+    `MAZ_MX5SL_10`, `FER_F40_87`, `TES_RoadsterS_11`, `SHE_Cobra427_65`,
+    `AUD_RS3_11`, `AUD_2_R15TDI_09`, `LOT_Eleven_56`, `HUM_H1Alpha_06`)
+    succeeded on **24 / 24** (`0` failures, `24 / 24` generated lights, `0`
+    fallbacks, `40..66` records).
+  - **Paired headless VM verification (confirmed-runtime):**
+    - Initial 2-car PoC: `vm1-20261225-174811` vs `vm1-20261225-175010`
+      (`NIS_370Z_10` + `BMW_M5_12`, host `266`).
+    - End-to-end 5-archetype paired run: `vm1-20261225-213755` (`default`) vs
+      `vm1-20261225-214135` (`--host-free-hierarchy`, `-ProbeIds '2,3,4,6,8'`
+      covering `BMW_M5_12`, `MER_300SLR_55`, `CHE_Express2500Cargo_05`,
+      `FER_512TR_91`, `MCL_MP412C_11`, `-Damage -DamagePanels -DamageSide
+      -Views 'nose+lit,rear+lit' -DriveSeconds 3`): both runs `stage=finished
+      crashed=False`, `0.0 mm` cockpit eye Y delta, `<= 1.0 mm` rest height
+      delta, working side impacts, `fullVisualDamage`, `forceOpenPanels`,
+      `removeAllPanels`, lit lamps / raised pop-ups, active-aero supercar, and
+      cockpit driving (`60` speed samples, up to `78.3 mph`).

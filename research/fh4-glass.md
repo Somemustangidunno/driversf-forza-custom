@@ -1143,3 +1143,151 @@ Those 24,916 triangles were already drawn. Only the attribution changed.
 The original edge study's 27 ambiguous matches remain excluded. Source
 identity alone cannot resolve a contact with multiple opposing faces or
 establish a safe reassignment.
+
+## Offline glass texkill and small-windscreen donors (#937, confirmed static)
+
+### `GLOBAL_Glass*` state-0 `texkill` in `car_render.py`
+
+Disassembling the `GPUS` pixel shaders in `out/vanilla/Install/dngvehicles.sp`
+confirms that `GLOBAL_Glass` (GPCH 47), `GLOBAL_Glass_LOD1` (GPCH 55) and
+`GLOBAL_Glass_LOD5` (GPCH 60/61/62/63) execute the same blue-channel discard
+(`R:\Resources\Shaders\Uber2_0\Vehicles\Vehicles_Functions.hlsl:93`):
+
+```text
+texld_pp r0, v0, s0            // 00122b77dffa1227, DDS dwCaps 0x409008 (sRGB bit 0x8000)
+add_pp   r1, r0.z, -0.01       // def -0.00999999978
+texkill  r1
+```
+
+Because `g_texDiffuseMap` (`00122b77dffa1227`) carries DDS `dwCaps 0x409008`
+(hardware sRGB decode on `s0`), DSF discards every fragment where
+`srgb_to_linear(tex.b) < 0.01`. Sampling all 150 vanilla interiors in
+`dngvehicles.sp` at triangle centroids confirms `0 / 216,181` (`0.000%`) of
+`crack`, `shard_dull` and `shard_bright` overlay triangles survive `texkill`
+in intact state 0, whereas `surface` (`SMEAR_RECT`, median B = 90, linear
+`0.102`) and all four exterior slots (B = 189–193, linear `>= 0.508`) survive.
+
+Previously `car_render.rasterize` passed all `GLOBAL_Glass_LOD5` fragments
+into `_peel_transparent` without `texkill`, causing intact state-0 offline
+cockpit renders (such as `NAP_Railton_33`) to display dark overlapping crack
+and shard patches and exhaust the two-layer transparent peel budget.
+`car_render._glass_texkill` now discards `GLOBAL_Glass*` fragments with
+`srgb_to_linear(tex.b) < 0.01` before depth biasing and transparent peeling,
+and `INTERIOR_GLASS_UIDS` loads `00122b77dffa1227` in both `physical=True`
+and `physical=False` interior loads.
+
+### Vanilla host windscreen classification and unit-box RMS donor fit (`glass._mismatch_metrics`)
+
+Surveying all 150 vanilla hosts in `out/vanilla/Install/dngvehicles.sp`
+(`527` `DonorSet`s: `143` front, `112` rear, `272` side; `6` interiors without
+glass; plus `1` car — `car=161`, Classic 10 / 1960 Corvette — whose sole
+interior glass `s9=(2, 2)` is a backward-facing hardtop **rear** window)
+corrects an earlier misclassification in `glass.host_kinds` and
+`glass._donor_sets_for_car`:
+
+* On `car=161`, interior `s9=(2, 2)` (`0.2774 m²`, `0.910 × 0.320 m`, `18` tris,
+  `0` overlay tris, UPVH record 2 `role=256`) sits at `z ∈ [-1.008, -0.790]`
+  with outward normal `(+0.000, +0.675, -0.738)` facing backward and up. Its
+  actual front windscreen is exterior `s9=(0, 6)` (`UPVH idx=16 role=8`,
+  `0.5691 m²`, `40` tris, `z ∈ [+0.058, +0.500]`, outward normal
+  `(+0.000, +0.736, +0.677)`, ahead of dashboard submodel 0 `z ∈ [+0.039, +0.202]`),
+  which simply has no `GLOBAL_Glass_LOD5` interior mesh.
+* Across all 143 vanilla interiors that carry an interior windscreen, every
+  windscreen spans `x = 0` and has forward-facing outward normal `nz >= +0.302`
+  (`ext_wn.z >= +0.303`). Requiring `normal.z > 0` in `host_kinds` and
+  `_donor_sets_for_car` reclassifies `car=161 (2, 2)` as `"rear"` while leaving
+  all other 149 vanilla hosts and all `527` `DonorSet`s bit-for-bit identical.
+
+| Vanilla kind | Count (with overlay) | Smallest with overlay | Leave-one-out max unit-box `nrms` |
+| --- | ---: | --- | ---: |
+| Front (`windscreen`) | 143 | `car=183` Mini Car 04 (`0.3587 m²`, `0.970 × 0.390 m`, 685 ov tris) | `0.192` (`0 / 143 > 1`) |
+| Rear (`rear`) | 112 | `car=210` (`0.0752 m²`, `0.640 × 0.120 m`, 479 ov tris) | `0.499` (`0 / 112 > 1`) |
+| Side (`side`) | 272 | `car=278` (`0.0024 m²`, 11 ov tris); next `car=129` (`0.0250 m²`, 64 ov tris) | `0.635` (`0 / 271 >= MIN_WINDOW_AREA > 1`) |
+
+PR #1133 had gated front windscreens on `MIN_WINDSCREEN_AREA = 0.2774` using
+`car=161 (2, 2)`'s area. Because `car=161 (2, 2)` is a rear window (and using
+`car=183`'s `0.3587 m²` would falsely drop genuine framed windscreens such as
+`FIA_595SS_68` at `0.3459 m²`, `rms = 9.0 mm`, `VW_Beetle_66` at `0.3323 m²`,
+`BMW_Isetta_62` at `0.2894 m²`, and `PEE_P50_62` at `0.2833 m²`),
+`MIN_WINDSCREEN_AREA` is removed and replaced by a parameter-free geometric
+fit criterion derived directly from `_Rim`'s unit-box coordinates
+(`[-1, +1] × [-1, +1]`, matching `_Rim.polar`):
+
+```text
+norm_rms = sqrt(mean((ds / hs)^2 + (dt / ht)^2 + (1 - cos(phi)) * r^2 * (1/hs^2 + 1/ht^2)))
+```
+
+`InteriorGlass._match` accepts a donor candidate only when `norm_rms <= 1.0`,
+i.e., moving the donor's rigid crack/shard pieces does not displace corners on
+average by more than the target pane's own centre-to-rim half-extent along each
+axis. For any target pane larger than its donor, `|ht - hd| / ht < 1` always
+holds; the bound triggers only when rigid pieces from an oversized donor would
+collapse across a much smaller pane's centre. Leave-one-out across all `526`
+vanilla donors `>= MIN_WINDOW_AREA` (`0.02 m²`) yields `0 / 526` rejections.
+
+Surveying all cached FM4 (`552` cars, `549` windscreens) and FH1 (`167` cars,
+`166` windscreens) cockpits plus all `759` FH4 player cars (`744` windscreens,
+in DSF `Placement` `(-x, y, -z)` coordinates — note that the 18 FH4 non-`glassf`
+rear cabin partitions listed in PR #1133 sit at `dsf_z < 0` and already route to
+`"rear"`/`"roof"`, not `"windscreen"`) gives `1,447` windscreens `>= 0.02 m²`:
+
+* **Omitted (`min norm_rms > 1.0`, 14 windscreens across 14 cars):**
+  * **6 FM4 open-cockpit LMP wind deflectors:** `POR_7_RSSpyder_08` &
+    `POR_16_RSSpyder_08` (`0.0283 m²`, `0.84 × 0.05 m`, `min nrms = 4.230`),
+    `ACU_66_ARX02a_09` & `ACU_66_JHARX02a_09` (`0.0210 m²`, `0.33 × 0.09 m`,
+    `3.167`), `AST_009_AMROne_11` (`0.0280 m²`, `0.45 × 0.12 m`, `2.462`),
+    `CAD_6_LMP_02` (`0.0229 m²`, `0.37 × 0.13 m`, `2.162`).
+  * **0 FH1 windscreens.**
+  * **8 FH4 GP/Brooklands aeroscreens and thin strips:** `BUG_Type35_24`
+    (`0.0327 m²`, `2.619`), `MAS_8CTF_39` (`0.0345 m²`, `2.494`),
+    `AUD_TypeD_39` (`0.0341 m²`, `2.482`), `ALF_P3_34` (`0.0361 m²`, `2.477`),
+    `NAP_Railton_33` (`0.0427 m²`, `2.170`), `SHE_95_MonacoKingCobra_63`
+    `window_glassfintcustom` (`0.0386 m²`, `1.15 × 0.09 m`, `2.083`; its main
+    `glassf/windscreen` at `0.2417 m²` keeps its donor), `ARI_Atom_13`
+    (`0.0253 m²`, `1.954`), `MOR_3Wheeler_14` (`0.0724 m²`, `1.148`).
+* **Recovered from PR #1133's `0.2774 m²` floor (34 windscreens, `0` false
+  drops on framed/enclosed screens):** includes FM4 closed LMP1 coupes
+  (`AUD_3_R18TDI_11` `0.1675 m²`, `PEU_10_908_11` `0.2440 m²`, `PEU_9_908_09`
+  `0.2489 m²`, `AST_007_AMRLola_09` / `AST_6_AMRLola_11` `0.2464 m²`), vintage
+  framed windscreens (`BEN_Blower_31` `0.2482 m²`, `MG_TA_38` `0.1931 m²`,
+  `FOR_RoadsterBJ_32` `0.2109 m²`, `MER_SSK_29` `0.1964 m²`), enclosed
+  microcars (`PEE_Trident_65` `0.2465 m²`), and wraparound screens
+  (`LOT_Eleven_56`, `JAG_DType_56`, `LOT_2Eleven_09`, `AST_DBR1_58`,
+  `MER_300SLR_55`). On `POR_550ASpyder_56` (FM4/FH4) and `FER_166MMB_49` (FH4),
+  `car=183` exceeds `1.0` (`1.02–1.07`) and `_match` selects the better-fitting
+  donor `car=292` / `car=257` (`nrms = 0.87–0.99`, cutting `ov_area / pane.area`
+  from `0.27–0.30` to `0.15–0.21`).
+* **Side and rear windows (FM4/FH1):** `0 / 1,415` side windows exceed `1.0`;
+  `3` tiny rear slits/portholes omit oversized rear donors (`FH1 FER_458Spider_12`
+  `0.90 × 0.05 m`, `nrms = 1.051`; `FM4 KOE_CC8_02` `0.20 × 0.41 m`, `1.428`;
+  `FM4 KOE_CCX_06` `0.21 × 0.36 m`, `1.257`), while wider low slits such as
+  `FM4 MOR_AeroSS_10` (`1.16 × 0.12 m`, `nrms = 0.420`) keep their donor.
+* **All 1,399 windscreens `>= 0.25 m²`** (including `PEE_P50_62`,
+  `BMW_Isetta_62`, `VW_Beetle_66`, `FIA_595SS_68`, `JAG_IPACE_18`, `MAZ_MX5_16`)
+  have `nrms <= 0.505` and remain byte-identical.
+
+### Paired verification (`out/rc-937-followup`)
+
+Paired `--jobs 1` Idle-priority builds comparing `07382dc4` (PR #1133's
+`MIN_WINDSCREEN_AREA = 0.2774`) against unit-box `nrms <= 1.0`:
+
+* **5 FM4/FH1 cars (`port_batch build` + `render_compare diff`):**
+  `2 changed (0 drawn differently, 2 alike), 3 unchanged`.
+
+| Car | Area | Chunk delta | Changed kinds | Windscreen donor (`before → after`) | `render_compare diff` | `run_lint` |
+| --- | ---: | ---: | --- | --- | --- | --- |
+| `AUD_3_R18TDI_11` (FM4) | 0.168 m² | +16,384 B | kind 1 only | none → `car=292` (`rms 113.6 mm`, 32 crack + 284 shard) | `1.659 → 1.659` | `0 problem(s)` |
+| `LOT_Eleven_56` (FM4) | 0.121 m² | +12,288 B | kind 1 only | none → `car=232` (`rms 209.9 mm`, 14 crack + 219 shard) | `0.98 → 0.98` | `0 problem(s)` |
+| `ACU_66_ARX02a_09` (FM4) | 0.021 m² | 0 B | none | none → none (surface only, `nrms 3.38`) | unchanged | `0 problem(s)` |
+| `FIA_595_68` (FH1) | 0.346 m² | 0 B | none | `car=183` → `car=183` (`rms 9.1 mm`) | unchanged | `0 problem(s)` |
+| `VW_Beetle_66` (FM4) | 0.332 m² | 0 B | none | `car=183` → `car=183` (`rms 30.7 mm`) | unchanged | `0 problem(s)` |
+
+* **5 FH4 cars (`fh4 fleet`, all garage `picture.dds` byte-identical):**
+
+| Car | Area | `car.sp` delta | Changed kinds | Windscreen donor (`before → after`) | `run_lint` |
+| --- | ---: | ---: | --- | --- | --- |
+| `BEN_Blower_31` | 0.248 m² | +24,576 B | kind 1 only | none → `car=183` (`rms 79.0 mm`, 25 crack + 574 shard) | `0 problem(s)` |
+| `MG_TA_38` | 0.193 m² | +28,672 B | kind 1 only | none → `car=183` (`rms 78.9 mm`, 31 crack + 584 shard) | `0 problem(s)` |
+| `NAP_Railton_33` | 0.043 m² | 0 B | none | none → none (surface only, `nrms 2.30`) | `0 problem(s)` |
+| `MOR_3Wheeler_14` | 0.072 m² | 0 B | none | none → none (surface only, `nrms 1.15`) | `0 problem(s)` |
+| `JAG_IPACE_18` | 1.431 m² | 0 B | none | `car=212` → `car=212` (`rms 83.3 mm`) | `0 problem(s)` |

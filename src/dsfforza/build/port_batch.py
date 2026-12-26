@@ -272,15 +272,37 @@ class Pick:
     notes: list[str] = field(default_factory=list)
     notes_soft: str = ""  # informational (e.g. why no garage ID)
     placeholder: bool = False
+    host_free: bool = False
 
 
-def load_roster(isos: list[Path]):
+def _without_dlc(cars: dict) -> dict:
+    """Copy of `cars` with DLC sources removed (for `--no-fm4-dlc` in cache-only mode)."""
+    out = {}
+    for k, car in cars.items():
+        kept = [s for s in car.sources if not s.dlc]
+        if kept:
+            out[k] = forza_roster.Car(car.name, kept, car.year)
+    return out
+
+
+def load_roster(
+    isos: list[Path],
+    cache: Path | None = None,
+    *,
+    cache_only: bool = False,
+    include_dlc: bool = True,
+):
     """The cars of the disc images and of the FM4 DLC packs under assets/ (fm4_dlc.packages:
-    none with --no-fm4-dlc)."""
-    from dsfforza.build import fm4_dlc
-    from dsfforza.build.forza_roster import roster
+    none with --no-fm4-dlc), or of already-extracted `cache` when `cache_only` or `isos` is empty."""
+    if not cache_only and isos:
+        from dsfforza.build import fm4_dlc
+        from dsfforza.build.forza_roster import roster
 
-    cars, _ = roster(isos, fm4_dlc.packages())
+        cars, _ = roster(isos, fm4_dlc.packages())
+        return {k: c for k, c in cars.items() if c.kind == "car"}
+    cars = forza_roster.scan_cache(cache if cache is not None else REPO / "out" / "cache")
+    if not include_dlc:
+        cars = _without_dlc(cars)
     return {k: c for k, c in cars.items() if c.kind == "car"}
 
 
@@ -364,29 +386,50 @@ def dlc_slots(picks: list[Pick], path: Path = DLC_LIST) -> list[Pick]:
     return out + list(by_media.values())
 
 
-def gamedbs(isos: list[Path], cache: Path) -> dict[str, Path]:
+def gamedbs(
+    isos: list[Path],
+    cache: Path,
+    *,
+    cache_only: bool = False,
+    include_dlc: bool = True,
+) -> dict[str, Path]:
     """{game: gamedb} for the plan's lookups by media name: FM4's with the DLC packs' rows when
     they are used (fm4_dlc.gamedb; it holds every disc row as it is)."""
-    from dsfforza.build import fm4_dlc
-
     out = {}
-    for game in ("FH1", "FM4", "FH2", "FM3"):
-        db = fm4_dlc.gamedb(isos, game, cache)
+    if not cache_only and isos:
+        from dsfforza.build import fm4_dlc
+
+        for game in ("FH1", "FM4", "FH2", "FM3"):  # (the SFPD fork: FH2 and FM3 too)
+            db = fm4_dlc.gamedb(isos, game, cache)
+            if db:
+                out[game] = db
+        return out
+    for game in ("FH1", "FM4", "FH2", "FM3"):  # (the SFPD fork: FH2 and FM3 too)
+        db = forza_roster.cached_gamedb(game, cache, dlc=(include_dlc and game == "FM4"))
         if db:
             out[game] = db
     return out
 
 
 def describe_cars(
-    cars: dict, requests: list[tuple[str, str | None]], dsf: Path, dbs: dict[str, Path], cache: Path | None = None
+    cars: dict,
+    requests: list[tuple[str, str | None]],
+    dsf: Path,
+    dbs: dict[str, Path],
+    cache: Path | None = None,
+    *,
+    host_free: bool = False,
+    template_host: int | None = None,
 ) -> list[Pick]:
-    """A Pick per (media, game or None) with body class, best host and the vanilla
-    counterpart; unknown names become picks with a note. The host is picked as
-    port_car.pick_hosts picks it: the source game's gamedb and the car's extracted
-    folder under `cache` (its carbin's door count)."""
+    """A Pick per (media, game or None) with body class, host and the vanilla counterpart;
+    unknown names become picks with a note. In host-free mode (`host_free=True`), pins every
+    car to `template_host` (default `port_car.HOST_FREE_TEMPLATE_ID`) without per-car door
+    counts or ranking; otherwise picks the host as `port_car.pick_hosts` picks it."""
     from dsfforza.build import host_select as hs
 
     hosts = hs.survey(dsf)
+    if host_free:
+        return _describe(cars, requests, dbs, cache, hosts, None, host_free=True, template_host=template_host)
     memo = hs.door_memo()
     try:
         _fill_doors(cars, requests, dbs, cache, memo)
@@ -431,9 +474,23 @@ def _fill_doors(cars: dict, requests, dbs: dict[str, Path], cache: Path | None, 
         memo.fill(tasks, gentle.jobs(os.cpu_count() or 2))
 
 
-def _describe(cars: dict, requests, dbs: dict[str, Path], cache: Path | None, hosts: list, memo) -> list[Pick]:
+def _describe(
+    cars: dict,
+    requests,
+    dbs: dict[str, Path],
+    cache: Path | None,
+    hosts: list,
+    memo,
+    *,
+    host_free: bool = False,
+    template_host: int | None = None,
+) -> list[Pick]:
     from dsfforza.build import host_select as hs
-    from dsfforza.build.port_car import CarRequest, car_folder, pick_source
+    from dsfforza.build.port_car import HOST_FREE_TEMPLATE_ID, CarRequest, car_folder, pick_source
+
+    tid = template_host if isinstance(template_host, int) else HOST_FREE_TEMPLATE_ID
+    template_rec = next((h for h in hosts if h["id"] == tid), None) if host_free else None
+    template_model = template_rec["model"] if template_rec is not None else str(tid)
 
     picks = []
     for media, game in requests:
@@ -450,16 +507,43 @@ def _describe(cars: dict, requests, dbs: dict[str, Path], cache: Path | None, ho
         extracted = folder is not None and folder.is_dir()
         db = dbs.get(source.game)
         info = hs.forza_info(
-            rcar.name, {source.game: db} if db else None, source.game, folder if extracted else None, memo
+            rcar.name,
+            {source.game: db} if db else None,
+            source.game,
+            None if host_free else (folder if extracted else None),
+            None if host_free else memo,
         )
-        ranking = hs.rank(info, hosts)
-        best = ranking[0]
         counterpart = None
         for h in hosts:
             score, _ = hs.identity_score(h, info)
             if score >= 60 and not h["problems"]:
                 counterpart = h
                 break
+        if host_free:
+            picks.append(
+                Pick(
+                    rcar.name,
+                    source.game,
+                    rcar.year,
+                    rcar.games,
+                    asdict(source),
+                    make=info.make,
+                    body=info.body,
+                    drive=info.drive,
+                    power_kw=info.engine.power_kw,
+                    host=tid,
+                    host_model=template_model,
+                    host_score=0.0,
+                    counterpart=counterpart["id"] if counterpart else None,
+                    counterpart_model=counterpart["model"] if counterpart else "",
+                    host_guess=False,
+                    notes=[],
+                    host_free=True,
+                )
+            )
+            continue
+        ranking = hs.rank(info, hosts)
+        best = ranking[0]
         picks.append(
             Pick(
                 rcar.name,
@@ -538,7 +622,15 @@ def select(args, cars: dict, dsf: Path, dbs: dict[str, Path]) -> list[Pick]:
     named ones in their order, else the roster cars the filters keep; then --exclude,
     --diverse and --max, each car once."""
     requests, named = selection_requests(args, cars)
-    picks = describe_cars(cars, requests, dsf, dbs, args.cache)
+    picks = describe_cars(
+        cars,
+        requests,
+        dsf,
+        dbs,
+        args.cache,
+        host_free=bool(getattr(args, "host_free", False)),
+        template_host=getattr(args, "_plan_host", None),
+    )
     if getattr(args, "fm4_dlc_cars", False):  # the DLC cars come last (selection_requests)
         head = len(picks) - len(dlc_requests(cars))
         picks = picks[:head] + dlc_slots(picks[head:])
@@ -781,6 +873,7 @@ def assign_ids(
 CAUSES = (
     ("not a car on the discs", "not on the discs"),
     ("not on the", "not on the discs"),
+    ("missing cached carbin", "extraction"),
     ("no main carbin", "extraction"),
     ("over the size limits", "size limits"),
     ("interior entry is over", "size limits"),
@@ -873,7 +966,13 @@ def worker(job_path: Path) -> int:
             + job["port_options"]
         )
         source = Source(**job["source"])
-        isos = [Path(p) for p in job["isos"]]
+        if getattr(args, "cache_only", False):
+            from dsfforza.build import fm4_dlc
+
+            fm4_dlc.disable()
+            isos = []
+        else:
+            isos = [Path(p) for p in job["isos"]]
         # Warm long-lived read-only vanilla caches (archive root, interior glass donors)
         # before prepare_car allocates per-car objects so persistent Python objects pack
         # into initial pymalloc arenas instead of pinning mid-car sparse arenas.
@@ -1411,7 +1510,10 @@ def run_workers(jobs: list[dict], work: Path, parallel: int, log=print, progress
                     fallback=job.get("fallback"),
                     verify=bool(job.get("verify")),
                 )
-            if not pending:
+            # Close any idle worker that could not be re-dispatched (no pending car, at the
+            # parallel cap, or pool denied a slot due to a VM hold/contraction/queue, #1072)
+            # so Windows immediately reclaims its working set.
+            if idle:
                 _close_idle(idle)
             if wake is not None and running:
                 wake.wait(timeout=0.05)
@@ -1886,10 +1988,20 @@ def register_cars(
                     }
                 )
                 continue
+            vsct_d = (r.get("entry") or {}).get("vsct")
+            vsct_spec = port_car.vsct_spec_from_dict(vsct_d)
             all_clones.extend(clones)
-            car_specs.append((r["host"], r["spool_id"], len(clones)))
+            car_specs.append((r["host"], r["spool_id"], len(clones), vsct_spec))
             cars.append(r["entry"])
-            plan.append({"chunk": str(chunk_path), "chunk_id": chunk_id, "spool_id": r["spool_id"], "host": r["host"]})
+            plan.append(
+                {
+                    "chunk": str(chunk_path),
+                    "chunk_id": chunk_id,
+                    "spool_id": r["spool_id"],
+                    "host": r["host"],
+                    **({"vsct": vsct_d} if isinstance(vsct_d, dict) else {}),
+                }
+            )
         if all_clones:
             _register_clones_bulk(stream, entries, ssic, orig_records, all_clones, car_specs)
         records = {s: i for s, i, _ in clone_vehicle.sslp_records(stream, entries)}
@@ -1978,7 +2090,7 @@ SHARDS = "shards"  # <build>/shards/: the garage renders' archives then (removed
 
 def _register_clones_bulk(stream, entries: list, ssic, records: list, all_clones: list, car_specs: list) -> None:
     """Insert `all_clones` after the last VEHC and rebuild SSLP and VSCT in one O(N) pass."""
-    from dsfforza.build.clone_vehicle import KIND_OFFSETS, read_leaf
+    from dsfforza.build.clone_vehicle import KIND_OFFSETS, build_vsct_records, read_leaf
     from dsfforza.convert import lamp_shaders
     from dsfforza.formats.vehicles import SSLP_RECORD, VSCT_RECORD, find
 
@@ -2001,7 +2113,8 @@ def _register_clones_bulk(stream, entries: list, ssic, records: list, all_clones
     for sid, index, kind in records:
         body += SSLP_RECORD.pack(sid, index + total_added if index >= insert_at else index, kind)
     cur = insert_at
-    for _host, new_id, n_clones in car_specs:
+    for spec in car_specs:
+        _host, new_id, n_clones = spec[0], spec[1], spec[2]
         for k in range(min(3, n_clones)):
             body += SSLP_RECORD.pack(new_id + KIND_OFFSETS[k], cur + k, k)
         cur += n_clones
@@ -2013,7 +2126,12 @@ def _register_clones_bulk(stream, entries: list, ssic, records: list, all_clones
         rec = vsct_data[8 + i * VSCT_RECORD.size : 8 + (i + 1) * VSCT_RECORD.size]
         by_source.setdefault(struct.unpack_from("<H", rec, 0)[0], []).append(rec)
     added_vsct = bytearray()
-    for source_id, new_id, _n_clones in car_specs:
+    for spec in car_specs:
+        source_id, new_id = spec[0], spec[1]
+        vsct_spec = spec[3] if len(spec) > 3 else None
+        if vsct_spec is not None:
+            added_vsct += build_vsct_records(new_id, vsct_spec)
+            continue
         src_recs = by_source.get(source_id, [])
         if len(src_recs) != 3:
             raise ValueError(f"expected 3 VSCT records for {source_id}, found {len(src_recs)}")
@@ -2030,6 +2148,7 @@ def merged_view_shallow(dsf: Path, plan: list[dict]) -> tuple[MultiStream, list,
     `children=None`) and registers all cars into SSLP/VSCT in one O(N) pass. Returns
     `(stream, entries, patches)` where `patches` maps `id(kind0_vehc)` -> `(chunk_id, spool_id)`
     for cars whose chunk ID differs from their assigned spool ID."""
+    from dsfforza.build import port_car
     from dsfforza.formats.chnk import read_chunk
     from dsfforza.formats.vehicles import open_shallow
 
@@ -2041,7 +2160,7 @@ def merged_view_shallow(dsf: Path, plan: list[dict]) -> tuple[MultiStream, list,
                 entries[i] = ssic
                 break
         all_clones: list = []
-        car_specs: list[tuple[int, int, int]] = []
+        car_specs: list = []
         patches: dict[int, tuple[int, int]] = {}
         for car in plan:
             base = stream.add(Path(car["chunk"]))
@@ -2049,7 +2168,7 @@ def merged_view_shallow(dsf: Path, plan: list[dict]) -> tuple[MultiStream, list,
             if car["chunk_id"] != car["spool_id"]:
                 patches[id(clones[0])] = (car["chunk_id"], car["spool_id"])
             all_clones.extend(clones)
-            car_specs.append((car["host"], car["spool_id"], len(clones)))
+            car_specs.append((car["host"], car["spool_id"], len(clones), port_car.vsct_spec_from_dict(car.get("vsct"))))
         _register_clones_bulk(stream, entries, ssic, records, all_clones, car_specs)
     except BaseException:
         stream.close()
@@ -2065,7 +2184,7 @@ def merged_view(dsf: Path, plan: list[dict]) -> tuple[MultiStream, list]:
     clone_vehicle.read_leaf or vehicle_mesh.payload (upvh lint) see what the archive
     would hold; nothing is written, so there is no size limit. The caller closes the
     stream."""
-    from dsfforza.build import clone_vehicle
+    from dsfforza.build import clone_vehicle, port_car
     from dsfforza.formats.chnk import read_chunk
 
     stream = MultiStream(dsf)
@@ -2076,7 +2195,14 @@ def merged_view(dsf: Path, plan: list[dict]) -> tuple[MultiStream, list]:
             clones = read_chunk(stream, base).entries
             if car["chunk_id"] != car["spool_id"]:
                 clone_vehicle.patch_ids(stream, clones[0], car["chunk_id"], car["spool_id"])
-            clone_vehicle.register_clones(stream, entries, clones, car["host"], car["spool_id"])
+            clone_vehicle.register_clones(
+                stream,
+                entries,
+                clones,
+                car["host"],
+                car["spool_id"],
+                vsct=port_car.vsct_spec_from_dict(car.get("vsct")),
+            )
     except BaseException:
         stream.close()
         raise
@@ -2090,9 +2216,28 @@ def write_plan(path: Path, dsf: Path, plan: list[dict]) -> Path:
 
 
 def read_plan(path: Path) -> tuple[Path, list[dict]]:
-    """The vanilla archive and the cars of a merge plan file (write_plan)."""
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
-    return Path(data["vanilla"]), data["cars"]
+    """The vanilla archive and the cars of a merge plan file (write_plan).
+
+    When the plan's build folder owns `work/`, each car's chunk resolves to that
+    `work/<name>` so a promoted or moved build never reads from a stale or reused
+    staging folder (#939). A `remerge` build has no `work/` of its own and keeps its
+    recorded chunk paths, anchoring relative paths to the plan's checkout."""
+    plan_path = Path(path)
+    data = json.loads(plan_path.read_text(encoding="utf-8"))
+    cars = data["cars"]
+    work = plan_path.parent / "work"
+    if work.is_dir():
+        for car in cars:
+            car["chunk"] = str(work / Path(car["chunk"]).name)
+    else:
+        root: Path | None = None
+        for car in cars:
+            chunk = Path(car["chunk"])
+            if not chunk.is_absolute():
+                if root is None:
+                    root = next((p for p in plan_path.resolve().parents if (p / ".git").exists()), plan_path.parent)
+                car["chunk"] = str(root / chunk)
+    return Path(data["vanilla"]), cars
 
 
 class DirectChunks:
@@ -2585,20 +2730,47 @@ def _lint_results(procs: list, log) -> dict[str, dict]:
 # --- commands ---------------------------------------------------------------------------------
 
 
+def _common_cache_only(
+    args, cars: dict, *, explicit: bool, include_dlc: bool
+) -> tuple[Path, list[Path], dict, dict[str, Path]]:
+    """Finish `common()` in cache-only mode without touching any Forza disc images."""
+    from dsfforza.game import game_data
+
+    why = " (--cache-only)" if explicit else " (no Forza disc images)"
+    print(f"cache-only mode{why}: {len(cars)} cars in {args.cache}")
+    if not include_dlc:
+        print("FM4 DLC packs: left out (--no-fm4-dlc)")
+    game_data.prepare(game_from_dsf(args.dsf), [], log=lambda t: print(f"prepare: {t}"))
+    dbs = gamedbs([], args.cache, cache_only=True, include_dlc=include_dlc)
+    return args.dsf, [], cars, dbs
+
+
 def common(args) -> tuple[Path, list[Path], dict, dict[str, Path]]:
     """What every command needs first: DSF_GAME_DIR from --dsf, the FM4 DLC packs (or
-    --no-fm4-dlc), Idle priority, the disc images identified by their content,
-    game_data prepare, the roster, the gamedbs and the string tables. Returns (dsf, isos,
-    cars, dbs)."""
-    set_game_env(args.dsf)
-    if getattr(args, "no_fm4_dlc", False):
-        from dsfforza.build import fm4_dlc
+    --no-fm4-dlc), Idle priority, the disc images identified by their content (or cached
+    cars when no ISOs exist or `--cache-only` is set), game_data prepare, the roster,
+    the gamedbs and the string tables. Returns (dsf, isos, cars, dbs)."""
+    from dsfforza.build import fm4_dlc
 
+    set_game_env(args.dsf)
+    no_dlc = bool(getattr(args, "no_fm4_dlc", False))
+    explicit_cache_only = bool(getattr(args, "cache_only", False))
+    if no_dlc or explicit_cache_only:
         fm4_dlc.disable()  # this process and its workers
     lower_priority()
+    if explicit_cache_only:
+        cars = load_roster([], args.cache, cache_only=True, include_dlc=not no_dlc)
+        if not cars:
+            raise SystemExit(f"no cached cars in {args.cache} (extract from Forza disc images first)")
+        return _common_cache_only(args, cars, explicit=True, include_dlc=not no_dlc)
     isos = [p.resolve() for p in (args.iso or forza_roster.default_images())]
     if not isos:
-        raise SystemExit("no Forza disc images (assets/*.iso or --iso)")
+        cached = load_roster([], args.cache, cache_only=True, include_dlc=not no_dlc)
+        if not cached:
+            raise SystemExit("no Forza disc images (assets/*.iso or --iso)")
+        args.cache_only = True
+        fm4_dlc.disable()
+        return _common_cache_only(args, cached, explicit=False, include_dlc=not no_dlc)
     # What each image is, from its default.xex (any file names); a missing game's cars are skipped.
     discs = forza_roster.identify_all(isos)
     found, notes = forza_roster.disc_summary(discs)
@@ -2653,7 +2825,12 @@ def print_plan(picks: list[Pick]) -> None:
     for p in picks:
         cp = f"   vanilla {p.counterpart} {p.counterpart_model}" if p.counterpart else ""
         guess = "?" if p.host_guess else ""
-        host = f"{p.host} {p.host_model[:26]} ({p.host_score:.0f}{guess})" if p.host else "-"
+        if p.host_free and p.host:
+            host = f"{p.host} {p.host_model[:26]} (host-free)"
+        elif p.host:
+            host = f"{p.host} {p.host_model[:26]} ({p.host_score:.0f}{guess})"
+        else:
+            host = "-"
         print(
             f"{p.spool_id or '':>4}  {p.media:30} {p.game:4} {p.year or '':4}  {p.body:11} {p.drive or '':5} "
             f"{p.power_kw or 0:5.0f}  {host}{cp}"
@@ -3086,6 +3263,34 @@ def refresh_entry(report: dict, job: dict) -> dict:
     return out
 
 
+def _resolve_batch_port_options(args, port_options: list[str]) -> list[str]:
+    """Normalize `port_options` for host-free / `--legacy-host` / `--cache-only` so default
+    and explicit `--host-free` share carstore keys while `--legacy-host` and explicit
+    `--host <id>` never collide with host-free builds."""
+    opts = list(port_options)
+    if getattr(args, "host_free_hierarchy", False) and "--host-free-hierarchy" not in opts:
+        opts.append("--host-free-hierarchy")
+    legacy_flag = bool(getattr(args, "legacy_host", False))
+    explicit_hf = getattr(args, "_host_free_explicit", None) is True
+    if legacy_flag:
+        if "--host-free" in opts:
+            raise SystemExit("--legacy-host cannot be combined with --host-free in --port")
+        if "--legacy-host" not in opts:
+            opts.append("--legacy-host")
+    elif explicit_hf:
+        if "--legacy-host" in opts:
+            raise SystemExit("--host-free cannot be combined with --legacy-host in --port")
+        if "--host-free" not in opts:
+            opts.append("--host-free")
+    elif getattr(args, "host_free", False):
+        probe = port_car_args(["--dsf", "x.sp", "--out", "y.sp", "--car", "X"] + opts)
+        if getattr(probe, "host_free", True) and "--host-free" not in opts:
+            opts.append("--host-free")
+    if getattr(args, "cache_only", False) and "--cache-only" not in opts:
+        opts.append("--cache-only")
+    return opts
+
+
 def cmd_build(args) -> None:
     """port_batch build: plan the selection, take what earlier builds and the car store
     have, convert the rest, then merge, lint and pack every car (finish)."""
@@ -3099,8 +3304,14 @@ def cmd_build(args) -> None:
         raise SystemExit("refusing to overwrite the vanilla archive")
     work = out_dir / "work"
     work.mkdir(exist_ok=True)
-    port_options = shlex.split(args.port if args.port is not None else DEFAULT_PORT_OPTIONS, posix=True)
+    port_options = _resolve_batch_port_options(
+        args, shlex.split(args.port if args.port is not None else DEFAULT_PORT_OPTIONS, posix=True)
+    )
     port_args = port_car_args(["--dsf", str(dsf), "--out", str(archive), "--car", "X"] + port_options)
+    if hasattr(port_args, "host_free"):
+        args.host_free = port_args.host_free
+    if hasattr(port_args, "host") and port_args.host != "auto":
+        args._plan_host = port_args.host
     progress = getattr(args, "progress", None)
 
     picks, skipped, root_limit = plan_build(args, dsf, isos, cars, dbs)
@@ -3413,7 +3624,40 @@ def open_pack_reuse(args, dsf: Path, out_dir: Path, root_limit: int, reuse: Reus
     from dsfforza.build import pack_reuse
 
     settings = pack_reuse.settings_of(args, dsf, root_limit, gui_isos(args))
-    return pack_reuse.PackReuse(out_dir, reuse.sources if reuse is not None else [], settings, store=store)
+    # Cache-only builds lack disc UI textures (Textures.zip) and produce text-badge logos;
+    # keep them out of the shared carstore's image/picture caches (which aren't keyed on
+    # discs) so they cannot poison subsequent ISO builds, while keeping local pack reuse.
+    pack_store = None if getattr(args, "cache_only", False) else store
+    return pack_reuse.PackReuse(out_dir, reuse.sources if reuse is not None else [], settings, store=pack_store)
+
+
+def _finish_staged_packages(
+    out_dir: Path,
+    pkg_fut,
+    pkg_pool,
+    timings: dict,
+    progress,
+    *,
+    abort: bool,
+    drop_existing: bool,
+    stage_result: dict | None = None,
+) -> bool:
+    """Join any pending async package stage and commit or abort it; returns True if committed."""
+    committed = False
+    try:
+        if abort:
+            if pkg_fut is not None:
+                with contextlib.suppress(BaseException):
+                    pkg_fut.result()
+            _abort_staged_packages(out_dir, drop_existing=drop_existing)
+        elif stage_result is not None or pkg_fut is not None:
+            result = stage_result if stage_result is not None else pkg_fut.result()
+            _commit_staged_packages(out_dir, result, timings, progress)
+            committed = True
+    finally:
+        if pkg_pool is not None:
+            pkg_pool.shutdown(wait=True)
+    return committed
 
 
 def _run_lint_gui_packages(
@@ -3440,6 +3684,7 @@ def _run_lint_gui_packages(
     pkg_builder = pack.version if pack is not None else builder_version.current()
     pkg_pool = None
     pkg_fut = None
+    stage_result: dict | None = None
 
     def _start_packages_async(images_snapshot: dict[str, object] | None = None) -> None:
         nonlocal pkg_pool, pkg_fut
@@ -3448,6 +3693,8 @@ def _run_lint_gui_packages(
         from concurrent.futures import ThreadPoolExecutor
 
         pkg_pool = ThreadPoolExecutor(max_workers=1)
+        # build_gui is still writing gui/gui.sp after on_pictures_ready; read pictures only
+        # from pack/pictures/ so dsfcar.pack never races with add_pictures (#1073).
         pkg_fut = pkg_pool.submit(
             _stage_packages,
             args,
@@ -3457,6 +3704,7 @@ def _run_lint_gui_packages(
             builder=pkg_builder,
             pack=pack,
             image_cache=images_snapshot,
+            allow_gui_sp=False,
         )
 
     on_pics = _start_packages_async if pipeline_packages else None
@@ -3483,6 +3731,15 @@ def _run_lint_gui_packages(
                 )
                 lint_fut.result()
             report_lint(cars_out, progress)
+            # Wait for async dsfcar.pack to finish reading dngvehicles.json before atomically
+            # replacing it on Windows (#1073).
+            if pkg_fut is not None:
+                if timings.get("gui_error"):
+                    with contextlib.suppress(BaseException):
+                        pkg_fut.result()
+                else:
+                    stage_result = pkg_fut.result()
+                pkg_fut = None
             write_manifest(args, dsf, out_dir, archive, cars_out, failed, port_args, port_options)
         else:
             lint_merged(args, dsf, out_dir, archive, cars_out, merged, pack, timings)
@@ -3505,21 +3762,20 @@ def _run_lint_gui_packages(
         primary_failed = True
         raise
     finally:
-        if pkg_fut is not None:
-            try:
-                if primary_failed or timings.get("gui_error"):
-                    with contextlib.suppress(BaseException):
-                        pkg_fut.result()
-                    _abort_staged_packages(out_dir, drop_existing=False)
-                else:
-                    stage_result = pkg_fut.result()
-                    _commit_staged_packages(out_dir, stage_result, timings, progress)
-                    committed = True
-            finally:
-                if pkg_pool is not None:
-                    pkg_pool.shutdown(wait=True)
-        elif pkg_pool is not None:
-            pkg_pool.shutdown(wait=True)
+        gui_failed = bool(timings.get("gui_error"))
+        if pkg_fut is not None or stage_result is not None or pkg_pool is not None:
+            committed = _finish_staged_packages(
+                out_dir,
+                pkg_fut,
+                pkg_pool,
+                timings,
+                progress,
+                abort=primary_failed or gui_failed,
+                drop_existing=not primary_failed and gui_failed,
+                stage_result=stage_result,
+            )
+        elif not primary_failed and gui_failed and getattr(args, "packages", False):
+            _abort_staged_packages(out_dir, drop_existing=True)
     return committed
 
 
@@ -3583,16 +3839,19 @@ def finish(
         )
         timings["pack_record"] = round(time.time() - t, 1)
         timings["pack_reuse_stats"] = pack.stats
-    if getattr(args, "packages", False) and not packages_done and not timings.get("gui_error"):
-        write_packages(
-            args,
-            out_dir,
-            cars_out,
-            timings,
-            progress,
-            builder=pack.version if pack is not None else builder_version.current(),
-            pack=pack,
-        )
+    if getattr(args, "packages", False) and not packages_done:
+        if timings.get("gui_error"):
+            _abort_staged_packages(out_dir, drop_existing=True)
+        else:
+            write_packages(
+                args,
+                out_dir,
+                cars_out,
+                timings,
+                progress,
+                builder=pack.version if pack is not None else builder_version.current(),
+                pack=pack,
+            )
     if verify is not None:
         t = time.time()
         verify_pack(args, dsf, out_dir, work, verify[0], verify[1], port_args, port_options, results)
@@ -3734,11 +3993,13 @@ def write_manifest(
     manifest's path."""
     from dsfforza.build import port_car
 
+    host_free = bool(getattr(port_args, "host_free", False))
     manifest = {
         "archive": str(archive),
         "vanilla": str(dsf),
         "vanilla_sha256": _sha256_file_cached(dsf).upper(),
-        "host": port_args.host,
+        "host": port_car.HOST_FREE_TEMPLATE_ID if host_free and port_args.host == "auto" else port_args.host,
+        **({"host_free": True} if host_free else {}),
         "sound_host": port_args.sound_host,
         "created": datetime.datetime.now().isoformat(timespec="seconds"),
         "textures": port_args.textures,
@@ -3900,6 +4161,7 @@ def _stage_packages(
     builder: str | None = None,
     pack=None,
     image_cache: dict[str, object] | None = None,
+    allow_gui_sp: bool = True,
 ) -> dict:
     """Stage `.dsfcar` packages into `<build>/packages.new` without modifying `<build>/packages`."""
     import shutil
@@ -3938,6 +4200,7 @@ def _stage_packages(
             compression=getattr(args, "car_compression", None),
             image_cache=image_cache,
             jobs=getattr(args, "jobs", None),
+            allow_gui_sp=allow_gui_sp,
         )
         return {
             "ok": True,
@@ -4021,6 +4284,7 @@ def pack_all(
     compression: str | None = None,
     image_cache: dict[str, object] | None = None,
     jobs: int | None = None,
+    allow_gui_sp: bool = True,
 ) -> list[Path]:
     """dsfcar.pack for every car, or ValueError when a car got no package."""
     from dsfforza.build import dsfcar
@@ -4038,6 +4302,8 @@ def pack_all(
         kwargs["image_cache"] = image_cache
     if jobs is not None:
         kwargs["jobs"] = jobs
+    if not allow_gui_sp:
+        kwargs["allow_gui_sp"] = False
     written = dsfcar.pack(out_dir, media, folder, isos=isos, builder=builder, **kwargs)
     if len(written) != len(media):
         raise ValueError(f"{len(written)} packages for {len(media)} cars")
@@ -4045,7 +4311,9 @@ def pack_all(
 
 
 def gui_isos(args) -> list[Path]:
-    """The disc images the GUI step and the packages read: --iso, else assets/*.iso."""
+    """The disc images the GUI step and the packages read: --iso, else assets/*.iso (none in cache-only mode)."""
+    if getattr(args, "cache_only", False):
+        return []
     return [Path(i) for i in (getattr(args, "iso", None) or forza_roster.default_images())]
 
 
@@ -4269,10 +4537,20 @@ def _roster_argument(p: argparse.ArgumentParser) -> None:
     )
 
 
+class _PortBatchParser(argparse.ArgumentParser):
+    """ArgumentParser subclass that resolves `host_free` on `plan` and `build` subcommands."""
+
+    def parse_known_args(self, args=None, namespace=None):
+        ns, rest = super().parse_known_args(args, namespace)
+        if getattr(ns, "cmd", None) in ("plan", "build"):
+            ns.host_free = not getattr(ns, "legacy_host", False)
+        return ns, rest
+
+
 def build_parser() -> argparse.ArgumentParser:
     """The plan / build / remerge command line (src/dsfforza/build/install.py builds its
     port_batch arguments with it too)."""
-    parser = argparse.ArgumentParser(
+    parser = _PortBatchParser(
         description=__doc__.splitlines()[0], formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -4287,6 +4565,11 @@ def build_parser() -> argparse.ArgumentParser:
         )
         p.add_argument(
             "--iso", type=Path, action="append", help="Forza disc images, any file names (default: assets/*.iso)"
+        )
+        p.add_argument(
+            "--cache-only",
+            action="store_true",
+            help="build strictly from already-extracted out/cache and out/db without reading Forza disc images or DLC packs",
         )
         p.add_argument("--cache", type=Path, default=REPO / "out" / "cache", help="extraction cache")
         p.add_argument("--car", action="append", metavar="NAME[@fh1|@fm4]")
@@ -4327,6 +4610,19 @@ def build_parser() -> argparse.ArgumentParser:
             "more needs dsfcars.asi [archive], e.g. 3003 for every base ID below 1000",
         )
         _roster_argument(p)
+        hf_group = p.add_mutually_exclusive_group()
+        hf_group.add_argument(
+            "--host-free",
+            dest="_host_free_explicit",
+            action="store_true",
+            default=None,
+            help="single-template host-free build against 266 Desanne (default; #903)",
+        )
+        hf_group.add_argument(
+            "--legacy-host",
+            action="store_true",
+            help="opt out of host-free mode and use per-car vanilla host selection (host_select.py)",
+        )
         if name == "plan":
             p.add_argument("--tsv", type=Path)
         elif name == "build":
@@ -4341,6 +4637,12 @@ def build_parser() -> argparse.ArgumentParser:
                 "allows (jobpool.py)",
             )
             p.add_argument("--port", help=f"port_car options for every car (default: {DEFAULT_PORT_OPTIONS!r})")
+            p.add_argument(
+                "--host-free-hierarchy",
+                action="store_true",
+                help="pass --host-free-hierarchy to port_car (enabled automatically by default host-free "
+                "mode, or opt-in on top of --legacy-host; isolated in carstore/reuse keys)",
+            )
             p.add_argument("--gui", action="store_true", help="also build gui.sp, Fonts.fchunk and hud.lua")
             p.add_argument(
                 "--packages",

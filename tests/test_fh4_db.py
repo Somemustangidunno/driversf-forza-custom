@@ -201,6 +201,40 @@ class Stock(unittest.TestCase):
         with fh4_db.connect(self.db) as db:
             self.assertIsNone(fh4_db.axle_layout(db, 424).middle_z)
 
+    def test_axle_layout_reads_mid_y_and_def_ride_height_over_model_fallback(self):
+        self.add_body_geometry()
+        self.sql("""
+            ALTER TABLE Data_CarBody ADD COLUMN BottomCenterWheelbasePosy;
+            ALTER TABLE Data_CarBody ADD COLUMN ModelFrontStockRideHeight;
+            ALTER TABLE Data_CarBody ADD COLUMN ModelRearStockRideHeight;
+            UPDATE Data_CarBody SET BottomCenterWheelbasePosy=-0.045,
+                ModelFrontStockRideHeight=0.165, ModelRearStockRideHeight=0.180 WHERE Id=1;
+        """)
+        with fh4_db.connect(self.db) as db:
+            layout = fh4_db.axle_layout(db, 424)
+            self.assertAlmostEqual(layout.mid_y, -0.045)
+            self.assertEqual((layout.front_ride_height, layout.rear_ride_height), (0.165, 0.180))
+        self.sql("""
+            CREATE TABLE List_UpgradeSpringDamper(Ordinal,IsStock,FrontSpringDamperPhysicsID,RearSpringDamperPhysicsID);
+            CREATE TABLE List_SpringDamperPhysics(SpringDamperPhysicsID,DefRideHeight);
+            INSERT INTO List_SpringDamperPhysics VALUES (10, 0.140), (20, 0.220);
+            INSERT INTO List_UpgradeSpringDamper VALUES (424, 1, 10, 20), (424, 0, 10, 10);
+        """)
+        with fh4_db.connect(self.db) as db:
+            layout = fh4_db.axle_layout(db, 424)
+            self.assertEqual((layout.front_ride_height, layout.rear_ride_height), (0.140, 0.220))
+        self.sql("UPDATE List_SpringDamperPhysics SET DefRideHeight=NULL WHERE SpringDamperPhysicsID=20")
+        with fh4_db.connect(self.db) as db:
+            layout = fh4_db.axle_layout(db, 424)
+            self.assertEqual((layout.front_ride_height, layout.rear_ride_height), (0.140, 0.180))
+        self.sql("UPDATE List_SpringDamperPhysics SET DefRideHeight=0 WHERE SpringDamperPhysicsID=10")
+        with fh4_db.connect(self.db) as db, self.assertRaisesRegex(ValueError, "ride heights"):
+            fh4_db.axle_layout(db, 424)
+        self.sql("UPDATE List_SpringDamperPhysics SET DefRideHeight=0.140 WHERE SpringDamperPhysicsID=10")
+        self.sql("INSERT INTO List_UpgradeSpringDamper VALUES (424, 1, 10, 20)")
+        with fh4_db.connect(self.db) as db, self.assertRaisesRegex(ValueError, "one stock"):
+            fh4_db.axle_layout(db, 424)
+
     def test_partial_export_rejects_stale_year_or_either_tyre_before_reading_scene(self):
         self.add_body_geometry()
         spec = self.spec("--db", str(self.db))
@@ -271,7 +305,7 @@ class Stock(unittest.TestCase):
     def test_package_bars(self):
         spec = self.spec("--db", str(self.db))
         with (
-            patch.object(fh4.car_package, "make_bytes", return_value=(1, b"")),
+            patch.object(fh4.car_package, "make_bytes", return_value=(1, b"")) as make_bytes,
             patch.object(fh4.dsfcar, "shader_requirements", return_value=[]),
             patch.object(fh4.dsfcar, "write") as write,
             patch.object(fh4.dsfcar, "validate", return_value=[]),
@@ -279,9 +313,36 @@ class Stock(unittest.TestCase):
         ):
             fh4.package(None, None, self.out, None, spec, None, {})
             self.assertNotIn("garage", write.call_args.args[1])
+            self.assertIsNone(make_bytes.call_args.kwargs["vsct_override"])
             bars = {"Speed": 0.66, "Strength": 0.31, "Drift": 0.70}
             fh4.package(None, None, self.out, None, spec, None, bars)
             self.assertEqual(write.call_args.args[1]["garage"], {k.lower(): v for k, v in bars.items()})
+            vs_fields = {
+                "year": "1997",
+                "cylinders": "2-Rotor BiTurbo",
+                "drivetrain": "RWD",
+                "powerImperial": "255",
+                "powerMetric": "190",
+                "torqueImperial": "217",
+                "torqueMetric": "294",
+                "weightImperial": "2822",
+                "weightMetric": "1280",
+                "onlineGroup": "231207",
+                "tier": 3,
+                "price": 30000,
+            }
+            vsct_sentinel = object()
+            fh4.package(None, None, self.out, None, spec, None, bars, vsct=vsct_sentinel, vehicle_stats=vs_fields)
+            self.assertIs(make_bytes.call_args.kwargs["vsct_override"], vsct_sentinel)
+            self.assertEqual(
+                write.call_args.args[1]["garage"],
+                {
+                    "speed": 0.66,
+                    "strength": 0.31,
+                    "drift": 0.70,
+                    **{k: v for k, v in vs_fields.items() if k != "year"},
+                },
+            )
 
     def test_automatic_selection_excludes_scenes_without_a_player_cabin(self):
         for media, ordinal in (("Traffic", 426), ("Shared", 427)):
@@ -301,13 +362,13 @@ class Stock(unittest.TestCase):
         with (
             patch.object(fh4, "scene_file", side_effect=scene),
             patch.object(fh4.scene_data, "stock", side_effect=stock),
-            patch.object(fh4, "_host", return_value=278) as host,
+            patch.object(fh4, "_host", return_value=(266, True)) as host,
             patch.object(fh4.gentle, "set_idle"),
         ):
             fh4.main(args)
         host.assert_called_once()
         (spec,) = fh4.fleet_specs(json.loads((self.out / "specifications.json").read_text()))
-        self.assertEqual((spec.media, spec.host), ("MAZ_RX7_97", 278))
+        self.assertEqual((spec.media, spec.host, spec.host_free), ("MAZ_RX7_97", 266, True))
         reports = json.loads((self.out / "stock.json").read_text())
         self.assertEqual([r["media"] for r in reports if "skipped" in r], ["Traffic"])
 
@@ -327,19 +388,31 @@ class Stock(unittest.TestCase):
             patch.object(fh4.host_select, "forza_info") as info,
             patch.object(fh4.host_select, "rank", return_value=[SimpleNamespace(id=152, excluded=None)]) as rank,
         ):
+            # Default 4-wheel scene pins host-free template 266 without calling host_select.rank.
+            self.assertEqual(fh4._host(scene("LF RF LR RR"), "car", self.db, None), (266, True))
+            self.assertEqual(fh4._host(scene("LF RF LR RR"), "car", None, None), (266, True))
+            rank.assert_not_called()
+            # Explicit --host without --host-free uses donor mode; with --host-free uses template mode.
+            self.assertEqual(fh4._host(scene("LF RF LR RR"), "car", self.db, 278), (278, False))
+            self.assertEqual(fh4._host(scene("LF RF LR RR"), "car", self.db, 278, host_free=True), (278, True))
+            # 6-wheel scene always falls back to legacy 6-wheel donor selection (never template 266).
             result = fh4._host(scene("LF RF LR RR LM RM"), "car", self.db, None)
-            self.assertEqual(result, 152)
+            self.assertEqual(result, (152, False))
             info.assert_called_once_with("car", {"FH4": self.db}, "FH4")
             self.assertEqual(rank.call_args.args[1], [{"wheels": 6, "problems": []}, hosts[2]])
             self.assertEqual(hosts[1]["problems"], ["6 wheels"])
-            fh4._host(scene("LF RF LR RR"), "car", self.db, None)
+            self.assertEqual(fh4._host(scene("LF RF LR RR LM RM"), "car", self.db, 152, host_free=True), (152, False))
+            # --legacy-host on a 4-wheel scene runs host_select.rank on 4-wheel hosts.
+            self.assertEqual(fh4._host(scene("LF RF LR RR"), "car", self.db, None, host_free=False), (152, False))
             self.assertEqual(rank.call_args.args[1], hosts[:1])
             with self.assertRaisesRegex(ValueError, "unsupported spindles"):
                 fh4._host(scene("LF RF LR RR LM"), "car", self.db, None)
         with self.assertRaisesRegex(ValueError, "full FH4 export"):
-            fh4._host(None, "car", self.db, None)
+            fh4._host(scene("LF RF LR RR"), "car", self.db, None, host_free=False)
         with self.assertRaisesRegex(ValueError, "--host"):
-            fh4._host(None, "car", None, None)
+            fh4._host(scene("LF RF LR RR"), "car", None, None, host_free=False)
+        with self.assertRaisesRegex(ValueError, "--host"):
+            fh4._host(scene("LF RF LR RR LM RM"), "car", None, None)
 
     def test_fleet_installer_manifest_requires_a_complete_package_set(self):
         import hashlib

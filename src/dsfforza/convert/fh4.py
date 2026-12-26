@@ -13,7 +13,6 @@ import zipfile
 import zlib
 from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
-from functools import partial
 from uuid import UUID
 
 import numpy as np
@@ -22,8 +21,12 @@ from PIL import Image
 from dsfforza import REPO
 from dsfforza.convert import (
     active_aero,
+    fh4_aero,
     fh4_backing,
+    fh4_calipers,
+    fh4_doors,
     fh4_emblems,
+    fh4_forzavista,
     fh4_gauges,
     fh4_glass,
     fh4_lamps,
@@ -31,9 +34,12 @@ from dsfforza.convert import (
     fh4_paint,
     paint,
 )
+from dsfforza.convert import (
+    forza_materials as fm,
+)
 from dsfforza.convert.cockpit import geometry as instruments
-from dsfforza.convert.fh4_dials import GaugeCover
-from dsfforza.convert.forza2dsf.car import CarDims, ForzaCar, SceneInputs, tyre_centre, tyre_size
+from dsfforza.convert.fh4_dials import DialSection, GaugeCover, PrivateGauge
+from dsfforza.convert.forza2dsf.car import CarDims, ForzaCar, PlateLocator, SceneInputs, tyre_centre, tyre_size
 from dsfforza.formats import carbin, fh4_gsf, panel_animation
 from dsfforza.formats import forza_gr2 as gr
 
@@ -70,7 +76,9 @@ def reader():
     ns["BinaryStream"].__getitem__ = lambda self, key: memoryview(self._stream.getvalue())[key]
     fh4_lamps.bind(ns)
     fh4_emblems.bind(ns)
+    fh4_forzavista.bind(ns)
     fh4_paint.bind(ns)
+    fh4_calipers.bind(ns)
     return ns
 
 
@@ -158,11 +166,14 @@ class Library:
         def load(instance, blob):
             instance.name = blob.metadata[ns["Tag"].Name].read_string()
             instance.params = ns["MaterialSystemObject"]()
+            instance.parent_material = None
             # Empty slots (ErrorShader, wheel_badge2) have a name but no
             # material bundle. Report them as unresolved like other absent swatches.
             if not blob.stream._stream.getvalue():
                 instance.params.shader_name = ""
                 return
+            if instance.name.lower().split("|")[0] == "backfacinggeo":
+                instance.parent_material = _parent_material(ns, blob.stream)
             instance.params.deserialize(blob.stream)
 
         return load
@@ -289,7 +300,16 @@ PART_TYPES = {
         "Plate",
     }
 }
-PART_TYPES.update({"plates": "Plate", "seat": "Seats", "interior": "InteriorLOD"})
+PART_TYPES.update(
+    {
+        "plates": "Plate",
+        "seat": "Seats",
+        "interior": "InteriorLOD",
+        # Stock CarScene spelling typos on LOT_ExigeS_12 and FER_F40Competizione_89.
+        "secondaylights": "SecondaryLights",
+        "secondaryights": "SecondaryLights",
+    }
+)
 
 
 def part_type(name):
@@ -389,7 +409,7 @@ def labelled_lamp(kind, part, name, shader):
             return "drlred"
         if "turn" in name and part.endswith(("l", "r")):
             return "indicator_right" if part.endswith("r") else "indicator_left"
-        if kind == "PrimaryLights" and part.startswith("headlight") and "drl" not in name:
+        if kind == "PrimaryLights" and part.startswith("headlight") and "head" in name:
             return "oldhead"
         if kind == "SecondaryLights":
             if "reverse" in name:
@@ -401,21 +421,29 @@ def labelled_lamp(kind, part, name, shader):
     return None
 
 
-def lamp_role(kind, part, name, shader, *, fields=None):
+def lamp_role(kind, part, name, shader, *, fields=None, controller=None):
     if labelled := labelled_lamp(kind, part, name, shader):
         return labelled
     if kind == "PrimaryLights":
         if name == "gls_sealedbeam_014":
             return "oldhead"
         if shader.startswith("lighting_") and (
-            part in {"headlightlbulbs", "headlightrbulbs"} or name.endswith(("_head", "(headlight)"))
+            name.endswith(("_head", "(headlight)"))
+            or (
+                controller not in ("drlwhite", "fogwhite")
+                and (
+                    (part.startswith("headlight") and "drl" not in name)
+                    or part in {"headlightlbulbs", "headlightrbulbs"}
+                )
+            )
         ):
             return "oldhead"
     if kind != "SecondaryLights":
         return None
     if fh4_lamps.plate_light(part, name, shader, fields):
-        # Like disc numplate, retain the surface without a DSF light slot.
-        return "dsf_trim_art"
+        # Like disc numplate, retain the surface without a DSF light slot while
+        # preserving technique_source(...) == "numplate" for plates.py's lamp cues.
+        return "dsf_trim_art~numplate"
     if "bulbs" in part:
         if name.endswith("_custom_tail"):
             return "drlred"
@@ -424,7 +452,7 @@ def lamp_role(kind, part, name, shader, *, fields=None):
         if name.endswith("_custom_reverse"):
             return "reverse_light"
     if shader.startswith("lighting_"):
-        if part == "taillightchmsl":
+        if part == "taillightchmsl" and controller not in ("reverse_light", "fogred"):
             return "tail_light"
         return next((role for suffix, role in REAR_FUNCTIONS.items() if name.endswith(suffix)), None)
     return None
@@ -446,7 +474,13 @@ LENS_MASK_ENABLED = 3570293091
 LENS_MASK = 3243737750
 LENS_MIN = 4148941383
 LENS_TILING = 4083908582
-ILLUMINATING_GLASS = "glm_ch1_illuminatingglass_ch1mask"
+ILLUMINATING_GLASS = frozenset(
+    {
+        "glm_ch1_illuminatingglass",
+        "glm_ch1_illuminatingglass_ch1mask",
+        "glm_ch2_illuminatingglass_ch1mask",
+    }
+)
 # Free strip below the rivet and heater masks, above the solid swatches
 # (research/fh4-lenses.md). Each binding keeps its source resolution.
 LENS_STRIP_X = 1280
@@ -459,10 +493,15 @@ LENS_SHADERS = {
     "rad_gls_ch2bumpglass",
     "rad_glm_ch1bumpglass",
 }
+SIDEMARKER_COVER_KINDS = frozenset({"bumperf", "bumperr", "fenders", "doors", "platform"})
 
 
 def lamp_cover(kind, part):
     return kind in ("PrimaryLights", "SecondaryLights") and part.startswith(("glass", "lens"))
+
+
+def sidemarker_cover(kind, part):
+    return kind.casefold() in SIDEMARKER_COVER_KINDS and part.startswith(("glass", "lens")) and "sidemarker" in part
 
 
 def passive_pattern_lens(kind, part, mat):
@@ -471,7 +510,7 @@ def passive_pattern_lens(kind, part, mat):
     fields = mat.params.parameters
     return (
         mat.params.shader_name == PATTERN_GLASS
-        and lamp_cover(kind, part)
+        and (lamp_cover(kind, part) or sidemarker_cover(kind, part))
         and PATTERN_TINT in fields
         and getattr(fields.get(PATTERN_MASK_ENABLED), "value", None) is False
         and getattr(fields.get(fh4_lamps.EMISSIVE_ENABLED), "value", None) is False
@@ -493,7 +532,7 @@ def constant_transmission(fields, sheets):
 def zero_emission_cover(kind, part, mat):
     # In the scalar branch the shader multiplies the mask by this RGB
     # before the controller and angle terms. See fh4-lenses.md.
-    if mat.params.shader_name != ILLUMINATING_GLASS or not lamp_cover(kind, part):
+    if mat.params.shader_name not in ILLUMINATING_GLASS or not lamp_cover(kind, part):
         return False
     fields = mat.params.parameters
     colour = getattr(fields.get(EMISSION_COLOUR), "value", None)
@@ -549,7 +588,7 @@ def zero_emission_lens(kind, part, mat, sheets):
 
 
 def masked_lens(mat):
-    if mat.params.shader_name == ILLUMINATING_GLASS:
+    if mat.params.shader_name in ILLUMINATING_GLASS:
         return variable_transmission(mat.params.parameters)
     switch = mat.params.parameters.get(LENS_MASK_ENABLED)
     return mat.params.shader_name == "gls_ch1glossopacityemissive" and switch is not None and switch.value
@@ -575,14 +614,14 @@ def atlas_uv(uv, x, y, w, h):
 
 def emitter_role(kind, part, name, params):
     controller = fh4_lamps.emitter(kind, part, name, params)
-    # Sided turns identify the bulb even inside a headlight assembly.
+    # Sided turns identify the bulb even inside a headlight or bumper assembly.
     # The generic headlight and unsided turn defaults below lose that detail.
-    if controller in ("indicator_left", "indicator_right"):
+    if controller in ("indicator_left", "indicator_right", "slinlorange", "slinrorange"):
         return controller
-    if lamp := lamp_role(kind, part, name, params.shader_name, fields=params.parameters):
-        # A red running surface can carry an indexed running or combined
-        # tail/brake signal. Keep other explicit model roles on conflicts.
-        if lamp == "drlred" and controller in ("taillightst", "taillight2S"):
+    if lamp := lamp_role(kind, part, name, params.shader_name, fields=params.parameters, controller=controller):
+        # A generic red running/tail fallback yields to an indexed running,
+        # tail/brake, reverse or rear-fog controller. Keep explicit named roles.
+        if lamp == "drlred" and controller in ("taillightst", "taillight2S", "reverse_light", "fogred"):
             return controller
         return lamp
     if name == "turn_signal" and part.endswith("r"):
@@ -686,13 +725,71 @@ def role(kind, part, mat, *, sheets=None):
         return "cockpit_badge"
     if lamp := emitter_role(kind, part, name, mat.params):
         return lamp
-    if lamp_cover(kind, part) and shader in LENS_SHADERS and GLASS_TINT in mat.params.parameters:
+    if (
+        (lamp_cover(kind, part) or (sidemarker_cover(kind, part) and not masked_lens(mat)))
+        and shader in LENS_SHADERS
+        and GLASS_TINT in mat.params.parameters
+    ):
         return "detail_glass_fh4"
     if name in {"gls_clear", "backfacinggeo"}:
         return None
     if name == "gls_winddow" and part == "glassf":
         return "frontwindow"
     return ROLES.get(name) or fallback_role(kind, part, mat, sheets)
+
+
+# FH4 specificuse/ and interior_donotuse/ cavity-backing library materials
+# (confirmed-static across all 759 stock player scenes, research/fh4-views.md).
+# Every simplediffuse / zeroblack draw on a backfacingGeo slot inherits from
+# these backing materials; other MATI parents are real authored surface
+# materials whose DCC slot happened to be named backfacingGeo.
+BACKING_PARENTS = frozenset({"backfacinggeo", "zeroblack", "frame"})
+BACKING_SHADERS = frozenset({"simplediffuse", "zeroblack"})
+
+
+def _parent_material(ns, stream):
+    start = stream.tell()
+    bundle = ns["Bundle"]()
+    bundle.deserialize(stream)
+    stream.seek(start)
+    blobs = bundle.blobs[ns["Tag"].MATI] or bundle.blobs[ns["Tag"].MATL]
+    if not blobs:
+        return None
+    return blobs[0].stream.read_7bit_string()
+
+
+def cockpit_backfacing_role(kind, part, mesh, mat, *, sheets=None):
+    """Recover cockpit-only opaque draws whose DCC slot is named backfacingGeo
+    but whose MATI parent is a real authored surface material (research/fh4-views.md)."""
+    if mesh.render_pass != 0x11 or mat.name.lower().split("|")[0] != "backfacinggeo":
+        return None
+    parent = getattr(mat, "parent_material", None)
+    if not parent:
+        return None
+    stem = parent.replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".materialbin")
+    shader = (mat.params.shader_name or "").lower()
+    if stem in BACKING_PARENTS or shader in BACKING_SHADERS:
+        return None
+    if stem == "chrome" and fm.is_cockpit_exterior(section_name(kind, part)):
+        return "chrome"
+    # Require a resolved diffuse swatch so bare-metal shaders without a colour
+    # decoder (ext_simplemetal / m_ch2normglossalphaemissive) never fall back to white.
+    if sheets is None or swatch(sheets.ns, mat) is None:
+        return None
+    if stem in ("blackglass", "gls_limotint"):
+        return "black_glass"
+    return fallback_role(kind, part, mat, sheets)
+
+
+def _mesh_role(kind, part, mesh, mat, lods, driver, inserts, sheets):
+    insert = lods and kind == "Windows" and part in inserts and mat.params.shader_name == "int_simpleglass"
+    tech = "window" if insert else role(kind, part, mat, sheets=sheets)
+    if not tech and driver:
+        # Keep exterior draws (lods) untouched so damage panels and fh4_backing stay intact.
+        tech = cockpit_backfacing_role(kind, part, mesh, mat, sheets=sheets)
+        if tech:
+            return tech, [], True
+    return tech, lods, False
 
 
 def fallback_role(kind, part, mat, sheets):
@@ -753,23 +850,35 @@ ART = {
 
 
 def gauge_art(mat, sheets=None):
-    if sheets is not None and mat is sheets.printed_gauge:
-        return True
+    if sheets is not None:
+        printed = getattr(sheets, "printed_gauges", None)
+        if isinstance(printed, dict) and id(mat) in printed:
+            return True
     texture = mat.params.parameters.get(DIFFUSE)
     return texture is not None and "gauges_diff" in texture.path.lower()
 
 
-def gauge_face(ns, path, size):
-    """int_gauges t16 with the t17 light controller off (research/fh4-dials.md)."""
-    from dsfforza.convert.fh4_dials import decode_face
-
+def _load_texture(ns, path, cache=None):
+    key = path.casefold()
+    if cache is not None and key in cache:
+        return cache[key]
     try:
         texture = ns["Texture"].from_path(path)
     except KeyError:
-        return None
+        texture = None
+    if cache is not None:
+        cache[key] = texture
+    return texture
+
+
+def gauge_face(ns, path, size, *, draws=None, cache=None):
+    """int_gauges t16 with the t17 light controller off (research/fh4-dials.md)."""
+    from dsfforza.convert.fh4_dials import decode_face
+
+    texture = _load_texture(ns, path, cache)
     if texture is None:
         return None
-    return decode_face(texture.buffer, size)
+    return decode_face(texture.buffer, size, draws=draws)
 
 
 def signed_mask(data):
@@ -834,14 +943,38 @@ CLEAR_GAUGE_GLASS = {
     3179414405: 1.0,
 }
 
+# gls_ch2glossopacityemissive CBMP bytes 0, 16, 20, 24 and 28 in pass 0x3c.
+# In gls_ch2glossopacityemissiveCarLightScenario.pc.pso (L535-544, L2616-2620),
+# CB0[0][0].xyz is tint, CB0[0][1].y is opacity (0.02), and CB0[0][1].z is the
+# shatter threshold (0.5 -> undamaged r1.w=0.02, o1.xyz=(1-0.02)*tint*(1-F)).
+# CB0[0][2..3] are unread in the CarLightScenario PS (#1029).
+CLEAR_GAUGE_GLASS_CH2 = {
+    GLASS_TINT: (1.0, 1.0, 1.0, 1.0),
+    1087173465: 0.25,
+    3255745165: float(np.float32(0.02)),
+    4193360806: 0.5,
+    2807857874: 1.0,
+}
+
+
+def _clear_gauge_glass(mat, render_pass: int | None) -> bool:
+    shader = mat.params.shader_name
+    params = mat.params.parameters
+    if render_pass == 0x1C and shader == "int_simpleglass":
+        return {key: getattr(p, "value", None) for key, p in params.items()} == CLEAR_GAUGE_GLASS
+    if render_pass == 0x3C and shader == "gls_ch2glossopacityemissive":
+        return all(
+            key in params and getattr(params[key], "value", None) == value
+            for key, value in CLEAR_GAUGE_GLASS_CH2.items()
+        )
+    return False
+
 
 def driver_binding(kind, part, mat, name, tech, *, render_pass=None):
     if (
         (kind, part) in (("Gauges", "glassgaugecluster"), ("Dash", "glassgaugepod"))
         and tech == "interior"
-        and render_pass == 0x1C
-        and mat.params.shader_name == "int_simpleglass"
-        and {key: getattr(p, "value", None) for key, p in mat.params.parameters.items()} == CLEAR_GAUGE_GLASS
+        and _clear_gauge_glass(mat, render_pass)
     ):
         # Surface only. Keep the chassis link in glass_link, independent
         # of the windscreen's crack state. The exterior keeps its own role.
@@ -1039,8 +1172,13 @@ class Sheets:
         self.paths = {}
         self.counts = defaultdict(int)
         self.unresolved = set()
-        self.printed_gauge = None
+        self.printed_gauges = {}
         self.gauge_window = None
+        self.private_gauge = None
+
+    @property
+    def printed_gauge(self):
+        return next(iter(self.printed_gauges.values())) if len(self.printed_gauges) == 1 else None
 
     def plan(self, parts, panes):
         # Count actual source images before allocating any UVs. A family owns
@@ -1049,11 +1187,19 @@ class Sheets:
         existing = set()
         candidates = defaultdict(list)
         gauges = []
+        dash_gauges = []
+        other_gayge = False
+        other_mats = set()
         for kind, model, mask, *_ in parts:
             for mesh, part, mat, _, driver in selected_meshes(kind, model, mask, panes):
-                if kind == "Gauges" and mat.params.shader_name == "int_gauges":
+                is_ig = getattr(mat.params, "shader_name", None) == "int_gauges"
+                if kind == "Gauges" and is_ig:
                     # An exterior-only mesh can reuse the same material with other UVs.
                     gauges.append((model, mesh, mat) if driver else None)
+                elif kind == "Dash" and is_ig and driver:
+                    dash_gauges.append((model, mesh, mat))
+                else:
+                    other_mats.add(id(mat))
                 if lamp_cover(kind, part) and masked_lens(mat):
                     fields = mat.params.parameters
                     tech = role(kind, part, mat)
@@ -1061,43 +1207,112 @@ class Sheets:
                         existing.add(lens_key(fields))
                     elif tech == "dsf_trim_art" and zero_emission_cover(kind, part, mat):
                         candidates[lens_key(fields)].append((model, mesh, fields[LENS_MASK].path))
-                name = "gayge_001" if gauge_art(mat) else mat.name.lower().split("|")[0]
+                slot_name = mat.name.lower().split("|")[0]
+                name = "gayge_001" if gauge_art(mat) else slot_name
+                if name == "gayge_001" and (
+                    slot_name == "gayge_001" or not (driver and is_ig and kind in ("Gauges", "Dash"))
+                ):
+                    other_gayge = True
                 if opacity := heater_mask(part, mat):
                     paths["heater_mask"].add(opacity.path.casefold())
                 if name in ART and (param := mat.params.parameters.get(ART[name][0])):
                     paths[name].add(param.path.casefold())
-        # Preserve the existing layout on every car with gauge art. Only
-        # the single stock face has a verified native-size placement.
-        if len(gauges) == 1 and gauges[0] and "gayge_001" not in paths:
-            self.plan_gauge(*gauges[0], paths)
+        # Preserve the existing layout on cars whose gauge art is already fully
+        # covered. Unify duplicate-GUID Gauges, shared-t16 Dash, or lone Dash
+        # int_gauges draws only when they share one exact t16 window.
+        if not other_gayge and all(g is not None and id(g[2]) not in other_mats for g in gauges):
+            dash_gauges = [d for d in dash_gauges if id(d[2]) not in other_mats]
+            has_uncovered = any(not gauge_art(mat) for _, _, mat in (*gauges, *dash_gauges))
+            if has_uncovered and (gauges or dash_gauges):
+                self.plan_gauges(gauges, dash_gauges, paths)
         self.counts.update({name: len(group) for name, group in paths.items()})
         self.plan_lenses(existing, candidates)
 
-    def plan_gauge(self, model, mesh, mat, paths):
-        from dsfforza.convert.fh4_dials import gauge_window
-
+    @staticmethod
+    def _gauge_path(mesh, mat):
         fields = mat.params.parameters
         path = getattr(fields.get(DIFFUSE), "path", None)
         # int_gauges.shaderbin CBMP 0x5e4, diffuse tiling at byte 16.
         if not path or mesh.render_pass != 0x38 or getattr(fields.get(1972415244), "value", None) != (1, 1):
-            return
+            return None
         if mat.name.lower().split("|")[0] in ART:
-            return  # The draw already has a different allocation.
+            return None  # The draw already has a different allocation.
+        return path
+
+    def _resolve_gauge_group(self, draws, size, cache):
+        from dsfforza.convert.fh4_dials import resolve_shared_face
+
+        by_path = defaultdict(list)
+        paths_for = []
+        for model, mesh, mat in draws:
+            path = self._gauge_path(mesh, mat)
+            if path is None:
+                return None, None
+            key = path.casefold()
+            by_path[key].append((model, mesh))
+            paths_for.append((model, mesh, path, key))
+        decoded = {}
+        for key, group_draws in by_path.items():
+            raw_path = next(p for _, _, p, k in paths_for if k == key)
+            image = gauge_face(self.ns, raw_path, size, draws=group_draws, cache=cache)
+            if image is None:
+                return None, None
+            decoded[key] = (image, raw_path)
+        if len(decoded) == 1:
+            return next(iter(decoded.values()))
+        entries = [
+            (model, mesh, decoded[key][0], getattr(cache.get(key), "guid", None)) for model, mesh, _, key in paths_for
+        ]
+        chosen = resolve_shared_face(entries)
+        if chosen is None:
+            return None, None
+        chosen_path = next(p for im, p in decoded.values() if im is chosen)
+        return chosen, chosen_path
+
+    def _gauge_group_window(self, draws, image_size, capacity):
+        from dsfforza.convert.fh4_dials import joint_gauge_window
+
+        if all(inset_lens_uv(model, mesh, image_size) for model, mesh, _ in draws):
+            return None, True
+        window = joint_gauge_window([(model, mesh) for model, mesh, _ in draws], image_size, capacity)
+        return window, window is not None
+
+    def plan_gauges(self, gauges, dash_gauges, paths):
         _, x, y, w, h = ART["gayge_001"]
-        image = gauge_face(self.ns, path, (w, h))
+        capacity = (w, h)
+        cache = {}
+        primary_ids = {id(mat) for _, _, mat in gauges}
+        primary = [*gauges, *(d for d in dash_gauges if id(d[2]) in primary_ids)] if gauges else list(dash_gauges)
+        secondary = [d for d in dash_gauges if id(d[2]) not in primary_ids] if gauges else []
+        image, chosen_path = self._resolve_gauge_group(primary, capacity, cache)
         if image is None:
             return
-        if not inset_lens_uv(model, mesh, image.size):
-            # int_gauges samples t16 with s1 (LinearWrap). Keep the original
-            # placement of inset faces and repeat only when a footprint crosses.
-            self.gauge_window = gauge_window(model, mesh, image.size, (w, h))
-            if self.gauge_window is None:
-                return
-            image = self.gauge_window.repeat(image)
-        # Another attachment may sample this same file with different UVs.
-        self.printed_gauge = mat
-        self.images[x, y] = image
-        paths["gayge_001"].add(path.casefold())
+        window, ok = self._gauge_group_window(primary, image.size, capacity)
+        if not ok:
+            if gauges and len(primary) == 1 and "gayge_001" not in paths:
+                self.private_gauge = PrivateGauge.from_overflow(primary[0][0], primary[0][1], image, capacity)
+            return
+        group = list(primary)
+        by_mat = defaultdict(list)
+        for draw in secondary:
+            by_mat[id(draw[2])].append(draw)
+        for mat_draws in by_mat.values():
+            trial = [*group, *mat_draws]
+            trial_image, trial_path = self._resolve_gauge_group(trial, capacity, cache)
+            if trial_image is None:
+                continue
+            trial_window, trial_ok = self._gauge_group_window(trial, trial_image.size, capacity)
+            if not trial_ok:
+                continue
+            group, image, chosen_path, window = trial, trial_image, trial_path, trial_window
+        legacy = {id(mat) for _, _, mat in (*gauges, *dash_gauges) if gauge_art(mat)}
+        chosen_ids = {id(mat) for _, _, mat in group}
+        if legacy and (not legacy <= chosen_ids or len(chosen_ids) <= len(legacy)):
+            return
+        self.gauge_window = window
+        self.printed_gauges = {id(mat): mat for _, _, mat in group}
+        self.images[x, y] = image if window is None else window.repeat(image)
+        paths["gayge_001"] = {chosen_path.casefold()}
 
     def plan_lenses(self, existing, candidates):
         fits = set()
@@ -1180,6 +1395,12 @@ class Sheets:
             tint = mat.params.parameters[key].value
             rgb = tuple(round(paint.linear_to_srgb(c) * 255) for c in tint[:3])
             return self.solid(rgb, count)
+        if id(mat) in self.printed_gauges:
+            _, x, y, _, _ = ART["gayge_001"]
+            uv = np.asarray(model.uvs[0][start : start + count], dtype=float) if samples is None else samples
+            if self.gauge_window is not None:
+                return [tuple(p) for p in (self.gauge_window.pixels(uv) + (x, y)) / SIZE]
+            return atlas_uv(uv, x, y, *self.images[x, y].size)
         name = "heater_mask" if heater else mat.name.lower().split("|")[0]
         params = mat.params.parameters
         if gauge_art(mat, self):
@@ -1196,8 +1417,6 @@ class Sheets:
             h //= math.ceil(total / columns)
             x += slot % columns * w
             y += slot // columns * h
-            if mat is self.printed_gauge:
-                w, h = self.images[x, y].size
             if (x, y) not in self.images:
                 src = self.texture(params[key].path)
                 im = src.convert("RGBA")
@@ -1207,8 +1426,6 @@ class Sheets:
                     im.putalpha(src.convert("L"))
                 self.images[x, y] = im.resize((w, h), Image.Resampling.LANCZOS)
             uv = np.asarray(model.uvs[0][start : start + count], dtype=float) if samples is None else samples
-            if mat is self.printed_gauge and self.gauge_window is not None:
-                return [tuple(p) for p in (self.gauge_window.pixels(uv) + (x, y)) / SIZE]
             return atlas_uv(uv, x, y, w, h)
         rgb = swatch(self.ns, mat)
         if rgb is None:
@@ -1345,13 +1562,17 @@ def indicator_faces(xyz, indices):
             yield "indicator_" + side, used, local
 
 
-def add(sections, name, lod, tech, vertices, indices, *, emblem=None, origin=None):
+def add(sections, name, lod, tech, vertices, indices, *, emblem=None, origin=None, dial=None, assembly=None):
     zero = (0.0, 0.0, 0.0)
     sec = sections.setdefault(name, carbin.Section(name, zero, zero, zero))
     pool = sec.lod_vertices if lod else sec.lod0_vertices
     args = tech, lod, 4, (0.0, 1.0, 0.0, 1.0) * 2, (indices + len(pool)).tolist()
     if origin is not None:
         sub = fh4_glass.DoorSection(*args, origin)
+    elif dial is not None:
+        sub = DialSection(*args, tuple(vertices), len(pool), dial)
+    elif assembly:
+        sub = fh4_forzavista.DrivingSection(*args, assembly)
     else:
         sub = carbin.SubSection(*args) if emblem is None else fh4_emblems.Emblem(*args, emblem)
     pool.extend(vertices)
@@ -1464,6 +1685,47 @@ def _shared_rim(scene, tyres):
     return tyres[1] is None and not _distinct_rims(scene)
 
 
+# Stock FH4 licence-plate base slab identifiers across all 761 non-traffic scenes:
+# 682 cars use shader retro_licenseplate_base (US_Plate_base / EU_Plate_base), and
+# 25 Horizon Edition / special-edition cars use badge_clc_diffusemetallerpch1masknorm
+# on the same US_Plate_base / EU_Plate_base slab mesh (707 cars / 709 draws total).
+PLATE_BASE_MATERIALS = frozenset({"us_plate_base", "eu_plate_base"})
+
+
+def _is_plate_base_material(mat) -> bool:
+    shader = (getattr(mat.params, "shader_name", None) or "").lower()
+    if shader == "retro_licenseplate_base":
+        return True
+    mat_name = mat.name.lower().split("|")[0]
+    return shader == "badge_clc_diffusemetallerpch1masknorm" and mat_name in PLATE_BASE_MATERIALS
+
+
+def plate_locators(lib, scene) -> list[PlateLocator]:
+    """Extract exterior stock Plate base slabs in Forza space without adding them to car.body."""
+    locators: list[PlateLocator] = []
+    for md in stock(scene):
+        if part_type(md.type) != "Plate" or not md.draw_groups & EXTERIOR:
+            continue
+        if md.bone_name != "<root>":
+            raise ValueError(md.bone_name)
+        model = lib.model(lib.read(md.path))
+        bones = model.skeleton.bones
+        for mesh in model.meshes:
+            if (
+                mesh.material_id < 0
+                or not mesh.render_pass & 16
+                or 1 not in exterior_lods(mesh.levels_of_detail & md.levels_of_detail)
+            ):
+                continue
+            if not _is_plate_base_material(model.materials[mesh.material_id]):
+                continue
+            xyz, nrm, _, indices = decode(model, mesh)
+            used = np.unique(indices)
+            bone = bones[mesh.bone_index].name if 0 <= mesh.bone_index < len(bones) else ""
+            locators.append(PlateLocator(xyz[used].copy(), nrm[used].copy(), bone))
+    return locators
+
+
 def models(lib, scene, tyres, spec, *, hidden=()):
     for attachment, md in enumerate(stock(scene)):
         kind = part_type(md.type)
@@ -1490,7 +1752,130 @@ def models(lib, scene, tyres, spec, *, hidden=()):
         yield from _wheel_models(lib, scene, source, spec.rear_tyre or spec.tyre, hidden, rear=True)
 
 
-def dimensions(scene, wheel, *, layout=None, hidden=(), tyre_widths=None):
+def _nominal_tyre(size):
+    """Nominal (width, radius) in metres from Data_Car (width_mm, aspect_pct, rim_in).
+
+    Matches ForzaTech showroom 0x8265C5D8..0x8265C628:
+    R_nom = 0.0127 * WheelDiameterIN + 0.01 * W_nom * Aspect.
+    """
+    width, aspect, rim = size
+    return width / 1000.0, (rim * 25.4 + 2.0 * width * aspect / 100.0) / 2000.0
+
+
+def _rake_pose(layout, front_radius, rear_radius):
+    """Axle-height pitch pivot (y_pivot, mid_z, theta, wb_eff) for unequal stock ride heights.
+
+    ForzaTech (FH1 0x8265CC8C..0x8265CD70, 0x82BF6904, 0x82D33530) places hubs in body space at
+    Y = B_y + R_nom - DefRideHeight and pitches the body along (0, H_f - H_r, WB).
+    DSF's ground height 0088F595 (spec+0x48F0 = R_0 - hub_0.y) and static/preview draw 008A7E00
+    require level tyre bottoms (Y_bot_f == Y_bot_r), matching 134/140 vanilla four-wheel hosts.
+    Pivoting about the axle-height midpoint (0, B_y + (R_f + R_r)/2 - (H_f + H_r)/2, mid_z)
+    by theta = atan2(H_r - H_f, WB) keeps tyre bottoms strictly level and bounds hub-to-arch
+    residual to <= 0.935 mm longitudinal / <= 0.014 mm vertical across all 759 FH4 stock cars.
+    """
+    if layout is None or layout.front_ride_height is None or layout.rear_ride_height is None:
+        return None
+    h_f, h_r = layout.front_ride_height, layout.rear_ride_height
+    y_pivot = layout.mid_y + 0.5 * (front_radius + rear_radius) - 0.5 * (h_f + h_r)
+    theta = math.atan2(h_r - h_f, layout.wheelbase)
+    wb_eff = math.hypot(layout.wheelbase, h_r - h_f)
+    return y_pivot, layout.mid_z, theta, wb_eff
+
+
+def _pitch_point(point, y_pivot, mid_z, c, s):
+    x, y, z = point
+    dy, dz = y - y_pivot, z - mid_z
+    return (x, y_pivot + dy * c + dz * s, mid_z - dy * s + dz * c)
+
+
+def _pitch_vector(vec, c, s):
+    x, y, z = vec
+    return (x, y * c + z * s, -y * s + z * c)
+
+
+def _pitch_sections(sections, y_pivot, mid_z, c, s, seen):
+    for sec in sections:
+        if id(sec) in seen:
+            continue
+        seen.add(id(sec))
+        for attr in ("lod_vertices", "lod0_vertices"):
+            verts = getattr(sec, attr)
+            if not verts:
+                continue
+            setattr(
+                sec,
+                attr,
+                [
+                    carbin.Vertex(
+                        _pitch_point(v.position, y_pivot, mid_z, c, s),
+                        v.uv0,
+                        v.uv1,
+                        _pitch_vector(v.normal, c, s),
+                        v.extra,
+                    )
+                    for v in verts
+                ],
+            )
+        # Preserve DialSection identity tracking (#1030) against the pitched vertex pool.
+        for sub in sec.subsections:
+            if isinstance(sub, DialSection):
+                pool = sec.lod_vertices if sub.lod else sec.lod0_vertices
+                sub.vertices = tuple(pool[sub.offset : sub.offset + len(sub.vertices)])
+
+
+def _apply_rake_pitch(
+    body, cabin, backing, dials, tracks, y_pivot, mid_z, theta, *, door_hinges=None, plate_locators=None
+):
+    """Rigidly pitch all non-wheel body-frame geometry, gauges, backing, popup tracks, door hinges and plate locators."""
+    if abs(theta) <= 1e-6:
+        return
+    c, s = math.cos(theta), math.sin(theta)
+    seen = set()
+    _pitch_sections(body, y_pivot, mid_z, c, s, seen)
+    _pitch_sections(cabin, y_pivot, mid_z, c, s, seen)
+    rot_forza = np.array([[1.0, 0.0, 0.0], [0.0, c, s], [0.0, -s, c]], dtype=float)
+    pivot_arr = np.array([0.0, y_pivot, mid_z], dtype=float)
+    for item in backing:
+        item.positions = (item.positions - pivot_arr) @ rot_forza.T + pivot_arr
+        item.normals = item.normals @ rot_forza.T
+    if plate_locators:
+        for i, loc in enumerate(plate_locators):
+            plate_locators[i] = replace(
+                loc,
+                positions=(loc.positions - pivot_arr) @ rot_forza.T + pivot_arr,
+                normals=loc.normals @ rot_forza.T,
+            )
+    for gauge, _ in dials.values():
+        gauge.pivot = _pitch_point(gauge.pivot, y_pivot, mid_z, c, s)
+        gauge.normal = _pitch_vector(gauge.normal, c, s)
+    if door_hinges:
+        for role, hinge in list(door_hinges.items()):
+            door_hinges[role] = replace(
+                hinge,
+                pivot=_pitch_point(hinge.pivot, y_pivot, mid_z, c, s),
+                axis=_pitch_vector(hinge.axis, c, s),
+            )
+    # Popup track keys live in DSF vehicle space (Placement negates x and z), where
+    # P_dsf = diag(-1, 1, -1) P_forza diag(-1, 1, -1) maps (x, y, z) -> (x, c*y - s*z, s*y + c*z).
+    for name, (hinge, track) in list(tracks.items()):
+        new_hinge = _pitch_point(hinge, y_pivot, mid_z, c, s)
+        new_trans = tuple(
+            panel_animation.Key(k.x, c * k.y - s * k.z, s * k.y + c * k.z, k.time) for k in track.translation
+        )
+        new_rot = tuple(panel_animation.Key(k.x, c * k.y - s * k.z, s * k.y + c * k.z, k.time) for k in track.rotation)
+        tracks[name] = (new_hinge, replace(track, translation=new_trans, rotation=new_rot))
+
+
+def dimensions(
+    scene,
+    wheel,
+    *,
+    layout=None,
+    hidden=(),
+    tyre_widths=None,
+    tyre_radii=None,
+    front_drawn_radius=None,
+):
     p = {spindle(m.bone_name): m.transform[3] for m in scene.part_wheels.models}
     ends = {"spindleLF", "spindleLR", "spindleRF", "spindleRR"}
     middle = None
@@ -1505,12 +1890,29 @@ def dimensions(scene, wheel, *, layout=None, hidden=(), tyre_widths=None):
     rear_bone, single_rear = _axle_binding(hidden, "R")
     front, rear = p[front_bone], p[rear_bone]
     radius, width = tyre_size(wheel)
+    anchor_front = anchor_rear = None
+    ride_height = radius - front[1]
     if layout:
-        # Stock Model*TrackOuter spans the outside faces. DSF subtracts the
-        # fitted width once per axle. Database Z is already in model space.
+        # Stock Model*TrackOuter spans the outside faces. ForzaTech (0x8265CD20)
+        # subtracts the nominal Data_Car width once per axle.
         span, rear_span = layout.front_outer, layout.rear_outer
         wheelbase, mid_z = layout.wheelbase, layout.mid_z
-        source = "FH4 stock Data_CarBody track and wheelbase, scene spindle height"
+        if tyre_widths is not None:
+            anchor_front, anchor_rear = tyre_widths
+        nom_r_f, nom_r_r = tyre_radii if tyre_radii is not None else (radius, radius)
+        rake = _rake_pose(layout, nom_r_f, nom_r_r)
+        if rake is not None:
+            y_pivot, _, theta, wheelbase = rake
+            y_hub_f = y_pivot + 0.5 * (nom_r_f - nom_r_r)
+            drawn_front_r = front_drawn_radius if front_drawn_radius is not None else radius
+            ride_height = drawn_front_r - y_hub_f
+            if middle is not None and abs(theta) > 1e-6:
+                y_m = layout.mid_y + nom_r_r - layout.rear_ride_height
+                _, _, mid_z_rot = _pitch_point((0.0, y_m, middle[1]), y_pivot, mid_z, math.cos(theta), math.sin(theta))
+                middle = (middle[0], mid_z_rot)
+            source = "FH4 stock Data_CarBody track, wheelbase and DefRideHeight"
+        else:
+            source = "FH4 stock Data_CarBody track and wheelbase, scene spindle height"
     else:
         # Partial exports have no stock body. A badge on a three-wheeler
         # cannot locate an outer tyre face. Use the real tyre's own width.
@@ -1522,7 +1924,18 @@ def dimensions(scene, wheel, *, layout=None, hidden=(), tyre_widths=None):
         if single_front or single_rear:
             source += " + single tyre width"
     return CarDims(
-        wheelbase, mid_z, span, radius, width, source, radius - front[1], rear_span, tyre_centre(wheel), middle
+        wheelbase,
+        mid_z,
+        span,
+        radius,
+        width,
+        source,
+        ride_height,
+        rear_span,
+        tyre_centre(wheel),
+        middle,
+        anchor_front,
+        anchor_rear,
     )
 
 
@@ -1577,21 +1990,29 @@ def popups(z, pivots):
         inv = np.linalg.inv(origin)
         rot = []
         disp = []
+        prev_rv = np.zeros(3)
         ticks = round(seconds * active_aero._TICKS)
         if ticks <= 0:
             raise ValueError("Expected a positive headlamp clip duration")
         for i in range(ticks + 1):
             t = i / active_aero._TICKS
+            if i == 0:
+                zero = panel_animation.Key(0.0, 0.0, 0.0, 0.0)
+                disp.append(zero)
+                rot.append(zero)
+                continue
             pose = track.matrix(seconds * i / ticks)
-            # The mesh pivot is the first pose's origin. Send its movement
-            # in the same reflected file basis as the relative rotation.
-            movement = basis[:3, :3] @ (pose[:3, 3] - origin[:3, 3])
+            # The mesh pivot is the first pose's origin. Convert its Forza-space
+            # movement into DSF vehicle space with active_aero._AXES, matching _rotvec.
+            movement = active_aero._AXES @ (basis[:3, :3] @ (pose[:3, 3] - origin[:3, 3]))
             matrix = basis @ pose @ inv @ basis
             rv = active_aero._rotvec(matrix)
             if rv is None:
                 raise ValueError("lamp rotation")
-            disp.append(panel_animation.Key(*movement, t))
-            rot.append(panel_animation.Key(*rv, t) if i else disp[-1])
+            rv = active_aero._align_rotvec(prev_rv, rv)
+            prev_rv = rv
+            disp.append(panel_animation.Key(float(movement[0]), float(movement[1]), float(movement[2]), t))
+            rot.append(panel_animation.Key(float(rv[0]), float(rv[1]), float(rv[2]), t))
         tracks[name] = (
             pivots[name],
             panel_animation.Track(panel_animation.POPUP_HEADLAMP, tuple(disp), tuple(rot), active_aero._ZERO_TAIL),
@@ -1603,6 +2024,15 @@ def groups(tracks, _body, place, _donor):
     return tuple(
         active_aero.PanelGroup((name,), place.point(hinge), (track,), owner_role=37, reuse_owner=False)
         for name, (hinge, track) in tracks.items()
+    )
+
+
+def _panel_groups_fn(tracks, aero, rake_pose):
+    if not tracks and not (aero and aero.drawn_bones):
+        return None
+    return lambda body, place, donor: (
+        (groups(tracks, body, place, donor) if tracks else ())
+        + (fh4_aero.groups(aero, rake_pose, body, place, donor) if aero else ())
     )
 
 
@@ -1732,7 +2162,7 @@ def heater_geometry(xyz, normals, indices, uv, mask, tiling, *, cutout=False):
     return tiled_uv(xyz, normals, indices, np.asarray(uv, dtype=float))
 
 
-def mesh_data(model, mesh, mat, part, shift, sheets, *, lamp_lens=False, decoded=None):
+def mesh_data(model, mesh, mat, part, shift, sheets, *, lamp_lens=False, chrome=False, decoded=None):
     xyz, nrm, start, indices = decoded if decoded is not None else decode(model, mesh, shift)
     opacity = mat.params.parameters.get(OPACITY)
     heater = False
@@ -1758,7 +2188,11 @@ def mesh_data(model, mesh, mat, part, shift, sheets, *, lamp_lens=False, decoded
             samples = source
         else:
             xyz, nrm, indices, samples = tiled_uv(xyz, nrm, indices, source)
-    if mat.params.shader_name == WINDSCREEN_LIVERY and opaque_banner(mat):
+    if chrome:
+        # Cockpit exterior chrome routes to GLOBAL_LOD_Chrome (CHROME_UV); keep UVs in
+        # [0, 1]^2 without allocating an unused white swatch or flagging unresolved.
+        uv = [(0.5, 0.5)] * len(xyz)
+    elif mat.params.shader_name == WINDSCREEN_LIVERY and opaque_banner(mat):
         stored = np.asarray(model.uvs[0][start : start + len(xyz)], dtype=float)
         colour = banner_colour(sheets, mat.params.parameters, stored[indices])
         if colour is None:
@@ -1786,7 +2220,7 @@ def detached_dash(xyz, indices, hubs):
     return all(hi[i] < min(h[i] for h in hubs) or lo[i] > max(h[i] for h in hubs) for i in (0, 2))
 
 
-def _window_panels(parts, panes, archive, door_panes):
+def _window_panels(parts, panes, archive, door_panes, door_bones=None):
     bindings = {}
     panels = insert_panels(parts, panes)
     inserts = fh4_glass.front_inserts(parts, panes)
@@ -1796,6 +2230,9 @@ def _window_panels(parts, panes, archive, door_panes):
         candidates = fh4_glass.door_panes(parts, panes, archive, bindings=bindings) - panels.keys()
         door_panes.update(DRIVER_PANELS[p] for p in candidates)
         bindings = dict(bindings[p] for p in candidates)
+    if door_bones is not None:
+        bindings = fh4_doors.door_bindings(parts, panes, archive, known=bindings)
+        door_bones.update(bindings)
     return panels, inserts, bindings
 
 
@@ -1805,11 +2242,11 @@ class _DriverMeshes:
         self.pods = []
         self.clusters = []
 
-    def add(self, section, material, model, mesh, vertices, indices, *, origin=None):
+    def add(self, section, material, model, mesh, vertices, indices, *, origin=None, dial=None):
         if section == "glassgaugepod_fh4":
             self.pods.append(GaugeCover.read(model, mesh, vertices, indices))
             return
-        add(self.cabin, section, 0, material, vertices, indices, origin=origin)
+        add(self.cabin, section, 0, material, vertices, indices, origin=origin, dial=dial)
         if section == "glassgaugecluster_fh4":
             self.clusters.append(GaugeCover.read(model, mesh, vertices, indices))
 
@@ -1819,6 +2256,39 @@ class _DriverMeshes:
         for pod in self.pods:
             if not any(pod.duplicates(cluster) for cluster in self.clusters):
                 add(self.cabin, "glassgaugepod_fh4", 0, "glass", pod.vertices, pod.indices)
+
+
+def _fork_rear_wheel(sections, *, shared, kind):
+    if shared and kind == "Brakes" and "rear_wheel" not in sections:
+        # The common rim and tyre precede both rotors. Fork their
+        # lists before the first brake, even if only LF is present.
+        wheel = sections["wheel"]
+        sections["rear_wheel"] = replace(
+            wheel,
+            lod_vertices=wheel.lod_vertices.copy(),
+            lod0_vertices=wheel.lod0_vertices.copy(),
+            subsections=wheel.subsections.copy(),
+        )
+
+
+def _door_origin(bindings, door_bones, kind, model, mesh, part, mat, *, dial=None):
+    if dial is not None:
+        return None
+    if door_bones is not None:
+        return fh4_doors.door_origin(bindings, kind, model, mesh, part, mat)
+    return fh4_glass.door_origin(bindings, kind, model, mesh, part, mat)
+
+
+def _emit_deferred_cockpit(deferred_cockpit, driver_meshes, sheets, hubs, bindings, door_bones):
+    for kind, part, mat, name, tech, model, mesh, shift in deferred_cockpit:
+        xyz, vertices, indices, heater = mesh_data(model, mesh, mat, part, shift, sheets, chrome=tech == "chrome")
+        if not len(indices) or (kind == "Dash" and detached_dash(xyz, indices, hubs)):
+            continue
+        origin = _door_origin(bindings, door_bones, kind, model, mesh, part, mat)
+        section, material = driver_binding(
+            kind, part, mat, name, "cockpit_badge" if heater else tech, render_pass=mesh.render_pass
+        )
+        driver_meshes.add(section, material, model, mesh, vertices, indices, origin=origin)
 
 
 def read_parts(
@@ -1837,39 +2307,39 @@ def read_parts(
     backing=None,
     archive=None,
     door_panes=None,
+    door_bones=None,
+    forzavista=None,
+    aero=None,
 ):
     displays = []
     driver_meshes = _DriverMeshes(cabin)
+    deferred_cockpit = []
     backing = [] if backing is None else backing
     hubs = [(m.transform[3][0], 0, -m.transform[3][2]) for m in scene.part_wheels.models]
     parts = list(models(lib, scene, tyres, spec, hidden=hidden))
+    fh4_forzavista.collect(lib, parts, forzavista)
     panes = inner_panes(parts)
-    panels, inserts, bindings = _window_panels(parts, panes, archive, door_panes)
+    panels, inserts, bindings = _window_panels(parts, panes, archive, door_panes, door_bones)
     pivots.update(dial_bindings(parts, inputs))
     sheets.plan(parts, panes)
     shared = _shared_rim(scene, tyres)
     parts.reverse()
     while parts:
         kind, model, mask, shift, rear = parts.pop()
+        assembly = fh4_forzavista.model_assembly(model)
         backing_section = PANELS[kind.casefold()] if kind in fh4_backing.BUMPER_ROLES else "body"
         first = len(getattr(sections.get(backing_section), "subsections", ()))
-        if shared and kind == "Brakes" and "rear_wheel" not in sections:
-            # The common rim and tyre precede both rotors. Fork their
-            # lists before the first brake, even if only LF is present.
-            wheel = sections["wheel"]
-            sections["rear_wheel"] = replace(
-                wheel,
-                lod_vertices=wheel.lod_vertices.copy(),
-                lod0_vertices=wheel.lod0_vertices.copy(),
-                subsections=wheel.subsections.copy(),
-            )
+        _fork_rear_wheel(sections, shared=shared, kind=kind)
         for mesh, part, mat, lods, driver in selected_meshes(kind, model, mask, panes):
             name = "rear_wheel" if rear else section_for_mesh(kind, part, model, mesh, pivots, articulated=has_clips)
-            insert = lods and kind == "Windows" and part in inserts and mat.params.shader_name == "int_simpleglass"
-            tech = "window" if insert else role(kind, part, mat, sheets=sheets)
+            tech, lods, deferred = _mesh_role(kind, part, mesh, mat, lods, driver, inserts, sheets)
             if panels and kind in ("Windows", "InteriorWindows") and tech == "window":
                 name = panels.get(pane_position(part, mat.params.shader_name), name)
             if not tech or tech.startswith("blur"):
+                continue
+            if deferred:
+                # Emit after exterior draws so exterior swatch cell indices stay byte-identical.
+                deferred_cockpit.append((kind, part, mat, name, tech, model, mesh, shift))
                 continue
             # Save UV0 before the sheet maps it to a generic interior swatch.
             digital = (
@@ -1877,7 +2347,16 @@ def read_parts(
                 and kind == "Gauges"
                 and mat.params.shader_name.lower() in ("digitalgauge", "digitalgauge_clearcoat")
             )
-            decoded = decode(model, mesh, shift) if digital else None
+            face = sheets.private_gauge
+            private = (
+                face is not None
+                and mesh is face.mesh
+                and driver
+                and kind == "Gauges"
+                and tech == "interior"
+                and lods == [1]
+            )
+            decoded = decode(model, mesh, shift) if digital or private else None
             xyz, vertices, indices, heater = mesh_data(
                 model, mesh, mat, part, shift, sheets, lamp_lens=tech == "detail_glass_fh4", decoded=decoded
             )
@@ -1885,35 +2364,48 @@ def read_parts(
                 continue
             if heater:
                 tech = "cockpit_badge"
-            origin = fh4_glass.door_origin(bindings, kind, model, mesh, part, mat)
+            dial = (
+                face.vertex_uv(mesh, model.uvs[0][decoded[2] : decoded[2] + len(xyz)], indices)
+                if private and indices is decoded[3] and len(xyz) == len(decoded[0])
+                else None
+            )
+            origin = _door_origin(bindings, door_bones, kind, model, mesh, part, mat, dial=dial)
+            ext_name = (
+                fh4_aero.section_for_bone(aero, model, mesh) or name
+                if lods and not rear and kind not in ("Wheels", "TireCompound", "Brakes")
+                else name
+            )
             if tech.startswith("indicator_") and "|" in mesh.name:
                 for side, used, local in indicator_faces(xyz, indices):
                     subset = [vertices[i] for i in used]
                     for lod in lods:
-                        add(sections, name, lod, side, subset, local, origin=origin)
+                        add(sections, ext_name, lod, side, subset, local, origin=origin)
                 continue
             for lod in lods:
                 add(
                     sections,
-                    name,
+                    ext_name,
                     lod,
                     tech,
                     vertices,
                     indices,
                     emblem=getattr(mat, "wheel_emblem", None),
+                    assembly=assembly,
                     origin=origin,
+                    dial=dial,
                 )
             if driver and kind == "Dash" and part in inputs and part in pivots:
                 add(cabin, part + "_min", 0, tech, vertices, indices)
                 continue
             if driver:
                 section, material = driver_binding(kind, part, mat, name, tech, render_pass=mesh.render_pass)
-                driver_meshes.add(section, material, model, mesh, vertices, indices, origin=origin)
-                if decoded is not None:
+                driver_meshes.add(section, material, model, mesh, vertices, indices, origin=origin, dial=dial)
+                if digital:
                     start = decoded[2]
                     uv = np.asarray(model.uvs[0][start : start + len(xyz)])
                     displays.append((section, cabin[section].subsections[-1], uv, indices))
         backing.extend(fh4_backing.collect(kind, model, mask, sections.get(backing_section), first))
+    _emit_deferred_cockpit(deferred_cockpit, driver_meshes, sheets, hubs, bindings, door_bones)
     driver_meshes.finish()
     return displays
 
@@ -1977,7 +2469,7 @@ def _bind_rear(inputs, spec, front, rear, *, separate_tyres, shared):
             inputs.tyres[axle] = ((rim * 25.4 + 2 * width * aspect / 100) / 1000, width / 1000)
 
 
-def read_car(cars, folder, spec, *, layout=None):
+def read_car(cars, folder, spec, *, layout=None, database=None):
     from dsfforza.convert import fh4_spinners
 
     ns = reader()
@@ -1990,7 +2482,8 @@ def read_car(cars, folder, spec, *, layout=None):
         scene = scene_file(ns, z, spec.media)
         if scene.ordinal != spec.ordinal:
             raise ValueError("FH4 ordinal disagrees with specifications")
-        colours = palette(z.read(member(z, "ManufacturerColors.bin")))
+        mfr_data = z.read(member(z, "ManufacturerColors.bin"))
+        colours = palette(mfr_data)
         has_clips = any(
             n.lower() in ("animations/headlightl_open.gr2", "animations/headlightr_open.gr2") for n in z.namelist()
         )
@@ -2000,7 +2493,10 @@ def read_car(cars, folder, spec, *, layout=None):
         clips = {}
         inputs = dial_inputs(z, spec.speed_kmh, spec.tach_rpm, clips=clips)
         backing = []
+        forzavista = []
         door_panes = set()
+        door_bones = set()
+        aero = fh4_aero.prepare(z)
         displays = read_parts(
             lib,
             scene,
@@ -2016,12 +2512,36 @@ def read_car(cars, folder, spec, *, layout=None):
             backing=backing,
             archive=z,
             door_panes=door_panes,
+            door_bones=door_bones,
+            forzavista=forzavista,
+            aero=aero,
         )
+        door_hinges = fh4_doors.door_hinges(z, door_bones)
         right_spinners = fh4_spinners.read(lib, scene, spec, sections, hidden)
+        locators = plate_locators(lib, scene)
+
+        def _tc(name: str, fallback: tuple[float, float, float]) -> tuple[float, float, float]:
+            sec = sections.get(name)
+            if sec is None or not any(sub.material == "tire" and sub.indices for sub in sec.subsections):
+                return fallback
+            return tyre_centre([sec])
+
+        front_tc = _tc("wheel", (0.0, 0.0, 0.0))
+        rear_tc = _tc("rear_wheel", front_tc)
+        scene_calipers = fh4_calipers.read(
+            lib,
+            scene,
+            spec,
+            hidden=hidden,
+            mfr_data=mfr_data,
+            front_tyre_centre=front_tc,
+            rear_tyre_centre=rear_tc,
+            database=database,
+        )
         panel = fh4_gauges.find(ns, z, spec.media, displays)
         tracks = popups(z, pivots) if has_clips else {}
-        inputs = fh4_needles.corrected_inputs(
-            z, inputs, pivots, clips, speed_kmh=spec.speed_kmh, tach_rpm=spec.tach_rpm
+        inputs, pivots, cabin = fh4_needles.corrected_dials(
+            z, inputs, pivots, cabin, clips, speed_kmh=spec.speed_kmh, tach_rpm=spec.tach_rpm
         )
         dials = dict(gauges(inputs, pivots, cabin))
     missing = {"body", "interior", "steering_wheel", "wheel"} - sections.keys()
@@ -2031,25 +2551,53 @@ def read_car(cars, folder, spec, *, layout=None):
     wheel = [sections.pop("wheel")]
     rear = sections.pop("rear_wheel", None)
     body = list(sections.values())
+    w_f, r_f = _nominal_tyre(spec.tyre)
+    w_r, r_r = _nominal_tyre(spec.rear_tyre or spec.tyre)
+    cabin_list = list(cabin.values())
+    rake = _rake_pose(layout, r_f, r_r)
+    rake_pose = None
+    if rake is not None and abs(rake[2]) > 1e-6:
+        _apply_rake_pitch(
+            body,
+            cabin_list,
+            [*backing, *forzavista],
+            dials,
+            tracks,
+            rake[0],
+            rake[1],
+            rake[2],
+            door_hinges=door_hinges,
+            plate_locators=locators,
+        )
+        rake_pose = (rake[0], rake[1], rake[2])
     inputs = SceneInputs(
-        list(cabin.values()),
+        cabin_list,
         dials,
         colours,
-        partial(groups, tracks) if tracks else None,
+        _panel_groups_fn(tracks, aero, rake_pose),
         digital_panel=panel,
         exterior_backing=backing,
+        forzavista=forzavista,
         door_panes=frozenset(door_panes),
+        door_bones=frozenset(door_bones),
+        door_hinges=door_hinges,
         right_spinners=right_spinners,
+        rake_pose=rake_pose,
+        plate_locators=tuple(locators),
+        calipers=scene_calipers,
     )
     separate_tyres = tyres[1] is not None
     if rear is not None:
         _bind_rear(inputs, spec, wheel[0], rear, separate_tyres=separate_tyres, shared=_shared_rim(scene, tyres))
     car = ForzaCar(spec.media, folder, body + wheel, body, wheel, scene=inputs)
+    front_drawn_radius = inputs.tyres["front"][0] / 2 if inputs.tyres else None
     dims = dimensions(
         scene,
         wheel,
         layout=layout,
         hidden=hidden,
-        tyre_widths=(spec.tyre[0] / 1000, (spec.rear_tyre or spec.tyre)[0] / 1000),
+        tyre_widths=(w_f, w_r),
+        tyre_radii=(r_f, r_r),
+        front_drawn_radius=front_drawn_radius,
     )
     return car, dims, sheets, tracks

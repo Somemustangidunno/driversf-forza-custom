@@ -8,10 +8,17 @@ from dsfforza.convert import fh4
 from dsfforza.convert import fh4_lamps as lamps
 
 
-def material(name, shader, offset, *, enabled=True):
+def material(
+    name, shader, offset, *, enabled=True, colour=(1.0, 0.6653873, 0.4178851, 1.0), rgb_map=False, gains=(1.0, 16.0)
+):
     key = lamps.LIGHT_OFFSET if shader in lamps.LIGHTING else lamps.EMISSIVE_OFFSET
     params = {key: Obj(type=4, value=offset), lamps.EMISSIVE_ENABLED: Obj(type=3, value=enabled)}
     params[lamps.LIGHT_MASK_ENABLED] = Obj(type=3, value=enabled)
+    if shader in lamps.GLASS_EMISSIVE_SHADERS:
+        params[lamps.GLASS_EMISSION_RGB_MAP] = Obj(type=3, value=rgb_map)
+        params[lamps.GLASS_EMISSION_COLOUR] = Obj(type=1, value=colour)
+        params[lamps.GLASS_EMISSION_GAINS[0]] = Obj(type=0, value=gains[0])
+        params[lamps.GLASS_EMISSION_GAINS[1]] = Obj(type=0, value=gains[1])
     return Obj(name=name, params=Obj(shader_name=shader, parameters=params))
 
 
@@ -49,11 +56,13 @@ class Controller(unittest.TestCase):
         for key, kind, expected in [
             (lamps.LIGHT_OFFSET, 4, 69),
             (lamps.EMISSIVE_OFFSET, 4, 69),
+            (lamps.EMISSIVE_OFFSET_ALT, 4, 21),
             (lamps.EMISSIVE_OFFSET, 3, None),
+            (lamps.EMISSIVE_OFFSET_ALT, 3, None),
             (42, 4, None),
         ]:
             probe = Parameter()
-            probe.deserialize(Stream(struct.pack("<IBI", key, kind, 69)))
+            probe.deserialize(Stream(struct.pack("<IBI", key, kind, expected or 69)))
             self.assertEqual(getattr(probe, "value", None), expected)
 
     def test_unlabelled_bucket(self):
@@ -164,7 +173,7 @@ class Controller(unittest.TestCase):
             ("taillightr", "Plate_light"),
         ):
             with self.subTest(part=part, name=name):
-                self.assertEqual(fh4.role("SecondaryLights", part, material(name, shader, 13)), "dsf_trim_art")
+                self.assertEqual(fh4.role("SecondaryLights", part, material(name, shader, 13)), "dsf_trim_art~numplate")
         for name in ("Chrome", "lights_smooth_CH1_custom_br"):
             self.assertEqual(fh4.role("SecondaryLights", "taillightchmsl", material(name, shader, 0)), "tail_light")
         side = material("sidemarkerbrake", shader, 13)
@@ -180,7 +189,11 @@ class Controller(unittest.TestCase):
         shader = "lighting_ch1normlite_ch1mask"
         self.assertEqual(centre(material("light", shader, 13, enabled=False)), "tail_light")
         self.assertEqual(centre(material("light", "lighting_ch1simple", 13)), "tail_light")
-        self.assertEqual(centre(material("light", shader, 1)), "tail_light")
+        # Active ReverseLightAmount (1) overrides the generic taillightchmsl fallback (#926 R1b)
+        # while still not matching plate_light; BrakeLightAmount (0) and Offset_Null (70) stay tail_light.
+        self.assertEqual(centre(material("light", shader, 1)), "reverse_light")
+        self.assertEqual(centre(material("light", shader, 0)), "tail_light")
+        self.assertEqual(centre(material("light", shader, 70)), "tail_light")
         self.assertEqual(centre(material("brake", shader, 13)), "tail_light")
         for key in (lamps.LIGHT_MASK_ENABLED, lamps.LIGHT_OFFSET):
             m = material("light", shader, 13)
@@ -194,3 +207,312 @@ class Controller(unittest.TestCase):
         for name, role in [("reverse", "reverse_light"), ("turn", "indicator_right"), ("tail", "taillight2S")]:
             m = material(name, "lighting_ch1simple", 69)
             self.assertEqual(fh4.role("SecondaryLights", "taillightr", m), role)
+
+    def test_secondary_lights_spelling_typos_and_additional_controllers(self):
+        # Stock CarScene typos on LOT_ExigeS_12 and FER_F40Competizione_89.
+        tail = material("lbk_standardch1_004", "lighting_ch1normlite_ch1mask", 69)
+        rev = material("lbk_standardch1_005", "lighting_ch1normlite_ch1mask", 1)
+        for typo in ("SecondayLights", "Secondaryights"):
+            self.assertEqual(fh4.part_type(typo), "SecondaryLights")
+            self.assertEqual(fh4.role(typo, "taillightl", tail), "taillight2S")
+            self.assertEqual(fh4.role(typo, "taillightr", rev), "reverse_light")
+        # FogLightAmount (18) in SecondaryLights shares Fog input with 48.
+        fog = material("lbk_smoothchrome_custom_fog", "lighting_ch1normlite_ch1mask", 18)
+        self.assertEqual(fh4.role("SecondaryLights", "taillightc", fog), "fogred")
+        # HighBeamSepAmount (37) and DayTimeRLAmountDay (38) in PrimaryLights.
+        self.assertEqual(
+            fh4.role("PrimaryLights", "headlightl", material("lbk", "lighting_ch1normlite_ch1mask", 37)),
+            "oldhead",
+        )
+        self.assertEqual(
+            fh4.role("PrimaryLights", "headlightl", material("lbk", "lbk_ch1normal_ch1illumination", 38)),
+            "drlwhite",
+        )
+        # Singular 'bulb' parts on gls_ch1glossopacityemissive and SIDED (2002 Turbo, ZR1).
+        self.assertEqual(
+            fh4.role(
+                "PrimaryLights", "headlightllightbulb", material("incandescent_1", "gls_ch1glossopacityemissive", 71)
+            ),
+            "oldhead",
+        )
+        self.assertEqual(
+            fh4.role("PrimaryLights", "foglightbulbl", material("solid_glass", "gls_ch1glossopacityemissive", 18)),
+            "fogwhite",
+        )
+        self.assertEqual(
+            fh4.role("SecondaryLights", "taillightlbulb", material("gls_lightbulb", "gls_ch1glossopacityemissive", 21)),
+            "indicator_left",
+        )
+        self.assertEqual(
+            fh4.role("SecondaryLights", "taillightrbulb", material("gls_lightbulb", "gls_ch1glossopacityemissive", 20)),
+            "indicator_right",
+        )
+
+    def test_exterior_turn_and_reverse_controllers(self):
+        # Explicit turn controllers on non-light exterior attachments require matching L/R suffix.
+        for kind, part_l, part_r in (
+            ("BumperF", "bumperfsidemarkerl", "bumperfsidemarkerr"),
+            ("Fenders", "fenderssidemarkerl", "fenderssidemarkerr"),
+            ("Doors", "wingmirrorl", "wingmirrorr"),
+            ("Platform", "bodysidemarkerl", "bodysidemarkerr"),
+        ):
+            m_l = material("lbk_custom", "lighting_ch1normlitertint", 21)
+            m_r = material("lbk_custom", "lighting_ch1normlitertint", 20)
+            self.assertEqual(fh4.role(kind, part_l, m_l), "indicator_left")
+            self.assertEqual(fh4.role(kind, part_r, m_r), "indicator_right")
+            # Swapped side/controller (e.g. DOD_ChargerRT_69 fenders) is rejected.
+            self.assertEqual(fh4.role(kind, part_l, m_r), "dsf_trim_art")
+            self.assertEqual(fh4.role(kind, part_r, m_l), "dsf_trim_art")
+        # SidelightIndicatorLeft/Right (67/68) map to DRL + indicator.
+        m_sl = material("lbk_projector_001", "lighting_ch1normlitertint", 67)
+        m_sr = material("lbk_projector_001", "lighting_ch1normlitertint", 68)
+        self.assertEqual(fh4.role("BumperF", "sidemarkerl", m_sl), "slinlorange")
+        self.assertEqual(fh4.role("BumperF", "sidemarkerr", m_sr), "slinrorange")
+        # Unsided nouns ending in 'r' or 'l' must not match EXTERIOR_SIDE.
+        for kind, unsided in (
+            ("BumperF", "sidemarker"),
+            ("Fenders", "fender"),
+            ("Doors", "door"),
+            ("Doors", "wingmirror"),
+            ("BumperF", "signal"),
+            ("Platform", "tail"),
+        ):
+            for offset in (20, 21, 67, 68):
+                self.assertEqual(
+                    fh4.role(kind, unsided, material("lbk_custom", "lighting_ch1normlitertint", offset)),
+                    "dsf_trim_art",
+                )
+        # Cabin Dash turn arrows stay interior.
+        self.assertEqual(fh4.role("Dash", "dashl", material("arrow", "lighting_ch1simple", 21)), "interior")
+        # Platform active turn glass on glm_ch1_illuminatingglass (1953 Corvette).
+        for part, offset, expected in (
+            ("glassbodysidemarkerl", 21, "indicator_left"),
+            ("glassbodysidemarkerr", 20, "indicator_right"),
+        ):
+            glass_turn = emitting_glass(offset)
+            glass_turn.params.shader_name = "glm_ch1_illuminatingglass"
+            self.assertEqual(fh4.role("Platform", part, glass_turn), expected)
+        # Exterior rear reverse controllers on BumperR and Platform.
+        rev_lit = material("chrome_ridges", "lighting_ch1normlite_ch1mask", 1)
+        rev_bulb = material("reverslight", "gls_ch1glossopacityemissive", 1)
+        self.assertEqual(fh4.role("BumperR", "bumperrsidemarkerr", rev_lit), "reverse_light")
+        self.assertEqual(fh4.role("BumperR", "bumperrsidemarkerrbulbs", rev_bulb), "reverse_light")
+        self.assertEqual(fh4.role("Platform", "bodysidemarkerr", rev_lit), "reverse_light")
+        # Front bumper does not bind ReverseLightAmount.
+        self.assertEqual(fh4.role("BumperF", "bumperfsidemarkerr", rev_lit), "dsf_trim_art")
+
+    def test_controller_precedence_over_generic_fallbacks(self):
+        # R1a: DRL (15/38) and Fog (18) override generic headlight* / headlight*bulbs fallbacks.
+        for offset, expected in ((15, "drlwhite"), (38, "drlwhite"), (18, "fogwhite")):
+            m = material("lights_bump_ch1", "lighting_ch1normlite_ch1mask", offset)
+            self.assertEqual(fh4.role("PrimaryLights", "headlightl", m), expected)
+            self.assertEqual(fh4.role("PrimaryLights", "headlightlbulbs", m), expected)
+        # Explicit headlight, turn, and EMITTERS labels stay intact over DRL/fog controllers.
+        for part, name, shader, offset, expected in (
+            ("headlightl", "lights_smooth_CH1_HIGHhead", "lighting_ch1normlite_ch1mask_wrad", 15, "oldhead"),
+            ("headlightl", "lights_smooth_CH1_custom_headhigh", "lbk_ch1normal_ch1illumination", 15, "oldhead"),
+            ("headlightlliveryemmisive", "headlightLivery_Emmisive", "lighting_ch1simple", 15, "oldhead"),
+            ("headlightl", "gls_sealedbeam_014", "gls_ch1glossopacityemissive", 15, "oldhead"),
+            ("headlightl", "lbk_smoothchrome_turn", "lighting_ch1normlite_ch1mask", 15, "indicator_left"),
+            ("foglightl", "drl", "lighting_ch1normlite_ch1mask", 18, "drlwhite"),
+        ):
+            with self.subTest(part=part, name=name, offset=offset):
+                self.assertEqual(fh4.role("PrimaryLights", part, material(name, shader, offset)), expected)
+        # R1b: Reverse (1) and rear fog (18/48) override generic taillightchmsl and "tail" fallbacks.
+        for offset, expected in ((1, "reverse_light"), (18, "fogred"), (48, "fogred")):
+            m = material("lights_smooth_CH1", "lighting_ch1normlite_ch1mask", offset)
+            self.assertEqual(fh4.role("SecondaryLights", "taillightchmsl", m), expected)
+            tail_m = material("tail_signal_lbk", "lighting_ch1normlite_ch1mask", offset)
+            self.assertEqual(fh4.role("SecondaryLights", "taillightl", tail_m), expected)
+        # Explicit rear brake, reverse, and turn labels stay intact.
+        for part, name, offset, expected in (
+            ("taillightl", "lights_smooth_ch1_turn", 1, "indicator_left"),
+            ("taillightr", "lbk_standardch1_026_custom_reverse", 18, "reverse_light"),
+            ("taillightl", "hl_brake", 48, "tail_light"),
+            ("taillightr", "lights_smooth_ch1_brake", 1, "tail_light"),
+        ):
+            with self.subTest(part=part, name=name, offset=offset):
+                m = material(name, "lighting_ch1normlite_ch1mask", offset)
+                self.assertEqual(fh4.role("SecondaryLights", part, m), expected)
+
+    def test_non_bulb_glass_emissive_and_positive_emission_proof(self):
+        # R2: Non-bulb gls_ch1glossopacityemissive emitters (ALF_GTA_65, POR_718CaymanGTS_18, AST_Vanquish_13).
+        brake = material("brake_bulb", "gls_ch1glossopacityemissive", 69, colour=(0.578, 0.002, 0.002, 1.0))
+        self.assertEqual(fh4.role("SecondaryLights", "taillightl", brake), "taillight2S")
+        inc = material("incandescent_1", "gls_ch1glossopacityemissive", 71)
+        self.assertEqual(fh4.role("PrimaryLights", "incandescentl", inc), "oldhead")
+        # POR_718CaymanGTS_18: active emitter takes precedence over ROLES["gls_windsheild"] / ROLES["blackglass"].
+        rev = material("gls_windsheild", "gls_ch1glossopacityemissive", 1, colour=(0.716, 0.791, 0.965, 1.0))
+        self.assertEqual(fh4.role("SecondaryLights", "taillightr", rev), "reverse_light")
+        blk = material("blackGlass", "gls_ch1glossopacityemissive", 0, colour=(1.0, 0.009, 0.001, 1.0))
+        self.assertEqual(fh4.role("SecondaryLights", "taillightr", blk), "tail_light")
+        # Sided turn on non-bulb gls_ch1glossopacityemissive (AST_Vanquish_13).
+        turn = material("turn", "gls_ch1glossopacityemissive", 70, colour=(0.624, 0.178, 0.0, 1.0))
+        self.assertEqual(fh4.role("SecondaryLights", "taillightr", turn), "indicator_right")
+        # RGB emission map branch (4285001346=True) does not multiply by CB0[0][1].rgb.
+        rgb_map_mat = material(
+            "gls_projector", "gls_ch1glossopacityemissive", 13, colour=(0.0, 0.0, 0.0, 1.0), rgb_map=True
+        )
+        self.assertEqual(fh4.role("PrimaryLights", "headlightl", rgb_map_mat), "oldhead")
+        # Passive glass/lens/damage/*glass/*covers parts remain excluded.
+        for excluded in ("glasslhl", "lenslhl", "damage", "headlightlglass", "headlightcovers"):
+            with self.subTest(excluded=excluded):
+                self.assertIsNone(lamps.emitter("PrimaryLights", excluded, "gls_clear", inc.params))
+        # Black scalar emission colour or non-positive gains emit zero in CarLightScenario.pc.pso.
+        for part in ("taillightl", "taillightlbulbs"):
+            for kwargs in (
+                {"colour": (0.0, 0.0, 0.0, 1.0)},
+                {"gains": (0.0, 16.0)},
+                {"gains": (1.0, 0.0)},
+                {"enabled": False},
+            ):
+                with self.subTest(part=part, kwargs=kwargs):
+                    m = material("gls_lightbulb", "gls_ch1glossopacityemissive", 69, **kwargs)
+                    self.assertIsNone(lamps.emitter("SecondaryLights", part, "gls_lightbulb", m.params))
+        # Missing RGB_MAP switch or gains fail closed.
+        for missing_key in (lamps.GLASS_EMISSION_RGB_MAP, lamps.GLASS_EMISSION_COLOUR, *lamps.GLASS_EMISSION_GAINS):
+            with self.subTest(missing_key=missing_key):
+                m = material("gls_colored", "gls_ch1glossopacityemissive", 69)
+                del m.params.parameters[missing_key]
+                self.assertIsNone(lamps.emitter("SecondaryLights", "taillightl", "gls_colored", m.params))
+
+    def test_lego_gloss_opacity_emissive_controller(self):
+        # R3: LEG_Senna_19 SecondaryLights/taillightl binds controller 69 on gls_ch1glossopacityemissive_lego.
+        lego_tail = material(
+            "gls_colored",
+            "gls_ch1glossopacityemissive_lego",
+            69,
+            colour=(1.0, 0.009, 0.001, 1.0),
+            gains=(1.0, 1.0),
+        )
+        self.assertEqual(fh4.role("SecondaryLights", "taillightl", lego_tail), "taillight2S")
+        # Black scalar emission or zero gain is rejected.
+        black = material("gls_colored", "gls_ch1glossopacityemissive_lego", 69, colour=(0.0, 0.0, 0.0, 1.0))
+        self.assertEqual(fh4.role("SecondaryLights", "taillightl", black), "dsf_trim_art")
+        # Outer LEGO glass covers keep their existing labelled_lamp path rather than controller overrides.
+        lego_glass = material("gls_outer", "gls_ch1glossopacityemissive_lego", 69, colour=(1.0, 0.009, 0.001, 1.0))
+        self.assertIsNone(lamps.emitter("SecondaryLights", "glassltl", "gls_outer", lego_glass.params))
+        self.assertEqual(fh4.role("SecondaryLights", "glassltl", lego_glass), "drlred")
+
+    def test_same_guid_alt_turn_controller_and_guards(self):
+        # R4a: EMISSIVE_OFFSET_ALT (2019041490) shares the exact 16-byte CBMP GUID of
+        # EMISSIVE_OFFSET (1227912096) when live EMISSIVE_OFFSET is 70 (Offset_Null).
+        guid_m2 = bytes.fromhex("3516e70c236a71439a087080b12fae74")
+        guid_gls = bytes.fromhex("099da0c6c12e1b46986179f5815ad1ec")
+        guid_glm = bytes.fromhex("f6ea70beeed40a48aca877c0da5f4f10")
+
+        def alt_mat(
+            name,
+            shader,
+            alt_offset,
+            guid,
+            *,
+            live_offset=70,
+            alt_guid=...,
+            enabled=True,
+            colour=(0.6239604, 0.1778884, 0.0, 1.0),
+            gains=(1.0, 1.0),
+            rgb_map=False,
+        ):
+            m = material(name, shader, live_offset, enabled=enabled, colour=colour, rgb_map=rgb_map, gains=gains)
+            ps = m.params.parameters
+            ps[lamps.EMISSIVE_OFFSET].guid = guid
+            ps[lamps.EMISSIVE_OFFSET_ALT] = Obj(type=4, value=alt_offset, guid=guid if alt_guid is ... else alt_guid)
+            ps[lamps.GLASS_EMISSION_COLOUR] = Obj(type=1, value=colour)
+            ps[lamps.GLASS_EMISSION_GAINS[0]] = Obj(type=0, value=gains[0])
+            ps[lamps.GLASS_EMISSION_GAINS[1]] = Obj(type=0, value=gains[1])
+            if shader in lamps.GLASS_TURN_SHADERS:
+                ps[lamps.GLASS_EMISSION_RGB_MAP] = Obj(type=3, value=rgb_map)
+            return m
+
+        # BMW_M5E39_03 Fenders/fenderssidemarkerl/r (m_ch2normglossalphaemissive).
+        self.assertEqual(
+            fh4.role(
+                "Fenders",
+                "fenderssidemarkerl",
+                alt_mat("LBK_smoothChrome_L", "m_ch2normglossalphaemissive", 21, guid_m2),
+            ),
+            "indicator_left",
+        )
+        self.assertEqual(
+            fh4.role(
+                "Fenders",
+                "fenderssidemarkerr",
+                alt_mat("LBK_smoothChrome_R", "m_ch2normglossalphaemissive", 20, guid_m2),
+            ),
+            "indicator_right",
+        )
+        # HON_CivicTypeR_07 & CAD_XTSLimo_13 Doors/wingmirrorsidemarkerl/r.
+        for shader, guid in (("m_ch2normglossalphaemissive", guid_m2), ("gls_ch1glossopacityemissive", guid_gls)):
+            self.assertEqual(
+                fh4.role("Doors", "wingmirrorsidemarkerl", alt_mat("turn_l", shader, 21, guid)),
+                "indicator_left",
+            )
+            self.assertEqual(
+                fh4.role("Doors", "wingmirrorsidemarkerr", alt_mat("turn_r", shader, 20, guid)),
+                "indicator_right",
+            )
+        # BMW_850CSi_96 Fenders/glassbumperfsidemarkerl/r and TOY_2000GT_69 Platform/glassbodysidemarkerl/r.
+        for kind, part_l, part_r in (
+            ("Fenders", "glassbumperfsidemarkerl", "glassbumperfsidemarkerr"),
+            ("Platform", "glassbodysidemarkerl", "glassbodysidemarkerr"),
+        ):
+            self.assertEqual(
+                fh4.role(kind, part_l, alt_mat("gls_l", "glm_ch1_illuminatingglass", 21, guid_glm)),
+                "indicator_left",
+            )
+            self.assertEqual(
+                fh4.role(kind, part_r, alt_mat("gls_r", "glm_ch1_illuminatingglass", 20, guid_glm)),
+                "indicator_right",
+            )
+        # Strict side-suffix agreement rejects swapped sides (BMW_MCoupe_02 bumperfsidemarkerlbulbs=20).
+        self.assertEqual(
+            fh4.role(
+                "Fenders", "bumperfsidemarkerlbulbs", alt_mat("amber1", "gls_ch1glossopacityemissive", 20, guid_gls)
+            ),
+            "dsf_trim_art",
+        )
+        self.assertEqual(
+            fh4.role("Fenders", "glassbumperfsidemarkerl", alt_mat("gls_l", "glm_ch1_illuminatingglass", 20, guid_glm)),
+            "dsf_trim_art",
+        )
+        # Disabled EMISSIVE_ENABLED (BEN_ContinentalSS_17 wingmirrorl/r) and black/zero-gain emission fail closed.
+        self.assertEqual(
+            fh4.role(
+                "Doors",
+                "wingmirrorl",
+                alt_mat("lbksmoothchrome", "m_ch2normglossalphaemissive", 21, guid_m2, enabled=False),
+            ),
+            "dsf_trim_art",
+        )
+        for bad in (
+            {"colour": (0.0, 0.0, 0.0, 1.0)},
+            {"gains": (0.0, 1.0)},
+            {"gains": (1.0, 0.0)},
+            {"alt_guid": b"\x00" * 16},
+            {"alt_guid": None},
+            {"live_offset": 13},
+        ):
+            with self.subTest(bad=bad):
+                self.assertEqual(
+                    fh4.role(
+                        "Fenders",
+                        "fenderssidemarkerl",
+                        alt_mat("LBK", "m_ch2normglossalphaemissive", 21, guid_m2, **bad),
+                    ),
+                    "dsf_trim_art",
+                )
+        # BumperR stays outside EXTERIOR_TURN_KINDS (HON_CivicTypeR_07 BumperR inactive anyway).
+        self.assertEqual(
+            fh4.role("BumperR", "bumperrsidemarkerl", alt_mat("bulb", "gls_ch1glossopacityemissive", 21, guid_gls)),
+            "dsf_trim_art",
+        )
+        # Non-turn alt values (e.g. 13/15/69) never override Offset_Null (70).
+        self.assertEqual(
+            fh4.role("Fenders", "fenderssidemarkerl", alt_mat("LBK", "m_ch2normglossalphaemissive", 67, guid_m2)),
+            "dsf_trim_art",
+        )
+        # VW_GTIVR6_98 BumperF/glassbumperfsidemarkerl on gls_ch1glossopacityemissive stays passive detail_glass_fh4.
+        vw_glass = alt_mat("gls_lightbulb_L", "gls_ch1glossopacityemissive", 21, guid_gls)
+        vw_glass.params.parameters[fh4.GLASS_TINT] = Obj(value=(1.0, 0.361, 0.0, 1.0))
+        self.assertEqual(fh4.role("BumperF", "glassbumperfsidemarkerl", vw_glass), "detail_glass_fh4")

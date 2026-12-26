@@ -233,8 +233,23 @@ class LampLenses(unittest.TestCase):
         self.assertEqual(fh4.role("SecondaryLights", "glassrtl", mat), "detail_glass_fh4")
         mat.name = "unlabelled"
         self.assertEqual(fh4.role("PrimaryLights", "lenslhl", mat), "detail_glass_fh4")
+        # R4b: passive patterned sidemarker glass covers (BMW_M5E39_03, MCL_720S_18, etc.).
+        for kind, part in (
+            ("Fenders", "glassfenderssidemarkerl"),
+            ("BumperF", "glassbumperfsidemarkerl"),
+            ("BumperR", "glassbumperrsidemarkerl"),
+            ("Platform", "glassbodysidemarkerl"),
+        ):
+            self.assertEqual(fh4.role(kind, part, mat), "detail_glass_fh4")
         self.assertEqual(fh4.role("PrimaryLights", "headlightlbulbs", mat), "dsf_trim_art")
         self.assertEqual(fh4.role("Platform", "glassrtl", mat), "dsf_trim_art")
+        # Masked or emitting patterned sidemarker covers stay excluded.
+        masked = patterned_glass()
+        masked.params.parameters[1037986871].value = True
+        self.assertEqual(fh4.role("Fenders", "glassfenderssidemarkerl", masked), "dsf_trim_art")
+        emitting = patterned_glass()
+        emitting.params.parameters[fh4_lamps.EMISSIVE_ENABLED].value = True
+        self.assertEqual(fh4.role("Fenders", "glassfenderssidemarkerl", emitting), "dsf_trim_art")
         sheet = fh4.Sheets(None)
         sheet.uv(mat, None, 0, 3, lamp_lens=True)
         self.assertEqual(list(sheet.cells), [(255, 162, 0)])
@@ -242,6 +257,8 @@ class LampLenses(unittest.TestCase):
         self.assertEqual(fh4.role("SecondaryLights", "glassrtl", mat), "reverse_light")
         mat.name = "gls_patternch1_003"
         self.assertEqual(fh4.role("SecondaryLights", "glassrtl", mat), "glass")
+        mat.name = "gls_ridgesch1_003"
+        self.assertEqual(fh4.role("Platform", "glassbodysidemarkerl", mat), "glass")
 
     def test_pattern_requires_both_switches_off_and_a_tint(self):
         for key in (1037986871, fh4_lamps.EMISSIVE_ENABLED, 1833211687):
@@ -262,10 +279,31 @@ class LampLenses(unittest.TestCase):
                 mat = glass("gls_clear", shader)
                 self.assertEqual(fh4.role("primary_lights", "glasslhl", mat), "detail_glass_fh4")
                 self.assertEqual(fh4.role("SecondaryLights", "lensrtl", mat), "detail_glass_fh4")
+                self.assertEqual(fh4.role("BumperR", "glassbumperrsidemarkerr", mat), "detail_glass_fh4")
+                self.assertEqual(fh4.role("Doors", "glasswingmirrorsidemarkerl", mat), "detail_glass_fh4")
                 self.assertIsNone(fh4.role("Platform", "glassf", mat))
                 self.assertIsNone(fh4.role("PrimaryLights", "headlightlbulbs", mat))
                 mat.params.parameters.clear()
                 self.assertIsNone(fh4.role("PrimaryLights", "glasslhl", mat))
+        # Masked sidemarkers and black-emission sidemarkers stay out of Sheets.plan
+        # so they never displace PrimaryLights/SecondaryLights wrapped filters.
+        masked = glass("gls_clear", "gls_ch1glossopacityemissive")
+        masked.params.parameters[fh4.LENS_MASK_ENABLED] = Obj(value=True)
+        self.assertIsNone(fh4.role("BumperR", "glassbumperrsidemarkerr", masked))
+        self.assertEqual(fh4.role("BumperF", "glassbumperfsidemarkerl", black_emission_glass()), "dsf_trim_art")
+
+    def test_black_emission_covers_all_three_illuminating_glass_shaders(self):
+        for shader in (
+            "glm_ch1_illuminatingglass",
+            "glm_ch1_illuminatingglass_ch1mask",
+            "glm_ch2_illuminatingglass_ch1mask",
+        ):
+            with self.subTest(shader=shader):
+                mat = black_emission_glass()
+                mat.params.shader_name = shader
+                self.assertEqual(fh4.role("SecondaryLights", "glassrtl", mat), "detail_glass_fh4")
+                mat.params.parameters[2614023278].value = (0.5, 0.0, 0.0, 1.0)
+                self.assertEqual(fh4.role("SecondaryLights", "glassrtl", mat), "dsf_trim_art")
 
     def test_existing_lamp_functions_win(self):
         self.assertEqual(fh4.role("SecondaryLights", "glassrtl", glass("reverse")), "reverse_light")

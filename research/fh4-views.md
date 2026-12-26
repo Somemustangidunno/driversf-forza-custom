@@ -800,6 +800,353 @@ See `out/front966` for `scope.log`, `census.log`, `eligible*.jsonl`,
 The paired rebuilds against `4f39d7e0` are in
 `bound/{latest-base,latest-new}` and `rebased-*.log`.
 
+### Unified front and rear bumper returns with opaque bumper trim (confirmed static + runtime, #966)
+
+Two asymmetries remained in `_closed_returns` and `_return_source` after
+#1000 and #1003:
+
+- Rear bumper returns (`BumperR`) still required every split component
+  individually to touch both `paint` and `frame` (`both_per_piece=True`),
+  while front bumpers (`BumperF`) and front-structure fenders already
+  required direct anchor contacts on every piece's edge-connected islands
+  and both anchors (`paint` + `frame`) on every island of the joined
+  closed group.
+- Non-anchor bumper trim contacts were special-cased to
+  `part == "bumperf"` and `name == "rubbertrim"`. In stock FH4 bumper
+  meshes, closed `paint + frame` returns also close against other opaque
+  (`render_pass == 0x11`) same-attachment `dsf_trim_art` draws on both
+  front and rear bumpers — notably `undercarriage` / `undercarriage_001`
+  (e.g. `AST_Vanquish_13`, `FER_LaFerrari_13`, `BUG_EB110SS_92`),
+  `metalPainted_001` (`FER_F142_10` clean front wheel arches),
+  `blkplastic_*` and `carbonfiber_*`.
+
+Unifying `_closed_returns` so `BumperR` uses the same group-level
+closure as `BumperF`, and generalizing `_return_source` on
+`BUMPER_ROLES` so any opaque (`render_pass == 0x11`) same-attachment
+(`part == attachment`) bumper draw with `role == "dsf_trim_art"` closes
+a boundary edge and votes on the unique independent role-35/36 bumper
+owner (anchor `None`, never substituting for `paint` or `frame`), keeps
+alpha-cutout `0x38` badges/screws, other parts (`trunkBay`, etc.) and
+`chrome` excluded.
+
+Across all 759 stock FH4 player scenes at standard output levels
+(LOD1/3/4/5 -> masks 2/4/8/16):
+
+- Source-level census: **76 newly affected cars**, **+249 closed
+  groups**, **+11,223 triangles** (`BumperF`: +45 cars, +132 groups,
+  +5,249 triangles; `BumperR`: +44 cars, +117 groups, +5,974 triangles,
+  of which +20 cars / +2,482 triangles come from `BumperR` split-group
+  parity alone).
+- Host `bumper_panel` filter: **74 host-eligible cars** (+244 groups,
+  +11,031 triangles: 44 `BumperF` cars / +5,207 triangles and 43
+  `BumperR` cars / +5,824 triangles, including 19 `BumperR` split-only
+  cars / +2,332 triangles). Two cars are properly rejected because their
+  selected hosts lack an independent role-35/36 bumper panel
+  (`MER_190E_90` host 205 `BumperF`; `REN_ClioWilliams_93` host 126
+  `BumperR`).
+- Safety audit across all 74 host-eligible cars: **0** non-opaque
+  (`render_pass != 0x11`) `dsf_trim_art` contacts and **0** exact
+  cross-attachment edge incidences against other stock exterior
+  attachments.
+
+Matched paired builds against `6a38a133` in
+`out/verify966-rebased/{before,after}` (4 affected cars + 3 unchanged
+controls):
+
+| FH4 car | Host | Clean 2 | Full 4 | Full 8 | Full 16 | Detached part | Owner / internal edges | Chunk delta |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| FER_F142_10 | 176 | +72 | 0 | 0 | 0 | 0 | 76 / 70 | +0 B |
+| NIS_FairladyZ_03 | 227 | +382 | +202 | +38 | 0 | +114 (p10), +126 (p2) | 422 / 722 | +24,576 B |
+| AST_Vanquish_13 | 134 | +276 | +88 | +72 | +52 | +212 (p2) | 358 / 553 | +16,384 B |
+| TOY_GT86_13 | 179 | +182 | +36 | +36 | 0 | +72 (p2) | 256 / 253 | +12,288 B |
+
+- All three controls (`CHE_BelAir_57`, `MER_AMGGTR_17`, `ACU_IntegraR_01`)
+  are **byte-identical** (`render_compare diff`: 4 changed, 3 unchanged).
+- All four affected cars preserve byte-identical UPVH (including PDL,
+  hinges, bodies and light tables), byte-identical interior entries,
+  all original packed triangle vertex bytes, and exact part-0 /
+  detached-bumper triangle parity. All 1,112 owner edges and 1,598
+  internal joins share identical packed `s9` pairs with **0.0000 mm**
+  maximum `s12` crush error.
+- Offline 800 × 450 physical renders across 11 views (`front3q`,
+  `rear3q`, `left`, `right`, `left_low`, `right_low`, `front_obL/R`,
+  `rear_obL/R`, `rear_low`) at clean mask 2 and full masks 4/8:
+  - `FER_F142_10` clean mask 2 fills **+326 / +328** transparent
+    background pixels and **+779 / +784** nearer pixels on left / right
+    front wheel openings (0 lit lamp diffs in side views; 2 pixels on
+    each rear oblique where added lining blocks rear-shining front lamp
+    backs through the open arch).
+  - `AST_Vanquish_13` fills **+343** (clean 2), **+360** (full 4) and
+    **+366** (full 8) transparent background pixels beneath the rear
+    taillights and boot shut line in `rear3q` (0 lamp ID diffs).
+  - `TOY_GT86_13` fills **+106 / +105** (full 4) and **+123 / +123**
+    (full 8) transparent background pixels and **+783 / +799** nearer
+    pixels in the rear wheel openings (0 lamp ID diffs across all views).
+  - `NIS_FairladyZ_03` adds **+522** nearer clean rear lower bumper
+    pixels and fills **+25** (`full4:rear3q`) and **+62 / +63**
+    (`full8:left_low/right_low`) transparent pixels (0 lit lamp diffs).
+- Paired headless VM verification (`vm2-20261225-161821` before vs
+  `vm2-20261225-162058` after, `ProbeIds 304,306,305`, `Views left,right`):
+  both runs finished with `crashed=False`, and `AST_Vanquish_13`
+  `observe-08.png` confirms the lower taillight-housing road see-through
+  and boot shut-line gap are closed in game.
+
+Remaining open cases under #966 after #1041: `ACU_IntegraR_01` clean
+`-X` rear bumper return (one open boundary edge spanning a two-edge
+`carpaint` path with 1.63 mm deviation) and open mask-16 front bumper
+returns (no `frame` contacts at LOD5, eight open inner edges);
+`CHE_BelAir_57` chrome-only front and `metalPainted_001` rear bumper
+returns (no `carpaint` + `frame`); `MAZ_RX7_85` mixed wing/chassis
+fender arch components; `FER_F142_10` open/mixed mask-8 fender returns;
+and closed paint-only, chrome-only or trim-only bumper returns.
+
+### Watertight seam-enclosed bridges, multi-hop Platform chains, and 2-hop T-junctions (confirmed static, #966)
+
+Three purely topological closures remained in `fh4_backing.py` after
+#1041:
+
+1. **R1a — `Platform` seam-enclosed bridges and multi-hop chains
+   (`_closed_trim`, `_platform_trim`):** Previously `_contacts` dropped
+   0-contact seam-only components on `Platform` and `_closed_trim`
+   required every trim component individually to touch a `painted`
+   piece directly. On `CHE_BelAir_57` clean `Platform` (`body_a_LODS0`),
+   `P15(24t)` has 0 external skin contacts (all 14 boundary edges close
+   against `P02/P05/P07/P13/P14`), and `P02(6t)` / `P07(4t)` reach
+   `painted` anchor `P14(22t)` in two hops through `P05/P13/P15`
+   (50 triangles total). Keeping aligned per-edge contact lists from
+   `_contacts` across all attachments, building connected components
+   over all valid non-painted components along whole seam edges,
+   requiring exact reciprocal seam closure with at least one `painted`
+   anchor, verifying `counts[a,b] == counts[b,a] == 1` across every
+   internal and boundary edge of the group (and no extra source faces
+   on any anchor boundary edge), and requiring unanimous chassis
+   (`role 38`) ownership recovers both 0-contact bridges and multi-hop
+   chains without admitting any open or non-manifold piece.
+2. **R1b — `_closed_returns` seam-enclosed 0-external-edge bridges
+   (`Fenders`, `BumperF`, `BumperR`):** Previously `_return_groups`
+   dropped components with `0` external skin contacts (`not materials`)
+   and `_closed_returns` vetoed them via per-piece
+   `_anchored_islands(edges[i], anchors)`. On `BMW_M3E30_91` clean
+   `Fenders` (`fenders_a_LODS0`), `P08(14t)` has 0 external boundary
+   edges and bridges `P03(18t)`, `P04(70t)`, `P06(11t)` and `P07(11t)`
+   along 16 exact reversed edges (54 missing front-structure triangles).
+   Allowing `0`-external-edge pieces in `_return_groups` (`materials <=
+   RETURN_MATERIALS`) and skipping the per-piece `_anchored_islands`
+   check *only* for components with `0` external boundary edges — while
+   still requiring every component *with* external boundary edges to
+   anchor every edge-connected island directly, requiring the joined
+   group to have every required anchor material (`paint` + `frame`,
+   plus `undercarriage` on `Fenders`), and requiring unanimous
+   single-panel ownership — recovers seam-enclosed bridges while
+   continuing to reject unanchored trim pieces and paint-only groups
+   (e.g. `DOD_ViperGTSACR_99` `BumperR`).
+3. **R2 — Exact 2-hop unpaired-edge T-junction bridge in
+   `_closed_returns` (`_t_junction_bridges`):** On `ACU_IntegraR_01`
+   clean `BumperR` (`bumperR_a_LODS0`), both `P06(31t)` (the missing
+   `-X` rear wheel arch return) and `P03(36t)` (part of the 5-piece
+   83-triangle lower valance group `{P00..P04}`) have one unpaired
+   backing edge `(a, b)` spanned by a unique 2-hop path
+   `(b -> mid -> a)` of unpaired `bumperREmboss/carpaint` edges where
+   `unpaired_deg(mid) == (1, 1)`. Resolving any unpaired backing edge
+   (`counts[a,b] == 1 and counts[b,a] == 0`) across the attachment's
+   unpaired edge graph (`counts[u,v] == 1 and counts[v,u] == 0`) with
+   a unique 2-hop path `(b -> mid -> a)` of allowed ported skin edges
+   in `RETURN_MATERIALS` matching `_return_source` and
+   `unpaired_deg(mid) == (1, 1)` includes *both* skin triangles in the
+   unanimous panel vote. The original authored backing triangle is kept
+   unmodified: subdividing `P06(31t)` at `mid` (`t = -0.0018`,
+   1.633 mm corner offset) would invert winding (`dot = -0.2465`) on
+   `(a, mid, c)`, whereas Forza itself draws the unmodified 31-triangle
+   backing directly.
+4. **R3 audit — `Fenders` `"body_fh4" in materials` (rejected):**
+   Audited across all 759 stock player scenes at LOD1/3/4/5. Relaxing
+   `Fenders` direct paint backing from `materials == {"body_fh4"}` to
+   `"body_fh4" in materials` would admit **1,816 pieces on 249 cars
+   (+30,935 triangles)**, of which **1,754 (96.6%) are open** (up to
+   112 free edges, including large undercarriage/frame/radiator/grille
+   inner tubs such as `POR_911Singer_90` 231t / 77 open edges,
+   `KIA_Stinger_18` 178t / 94 open edges, and `FOR_FocusRSRX_16` 158t /
+   112 open edges). Left excluded from `collect()` pending stricter
+   closure evidence.
+
+Across all 759 stock FH4 player scenes at standard output levels
+(LOD1/3/4/5 -> masks 2/4/8/16):
+
+- **R1a (`Platform` bridges & multi-hop chains):** **191 cars**, 371
+  car/LOD entries, **+12,950 source triangles** (0 regressions).
+- **R1b (`_closed_returns` 0-external-edge bridges):** **42 cars**, 83
+  car/LOD entries, **+8,073 source triangles** (`Fenders`: 3 cars /
+  +188t — `BMW_M3E30_91`, `FER_355Berlinetta_94`, `LOT_EliseGT1_97`;
+  `BumperF`: 25 cars / +4,253t; `BumperR`: 17 cars / +3,632t;
+  0 regressions). Host `bumper_panel` filter: **41 host-eligible cars**
+  (+7,836t); 1 car properly rejected because host 126 lacks an
+  independent role-36 rear bumper (`NIS_240SX_94`, 237t).
+- **R2 (`_closed_returns` 2-hop T-junction bridges):** **13 cars**, 15
+  car/LOD entries, **+2,178 source triangles** (`BumperF`: 4 cars /
+  +1,036t; `BumperR`: 9 cars / +1,142t; all **13/13** host-eligible,
+  including exact 0.000 mm collinear T-junctions on `jag_xes_15`
+  `BumperR` LOD3 and `ACU_IntegraR_01` `BumperR` LOD1 `P06(31)` +
+  `P03(36)`).
+- **Union (R1a | R1b | R2):** **223 cars**, **+23,201 source
+  triangles** before damage-panel ownership filtering.
+- **Cross-attachment safety audit** across all 49 unique R1b/R2 cars:
+  **0** exact cross-attachment edge incidences against other stock
+  exterior attachments.
+
+Matched paired builds against `a3df9bc0` in `out/verify966/{before,after}`
+(5 affected cars + 1 unchanged control `MAZ_RX7_85`):
+
+| FH4 car | Host | Lint | Clean 2 | Full 4 | Full 8 | Full 16 | Detached part | Chunk delta |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | --- | ---: |
+| `ACU_IntegraR_01` | 179 | 0 problem(s) | +114 | +1 | +1 | 0 | p1@m4:+1, p1@m8:+1 | +4,096 B |
+| `CHE_BelAir_57` | 153 | 0 problem(s) | +50 | 0 | 0 | +23 | p1@m16:+23 | +4,096 B |
+| `BMW_M3E30_91` | 205 | 0 problem(s) | +184 | +43 | +38 | 0 | p1/p2@m4:+43, @m8:+38 | +12,288 B |
+| `FER_F142_10` | 176 | 0 problem(s) | 0 | 0 | 0 | +1 | p1@m16:+1 | +0 B |
+| `DOD_ViperGTSACR_99` | 182 | 0 problem(s) | +101 | +6 | +6 | +6 | p1@m4/m8/m16:+6 | +4,096 B |
+| `MAZ_RX7_85` (control) | 208 | 0 problem(s) | 0 | 0 | 0 | 0 | — | +0 B (byte-identical) |
+
+- Visual digest check (`render_compare diff` in
+  `out/rc/fh4-backing-topo-966`): **5 changed**, **1 unchanged**
+  (`MAZ_RX7_85` byte-identical).
+- All 5 changed cars preserve **100% of original packed triangle vertex
+  bytes** across clean mask 2 and full masks 4/8/16, **byte-identical
+  UPVH** (PDL, hinges, bodies, light tables), and **byte-identical
+  interior (`kind 1`)** entries.
+- Offline 800 × 450 physical renders across the 5 standard views
+  (`front3q`, `rear3q`, `side`, `front`, `rear`) plus low/oblique
+  checks (`right`, `left`, `right_low`, `left_low`, `front_low`,
+  `rear_low`, `rear3q_low`, `rear3q_neg_low`):
+  - **0 lit lamp diffs** and **0 lost background pixels** across every
+    view of every car.
+  - `ACU_IntegraR_01` clean mask 2 closes the `-X` rear wheel arch gap
+    (`P06(31)`, `183` RGB diff px / `+12` filled bg at `right`, `543`
+    RGB diff px at `right_low`) and lower rear valance / exhaust cutout
+    (`{P00..P04}` via `P03(36)`, `339` RGB diff px at `rear_low`, `354`
+    RGB diff px / `+4` filled bg at `rear3q_low`).
+  - `DOD_ViperGTSACR_99` recovers its watertight `Platform` chassis
+    caps (`+101` clean m2) while its paint-only `BumperR` (`259t`) and
+    rejected-neighbor `BumperF` stay excluded.
+
+Remaining open cases under #966: rigid slot-0 mixed-panel partitioning
+(`MAZ_RX7_85` mixed wing/chassis arches and `ACU_IntegraR_01` coarse
+m4/m8 mixed Platform/Fender components); `FER_F142_10` open/mixed
+mask-8 swinging wings and `Fenders` mixed paint+trim open returns (R3);
+and chrome-only, paint-only, or open bumper returns (`CHE_BelAir_57`
+front/rear, `ACU_IntegraR_01` mask-16 front).
+
+## Cockpit `backfacingGeo` with real `MATI` parents (confirmed static + runtime, #937)
+
+`fh4.role()` previously dropped every mesh whose DCC material slot stem
+(`Tag.Name` metadata in `.modelbin`) was `backfacingGeo`. In Forza's
+`MaterialSystemObject`, however, the slot name is only an author-assigned
+slot label; the actual shader and material properties come from the
+`MATI` blob's parent `.materialbin` path inside the serialized material
+instance (`MaterialInstance.stream`).
+
+Across all 759 stock FH4 player scenes (2,761 cockpit LOD0 draws on 600
+cars whose slot stem is `backfacingGeo`, `out/survey937/meta.jsonl`):
+
+| Category (`MATI` parent / pass / shader) | Draws | Cars | Outcome |
+| --- | ---: | ---: | --- |
+| `specificuse/backfacinggeo.materialbin` (`simplediffuse`, 0x11) | 2,598 | 587 | Rejected (true cavity backing; includes all 19/19 covered `mirrorBase` losses) |
+| `interior_donotuse/backfacinggeo.materialbin` (`zeroblack`, 0x11) | 1 | 1 | Rejected (true cavity backing) |
+| `specificuse/zeroblack.materialbin` (`simplediffuse`, 0x11) | 60 | 46 | Rejected (cavity backing) |
+| `specificuse/frame.materialbin` (`simplediffuse`, 0x11) | 24 | 15 | Rejected (cavity backing; 0/24 front-visible in cockpit) |
+| Non-opaque passes (`0x38` cutout decals: 8; `0x3c` glass: 1) | 9 | 6 | Rejected (`render_pass != 0x11`) |
+| Real `MATI` parent, `0x11`, unresolved swatch & non-chrome metal | 15 | 10 | Rejected (avoids unresolved white fallback) |
+| **Real `MATI` parent, `0x11`, resolved colour or `chrome`** | **54** | **31** | **Recovered in cockpit only (34,147 source tris)** |
+
+The 2,683 draws with shader in `{"simplediffuse", "zeroblack"}` match
+the four backing parents (`specificuse/backfacinggeo.materialbin`,
+`interior_donotuse/backfacinggeo.materialbin`,
+`specificuse/zeroblack.materialbin`, `specificuse/frame.materialbin`)
+1-to-1 with zero exceptions across all 759 cars.
+
+For cockpit LOD0 draws (`driver=True`) with slot stem `backfacingGeo`,
+opaque pass `0x11`, a `MATI` parent filename stem outside
+`BACKING_PARENTS = {"backfacinggeo", "zeroblack", "frame"}` (matching the
+four backing library paths 1-to-1 across all 759 cars), and a shader
+(case-insensitive) outside `BACKING_SHADERS = {"simplediffuse", "zeroblack"}`,
+`fh4.cockpit_backfacing_role()` resolves:
+
+- `chrome` on exterior cockpit sections (`forza_materials.is_cockpit_exterior(section_name(kind, part))`)
+  directly to `"chrome"` (routed to `GLOBAL_LOD_Chrome` by `CockpitBinding.material()`,
+  with unit-square placeholder UVs so `Sheets.uv()` neither allocates an
+  unused white swatch nor records `"backfacinggeo"` as unresolved);
+- otherwise requires a resolved `swatch()` (keeping unresolved non-chrome
+  metals and any unresolved cabin `chrome` rejected so they never fall back
+  to flat white), mapping `blackglass`/`gls_limotint` to `"black_glass"` and
+  delegating all other materials to `fallback_role()`.
+
+Notable recoveries among the 54 draws / 31 cars:
+
+- `ACU_RSXTypeS_02` and `POR_MecanTurbo_15`: complete `mirrorBaseL/R`
+  (`exterior_plastic/plastic_rgh.materialbin`, `ch2diffnormglossalphaemissive`),
+  separated cleanly from all 19/19 covered `specificuse/backfacinggeo.materialbin`
+  `mirrorBase` losses (e.g. `HON_CivicTypeR_18`).
+- `AST_One77_10`: all six `InteriorWindows` opaque trims (`glass*Int`,
+  `specificuse/blackglass.materialbin`, `int_simplediffuse`).
+- `HOL_CommodoreVK_85`: `Dash/dashStructure_a_LODS0` (2,287 tris,
+  `interior_plastic/plastic_textured_001.materialbin`,
+  `int_ch2_simplenormalao_glossvar_001`), restoring the entire missing
+  dashboard pad and instrument binnacle surround.
+- `NIS_SilviaK_92`: `Doors/doorR_a_LODS0` corner weatherstrip
+  (`exterior_misc/rubbertrim.materialbin`) and `Dash/dash_a_LODS0`
+  (`exterior_plastic/plastic_smooth.materialbin`), while all of its
+  `specificuse/backfacinggeo.materialbin` draws remain rejected.
+
+Recovered draws stay cockpit-only (`lods = []`), pass through
+`fh4_doors.door_origin` so door-mounted trims keep `DoorSection`
+ownership, and are deferred until after the exterior `read_parts` loop
+so solid swatch indices in `Sheets.cells` never shift exterior UVs
+(keeping `kind 0`, `kind 2`, `kind 3` and `picture.dds` byte-identical
+even when a cockpit attachment such as `AST_One77_10`'s
+`InteriorWindows` precedes exterior attachments).
+
+Matched paired builds against `bfad3cd3` in `out/verify937/{before,after}`:
+
+| FH4 car | Host | `k0` / `k2` / garage | `k1` visible tris | `k1` MDXN | Rest / Left / Right RGB diff px |
+| --- | ---: | --- | ---: | ---: | --- |
+| `ACU_RSXTypeS_02` | 274 | SAME / SAME / SAME | 52,403 → 52,688 (+285) | +8,192 B | 1,551 / 686 / 402 |
+| `POR_MecanTurbo_15` | 223 | SAME / SAME / SAME | 51,167 → 51,873 (+706) | +18,432 B | 97 / 136 / 152 |
+| `AST_One77_10` | 134 | SAME / SAME / SAME | 61,079 → 61,662 (+583) | +18,432 B | 49 / 70 / 5 |
+| `HOL_CommodoreVK_85` | 179 | SAME / SAME / SAME | 65,469 → 63,005 (−2,464) | −55,296 B | 49,264 / 70,182 / 17,773 (+433/+91/+203 opaque) |
+| `NIS_SilviaK_92` | 229 | SAME / SAME / SAME | 58,808 → 58,937 (+129) | +4,096 B | 3,267 / 620 / 2,716 |
+| `HON_CivicTypeR_18` (control) | 274 | SAME / SAME / SAME | 52,186 → 52,186 (+0) | +0 B | 0 / 0 / 0 (`k1` byte-identical) |
+
+Note on `HOL_CommodoreVK_85`: restoring the solid 2,287-tri dashboard
+shell occludes behind-the-dash cabin/firewall geometry during
+`visible_triangles`, reducing final `k1` triangle count by 2,464 and
+`k1` MDXN by 55,296 B while filling 433 previously see-through rest
+pixels.
+
+Paired headless VM verification (`vm1-20261225-193724` before vs
+`vm1-20261225-194804` after, `ProbeIds 304,305,306,307,308`,
+`Palette 0`, `ShotSeconds 3`, both `stage=finished`, `crashed=False`):
+
+- `ACU_RSXTypeS_02` (304, `observe-04.png` before vs `observe-04.png`
+  after): road see-through under the left mirror housing is closed by
+  the solid black `plastic_rgh` `mirrorBaseL` mount in DriverEye.
+- `POR_MecanTurbo_15` (305, `observe-09.png` before vs `observe-08.png`
+  after): left `mirrorBaseL` stalk connects the mirror housing solidly
+  to the door sill in DriverEye.
+- `AST_One77_10` (306, `observe-16.png` before vs `observe-13.png`
+  after): `glassLFInt` `blackglass` corner trim closes cleanly in
+  DriverEye with zero occlusion or flicker.
+- `HOL_CommodoreVK_85` (307, `observe-18.png` after) and
+  `NIS_SilviaK_92` (308, `observe-22.png` after): restored dashboard pad
+  and right-door `rubbertrim` corner seal render cleanly in DriverEye
+  (`vm1-20261225-193724` timed out at `id 307: requesting` after slow
+  mid-run VM frames; paired before/after crops for all five cars are
+  also verified in packed physical DriverEye renders).
+
+Remaining open under #937: the 15 unresolved non-chrome metal
+`backfacingGeo` draws on 10 cars (which lack a decoded metallic albedo
+constant in `swatch()`, e.g. `PLY_AtomicPunkBJ_59` exposed engine
+`metal_anodized`, `AUD_TypeD_39` `metal_smooth`), plus non-`backfacingGeo`
+cockpit drop paths (`gls_clear` opaque `0x11` slots, window overlays and
+cockpit damage).
+
 ## Verification
 
 In `vm2-20261222-231310` observe-10 the I-PACE lacks the triangular

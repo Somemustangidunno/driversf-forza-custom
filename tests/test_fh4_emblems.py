@@ -98,8 +98,8 @@ def wheel_plan(ns, materials, *, inset=0):
     return plan
 
 
-def bc7(fmt=99, rgb=(254, 0, 0)):
-    # BC7 mode 6, constant endpoints. Alpha 126 and 128 straddle the wheel clip.
+def bc7(fmt=99, rgb=(254, 0, 0), alphas=(126, 128)):
+    # BC7 mode 6, constant endpoints. Two 4x4 blocks with caller-chosen alphas.
     def block(alpha):
         bits = 1 << 6
         r, g, b = rgb
@@ -107,7 +107,68 @@ def bc7(fmt=99, rgb=(254, 0, 0)):
             bits |= (value >> 1) << (7 + 7 * i)
         return bits.to_bytes(16, "little")
 
-    return dds.dds_header(8, 4, 1, fourcc=b"DX10") + struct.pack("<5I", fmt, 3, 0, 1, 0) + block(126) + block(128)
+    return (
+        dds.dds_header(8, 4, 1, fourcc=b"DX10")
+        + struct.pack("<5I", fmt, 3, 0, 1, 0)
+        + block(alphas[0])
+        + block(alphas[1])
+    )
+
+
+def rgba8_dds(w=8, h=4, alphas=None):
+    pixels = np.zeros((h, w, 4), dtype=np.uint8)
+    pixels[:, :, :3] = (128, 128, 255)
+    if alphas is None:
+        pixels[:, : w // 2, 3] = 0
+        pixels[:, w // 2 :, 3] = 255
+    else:
+        pixels[:, :, 3] = alphas
+    return dds.dds_header(w, h, 1, fourcc=b"DX10") + struct.pack("<5I", 28, 3, 0, 1, 0) + pixels.tobytes()
+
+
+def paint_cutout_mat(name="wheel_emblem"):
+    fields = {
+        1: Obj(value=False),
+        2: Obj(value=False),
+        3: Obj(value=True),
+        2518010538: Obj(value=False),
+        3494355569: Obj(value=False),
+        3780761211: Obj(value=True),
+        1948413061: Obj(type=2, value=1.0),
+        1352962: Obj(type=1, value=(0.5, 0.0, 0.0, 1.0)),
+        3719701651: Obj(path=PATH),
+    }
+    return Obj(name=name, params=Obj(shader_name="carpaint_standard", parameters=fields))
+
+
+def badge_metal_mat(name="wheel_emblem", *, metal=True):
+    fields = {
+        4111874494: Obj(type=1, value=(0.25, 0.5, 0.0, 1.0)),
+        237580586: Obj(type=1, value=(1.0, 1.0, 1.0, 1.0)),
+        530277512: Obj(type=0, value=(0.5, 0.25, 0.0, 1.0)),
+        2485952580: Obj(type=11, value=(1.0, 1.0)),
+        2560295535: Obj(type=3, value=metal),
+        2797540840: Obj(type=3, value=True),
+        4192733069: Obj(path=PATH.replace("mfr", "mfr_model")),
+    }
+    return Obj(name=name, params=Obj(shader_name="badge_simplemetal", parameters=fields))
+
+
+def badge_diffuse_mat(name="wheel_badge", *, lerp=True, cutout=True):
+    fields = {
+        2434032491: Obj(type=0, value=(0.5, 0.5, 0.5, 1.0)),
+        237580586: Obj(type=1, value=(1.0, 1.0, 1.0, 1.0)),
+        530277512: Obj(type=0, value=(0.04, 0.04, 0.04, 1.0)),
+        1972415244: Obj(type=11, value=(1.0, 1.0)),
+        2485952580: Obj(type=11, value=(1.0, 1.0)),
+        83425786: Obj(type=3, value=True),
+        259058124: Obj(type=3, value=False),
+        1898331831: Obj(type=3, value=lerp),
+        2797540840: Obj(type=3, value=cutout),
+        2165207588: Obj(path=PATH),
+        4192733069: Obj(path=PATH.replace("badge", "badge_nrml")),
+    }
+    return Obj(name=name, params=Obj(shader_name="badge_ch1difnormglossao", parameters=fields))
 
 
 def installed_uids(plan, key):
@@ -718,3 +779,506 @@ class WheelEmblems(unittest.TestCase):
         self.assertIsNone(fh4_emblems.badge(self.ns, mat))
         mat.params.parameters[2434032491].value = (0, 0.25, 0, 1)
         self.assertIsNotNone(fh4_emblems.badge(self.ns, mat))
+
+    def _wheel_with_layer(self, rim_pts, emb_pts, emb_uvs, *, binding=None):
+        # Front-facing triangles in Forza wheel space (rim face toward -x, fn_x < 0 -> DSF fn_x > 0).
+        sections = {}
+        rim_v = [carbin.Vertex(tuple(p), (0, 0), (0, 0), (-1, 0, 0)) for p in rim_pts]
+        emb_v = [carbin.Vertex(tuple(p), (0, 0), tuple(uv), (-1, 0, 0)) for p, uv in zip(emb_pts, emb_uvs, strict=True)]
+        fh4.add(sections, "wheel", 1, "rim", rim_v, np.arange(len(rim_v)))
+        fh4.add(
+            sections,
+            "wheel",
+            1,
+            "rim",
+            emb_v,
+            np.arange(len(emb_v)),
+            emblem=((255, 255, 255), self.data) if binding is None else binding,
+        )
+        return sections["wheel"]
+
+    def test_grid_clearance_fixes_subgrid_flat_tie_and_leaves_rim_untouched(self):
+        q = 1.0 / 4096.0
+        # Forza wheel space: -x is outward. Rim at x = -100.05*q, emblem +0.25*q in front (-100.30*q).
+        # Both quantize to DSF +100*q (exact coplanar tie).
+        rim_pts = [(-100.05 * q, 0.0, 0.0), (-100.05 * q, 0.0, 0.05), (-100.05 * q, 0.05, 0.0)]
+        emb_pts = [(-100.30 * q, 0.005, 0.005), (-100.30 * q, 0.005, 0.03), (-100.30 * q, 0.03, 0.005)]
+        # Right half of self.data (u in [0.5, 1.0]) is opaque (alpha=255).
+        emb_uvs = [(0.6, 0.2), (0.9, 0.2), (0.6, 0.8)]
+        wheel = self._wheel_with_layer(rim_pts, emb_pts, emb_uvs)
+        rim_before = [wheel.lod_vertices[i].position for i in wheel.subsections[0].indices]
+        plan = decals.Plan()
+        fh4_emblems.plan(plan, [wheel], {1})
+        emb_sub = wheel.subsections[1]
+        self.assertIn(id(emb_sub), plan.routes)
+        self.assertEqual(len(plan.routes), 1)
+        # Rim vertices stay untouched; emblem advances to DSF +101*q (Forza -101*q).
+        self.assertEqual([wheel.lod_vertices[i].position for i in wheel.subsections[0].indices], rim_before)
+        xs = [round(-wheel.lod_vertices[i].position[0] * 4096) for i in emb_sub.indices]
+        self.assertEqual(xs, [101, 101, 101])
+        # Second pass is idempotent (no further shift).
+        old_len = len(wheel.lod_vertices)
+        fh4_emblems._clear_grid(plan, [wheel], {1}, None)
+        self.assertEqual(len(wheel.lod_vertices), old_len)
+
+    def test_grid_clearance_fixes_sloped_bevel_inversion_and_respects_fit_phase(self):
+        q = 1.0 / 4096.0
+        # Sloped bevel: rim rises from x_dsf = 411.6*q at y=0 to 412.6*q at y=0.04 (rounds up to 412..413).
+        # Emblem sits +0.4*q strictly in front (412.25*q at y=0.01 to 412.45*q at y=0.018), rounding down to 412!
+        rim_pts = [(-411.6 * q, 0.0, 0.0), (-411.6 * q, 0.0, 0.04), (-412.6 * q, 0.04, 0.0)]
+        emb_pts = [(-412.25 * q, 0.01, 0.005), (-412.25 * q, 0.01, 0.015), (-412.45 * q, 0.018, 0.005)]
+        emb_uvs = [(0.6, 0.2), (0.9, 0.2), (0.6, 0.8)]
+        # Unshifted phase (front): inverts behind quantized rim -> shifts by +1 grid step.
+        front = self._wheel_with_layer(rim_pts, emb_pts, emb_uvs)
+        plan_f = decals.Plan()
+        fh4_emblems.plan(plan_f, [front], {1}, fits={id(front): (1.0, 1.0, 0.0, 0.0, 0.0)})
+        self.assertEqual(
+            [round(-front.lod_vertices[i].position[0] * 4096) for i in front.subsections[1].indices], [413, 413, 413]
+        )
+        # Phase-shifted axle (cx = -0.35*q): rim rounds down (411.25->411, 412.25->412), emblem rounds up (411.9->412, 412.1->412).
+        rear = self._wheel_with_layer(rim_pts, emb_pts, emb_uvs)
+        orig_sub = rear.subsections[1]
+        plan_r = decals.Plan()
+        fh4_emblems.plan(plan_r, [rear], {1}, fits={id(rear): (1.0, 1.0, -0.35 * q, 0.0, 0.0)})
+        self.assertIs(rear.subsections[1], orig_sub)
+
+    def test_grid_clearance_ignores_transparent_occluded_penetrating_and_opaque_layers(self):
+        q = 1.0 / 4096.0
+        rim_pts = [(-100.05 * q, 0.0, 0.0), (-100.05 * q, 0.0, 0.05), (-100.05 * q, 0.05, 0.0)]
+        emb_pts = [(-100.30 * q, 0.005, 0.005), (-100.30 * q, 0.005, 0.03), (-100.30 * q, 0.03, 0.005)]
+        # Transparent half of self.data (u in [0.0, 0.45], alpha=0): untouched.
+        w_trans = self._wheel_with_layer(rim_pts, emb_pts, [(0.1, 0.2), (0.4, 0.2), (0.1, 0.8)])
+        orig_t = w_trans.subsections[1]
+        fh4_emblems.plan(decals.Plan(), [w_trans], {1})
+        self.assertIs(w_trans.subsections[1], orig_t)
+        # Source-occluded (emblem behind rim in source): untouched.
+        occ_pts = [(-99.80 * q, 0.005, 0.005), (-99.80 * q, 0.005, 0.03), (-99.80 * q, 0.03, 0.005)]
+        w_occ = self._wheel_with_layer(rim_pts, occ_pts, [(0.6, 0.2), (0.9, 0.2), (0.6, 0.8)])
+        orig_o = w_occ.subsections[1]
+        fh4_emblems.plan(decals.Plan(), [w_occ], {1})
+        self.assertIs(w_occ.subsections[1], orig_o)
+        # Penetrating edge (one corner behind rim, two in front): untouched.
+        pen_pts = [(-99.90 * q, 0.005, 0.005), (-100.30 * q, 0.005, 0.03), (-100.30 * q, 0.03, 0.005)]
+        w_pen = self._wheel_with_layer(rim_pts, pen_pts, [(0.6, 0.2), (0.9, 0.2), (0.6, 0.8)])
+        orig_p = w_pen.subsections[1]
+        fh4_emblems.plan(decals.Plan(), [w_pen], {1})
+        self.assertIs(w_pen.subsections[1], orig_p)
+        # Opaque Badge (clip < 0): untouched.
+        opaque_binding = fh4_emblems.Badge((200, 200, 200), self.data, (0.5, 0.5, 0.5), (1.0, 1.0))
+        w_op = self._wheel_with_layer(rim_pts, emb_pts, [(0.6, 0.2), (0.9, 0.2), (0.6, 0.8)], binding=opaque_binding)
+        orig_b = w_op.subsections[1]
+        fh4_emblems.plan(decals.Plan(), [w_op], {1})
+        self.assertIs(w_op.subsections[1], orig_b)
+
+    def test_grid_clearance_handles_shared_emblem_forked_across_axles_and_half_ticks(self):
+        from dataclasses import replace
+
+        q = 1.0 / 4096.0
+        # Exact .5 tick on emblem (100.5*q -> rint 100) over rim at 100.4*q (rint 100): must advance to 101.
+        rim_pts = [(-100.4 * q, 0.0, 0.0), (-100.4 * q, 0.0, 0.05), (-100.4 * q, 0.05, 0.0)]
+        emb_pts = [(-100.5 * q, 0.005, 0.005), (-100.5 * q, 0.005, 0.03), (-100.5 * q, 0.03, 0.005)]
+        front = self._wheel_with_layer(rim_pts, emb_pts, [(0.6, 0.2), (0.9, 0.2), (0.6, 0.8)])
+        # Fork like fh4.read_parts does for shared rims with distinct rear rotors (extra trailing vertex).
+        rear = replace(
+            front,
+            lod_vertices=[*front.lod_vertices, carbin.Vertex((0.0, 0.0, 0.0), (0, 0), (0, 0), (-1, 0, 0))],
+            subsections=front.subsections.copy(),
+        )
+        old_id = id(front.subsections[1])
+        self.assertIs(front.subsections[1], rear.subsections[1])
+        plan = decals.Plan()
+        fh4_emblems.plan(plan, [front, rear], {1})
+        self.assertNotIn(old_id, plan.routes)
+        self.assertIn(id(front.subsections[1]), plan.routes)
+        self.assertIn(id(rear.subsections[1]), plan.routes)
+        self.assertIsNot(front.subsections[1], rear.subsections[1])
+        for sec in (front, rear):
+            xs = [round(-sec.lod_vertices[i].position[0] * 4096) for i in sec.subsections[1].indices]
+            self.assertEqual(xs, [101, 101, 101])
+
+    def test_grid_clearance_computes_multistep_deficit_when_sloped_bevel_exceeds_one_quantum(self):
+        q = 1.0 / 4096.0
+        # Steep bevel (dx/dy = 3): rim at x = 100 + 3*(y - 0.49), emblem +0.1*q strictly in front.
+        # Rim y=0.49 rounds down to 0 (shifting x_R_q up by +1.47*q); emblem y=1.51 rounds up to 2
+        # (shifting x_E_q down by -1.47*q), producing a >2-quantum deficit.
+        rim_pts = [(-100.0 * q, 0.49 * q, 0.0), (-100.0 * q, 0.49 * q, 10.0 * q), (-112.0 * q, 4.49 * q, 0.0)]
+        emb_pts = [(-103.16 * q, 1.51 * q, 1.0 * q), (-103.16 * q, 1.51 * q, 6.0 * q), (-109.16 * q, 3.51 * q, 1.0 * q)]
+        wheel = self._wheel_with_layer(rim_pts, emb_pts, [(0.6, 0.2), (0.9, 0.2), (0.6, 0.8)])
+        plan = decals.Plan()
+        fh4_emblems.plan(plan, [wheel], {1})
+        emb_sub = wheel.subsections[1]
+        pos = carbin.pool_arrays(wheel.lod_vertices)[0]
+        etris, ff = fh4_emblems._transform_wheel_tris(pos, emb_sub.tri_array(), fh4_emblems._DEFAULT_FIT)
+        rtris = fh4_emblems._rim_triangles(wheel, emb_sub, fh4_emblems._DEFAULT_FIT)
+        self.assertEqual(
+            fh4_emblems._grid_steps(etris, plan.routes[id(emb_sub)].uv[ff], rtris, plan.textures["wheel_emblem.0"]), 0
+        )
+        xs = [round(-wheel.lod_vertices[i].position[0] * 4096) for i in emb_sub.indices]
+        self.assertGreaterEqual(xs[0] - 103, 2)
+
+    def test_clip_halfspace_never_extrapolates_near_negative_boundary(self):
+        # Negative values straddling -_CLIP_EPS must yield an empty polygon rather than
+        # extrapolating t = d0 / (d0 - d1) outside [0, 1].
+        eps = fh4_emblems._CLIP_EPS
+        poly = [(0.0, 0.0), (0.0, 0.05), (0.05, 0.0)]
+        # d(y, z) = -0.5*eps - 20*eps*z: d = -0.5*eps at z=0, d = -1.5*eps at z=0.05 (all < 0).
+        self.assertEqual(fh4_emblems._clip_halfspace(poly, -0.5 * eps, 0.0, -20.0 * eps), [])
+
+        # End-to-end _pair_inv_min check: quantized clearance is strictly > _CLIP_EPS everywhere
+        # (g_q in [1.5*eps, 2.5*eps]) so -g_q + eps is strictly negative and straddles -_CLIP_EPS.
+        q = 1.0 / 4096.0
+        tr = np.array([[100.0 * q, 0.0, 0.0], [100.0 * q, 0.0, 0.05], [100.0 * q, 0.05, 0.0]], dtype=np.float64)
+        te = np.array([[101.0 * q, 0.0, 0.0], [101.0 * q, 0.0, 0.05], [101.0 * q, 0.05, 0.0]], dtype=np.float64)
+        pe, peq = fh4_emblems._plane(te), (100.0 * q + 1.5 * eps, 0.0, 20.0 * eps)
+        self.assertIsNone(fh4_emblems._pair_inv_min(te, te, tr, tr, pe, peq))
+
+    def test_grid_clearance_keeps_unshifted_axle_route_when_only_one_forked_axle_shifts(self):
+        from dataclasses import replace
+
+        q = 1.0 / 4096.0
+        # Sloped bevel: shifts on front (cx=0) but already clears on rear (cx=-0.35*q).
+        rim_pts = [(-411.6 * q, 0.0, 0.0), (-411.6 * q, 0.0, 0.04), (-412.6 * q, 0.04, 0.0)]
+        emb_pts = [(-412.25 * q, 0.01, 0.005), (-412.25 * q, 0.01, 0.015), (-412.45 * q, 0.018, 0.005)]
+        front = self._wheel_with_layer(rim_pts, emb_pts, [(0.6, 0.2), (0.9, 0.2), (0.6, 0.8)])
+        rear = replace(
+            front,
+            lod_vertices=[*front.lod_vertices, carbin.Vertex((0.0, 0.0, 0.0), (0, 0), (0, 0), (-1, 0, 0))],
+            subsections=front.subsections.copy(),
+        )
+        old_sub = front.subsections[1]
+        old_id = id(old_sub)
+        self.assertIs(rear.subsections[1], old_sub)
+        plan = decals.Plan()
+        fh4_emblems.plan(
+            plan,
+            [front, rear],
+            {1},
+            fits={
+                id(front): (1.0, 1.0, 0.0, 0.0, 0.0),
+                id(rear): (1.0, 1.0, -0.35 * q, 0.0, 0.0),
+            },
+        )
+        # Rear kept the shared Emblem so old_id must remain in plan.routes alongside front's new_id.
+        self.assertIs(rear.subsections[1], old_sub)
+        self.assertIsNot(front.subsections[1], old_sub)
+        self.assertIn(old_id, plan.routes)
+        self.assertIn(id(front.subsections[1]), plan.routes)
+        self.assertEqual(
+            [round(-front.lod_vertices[i].position[0] * 4096) for i in front.subsections[1].indices], [413, 413, 413]
+        )
+
+    def test_grid_clearance_wraps_negative_and_over_one_uvs_in_has_ink(self):
+        # Right half (u in [0.5, 1.0]) of self.data is opaque; left half ([0.0, 0.5)) is transparent.
+        q = 1.0 / 4096.0
+        te = np.array([[100.0 * q, 0.0, 0.0], [100.0 * q, 0.0, 0.05], [100.0 * q, 0.05, 0.0]], dtype=np.float64)
+        poly = [(0.005, 0.005), (0.005, 0.03), (0.03, 0.005)]
+        plan = decals.Plan()
+        w_tmp = self._wheel_with_layer(
+            [(-100.05 * q, 0.0, 0.0), (-100.05 * q, 0.0, 0.05), (-100.05 * q, 0.05, 0.0)],
+            [(-100.30 * q, 0.005, 0.005), (-100.30 * q, 0.005, 0.03), (-100.30 * q, 0.03, 0.005)],
+            [(0.6, 0.2), (0.9, 0.2), (0.6, 0.8)],
+        )
+        fh4_emblems.plan(plan, [w_tmp], {1})
+        alpha_pos = fh4_emblems._alpha_mask(plan.textures["wheel_emblem.0"])
+        # Negative UV wrapping into [0.6, 0.9] -> ink present.
+        uv_neg_ink = np.array([[-0.4, -0.8], [-0.1, -0.8], [-0.4, -0.2]], dtype=np.float64)
+        self.assertTrue(fh4_emblems._has_ink(poly, te, uv_neg_ink, alpha_pos))
+        # >1 UV wrapping into [0.6, 0.9] -> ink present.
+        uv_pos_ink = np.array([[1.6, 2.2], [1.9, 2.2], [1.6, 2.8]], dtype=np.float64)
+        self.assertTrue(fh4_emblems._has_ink(poly, te, uv_pos_ink, alpha_pos))
+        # Negative UV wrapping into transparent [0.1, 0.4] -> no ink.
+        uv_neg_clear = np.array([[-0.9, -0.8], [-0.6, -0.8], [-0.9, -0.2]], dtype=np.float64)
+        self.assertFalse(fh4_emblems._has_ink(poly, te, uv_neg_clear, alpha_pos))
+
+    def test_grid_clearance_odd_half_tick_non_unit_sx_packs_exact_step_via_encode_vertices_batch(self):
+        import struct
+
+        from dsfforza.convert.forza2dsf.vertices import encode_vertices_batch
+        from dsfforza.convert.forza2dsf.wheels import wheel_point
+
+        q = 1.0 / 4096.0
+        sx, sr, cx = 1.137, 1.023, 0.015
+        fit = (sx, sr, cx, 0.0, 0.0)
+        # Sloped rim (dx/dy = 0.5): rim_src(y) = 100.265*q + 0.5*y, rim_q(y) = 101*q + 0.5*y.
+        # Emblem vertices sit at odd .5 half-ticks (101.5*q -> rint 102, 103.5*q -> rint 104),
+        # so emb_src(y) = 100.5*q + 0.5*y is strictly +0.235*q in front while emb_q ties rim_q.
+        # Naive +1*q subtraction would land on 102.5*q / 104.5*q (still rint 102 / 104: 0 steps).
+        rim_pts = [
+            (cx - (100.51 * q) / sx, (0.49 * q) / sr, 0.0),
+            (cx - (100.51 * q) / sx, (0.49 * q) / sr, (10.0 * q) / sr),
+            (cx - (104.51 * q) / sx, (8.49 * q) / sr, 0.0),
+        ]
+        emb_pts = [
+            (cx - (101.5 * q) / sx, (2.0 * q) / sr, (1.0 * q) / sr),
+            (cx - (101.5 * q) / sx, (2.0 * q) / sr, (5.0 * q) / sr),
+            (cx - (103.5 * q) / sx, (6.0 * q) / sr, (1.0 * q) / sr),
+        ]
+        wheel = self._wheel_with_layer(rim_pts, emb_pts, [(0.6, 0.2), (0.9, 0.2), (0.6, 0.8)])
+        plan = decals.Plan()
+        fh4_emblems.plan(plan, [wheel], {1}, fits={id(wheel): fit})
+        emb_sub = wheel.subsections[1]
+        pts = np.array([wheel_point(wheel.lod_vertices[i].position, fit) for i in emb_sub.indices], dtype=np.float32)
+        n = len(pts)
+        raw = encode_vertices_batch(
+            32,
+            pts,
+            np.zeros((n, 2), dtype=np.float32),
+            np.zeros((n, 2), dtype=np.float32),
+            np.tile(np.array([[1.0, 0.0, 0.0]], dtype=np.float32), (n, 1)),
+            [b"\x00\x00\x00\x01"] * n,
+            np.ones(n, dtype=np.float32),
+        )
+        packed_x = [struct.unpack_from("<h", raw, i * 32)[0] for i in range(n)]
+        # Odd half-ticks 101.5*q / 103.5*q shifted by +1 must pack to exact 103 / 105.
+        self.assertEqual(packed_x, [103, 103, 105])
+
+    def test_paint_cutout_colorgroup_uses_t16_bc4_and_colorgroup_rgb(self):
+        for slot in ("wheel_emblem", "wheel_badge|lf", "wheel_badge3"):
+            mat = paint_cutout_mat(slot)
+            plan = wheel_plan(self.ns, [mat])
+            expected_rgb = (round(fh4.paint.linear_to_srgb(0.5) * 255), 0, 0)
+            self.assertEqual(mat.wheel_emblem, fh4_emblems.PaintCutout(expected_rgb, self.data))
+            texture = plan.textures["wheel_emblem.0"]
+            self.assertTrue(struct.unpack_from("<I", texture, 108)[0] & 0x8000)
+            self.assertEqual(texture[128:136] + texture[144:152], self.data[148:])
+            _, _, raw = dds.decode_dds(texture)
+            self.assertEqual(list(raw[3:32:4]), [0] * 4 + [255] * 4)
+            self.assertEqual(plan.materials["wheel_emblem.0"][1].clip, 0.5)
+
+    def test_paint_cutout_rejects_wrong_switches_folders_and_formats(self):
+        for key in paint_cutout_mat().params.parameters:
+            mat = paint_cutout_mat()
+            del mat.params.parameters[key]
+            self.assertIsNone(fh4_emblems.paint_cutout(self.ns, mat))
+        for key, value in (
+            (1, True),
+            (2, True),
+            (3, False),
+            (2518010538, True),
+            (3494355569, True),
+            (3780761211, False),
+            (1948413061, 0.3),
+            (1352962, (-0.1, 0, 0, 1)),
+        ):
+            mat = paint_cutout_mat()
+            mat.params.parameters[key].value = value
+            self.assertIsNone(fh4_emblems.paint_cutout(self.ns, mat))
+        mat = paint_cutout_mat()
+        mat.params.parameters[3719701651].path = PATH.replace("mfr", "amw_badges")
+        self.assertIsNone(fh4_emblems.paint_cutout(self.ns, mat))
+        self.data = bc7(99)
+        self.assertIsNone(fh4_emblems.paint_cutout(self.ns, paint_cutout_mat()))
+
+    def test_badge_simplemetal_supports_metallic_and_dielectric_branches(self):
+        self.data = rgba8_dds()
+        for metal, expected in ((True, (188, 137, 0)), (False, (137, 188, 0))):
+            mat = badge_metal_mat("wheel_emblem", metal=metal)
+            plan = wheel_plan(self.ns, [mat])
+            self.assertEqual(mat.wheel_emblem, fh4_emblems.BadgeMetal(expected, self.data))
+            texture = plan.textures["wheel_emblem.0"]
+            self.assertTrue(struct.unpack_from("<I", texture, 108)[0] & 0x8000)
+            _, _, raw = dds.decode_dds(texture)
+            self.assertEqual(list(raw[3:32:4]), [0] * 4 + [255] * 4)
+            self.assertEqual(plan.materials["wheel_emblem.0"][1].clip, 0.5)
+
+    def test_badge_simplemetal_rejects_invalid_inputs(self):
+        self.data = rgba8_dds()
+        for key in (2485952580, 2560295535, 2797540840, 4192733069):
+            mat = badge_metal_mat()
+            del mat.params.parameters[key]
+            self.assertIsNone(fh4_emblems.badge_metal(self.ns, mat))
+        for key, value in ((2797540840, False), (2485952580, (2.0, 1.0)), (2560295535, 1)):
+            mat = badge_metal_mat()
+            mat.params.parameters[key].value = value
+            self.assertIsNone(fh4_emblems.badge_metal(self.ns, mat))
+        mat = badge_metal_mat()
+        mat.params.parameters[4192733069].path = PATH.replace("mfr", "amw_badges")
+        self.assertIsNone(fh4_emblems.badge_metal(self.ns, mat))
+        for bad in (self.data[:-1], bc7(99)):
+            self.data = bad
+            self.assertIsNone(fh4_emblems.badge_metal(self.ns, badge_metal_mat()))
+
+    def test_badge_diffuse_composites_metal_f0_clamped_diffuse_and_normal_alpha(self):
+        # Exact normal-incidence inversion: R_fh4 = diff_lin * (1 - F0) + F0,
+        # A = clip((R_fh4 - f0_dsf) / (1 - f0_dsf), 0, 1).
+        f0_dsf = decals.spec("wheel_emblem", {}).gloss[2]
+
+        def expect_srgb(diff_lin, f0):
+            return [
+                round(fh4.paint.linear_to_srgb(max(0.0, min(1.0, (d * (1 - f) + f - f0_dsf) / (1 - f0_dsf)))) * 255)
+                for d, f in zip(diff_lin, f0, strict=True)
+            ]
+
+        nrm = rgba8_dds(8, 4, alphas=np.array([[255] * 4 + [0] * 4] * 4, dtype=np.uint8))
+        w_hi = 254 / 255
+        f0_right = tuple(0.5 * (1 - w_hi) + 0.04 * w_hi for _ in range(3))
+        exp_left = expect_srgb((0.75, 0.02, 0.02), (0.5, 0.5, 0.5))
+        exp_right = expect_srgb((0.75, 0.02, 0.02), f0_right)
+        for fmt in (99, 98):
+            diff = bc7(fmt, rgb=(254, 0, 0), alphas=(0, 254))
+            self.ns["Texture"].from_path = lambda path, d=diff, n=nrm: Obj(buffer=n if "nrml" in path else d)
+            mat = badge_diffuse_mat("wheel_badge", lerp=True, cutout=True)
+            with patch.object(fh4_emblems, "_srgb", wraps=fh4_emblems._srgb) as pack:
+                plan = wheel_plan(self.ns, [mat])
+            pixels = pack.call_args.args[0]
+            self.assertEqual(pixels[0, 0].tolist(), [*exp_left, 255])
+            self.assertEqual(pixels[0, 4].tolist(), [*exp_right, 0])
+            self.assertEqual(plan.materials["wheel_emblem.0"][1].clip, 0.5)
+
+        # Mid-tone RGB (128, 64, 32) stays inside [0.02, 0.75] so DXGI 99 (sRGB) decodes
+        # before clamping while DXGI 98 (linear) stays linear.
+        for fmt, raw_lin in (
+            (99, (fh4.paint.srgb_to_linear(128 / 255), fh4.paint.srgb_to_linear(64 / 255), 0.02)),
+            (98, (128 / 255, 64 / 255, 32 / 255)),
+        ):
+            diff = bc7(fmt, rgb=(128, 64, 32), alphas=(254, 254))
+            self.ns["Texture"].from_path = lambda path, d=diff, n=nrm: Obj(buffer=n if "nrml" in path else d)
+            mat = badge_diffuse_mat("wheel_badge", lerp=False, cutout=True)
+            with patch.object(fh4_emblems, "_srgb", wraps=fh4_emblems._srgb) as pack:
+                wheel_plan(self.ns, [mat])
+            self.assertEqual(pack.call_args.args[0][0, 0].tolist()[:3], expect_srgb(raw_lin, (0.04, 0.04, 0.04)))
+
+    def test_badge_diffuse_inverted_endpoints_dielectric_both_ends_and_non_lerp_f0(self):
+        f0_dsf = decals.spec("wheel_emblem", {}).gloss[2]
+
+        def expect_srgb(diff_lin, f0):
+            return [
+                round(fh4.paint.linear_to_srgb(max(0.0, min(1.0, (d * (1 - f) + f - f0_dsf) / (1 - f0_dsf)))) * 255)
+                for d, f in zip(diff_lin, f0, strict=True)
+            ]
+
+        nrm = rgba8_dds(8, 4, alphas=np.full((4, 8), 255, dtype=np.uint8))
+
+        # 1. Inverted endpoints (MER_ProjectEAT_17 / POR_356ACoupe_59):
+        # CB0[0][1] = 0.04 dielectric at t16.a==0, CB0[0][2]*CB0[0][3] = gold/chrome at t16.a==1.
+        diff_inv = bc7(99, rgb=(0, 0, 0), alphas=(0, 254))
+        self.ns["Texture"].from_path = lambda path: Obj(buffer=nrm if "nrml" in path else diff_inv)
+        mat_inv = badge_diffuse_mat("detail2", lerp=True, cutout=True)
+        mat_inv.params.parameters[2434032491].value = (0.04, 0.04, 0.04, 1.0)
+        mat_inv.params.parameters[237580586].value = (1.0, 1.0, 1.0, 1.0)
+        mat_inv.params.parameters[530277512].value = (1.0, 0.766, 0.336, 1.0)
+        with patch.object(fh4_emblems, "_srgb", wraps=fh4_emblems._srgb) as pack:
+            wheel_plan(self.ns, [mat_inv])
+        pixels_inv = pack.call_args.args[0]
+        # t16.a==0 black dielectric stays true black [0, 0, 0] (not lifted to gray).
+        self.assertEqual(pixels_inv[0, 0].tolist()[:3], [0, 0, 0])
+        # t16.a==254/255 takes the metallic gold CB0[0][2]*CB0[0][3].
+        w_hi = 254 / 255
+        f0_gold = tuple(0.04 * (1 - w_hi) + g * w_hi for g in (1.0, 0.766, 0.336))
+        self.assertEqual(pixels_inv[0, 4].tolist()[:3], expect_srgb((0.02, 0.02, 0.02), f0_gold))
+
+        # 2. Dielectric both ends with t16.a==0 bright red diffuse (HON_CivicTypeR_97 / SUB_WRXSTi_08):
+        # t16.a only blends F0 (still 0.04) and never overwrites diffuse albedo with CB0[0][1].
+        diff_red = bc7(99, rgb=(200, 0, 0), alphas=(0, 254))
+        self.ns["Texture"].from_path = lambda path: Obj(buffer=nrm if "nrml" in path else diff_red)
+        mat_diel = badge_diffuse_mat("wheel_emblem", lerp=True, cutout=True)
+        mat_diel.params.parameters[2434032491].value = (0.04, 0.04, 0.04, 1.0)
+        mat_diel.params.parameters[237580586].value = (1.0, 1.0, 1.0, 1.0)
+        mat_diel.params.parameters[530277512].value = (0.04, 0.04, 0.04, 1.0)
+        with patch.object(fh4_emblems, "_srgb", wraps=fh4_emblems._srgb) as pack:
+            wheel_plan(self.ns, [mat_diel])
+        red_lin = fh4.paint.srgb_to_linear(200 / 255)
+        self.assertEqual(
+            pack.call_args.args[0][0, 0].tolist()[:3], expect_srgb((red_lin, 0.02, 0.02), (0.04, 0.04, 0.04))
+        )
+
+        # 3. [9].z==False reads CB0[0][2]*CB0[0][3] (PS line 150) rather than hardcoding 0.04.
+        diff_blk = bc7(99, rgb=(0, 0, 0), alphas=(0, 254))
+        self.ns["Texture"].from_path = lambda path: Obj(buffer=nrm if "nrml" in path else diff_blk)
+        mat_nolerp = badge_diffuse_mat("wheel_badge", lerp=False, cutout=True)
+        del mat_nolerp.params.parameters[2434032491]
+        mat_nolerp.params.parameters[237580586].value = (1.0, 1.0, 1.0, 1.0)
+        mat_nolerp.params.parameters[530277512].value = (0.8, 0.8, 0.8, 1.0)
+        with patch.object(fh4_emblems, "_srgb", wraps=fh4_emblems._srgb) as pack:
+            wheel_plan(self.ns, [mat_nolerp])
+        self.assertEqual(pack.call_args.args[0][0, 0].tolist()[:3], expect_srgb((0.02, 0.02, 0.02), (0.8, 0.8, 0.8)))
+
+    def test_badge_diffuse_dielectric_only_opaque_and_mismatched_normal_size(self):
+        f0_dsf = decals.spec("wheel_emblem", {}).gloss[2]
+        diff = bc7(99, rgb=(254, 0, 0), alphas=(0, 254))
+        small_nrm = rgba8_dds(4, 4, alphas=np.array([[0, 0, 255, 255]] * 4, dtype=np.uint8))
+        self.ns["Texture"].from_path = lambda path: Obj(buffer=small_nrm if "nrml" in path else diff)
+
+        # [9].z=False ignores CB0[0][1] and uses CB0[0][2]*CB0[0][3]=0.04, resizing 4x4 t23 to 8x4.
+        mat_diel = badge_diffuse_mat("detail2", lerp=False, cutout=True)
+        del mat_diel.params.parameters[2434032491]
+        with patch.object(fh4_emblems, "_srgb", wraps=fh4_emblems._srgb) as pack:
+            plan = wheel_plan(self.ns, [mat_diel])
+        pixels = pack.call_args.args[0]
+        exp_r = round(fh4.paint.linear_to_srgb((0.75 * 0.96 + 0.04 - f0_dsf) / (1 - f0_dsf)) * 255)
+        self.assertEqual(pixels[0, 0].tolist()[:3], [exp_r, 0, 0])
+        self.assertEqual(pixels[0, 0, 3], 0)
+        self.assertEqual(pixels[0, 7, 3], 255)
+        self.assertEqual(plan.materials["wheel_emblem.0"][1].clip, 0.5)
+
+        # [10].z=False produces opaque wheel_badge.0 with clip=-1 and alpha=255 even without t23.
+        mat_opaque = badge_diffuse_mat("wheel_badge", lerp=True, cutout=False)
+        del mat_opaque.params.parameters[4192733069]
+        with patch.object(fh4_emblems, "_srgb", wraps=fh4_emblems._srgb) as pack:
+            plan_op = wheel_plan(self.ns, [mat_opaque])
+        pixels_op = pack.call_args.args[0]
+        self.assertTrue((pixels_op[:, :, 3] == 255).all())
+        self.assertEqual(list(plan_op.textures), ["wheel_badge.0"])
+        self.assertEqual(plan_op.materials["wheel_badge.0"][1].clip, -1.0)
+
+    def test_badge_diffuse_rejects_invalid_switches_tiling_and_folders(self):
+        diff = bc7(99)
+        nrm = rgba8_dds()
+        self.ns["Texture"].from_path = lambda path: Obj(buffer=nrm if "nrml" in path else diff)
+        for key, value in (
+            (83425786, False),
+            (259058124, True),
+            (1972415244, (2.0, 1.0)),
+            (2485952580, (2.0, 1.0)),
+            (1898331831, 1),
+            (2797540840, 1),
+            (530277512, (2.0, 0.0, 0.0, 1.0)),
+        ):
+            mat = badge_diffuse_mat()
+            mat.params.parameters[key].value = value
+            self.assertIsNone(fh4_emblems.badge_diffuse(self.ns, mat))
+        for missing_key in (237580586, 530277512):
+            mat = badge_diffuse_mat(lerp=False)
+            del mat.params.parameters[missing_key]
+            self.assertIsNone(fh4_emblems.badge_diffuse(self.ns, mat))
+        mat = badge_diffuse_mat()
+        mat.params.parameters[2165207588].path = PATH.replace("mfr", "amw_badges")
+        self.assertIsNone(fh4_emblems.badge_diffuse(self.ns, mat))
+        mat = badge_diffuse_mat()
+        mat.params.parameters[4192733069].path = PATH.replace("mfr", "amw_badges")
+        self.assertIsNone(fh4_emblems.badge_diffuse(self.ns, mat))
+
+    def test_new_badge_types_preserve_existing_uids_in_either_order(self):
+        # POR_Raymond_17 scenario: existing Diffuse wheel_badge2 stays wheel_emblem.0,
+        # new BadgeMetal wheel_emblem appends as wheel_emblem.1.
+        nrm = rgba8_dds()
+        diff = bc7(98)
+        self.ns["Texture"].from_path = lambda path: Obj(buffer=nrm if "mfr_model" in path else diff)
+        ring = symbols("wheel_badge2", SHARED)
+        rs_cap = badge_metal_mat("wheel_emblem")
+        previous = wheel_plan(self.ns, [ring])
+        for order in ([ring, rs_cap], [rs_cap, ring]):
+            plan = wheel_plan(self.ns, order)
+            self.assertEqual(list(plan.textures), ["wheel_emblem.0", "wheel_emblem.1"])
+            self.assertEqual(plan.textures["wheel_emblem.0"], previous.textures["wheel_emblem.0"])
+            self.assertEqual(installed_uids(plan, "wheel_emblem.0"), installed_uids(previous, "wheel_emblem.0"))
+
+    def test_new_cutouts_inherit_grid_clearance_while_opaque_badge_diffuse_stays_unshifted(self):
+        q = 1.0 / 4096.0
+        rim_pts = [(-100.05 * q, 0.0, 0.0), (-100.05 * q, 0.0, 0.05), (-100.05 * q, 0.05, 0.0)]
+        emb_pts = [(-100.30 * q, 0.005, 0.005), (-100.30 * q, 0.005, 0.03), (-100.30 * q, 0.03, 0.005)]
+        emb_uvs = [(0.6, 0.2), (0.9, 0.2), (0.6, 0.8)]
+        # BadgeMetal cutout shifts by +1 grid step to clear the flat tie.
+        metal_binding = fh4_emblems.BadgeMetal((220, 220, 220), rgba8_dds())
+        wheel_cut = self._wheel_with_layer(rim_pts, emb_pts, emb_uvs, binding=metal_binding)
+        fh4_emblems.plan(decals.Plan(), [wheel_cut], {1})
+        self.assertEqual(
+            [round(-wheel_cut.lod_vertices[i].position[0] * 4096) for i in wheel_cut.subsections[1].indices],
+            [101, 101, 101],
+        )
+        # Opaque BadgeDiffuse (clip < 0) stays unshifted.
+        opaque_binding = fh4_emblems.BadgeDiffuse(bc7(99), None, (0.5, 0.5, 0.5), (0.04, 0.04, 0.04), cutout=False)
+        wheel_op = self._wheel_with_layer(rim_pts, emb_pts, emb_uvs, binding=opaque_binding)
+        orig_sub = wheel_op.subsections[1]
+        fh4_emblems.plan(decals.Plan(), [wheel_op], {1})
+        self.assertIs(wheel_op.subsections[1], orig_sub)

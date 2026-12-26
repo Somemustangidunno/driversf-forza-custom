@@ -220,9 +220,10 @@ def _exposed_ray_nofma_ref(tris: np.ndarray, occ_tris: np.ndarray, occ_zid: np.n
 class AccelParityTest(unittest.TestCase):
     def setUp(self):
         if _accel.load() is None:
+            lib_name = _accel._default_lib_name()
             if os.environ.get("DSFFORZA_REQUIRE_ACCEL") == "1" and os.environ.get("DSFFORZA_NO_ACCEL") != "1":
-                self.fail("DSFFORZA_REQUIRE_ACCEL=1 but dsff_accel.dll failed to load")
-            self.skipTest("dsff_accel.dll not built")
+                self.fail(f"DSFFORZA_REQUIRE_ACCEL=1 but {lib_name} failed to load ({_accel.status().detail})")
+            self.skipTest(f"{lib_name} not built")
 
     def test_visibility_raster_parity(self):
         rng = np.random.default_rng(101)
@@ -903,6 +904,8 @@ class AccelParityTest(unittest.TestCase):
         self.assertIsNone(_accel.visibility_raster(np.zeros((1, 3, 3)), np.zeros(1, np.int64), 16, np.zeros(10)))
 
     def test_dds_decode_rgba_parity(self):
+        import struct
+
         from dsfforza.formats import xds
 
         rng = np.random.default_rng(901)
@@ -917,6 +920,15 @@ class AccelParityTest(unittest.TestCase):
                 with _no_accel():
                     p = xds.decode_rgba(raw, w, h, fourcc)
                 self.assertEqual(a, p, f"mismatch for {fourcc} {w}x{h}")
+
+        # Explicit DXT1 1-bit alpha blocks (c0 <= c1, index 3 = transparent black)
+        dxt1_1bit = struct.pack("<HHI", 0x001F, 0xF800, 0xFFFFFFE4) + struct.pack("<HHI", 0xFFFF, 0xFFFF, 0xFFFFFFFF)
+        a1 = xds.decode_rgba(dxt1_1bit, 8, 4, b"DXT1")
+        with _no_accel():
+            p1 = xds.decode_rgba(dxt1_1bit, 8, 4, b"DXT1")
+        self.assertEqual(a1, p1)
+        self.assertEqual(tuple(a1[12:16]), (0, 0, 0, 0))
+        self.assertEqual(tuple(a1[16:20]), (0, 0, 0, 0))
 
     def test_dash_curves_raster_signed_parity(self):
         rng = np.random.default_rng(902)
@@ -1185,11 +1197,28 @@ class AccelParityTest(unittest.TestCase):
         _lzx_build_block(w4, lzx.VERBATIM, [ord("a"), ord("b"), ord("c"), ("off", 3, 5)], 8, window_bits=15)
         blob_cross = _lzx_xmem([(4, w4.finish()), (4, b"\x00\x00")])
 
+        # 6. Odd-length uncompressed block ending at an XMemCompress chunk boundary (#1064).
+        w5a = _LzxBitWriter()
+        w5a.write(0, 1)
+        w5a.write(lzx.UNCOMPRESSED, 3)
+        w5a.write(0, 16)
+        w5a.write(3, 8)
+        w5a.align_uncompressed()
+        chunk5a = bytes(w5a.out) + struct.pack("<3I", 1, 1, 1) + b"abc" + b"\x00"
+        w5b = _LzxBitWriter()
+        w5b.write(lzx.UNCOMPRESSED, 3)
+        w5b.write(0, 16)
+        w5b.write(4, 8)
+        w5b.align_uncompressed()
+        chunk5b = bytes(w5b.out) + struct.pack("<3I", 1, 1, 1) + b"DEFG"
+        blob_odd_boundary = _lzx_xmem([(3, chunk5a), (4, chunk5b)])
+
         for name, blob, sz, wb in (
             ("verbatim+e8", blob_verb, total, 17),
             ("aligned", blob_aligned, total2, 17),
             ("uncomp+odd+verb", blob_uncomp, 11, 17),
             ("cross-frame-w15", blob_cross, 8, 15),
+            ("odd-uncomp-boundary", blob_odd_boundary, 7, 17),
         ):
             acc = lzx.xmem_decompress(blob, sz, wb)
             with _no_accel():
@@ -1199,29 +1228,10 @@ class AccelParityTest(unittest.TestCase):
     def test_lzx_error_handling_parity(self):
         import struct
 
-        # Unsupported window_bits
-        for bad_wb in (14, 22):
-            with self.assertRaises(lzx.LzxError):
-                lzx.xmem_decompress(b"", 0, bad_wb)
-        # Negative size
-        with self.assertRaises(lzx.LzxError):
-            lzx.xmem_decompress(b"", -1)
-        # Output size mismatch (empty stream wanting 4 bytes)
-        with self.assertRaises(lzx.LzxError):
-            lzx.xmem_decompress(b"", 4)
-        # Truncated framing header (0xFF short header < 5 bytes, default header < 2 bytes)
-        with self.assertRaises(lzx.LzxError):
-            lzx.xmem_decompress(b"\xff\x00\x10", 16)
-        with self.assertRaises(lzx.LzxError):
-            lzx.xmem_decompress(b"\x01", 16)
         # Bad block type (0)
         bad_blk = b"\xff" + struct.pack(">HH", 8, 4) + b"\x00\x00\x00\x00"
-        with self.assertRaises(lzx.LzxError):
-            lzx.xmem_decompress(bad_blk, 8)
         # Over-subscribed pretree (all 20 symbols length 1)
-        # 1 bit header (0), 3 bits VERBATIM (001), 24 bits len (8), then 20*4 bits all 1 -> 0x1111...
         bits_val = (0 << 27) | (1 << 24) | 8
-        # Pack MSB-first into 16-bit LE words
         stream = bytearray()
         word, n = 0, 0
         for val, nb in [(bits_val, 28)] + [(1, 4)] * 20:
@@ -1234,8 +1244,27 @@ class AccelParityTest(unittest.TestCase):
         if n:
             stream += struct.pack("<H", word << (16 - n))
         over = b"\xff" + struct.pack(">HH", 8, len(stream)) + bytes(stream)
-        with self.assertRaises(lzx.LzxError):
-            lzx.xmem_decompress(over, 8)
+
+        def check_errors():
+            for bad_wb in (14, 22):
+                with self.assertRaises(lzx.LzxError):
+                    lzx.xmem_decompress(b"", 0, bad_wb)
+            with self.assertRaises(lzx.LzxError):
+                lzx.xmem_decompress(b"", -1)
+            with self.assertRaises(lzx.LzxError):
+                lzx.xmem_decompress(b"", 4)
+            with self.assertRaises(lzx.LzxError):
+                lzx.xmem_decompress(b"\xff\x00\x10", 16)
+            with self.assertRaises(lzx.LzxError):
+                lzx.xmem_decompress(b"\x01", 16)
+            with self.assertRaises(lzx.LzxError):
+                lzx.xmem_decompress(bad_blk, 8)
+            with self.assertRaises(lzx.LzxError):
+                lzx.xmem_decompress(over, 8)
+
+        check_errors()
+        with _no_accel():
+            check_errors()
 
     def test_gui_harmonic_fill_median_and_match_glyph_parity(self):
         rng = np.random.default_rng(1001)
@@ -2308,6 +2337,590 @@ class AccelParityTest(unittest.TestCase):
             for k in ref:
                 np.testing.assert_allclose(got[k], ref[k], rtol=0, atol=1e-13)
 
+    def test_ray_hits_bvh_tmax_and_negative_tmin_regressions(self):
+        # Issue #1075: inflated f_tmax must not be reused in certified interior-hit early-out,
+        # and negative t_min / t_max bounds must round conservatively in both SSE2 and AVX2.
+        import subprocess
+        import sys
+
+        def _check_cases():
+            # Winding chosen so n = e1 x e2 = (0, 0, -4), making det = -dot(dir, n) = +4 > 0 (front-facing).
+            tri_past = np.array([[[-1.0, -1.0, 1.0002], [0.0, 1.0, 1.0002], [1.0, -1.0, 1.0002]]], dtype=np.float64)
+            tri_exact = np.array([[[-1.0, -1.0, 1.0], [0.0, 1.0, 1.0], [1.0, -1.0, 1.0]]], dtype=np.float64)
+            tri_in = np.array([[[-1.0, -1.0, 0.9999], [0.0, 1.0, 0.9999], [1.0, -1.0, 0.9999]]], dtype=np.float64)
+            orig = np.array([[0.0, 0.0, 0.0]], dtype=np.float64)
+            direc = np.array([[0.0, 0.0, 1.0]], dtype=np.float64)
+
+            for comp_dot in (False, True):
+                for two_sided in (False, True):
+                    with _accel.body_sky_bvh_create(tri_past) as bvh:
+                        self.assertFalse(
+                            bool(
+                                bvh.ray_hits(
+                                    orig,
+                                    direc,
+                                    t_min=0.0,
+                                    t_max=1.0,
+                                    two_sided=two_sided,
+                                    compensated_dot=comp_dot,
+                                    inclusive_max=False,
+                                )[0]
+                            )
+                        )
+                        self.assertFalse(
+                            bool(
+                                bvh.ray_hits(
+                                    orig,
+                                    direc,
+                                    t_min=0.0,
+                                    t_max=1.0,
+                                    two_sided=two_sided,
+                                    compensated_dot=comp_dot,
+                                    inclusive_max=True,
+                                )[0]
+                            )
+                        )
+                    with _accel.body_sky_bvh_create(tri_exact) as bvh:
+                        self.assertFalse(
+                            bool(
+                                bvh.ray_hits(
+                                    orig,
+                                    direc,
+                                    t_min=0.0,
+                                    t_max=1.0,
+                                    two_sided=two_sided,
+                                    compensated_dot=comp_dot,
+                                    inclusive_max=False,
+                                )[0]
+                            )
+                        )
+                        self.assertTrue(
+                            bool(
+                                bvh.ray_hits(
+                                    orig,
+                                    direc,
+                                    t_min=0.0,
+                                    t_max=1.0,
+                                    two_sided=two_sided,
+                                    compensated_dot=comp_dot,
+                                    inclusive_max=True,
+                                )[0]
+                            )
+                        )
+                    with _accel.body_sky_bvh_create(tri_in) as bvh:
+                        self.assertTrue(
+                            bool(
+                                bvh.ray_hits(
+                                    orig,
+                                    direc,
+                                    t_min=0.0,
+                                    t_max=1.0,
+                                    two_sided=two_sided,
+                                    compensated_dot=comp_dot,
+                                    inclusive_max=False,
+                                )[0]
+                            )
+                        )
+
+            # Negative t_min / t_max boundaries.
+            tri_neg_out = np.array(
+                [[[-1.0, -1.0, -1.0002], [1.0, -1.0, -1.0002], [0.0, 1.0, -1.0002]]], dtype=np.float64
+            )
+            tri_neg_in = np.array([[[-1.0, -1.0, -0.5], [1.0, -1.0, -0.5], [0.0, 1.0, -0.5]]], dtype=np.float64)
+            tri_neg_past_max = np.array(
+                [[[-1.0, -1.0, -0.2499], [1.0, -1.0, -0.2499], [0.0, 1.0, -0.2499]]], dtype=np.float64
+            )
+            with _accel.body_sky_bvh_create(tri_neg_out) as bvh:
+                self.assertFalse(bool(bvh.ray_hits(orig, direc, t_min=-1.0, t_max=1.0, two_sided=True)[0]))
+            with _accel.body_sky_bvh_create(tri_neg_in) as bvh:
+                self.assertTrue(bool(bvh.ray_hits(orig, direc, t_min=-1.0, t_max=-0.25, two_sided=True)[0]))
+            with _accel.body_sky_bvh_create(tri_neg_past_max) as bvh:
+                self.assertFalse(bool(bvh.ray_hits(orig, direc, t_min=-1.0, t_max=-0.25, two_sided=True)[0]))
+            # Extreme negative t_max / t_min (< -FLT_MAX) must not produce NaN in float32 bounds.
+            with _accel.body_sky_bvh_create(tri_neg_in) as bvh:
+                self.assertFalse(bool(bvh.ray_hits(orig, direc, t_min=-1e50, t_max=-1e40, two_sided=True)[0]))
+                self.assertTrue(bool(bvh.ray_hits(orig, direc, t_min=-1e40, t_max=1.0, two_sided=True)[0]))
+
+        _check_cases()
+
+        # Also exercise the SSE2 QNode/LeafQuad path explicitly via DSFF_ACCEL_NO_AVX2
+        # (including a >= 8-char value to cover GetEnvironmentVariableA buffer-overflow handling).
+        sse2_script = (
+            "import numpy as np; from dsfforza import _accel; "
+            "orig = np.array([[0.0, 0.0, 0.0]], dtype=np.float64); "
+            "d = np.array([[0.0, 0.0, 1.0]], dtype=np.float64); "
+            "t_past = np.array([[[-1.0, -1.0, 1.0002], [1.0, -1.0, 1.0002], [0.0, 1.0, 1.0002]]], dtype=np.float64); "
+            "t_neg_out = np.array([[[-1.0, -1.0, -1.0002], [1.0, -1.0, -1.0002], [0.0, 1.0, -1.0002]]], dtype=np.float64); "
+            "t_neg_in = np.array([[[-1.0, -1.0, -0.5], [1.0, -1.0, -0.5], [0.0, 1.0, -0.5]]], dtype=np.float64); "
+            "t_neg_hi = np.array([[[-1.0, -1.0, -0.2499], [1.0, -1.0, -0.2499], [0.0, 1.0, -0.2499]]], dtype=np.float64); "
+            "assert not _accel.body_sky_bvh_create(t_past).ray_hits(orig, d, t_min=0.0, t_max=1.0, two_sided=True, compensated_dot=True, inclusive_max=False)[0]; "
+            "assert not _accel.body_sky_bvh_create(t_neg_out).ray_hits(orig, d, t_min=-1.0, t_max=1.0, two_sided=True)[0]; "
+            "assert _accel.body_sky_bvh_create(t_neg_in).ray_hits(orig, d, t_min=-1.0, t_max=-0.25, two_sided=True)[0]; "
+            "assert not _accel.body_sky_bvh_create(t_neg_hi).ray_hits(orig, d, t_min=-1.0, t_max=-0.25, two_sided=True)[0]; "
+            "assert not _accel.body_sky_bvh_create(t_neg_in).ray_hits(orig, d, t_min=-1e50, t_max=-1e40, two_sided=True)[0]; "
+            "assert _accel.body_sky_bvh_create(t_neg_in).ray_hits(orig, d, t_min=-1e40, t_max=1.0, two_sided=True)[0]"
+        )
+        for env_val in ("1", "disable_avx2_long_value"):
+            env = dict(os.environ, DSFF_ACCEL_NO_AVX2=env_val)
+            proc = subprocess.run(
+                [sys.executable, "-c", sse2_script], env=env, capture_output=True, text=True, check=False
+            )
+            self.assertEqual(proc.returncode, 0, f"SSE2 check ({env_val}) failed: {proc.stderr}")
+
+    def test_body_sky_deep_onode_stack_regression(self):
+        # Issue #1076: deep nested mesh whose greedy 8-way collapse exceeds 192/256 ONode stack entries.
+        levels = 42
+        per_level = 64
+        tris = np.empty((levels * per_level, 3, 3), dtype=np.float64)
+        idx = 0
+        for d in range(levels):
+            s = 1e6 * (0.78**d)
+            for k in range(per_level):
+                ang = (2.0 * np.pi * k) / per_level
+                cx = s * np.cos(ang)
+                cz = s * np.sin(ang)
+                eps = s * 0.05
+                tris[idx, 0] = [cx, 1.0 + d * 0.01, cz]
+                tris[idx, 1] = [cx + eps, 1.0 + d * 0.01, cz]
+                tris[idx, 2] = [cx, 1.0 + d * 0.01, cz + eps]
+                idx += 1
+        pts = np.array([[0.0, 0.0, 0.0], [1e-3, 0.5, 1e-3]], dtype=np.float64)
+        nrm = np.array([[0.0, 1.0, 0.0], [0.0, 1.0, 0.0]], dtype=np.float64)
+        hemi = np.array(
+            [[0.0, 1.0, 0.0], [0.1, 0.99, 0.0], [-0.1, 0.99, 0.0], [0.0, 0.99, 0.1]],
+            dtype=np.float64,
+        )
+        hemi /= np.linalg.norm(hemi, axis=1, keepdims=True)
+        with _accel.body_sky_bvh_create(tris) as bvh:
+            self.assertIsNotNone(bvh)
+            sky = bvh.query(pts, nrm, hemi, 1e-4)
+            self.assertEqual(sky.shape, (2,))
+            self.assertTrue(np.all(np.isfinite(sky)))
+            hits = bvh.ray_hits(
+                np.array([[0.0, 0.0, 0.0], [0.0, 100.0, 0.0]], dtype=np.float64),
+                np.array([[0.0, 1.0, 0.0], [0.0, 1.0, 0.0]], dtype=np.float64),
+                two_sided=True,
+            )
+            self.assertEqual(hits.shape, (2,))
+
+    def test_wheel_turn_bvh_large_ray_fallback_regression(self):
+        # Issue #1077-1: TurnBvh::build must set leaf_bounds.len / leaf_tris.len for the ray_mag >= 1e4 fallback.
+        blocker = np.array([[[20000.0, -2.0, -2.0], [20000.0, 2.0, -2.0], [20000.0, 0.0, 2.0]]], dtype=np.float64)
+        far_dummies = np.tile(
+            np.array([[[19990.0, 5.0, 5.0], [19991.0, 5.0, 5.0], [19990.0, 6.0, 5.0]]], dtype=np.float64),
+            (31, 1, 1),
+        )
+        tris32 = np.concatenate([blocker, far_dummies], axis=0)
+        rays = np.array([[19999.0, 0.0, 0.0, 1.0, 0.0]], dtype=np.float64)
+
+        b1_a = wheels._blocked_turn(rays, blocker)
+        b32_a = wheels._blocked_turn(rays, tris32)
+        with _no_accel():
+            b1_p = wheels._blocked_turn(rays, blocker)
+            b32_p = wheels._blocked_turn(rays, tris32)
+        np.testing.assert_allclose(b1_a, b1_p, rtol=0, atol=1e-12)
+        np.testing.assert_allclose(b32_a, b32_p, rtol=0, atol=1e-12)
+        self.assertGreater(float(b32_a[0]), 3.0)
+
+    def test_glass_pane_lift_batch_r_floor_regression(self):
+        # Issue #1077-2: check_row with di < r_floor must search both j + r_floor and j - r_floor unconditionally.
+        # Row 0 has occupied cells cjs = [2, 11, 15] (degenerate at 11, valid at 2 with x=100, valid at 15 with x=200).
+        # Query at (i=0, j=10): r < 4 visits 11 (degenerate) so r_floor advances to 4 and then 5;
+        # cell 15 (dj=5) must win over cell 2 (dj=8).
+        tri_q = np.array(
+            [
+                [[0.0, 2.0], [1.0, 2.0], [0.0, 3.0]],  # tri 0 (valid, cell 2)
+                [[0.0, 11.0], [0.0, 11.0], [0.0, 11.0]],  # tri 1 (degenerate, cell 11)
+                [[0.0, 15.0], [1.0, 15.0], [0.0, 16.0]],  # tri 2 (valid, cell 15)
+            ],
+            dtype=np.float64,
+        )
+        tri_pts = np.array(
+            [
+                [[100.0, 0.0, 0.0], [100.0, 1.0, 0.0], [100.0, 0.0, 1.0]],
+                [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]],
+                [[200.0, 0.0, 0.0], [200.0, 1.0, 0.0], [200.0, 0.0, 1.0]],
+            ],
+            dtype=np.float64,
+        )
+        tri_nrm = np.tile(np.array([[[0.0, 0.0, 1.0]]], dtype=np.float64), (3, 3, 1))
+        outward = np.array([0.0, 0.0, 1.0], dtype=np.float64)
+        gw, gh = 1, 20
+        c_starts = np.zeros(gw * gh, dtype=np.int32)
+        c_ends = np.zeros(gw * gh, dtype=np.int32)
+        c_tris = np.array([0, 1, 2], dtype=np.int32)
+        for pos, cj in enumerate((2, 11, 15)):
+            c_starts[cj] = pos
+            c_ends[cj] = pos + 1
+        c_ci = np.array([0, 0, 0], dtype=np.int32)
+        c_cj = np.array([2, 11, 15], dtype=np.int32)
+        c_flat = np.array([2, 11, 15], dtype=np.int32)
+        qpts = np.array([[0.5, 10.5]], dtype=np.float64)
+        res = _accel.glass_pane_lift_batch(
+            tri_q,
+            tri_pts,
+            tri_nrm,
+            outward,
+            gw,
+            gh,
+            c_starts,
+            c_ends,
+            c_tris,
+            c_ci,
+            c_cj,
+            c_flat,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            qpts,
+        )
+        self.assertIsNotNone(res)
+        ok, pos_out, _ = res
+        self.assertTrue(bool(ok[0]))
+        self.assertAlmostEqual(float(pos_out[0, 0]), 200.0, places=9)
+
+        # Symmetric case: cjs = [5, 9, 18], degenerate at 9, valid at 5 (x=200, dj=5) and 18 (x=100, dj=8).
+        tri_q_sym = np.array(
+            [
+                [[0.0, 5.0], [1.0, 5.0], [0.0, 6.0]],
+                [[0.0, 9.0], [0.0, 9.0], [0.0, 9.0]],
+                [[0.0, 18.0], [1.0, 18.0], [0.0, 19.0]],
+            ],
+            dtype=np.float64,
+        )
+        tri_pts_sym = np.array(
+            [
+                [[200.0, 0.0, 0.0], [200.0, 1.0, 0.0], [200.0, 0.0, 1.0]],
+                [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]],
+                [[100.0, 0.0, 0.0], [100.0, 1.0, 0.0], [100.0, 0.0, 1.0]],
+            ],
+            dtype=np.float64,
+        )
+        c_starts2 = np.zeros(gw * gh, dtype=np.int32)
+        c_ends2 = np.zeros(gw * gh, dtype=np.int32)
+        for pos, cj in enumerate((5, 9, 18)):
+            c_starts2[cj] = pos
+            c_ends2[cj] = pos + 1
+        res2 = _accel.glass_pane_lift_batch(
+            tri_q_sym,
+            tri_pts_sym,
+            tri_nrm,
+            outward,
+            gw,
+            gh,
+            c_starts2,
+            c_ends2,
+            c_tris,
+            c_ci,
+            np.array([5, 9, 18], dtype=np.int32),
+            np.array([5, 9, 18], dtype=np.int32),
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            qpts,
+        )
+        self.assertIsNotNone(res2)
+        self.assertTrue(bool(res2[0][0]))
+        self.assertAlmostEqual(float(res2[1][0, 0]), 200.0, places=9)
+
+        # First-row no-valid-cell case (row_best_r == INT32_MAX with min_r == INT32_MAX):
+        # row 0 has only a degenerate cell at cj=11 (< r_floor=4), row 1 has a valid cell at cj=15 (x=300).
+        gw3, gh3 = 2, 20
+        tri_q3 = np.array(
+            [
+                [[0.0, 11.0], [0.0, 11.0], [0.0, 11.0]],  # degenerate at (0, 11)
+                [[1.0, 15.0], [2.0, 15.0], [1.0, 16.0]],  # valid at (1, 15)
+            ],
+            dtype=np.float64,
+        )
+        tri_pts3 = np.array(
+            [
+                [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]],
+                [[300.0, 0.0, 0.0], [300.0, 1.0, 0.0], [300.0, 0.0, 1.0]],
+            ],
+            dtype=np.float64,
+        )
+        tri_nrm3 = np.tile(np.array([[[0.0, 0.0, 1.0]]], dtype=np.float64), (2, 3, 1))
+        c_starts3 = np.zeros(gw3 * gh3, dtype=np.int32)
+        c_ends3 = np.zeros(gw3 * gh3, dtype=np.int32)
+        c_starts3[11], c_ends3[11] = 0, 1
+        c_starts3[gh3 + 15], c_ends3[gh3 + 15] = 1, 2
+        res3 = _accel.glass_pane_lift_batch(
+            tri_q3,
+            tri_pts3,
+            tri_nrm3,
+            outward,
+            gw3,
+            gh3,
+            c_starts3,
+            c_ends3,
+            np.array([0, 1], dtype=np.int32),
+            np.array([0, 1], dtype=np.int32),
+            np.array([11, 15], dtype=np.int32),
+            np.array([11, gh3 + 15], dtype=np.int32),
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            qpts,
+        )
+        self.assertIsNotNone(res3)
+        self.assertTrue(bool(res3[0][0]))
+        self.assertAlmostEqual(float(res3[1][0, 0]), 300.0, places=9)
+
+    def test_issue_1078_edge_case_regressions(self):
+        import ctypes
+
+        from dsfforza.convert import dsf_materials
+
+        # 1. dsff_zbuffer_fragments: 0-width / 0-height grids must emit 0 fragments (matching Python).
+        pos = np.array([[[-1.0, -1.0, 0.5], [1.0, -1.0, 0.5], [0.0, 2.0, 0.5]]], dtype=np.float64)
+        uvs = np.array([[[0.0, 0.0], [1.0, 0.0], [0.5, 1.0]]], dtype=np.float64)
+        for w, h in ((0, 4), (4, 0), (0, 0)):
+            got = _accel.zbuffer_fragments(pos, uvs, 0.0, 0.0, w, h, step_x=1.0, step_y=1.0)
+            self.assertIsNotNone(got)
+            self.assertEqual(len(got[0]), 0)
+            with _no_accel():
+                ref = dsf_materials._zbuffer_fragments(pos, uvs, 0.0, 0.0, w, h, step_x=1.0, step_y=1.0)
+            for a, b in zip(got, ref, strict=True):
+                self.assertTrue(np.array_equal(a, b))
+        bad_pos = pos.copy()
+        bad_pos[0, 0, 0] = np.nan
+        self.assertIsNone(_accel.zbuffer_fragments(bad_pos, uvs, 0.0, 0.0, 0, 4, step_x=1.0, step_y=1.0))
+
+        # 2. dsff_tyre_uvs: negative qu on tread triangles (px < x_min) without C++17 signed-shift UB.
+        tread_tri = np.array([[[-2.0, 0.0, 1.0], [-1.5, 0.1, 1.0], [-1.8, -0.1, 1.0]]], dtype=np.float64)
+        tyre_res = _accel.tyre_uvs(
+            tread_tri,
+            r_in=0.2,
+            r_out=0.5,
+            x_min=0.0,
+            x_max=1.0,
+            tread_edges=np.array([-180.0, 180.0], dtype=np.float64),
+            side_edges=np.array([-180.0, 180.0], dtype=np.float64),
+            tread_uv=(0.0, 1.0, 0.0, 1.0),
+            ring_uv=(0.5, 0.5, 0.1, 0.4),
+        )
+        self.assertIsNotNone(tyre_res)
+        uv_out, qkey_out = tyre_res
+        self.assertTrue(np.all(uv_out[:, 0] < 0.0))
+        self.assertEqual(len(np.unique(qkey_out)), 3)
+
+        # 3. dsff_remap_indices_i32: max_verts = -1 means uncapped (matches geometry.py merge=False).
+        remap = np.full(10, -1, dtype=np.int32)
+        flat_i = np.array([3, 1, 3, 7, 1, 2], dtype=np.int32)
+        remapped = _accel.remap_indices_i32(remap, flat_i, cur_verts=0xFFFF, max_verts=-1)
+        self.assertIsNotNone(remapped)
+        self.assertNotEqual(remapped, -3)
+        out_idx, new_i, first_pos = remapped
+        np.testing.assert_array_equal(new_i, np.array([3, 1, 7, 2], dtype=np.int32))
+        np.testing.assert_array_equal(first_pos, np.array([0, 1, 3, 5], dtype=np.int32))
+        np.testing.assert_array_equal(out_idx, np.array([65535, 65536, 65535, 65537, 65536, 65538], dtype=np.int32))
+
+        # 4. dsff_emblem_rasterize: reject tw <= 0, th <= 0, or NULL tex_rgba cleanly.
+        px_x = np.array([[0.0, 4.0, 0.0]], dtype=np.float64)
+        px_y = np.array([[0.0, 0.0, 4.0]], dtype=np.float64)
+        z2 = np.array([[1.0, 1.0, 1.0]], dtype=np.float64)
+        f_uv = np.array([[[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]], dtype=np.float64)
+        f_cn = np.array([[0.0, 0.0, 1.0]], dtype=np.float64)
+        is_chrome = np.array([0], dtype=np.uint8)
+        normal = np.array([0.0, 0.0, 1.0], dtype=np.float64)
+        for bad_shape in ((0, 4, 4), (4, 0, 4), (0, 0, 4)):
+            self.assertIsNone(
+                _accel.emblem_rasterize(
+                    px_x, px_y, z2, f_uv, f_cn, is_chrome, normal, np.empty(bad_shape, dtype=np.uint8), 8, 8, 128
+                )
+            )
+        lib = _accel.load()
+        self.assertIsNotNone(lib)
+        out_rgba = np.empty((8, 8, 4), dtype=np.uint8)
+        out_ndot = np.empty((8, 8), dtype=np.float32)
+        rc_null = lib.dsff_emblem_rasterize(
+            px_x.ctypes.data_as(_accel._C_DBL_P),
+            px_y.ctypes.data_as(_accel._C_DBL_P),
+            z2.ctypes.data_as(_accel._C_DBL_P),
+            f_uv.ctypes.data_as(_accel._C_DBL_P),
+            f_cn.ctypes.data_as(_accel._C_DBL_P),
+            is_chrome.ctypes.data_as(_accel._C_U8_P),
+            1,
+            normal.ctypes.data_as(_accel._C_DBL_P),
+            ctypes.cast(0, _accel._C_U8_P),
+            4,
+            4,
+            8,
+            8,
+            128,
+            out_rgba.ctypes.data_as(_accel._C_U8_P),
+            out_ndot.ctypes.data_as(_accel._C_FLT_P),
+        )
+        self.assertEqual(rc_null, -2)
+
+    def test_atlas_render_block_params_and_lights_fh4_regression(self):
+        """Issue #1049: _render_block_params maps LIGHTS_FH4 to mode 0 and matches Python."""
+        from dsfforza.convert import dsf_materials as dm
+        from dsfforza.convert import forza_materials as fm
+        from dsfforza.convert import lamp_shaders
+
+        tex_p = dm.Texturing.__new__(dm.Texturing)
+        tex_p.lift = {fm.NODAMAGE: 18, fm.INTERIOR: 12, fm.LIGHTS: 9, fm.WHEEL: 6, fm.BADGE2: 4}
+        tex_p.tone = {
+            fm.NODAMAGE: (0.88, 0.94),
+            fm.INTERIOR: (0.91, 0.97),
+            fm.LIGHTS: (0.85, 0.9),
+            fm.WHEEL: (0.95, 0.92),
+            fm.BADGE2: (0.9, 0.85),
+        }
+        expected_params = {
+            fm.WHEEL_BLUR: (0, False, 0.0, None, None),
+            fm.LIGHTS_FH4: (0, False, 0.0, None, None),
+            fm.LIGHTS: (1, False, 0.0, None, lamp_shaders.PWL_TO_SRGB_LUT),
+            fm.LIGHTS_RAW: (1, False, 0.0, None, lamp_shaders.PWL_TO_SRGB_LUT),
+            fm.NODAMAGE: (2, True, 18.0, (0.88, 0.94), None),
+            fm.scaled_family(fm.NODAMAGE, 0.25): (2, True, 18.0, (0.88, 0.94), None),
+            fm.INTERIOR: (2, False, 12.0, (0.91, 0.97), None),
+            fm.BADGE2: (2, False, 4.0, (0.9, 0.85), None),
+            fm.WHEEL: (2, False, 6.0, (0.95, 0.92), None),
+            fm.scaled_family(fm.LIGHTS, 0.5): (2, False, 9.0, (0.85, 0.9), None),
+        }
+        for family, (exp_mode, exp_nd, exp_lift, exp_tone, exp_lut) in expected_params.items():
+            mode, is_nd, lift_f, tone, lut = tex_p._render_block_params(family)
+            self.assertEqual((mode, is_nd, lift_f, tone), (exp_mode, exp_nd, exp_lift, exp_tone), family)
+            if exp_lut is None:
+                self.assertIsNone(lut, family)
+            else:
+                self.assertIs(lut, exp_lut, family)
+
+        # Direct regression check from issue #1049: [200, 100, 50, 255] on LIGHTS_FH4
+        # must preserve alpha=255 (not chassis-corrupted to 39) in both _render_block and _render_block_direct.
+        repro_src = np.full((16, 16, 4), [200, 100, 50, 255], dtype=np.uint8)
+        repro_src[:4, :4] = [200, 100, 50, 0]
+        repro_src[4:8, 4:8] = [10, 20, 30, 180]
+        repro_reg = dm.Region(fm.LIGHTS_FH4, (2, 2, 14, 14), (1, 1), (12, 12), 1.0)
+        tex_r = dm.Texturing.__new__(dm.Texturing)
+        tex_r.lift = {fm.LIGHTS: 15}
+        tex_r.tone = {fm.LIGHTS: (0.8, 0.9)}
+        tex_r.plain = dm.DEFAULT_PLAIN
+        tex_r.cutout_colour = None
+        blk_acc, cut_acc = tex_r._render_block(fm.LIGHTS_FH4, repro_reg, 1.0, repro_src)
+        with _no_accel():
+            blk_py, cut_py = tex_r._render_block(fm.LIGHTS_FH4, repro_reg, 1.0, repro_src)
+        np.testing.assert_array_equal(blk_acc, blk_py)
+        np.testing.assert_array_equal(cut_acc, cut_py)
+        np.testing.assert_array_equal(blk_acc[11, 11], np.array([200, 100, 50, 255], dtype=np.uint8))
+
+    def test_atlas_render_block_all_families_parity(self):
+        """Bit-exact Python vs _accel parity across all Texturing families, scales, and render paths."""
+        from dsfforza.convert import dsf_materials as dm
+        from dsfforza.convert import forza_materials as fm
+
+        rng = np.random.default_rng(1049)
+        src = rng.integers(0, 256, size=(64, 64, 4), dtype=np.uint8)
+        src[0:4, 0:4] = [200, 100, 50, 255]  # issue #1049 texel
+        src[4:10, 4:10] = [240, 230, 220, 8]  # paint-through candidate (a < 16, min RGB > 200)
+        src[10:16, 10:16] = [12, 34, 56, 60]  # cutout candidate (a < 128)
+        src[16:20, 16:20] = [255, 255, 255, 255]
+        src[20:24, 20:24] = [0, 0, 0, 0]
+
+        cases = [
+            (fm.LIGHTS_FH4, 1.0, 0.0, None, None),
+            (fm.LIGHTS_FH4, 0.5, 15.0, (0.85, 0.92), None),
+            (fm.LIGHTS_FH4, 0.11, 0.0, None, (9, 8, 7, 255)),
+            (fm.WHEEL_BLUR, 1.0, 0.0, None, None),
+            (fm.WHEEL_BLUR, 0.37, 0.0, None, (9, 8, 7, 255)),
+            (fm.LIGHTS, 1.0, 0.0, None, None),
+            (fm.LIGHTS, 0.5, 0.0, None, None),
+            (fm.LIGHTS_RAW, 1.0, 0.0, None, None),
+            (fm.LIGHTS_RAW, 0.37, 0.0, None, (9, 8, 7, 255)),
+            (fm.NODAMAGE, 1.0, 0.0, None, None),
+            (fm.NODAMAGE, 0.5, 18.0, (0.88, 0.94), (17, 23, 31, 255)),
+            (fm.scaled_family(fm.NODAMAGE, 0.25), 0.37, 14.0, (0.9, 0.95), None),
+            (fm.INTERIOR, 1.0, 0.0, None, None),
+            (fm.INTERIOR, 0.11, 12.0, (0.91, 0.97), (17, 23, 31, 255)),
+            (fm.BADGE2, 0.5, 10.0, (0.9, 0.85), (5, 6, 7, 255)),
+            (fm.WHEEL, 0.5, 6.0, (0.95, 0.92), None),
+            (fm.scaled_family(fm.LIGHTS, 0.5), 0.5, 9.0, (0.85, 0.9), None),
+        ]
+        plain = (120, 45, 200, 15)
+        for family, scale, lift, tone, cut in cases:
+            dst_w = max(8, int(round(48 * scale)))
+            dst_h = max(8, int(round(44 * scale)))
+            region = dm.Region(family, (4, 6, 52, 50), (5, 3), (dst_w, dst_h), scale)
+            tex = dm.Texturing.__new__(dm.Texturing)
+            base_fam = fm.base_family(family)
+            tex.lift = {base_fam: lift} if lift else {}
+            tex.tone = {base_fam: tone} if tone is not None else {}
+            tex.plain = plain
+            tex.cutout_colour = cut
+            with _no_accel():
+                ref_blk, ref_cut = tex._render_block(family, region, scale, src)
+            got_blk, got_cut = tex._render_block(family, region, scale, src)
+            np.testing.assert_array_equal(got_blk, ref_blk, f"_render_block mismatch {family} s={scale}")
+            np.testing.assert_array_equal(got_cut, ref_cut, f"_render_block cut_mask mismatch {family} s={scale}")
+
+            out_acc = np.full((dst_h + 10, dst_w + 12, 4), 77, dtype=np.uint8)
+            self.assertTrue(tex._render_block_direct(family, region, scale, src, out_acc, cut=cut is not None))
+            expected = ref_blk.copy()
+            if cut is not None:
+                expected[ref_cut] = cut
+            np.testing.assert_array_equal(
+                out_acc[3 : 3 + dst_h, 5 : 5 + dst_w],
+                expected,
+                f"_render_block_direct mismatch {family} s={scale}",
+            )
+
+    def test_atlas_render_end_to_end_lights_fh4_parity(self):
+        """End-to-end Texturing.render() parity (direct, cached, and scalar paths) with LIGHTS_FH4."""
+        from dsfforza.convert import dsf_materials as dm
+        from dsfforza.convert import forza_materials as fm
+
+        rng = np.random.default_rng(10490)
+        src = rng.integers(0, 256, size=(64, 64, 4), dtype=np.uint8)
+        src[0:4, 0:4] = [200, 100, 50, 255]
+        src[4:10, 4:10] = [240, 230, 220, 8]
+        plain = (120, 45, 200, 15)
+
+        class _FakeAtlases:
+            def __init__(self, data: bytes):
+                self._data = data
+
+            def get(self, _family: str):
+                return 64, 64, self._data
+
+        def _make_atlas_tex():
+            t = dm.Texturing.__new__(dm.Texturing)
+            t.size = (64, 64)
+            t.families = (fm.LIGHTS_FH4, fm.LIGHTS_RAW, fm.WHEEL_BLUR, fm.NODAMAGE)
+            t.regions = {
+                fm.LIGHTS_FH4: [dm.Region(fm.LIGHTS_FH4, (0, 0, 16, 16), (0, 0), (16, 16), 1.0)],
+                fm.LIGHTS_RAW: [dm.Region(fm.LIGHTS_RAW, (0, 0, 16, 16), (16, 0), (16, 16), 0.5)],
+                fm.WHEEL_BLUR: [dm.Region(fm.WHEEL_BLUR, (0, 0, 16, 16), (32, 0), (16, 16), 1.0)],
+                fm.NODAMAGE: [dm.Region(fm.NODAMAGE, (0, 0, 16, 16), (0, 16), (16, 16), 0.5)],
+            }
+            t.scale = dict.fromkeys(t.families, 1.0)
+            t.solids = {("paint",): (48, 48)}
+            t.solid_colours = {("paint",): plain}
+            t.plain = plain
+            t.lift = {fm.NODAMAGE: 10}
+            t.tone = {fm.NODAMAGE: (0.9, 0.95)}
+            t.cutout_colour = (1, 2, 3, 255)
+            t.alpha_only = {(fm.NODAMAGE, 0)}
+            t.atlases = _FakeAtlases(src.tobytes())
+            return t
+
+        t_acc = _make_atlas_tex()
+        first_acc = t_acc.render()
+        second_acc = t_acc.render()
+        with _no_accel():
+            t_py = _make_atlas_tex()
+            first_py = t_py.render()
+            second_py = t_py.render()
+            scalar_py = t_py._render_texels()
+        self.assertEqual(first_acc, first_py)
+        self.assertEqual(second_acc, second_py)
+        self.assertEqual(first_acc, scalar_py)
+
 
 class AccelLoaderTest(unittest.TestCase):
     def tearDown(self):
@@ -2416,16 +3029,37 @@ class AccelLoaderTest(unittest.TestCase):
         _accel.reset()
         with (
             mock.patch.dict(os.environ, {}, clear=False),
-            mock.patch.object(_accel.sys, "platform", "linux"),
+            mock.patch.object(_accel.sys, "platform", "darwin"),
+            mock.patch.object(_accel.platform, "machine", return_value="arm64"),
+            mock.patch.object(_accel.ctypes, "sizeof", return_value=8),
         ):
             os.environ.pop("DSFFORZA_NO_ACCEL", None)
             self.assertIsNone(_accel.load())
             st = _accel.status()
             self.assertEqual(st.state, "wrong-arch")
             self.assertIn("64-bit Windows", st.detail)
+            self.assertIn("64-bit Linux x86_64", st.detail)
             warn = _accel.warning()
             self.assertIsNotNone(warn)
             self.assertIn("WARNING:", warn)
+
+        # Non-x86_64 Linux (e.g. aarch64) and 32-bit Linux are rejected as wrong-arch.
+        for arch, ptr_size in (("aarch64", 8), ("x86_64", 4)):
+            _accel.reset()
+            with (
+                mock.patch.dict(os.environ, {}, clear=False),
+                mock.patch.object(_accel.sys, "platform", "linux"),
+                mock.patch.object(_accel.platform, "machine", return_value=arch),
+                mock.patch.object(_accel.ctypes, "sizeof", return_value=ptr_size),
+            ):
+                os.environ.pop("DSFFORZA_NO_ACCEL", None)
+                self.assertIsNone(_accel.load())
+                st = _accel.status()
+                self.assertEqual(st.state, "wrong-arch")
+                self.assertIn(arch, st.detail)
+                warn = _accel.warning()
+                self.assertIsNotNone(warn)
+                self.assertIn("libdsff_accel.so", warn)
 
     def test_status_loaded_and_warn_if_unavailable(self):
         import io
@@ -2689,6 +3323,293 @@ class AccelLoaderTest(unittest.TestCase):
                 os.environ.pop("DSFFORZA_NO_ACCEL", None)
                 self.assertIsNone(_accel.load())
                 self.assertEqual(_accel.status().state, "wrong-arch")
+
+    def test_linux_x86_64_loader_and_candidates(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        class FakeFn:
+            def __call__(self):
+                return _accel.ABI_VERSION
+
+        class FakeLib:
+            def __init__(self):
+                for name in _accel._SIGNATURES:
+                    setattr(self, name, FakeFn())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp) / "checkout"
+            (checkout / ".git").mkdir(parents=True)
+            accel_dir = checkout / "tools" / "accel"
+            (accel_dir / "src").mkdir(parents=True)
+            (accel_dir / "src" / "a.cpp").write_bytes(b"int a = 1;\n")
+            (accel_dir / "build.ps1").write_bytes(b"# win\n")
+            (accel_dir / "build-wasm.sh").write_bytes(b"# wasm\n")
+            (accel_dir / "build-linux.sh").write_bytes(b"#!/usr/bin/env sh\n")
+
+            linux_digest = _accel.sources_digest(accel_dir, linux=True)
+            self.assertNotEqual(linux_digest, _accel.sources_digest(accel_dir))
+            self.assertNotEqual(linux_digest, _accel.sources_digest(accel_dir, wasm=True))
+            with self.assertRaises(ValueError):
+                _accel.sources_digest(accel_dir, wasm=True, linux=True)
+
+            # LF normalization and script scoping: editing build.ps1 does not change linux digest.
+            (accel_dir / "build.ps1").write_bytes(b"# win modified\n")
+            self.assertEqual(_accel.sources_digest(accel_dir, linux=True), linux_digest)
+            (accel_dir / "build-linux.sh").write_bytes(b"#!/usr/bin/env sh\r\n")
+            self.assertEqual(_accel.sources_digest(accel_dir, linux=True), linux_digest)
+
+            so = checkout / "out" / "accel" / "libdsff_accel.so"
+            so.parent.mkdir(parents=True)
+            so.write_bytes(b"\x7fELF\x02\x01\x01\x00")
+            self.assertEqual(_accel.stamp_path(so).name, "libdsff_accel.build.json")
+            self.assertEqual(_accel.stamp_path(so.with_name("dsff_accel.so")).name, "dsff_accel.wasm.build.json")
+            self.assertEqual(_accel.stamp_path(so.with_name("dsff_accel.dll")).name, "dsff_accel.build.json")
+
+            _accel.stamp_path(so).write_text(
+                json.dumps(
+                    {
+                        "sources": linux_digest,
+                        "sha256": _accel.sha256_file(so),
+                        "abi": _accel.ABI_VERSION,
+                        "platform": "linux_x86_64",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            for arch in ("x86_64", "amd64"):
+                _accel.reset()
+                with (
+                    mock.patch.dict(os.environ, {}, clear=False),
+                    mock.patch.object(_accel, "REPO", checkout),
+                    mock.patch.object(_accel.ctypes, "CDLL", return_value=FakeLib()),
+                    mock.patch.object(_accel.sys, "platform", "linux"),
+                    mock.patch.object(_accel.platform, "machine", return_value=arch),
+                    mock.patch.object(_accel.ctypes, "sizeof", return_value=8),
+                ):
+                    os.environ.pop("DSFFORZA_NO_ACCEL", None)
+                    os.environ.pop("DSFFORZA_ACCEL_PATH", None)
+                    self.assertTrue(_accel._is_supported_platform())
+                    self.assertEqual(_accel._default_lib_name(), "libdsff_accel.so")
+                    self.assertEqual(
+                        _accel._dll_candidates(),
+                        (
+                            checkout / "out" / "accel" / "libdsff_accel.so",
+                            checkout / "plugin" / "libdsff_accel.so",
+                        ),
+                    )
+                    self.assertIsNotNone(_accel.load())
+                    st = _accel.status()
+                    self.assertEqual(st.state, "loaded")
+                    self.assertEqual(st.stamp, "current")
+                    self.assertTrue(st.active)
+                    self.assertIsNone(_accel.warning())
+
+    def test_linux_x86_64_stamp_staleness_and_warnings(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        class FakeFn:
+            def __call__(self):
+                return _accel.ABI_VERSION
+
+        class FakeLib:
+            def __init__(self):
+                for name in _accel._SIGNATURES:
+                    setattr(self, name, FakeFn())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checkout = root / "checkout"
+            (checkout / ".git").mkdir(parents=True)
+            accel_dir = checkout / "tools" / "accel"
+            (accel_dir / "src").mkdir(parents=True)
+            (accel_dir / "src" / "a.cpp").write_bytes(b"int a = 1;\n")
+            (accel_dir / "build-linux.sh").write_bytes(b"#!/usr/bin/env sh\n")
+
+            so = checkout / "out" / "accel" / "libdsff_accel.so"
+            so.parent.mkdir(parents=True)
+            so.write_bytes(b"\x7fELF\x02\x01\x01\x00")
+            orig_digest = _accel.sources_digest(accel_dir, linux=True)
+            _accel.stamp_path(so).write_text(
+                json.dumps(
+                    {
+                        "sources": orig_digest,
+                        "sha256": _accel.sha256_file(so),
+                        "abi": _accel.ABI_VERSION,
+                        "platform": "linux_x86_64",
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            # Modifying build-linux.sh makes check_stamp auto-detect staleness with build-linux.sh guidance.
+            (accel_dir / "build-linux.sh").write_bytes(b"#!/usr/bin/env sh\n# changed\n")
+            st_kind, st_detail = _accel.check_stamp(so, repo=checkout, abi_ok=True)
+            self.assertEqual(st_kind, "stale")
+            self.assertIn("tools/accel sources", st_detail)
+
+            _accel.reset()
+            with (
+                mock.patch.dict(os.environ, {}, clear=False),
+                mock.patch.object(_accel, "REPO", checkout),
+                mock.patch.object(_accel.ctypes, "CDLL", return_value=FakeLib()),
+                mock.patch.object(_accel.sys, "platform", "linux"),
+                mock.patch.object(_accel.platform, "machine", return_value="x86_64"),
+                mock.patch.object(_accel.ctypes, "sizeof", return_value=8),
+            ):
+                os.environ.pop("DSFFORZA_NO_ACCEL", None)
+                os.environ.pop("DSFFORZA_ACCEL_PATH", None)
+                self.assertEqual(_accel.status().state, "stale")
+                warn_stale = _accel.warning()
+                self.assertIsNotNone(warn_stale)
+                self.assertIn("tools/accel/build-linux.sh", warn_stale)
+
+            # Platform mismatch in Linux stamp flags stale.
+            updated_digest = _accel.sources_digest(accel_dir, linux=True)
+            _accel.stamp_path(so).write_text(
+                json.dumps(
+                    {
+                        "sources": updated_digest,
+                        "sha256": _accel.sha256_file(so),
+                        "abi": _accel.ABI_VERSION,
+                        "platform": "linux_aarch64",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            release = root / "release"
+            release.mkdir()
+            missing_st = _accel.AccelStatus(state="missing", detail="not found at out/accel/libdsff_accel.so")
+            stale_st = _accel.AccelStatus(
+                state="stale",
+                path=release / "plugin" / "libdsff_accel.so",
+                detail="shared library SHA-256 does not match libdsff_accel.build.json",
+            )
+            with (
+                mock.patch.object(_accel.sys, "platform", "linux"),
+                mock.patch.object(_accel.platform, "machine", return_value="x86_64"),
+                mock.patch.object(_accel.ctypes, "sizeof", return_value=8),
+            ):
+                st_plat, det_plat = _accel.check_stamp(so, repo=checkout, abi_ok=True)
+                self.assertEqual(st_plat, "stale")
+                self.assertIn("platform", det_plat)
+
+                chk_warn = _accel.warning(missing_st, repo=checkout)
+                self.assertIsNotNone(chk_warn)
+                self.assertIn("libdsff_accel.so", chk_warn)
+                self.assertIn("tools/accel/build-linux.sh", chk_warn)
+
+                rel_missing_warn = _accel.warning(missing_st, repo=release)
+                self.assertIsNotNone(rel_missing_warn)
+                self.assertIn("plugin/libdsff_accel.so", rel_missing_warn)
+                self.assertNotIn("build-linux.sh", rel_missing_warn)
+
+                rel_stale_warn = _accel.warning(stale_st, repo=release)
+                self.assertIsNotNone(rel_stale_warn)
+                self.assertIn("integrity check", rel_stale_warn)
+                self.assertIn("plugin/libdsff_accel.build.json", rel_stale_warn)
+                self.assertNotIn("build-linux.sh", rel_stale_warn)
+
+    def test_linux_custom_accel_path_and_free_library(self):
+        import json
+        import sys as _sys
+        import tempfile
+        import types
+        from pathlib import Path
+        from unittest import mock
+
+        class FakeFn:
+            def __call__(self):
+                return _accel.ABI_VERSION
+
+        class FakeLib:
+            def __init__(self, handle=0):
+                self._handle = handle
+                for name in _accel._SIGNATURES:
+                    setattr(self, name, FakeFn())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp) / "checkout"
+            (checkout / ".git").mkdir(parents=True)
+            accel_dir = checkout / "tools" / "accel"
+            (accel_dir / "src").mkdir(parents=True)
+            (accel_dir / "src" / "a.cpp").write_bytes(b"int a = 1;\n")
+            (accel_dir / "build-linux.sh").write_bytes(b"#!/usr/bin/env sh\n")
+            linux_digest = _accel.sources_digest(accel_dir, linux=True)
+
+            custom_so = Path(tmp) / "custom" / "my_native_accel.so"
+            custom_so.parent.mkdir(parents=True)
+            custom_so.write_bytes(b"\x7fELF\x02\x01\x01\x00")
+            (custom_so.parent / "libdsff_accel.build.json").write_text(
+                json.dumps(
+                    {
+                        "sources": linux_digest,
+                        "sha256": _accel.sha256_file(custom_so),
+                        "abi": _accel.ABI_VERSION,
+                        "platform": "linux_x86_64",
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            _accel.reset()
+            with (
+                mock.patch.dict(os.environ, {"DSFFORZA_ACCEL_PATH": str(custom_so)}, clear=False),
+                mock.patch.object(_accel, "REPO", checkout),
+                mock.patch.object(_accel.ctypes, "CDLL", return_value=FakeLib(handle=0x1234)),
+                mock.patch.object(_accel.sys, "platform", "linux"),
+                mock.patch.object(_accel.platform, "machine", return_value="x86_64"),
+                mock.patch.object(_accel.ctypes, "sizeof", return_value=8),
+            ):
+                os.environ.pop("DSFFORZA_NO_ACCEL", None)
+                self.assertEqual(_accel.stamp_path(custom_so).name, "libdsff_accel.build.json")
+                self.assertEqual(
+                    _accel.stamp_path(custom_so.with_name("dsff_accel.so")).name,
+                    "dsff_accel.wasm.build.json",
+                )
+                self.assertEqual(_accel.check_stamp(custom_so, repo=checkout, abi_ok=True), ("current", ""))
+                self.assertIsNotNone(_accel.load())
+                st = _accel.status()
+                self.assertEqual(st.state, "loaded")
+                self.assertEqual(st.stamp, "current")
+                self.assertEqual(st.path, custom_so)
+                self.assertIsNone(_accel.warning())
+
+                # Verify _free_library invokes _ctypes.dlclose on Linux.
+                closed: list[int] = []
+                fake_ctypes = types.SimpleNamespace(dlclose=closed.append)
+                with mock.patch.dict(_sys.modules, {"_ctypes": fake_ctypes}):
+                    _accel._free_library(FakeLib(handle=0xBEEF))
+                self.assertEqual(closed, [0xBEEF])
+
+    def test_build_linux_script_line_endings_and_flags(self):
+        script = _accel.REPO / "tools" / "accel" / "build-linux.sh"
+        raw = script.read_bytes()
+        self.assertNotIn(b"\r\n", raw, "build-linux.sh must use LF line endings")
+        text = raw.decode("utf-8")
+        self.assertTrue(text.startswith("#!/usr/bin/env sh\n"))
+        for token in (
+            "-std=c++17",
+            "-fno-fast-math",
+            "-ffp-contract=off",
+            "-fPIC",
+            "-fvisibility=hidden",
+            "-fno-exceptions",
+            "-fno-rtti",
+            "-mavx2 -mfma",
+            "-msse2",
+            "-shared",
+            "-lm",
+            "libdsff_accel.so",
+            "libdsff_accel.build.json",
+            "linux_x86_64",
+        ):
+            self.assertIn(token, text)
 
 
 if __name__ == "__main__":

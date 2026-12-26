@@ -38,11 +38,27 @@ CH2_OPACITY = 2680666280  # [15].x
 GLOSS = 2837404023  # t17.r
 
 # carpaint_standardCarLightScenario.pc.pso CBMP and TXMP.
+PAINT_GROUP_COLOUR = 1352962  # [1] PaintColorGroupColorParam
+PAINT_UNIQUE_TEX = 2518010538  # [14].x UniqueBaseTextureSwitchBool
+PAINT_USE_DIFFUSE_ALPHA = 3494355569  # [14].z UseDiffuseAlphaBool
+PAINT_OPACITY_MAP = 3719701651  # T7[16].r BC4 opacity mask
 PAINT_DIFFUSE = 3165326196  # t17, unlike the CH1/CH2 programs above
 PAINT_SCALE = 1948413061  # [9].x
 PAINT_OPACITY = 3780761211  # [16].x
-BC4, BC7_UNORM, BC7_SRGB = 80, 98, 99  # DDS_HEADER_DXT10.dxgiFormat
+
+# badge_simplemetalCarLightScenario.pc.pso and badge_ch1difnormglossaoCarLightScenario.pc.pso.
+# They reuse the parameter hashes above for BASE_COLOUR, FIRST, COLOUR, MULTIPLIER,
+# BASE_MAP, DIFFUSE_MAP, LERP and USE_OPACITY.
+BADGE_DIFFUSE_TILING = 1972415244  # badge_ch1difnormglossao [4].xy
+BADGE_NORMAL_TILING = 2485952580  # badge_simplemetal [3].xy, badge_ch1difnormglossao [5].zw
+BADGE_METAL_SWITCH = 2560295535  # badge_simplemetal [5].x
+BADGE_DIFFUSE_MAP = 2165207588  # badge_ch1difnormglossao T5[16]
+BADGE_NORMAL_MAP = 4192733069  # badge_simplemetal T10[21].w, badge_ch1difnormglossao T12[23].w
+
+RGBA8_UNORM, BC4, BC7_UNORM, BC7_SRGB = 28, 80, 98, 99  # DDS_HEADER_DXT10.dxgiFormat
+_BLOCK_BYTES = {RGBA8_UNORM: 64, BC4: 8, BC7_UNORM: 16, BC7_SRGB: 16}
 BLOCK_START = dds.DDS_HEADER_SIZE + 20  # DDS_HEADER_DXT10
+_SRGB_TO_LINEAR = np.array([paint.srgb_to_linear(i / 255) for i in range(256)], dtype=np.float64)
 
 # Restrict each slot to its supported library. It can also bind screws, local
 # symbol sheets and even the library's CH_1 placeholder.
@@ -95,8 +111,8 @@ def _texture(ns, path, folders, formats=(BC4,)):
     if fmt not in formats:
         return None
     h, w = struct.unpack_from("<II", data, 12)
-    # The DSF mip path needs powers of two and complete 4x4 blocks.
-    block_bytes = 8 if fmt == BC4 else 16
+    # The DSF mip path needs powers of two and complete 4x4 blocks (or RGBA8 rows).
+    block_bytes = _BLOCK_BYTES[fmt]
     if any(d < 4 or d & (d - 1) for d in (w, h)) or len(data) < BLOCK_START + (w * h // 16) * block_bytes:
         return None
     return bytes(data)
@@ -254,10 +270,162 @@ def _paint_texture(ns, slot, path, cutout):
     return _texture(ns, path, folders, formats)
 
 
+@dataclass(frozen=True)
+class PaintCutout:
+    """carpaint_standard [14].y ColorGroupSwitchBool wheel cutout (T7[16].r BC4 mask)."""
+
+    rgb: tuple[int, ...]
+    mask: bytes
+
+
+@dataclass(frozen=True)
+class BadgeMetal:
+    """badge_simplemetal wheel cutout (constant metallic/dielectric colour + T10[21].w)."""
+
+    rgb: tuple[int, ...]
+    normal: bytes
+
+
+@dataclass(frozen=True)
+class BadgeDiffuse:
+    """badge_ch1difnormglossao wheel badge (T5[16] diffuse + F0 endpoints + optional T12[23].w)."""
+
+    diffuse: bytes
+    normal: bytes | None
+    f0_lo: tuple[float, ...] | None
+    f0_hi: tuple[float, ...]
+    cutout: bool = True
+
+
+def paint_cutout(ns, material):
+    """Standard wheel paint with [14].y ColourGroup constant RGB and T7[16].r BC4 opacity."""
+    if material.params.shader_name != "carpaint_standard":
+        return None
+    keys = ns["ShaderParameterName"]
+    fields = material.params.parameters
+    false_keys = (
+        keys.UniqueBaseColorSwitchBool,
+        keys.CH1DiffuseTextureSwitchBool,
+        PAINT_UNIQUE_TEX,
+        PAINT_USE_DIFFUSE_ALPHA,
+    )
+    if any(getattr(fields.get(k), "value", None) is not False for k in false_keys):
+        return None
+    if getattr(fields.get(keys.ColorGroupSwitchBool), "value", None) is not True:
+        return None
+    if getattr(fields.get(PAINT_OPACITY), "value", None) is not True:
+        return None
+    scale = fields.get(PAINT_SCALE)
+    if getattr(scale, "type", None) != 2 or getattr(scale, "value", None) != 1.0:
+        return None
+    colour = fields.get(PAINT_GROUP_COLOUR)
+    if getattr(colour, "type", None) != 1 or not all(0.0 <= x <= 1.0 for x in colour.value[:3]):
+        return None
+    data = _texture(ns, getattr(fields.get(PAINT_OPACITY_MAP), "path", None), MANUFACTURER)
+    if data is None:
+        return None
+    rgb = tuple(round(paint.linear_to_srgb(x) * 255) for x in colour.value[:3])
+    return PaintCutout(rgb, data)
+
+
+def badge_metal(ns, material):
+    """badge_simplemetal wheel cutout: [5].x picks [1]*[2] (metal) vs [0] (dielectric), [5].z enables T10[21].w."""
+    if material.params.shader_name != "badge_simplemetal":
+        return None
+    fields = material.params.parameters
+    if getattr(fields.get(USE_OPACITY), "value", None) is not True:
+        return None
+    if getattr(fields.get(BADGE_NORMAL_TILING), "value", None) != (1, 1):
+        return None
+    metal = getattr(fields.get(BADGE_METAL_SWITCH), "value", None)
+    if not isinstance(metal, bool):
+        return None
+    if metal:
+        colour, scale = fields.get(COLOUR), fields.get(MULTIPLIER)
+        if getattr(colour, "type", None) != 1 or getattr(scale, "type", None) != 0:
+            return None
+        linear_rgb = tuple(a * b for a, b in zip(colour.value[:3], scale.value[:3], strict=True))
+    else:
+        base = fields.get(BASE_COLOUR)
+        if getattr(base, "type", None) != 1:
+            return None
+        linear_rgb = base.value[:3]
+    if not all(math.isfinite(x) and 0.0 <= x <= 1.0 for x in linear_rgb):
+        return None
+    data = _texture(ns, getattr(fields.get(BADGE_NORMAL_MAP), "path", None), MANUFACTURER, (RGBA8_UNORM,))
+    if data is None:
+        return None
+    rgb = tuple(round(paint.linear_to_srgb(x) * 255) for x in linear_rgb)
+    return BadgeMetal(rgb, data)
+
+
+def _badge_f0(fields, *, lerp_on: bool):
+    # PS line 150 always multiplies CB0[0][2] (COLOUR) by CB0[0][3] (MULTIPLIER).
+    colour, scale = fields.get(COLOUR), fields.get(MULTIPLIER)
+    if getattr(colour, "type", None) != 1 or getattr(scale, "type", None) != 0:
+        return None
+    f0_hi = tuple(a * b for a, b in zip(colour.value[:3], scale.value[:3], strict=True))
+    if not all(math.isfinite(x) and 0.0 <= x <= 1.0 for x in f0_hi):
+        return None
+    if not lerp_on:
+        return None, f0_hi
+    first = fields.get(FIRST)
+    if getattr(first, "type", None) != 0:
+        return None
+    f0_lo = tuple(first.value[:3])
+    if not all(math.isfinite(x) and 0.0 <= x <= 1.0 for x in f0_lo):
+        return None
+    return f0_lo, f0_hi
+
+
+def badge_diffuse(ns, material):
+    """badge_ch1difnormglossao wheel badge: T5[16] clamped [0.02, 0.75], F0 endpoints and optional T12[23].w."""
+    if material.params.shader_name != "badge_ch1difnormglossao":
+        return None
+    fields = material.params.parameters
+    if getattr(fields.get(BASE_MAP), "value", None) is not True:
+        return None
+    if getattr(fields.get(DIFFUSE_MAP), "value", None) is not False:
+        return None
+    if getattr(fields.get(BADGE_DIFFUSE_TILING), "value", None) != (1, 1):
+        return None
+    lerp_on = getattr(fields.get(LERP), "value", None)
+    cutout = getattr(fields.get(USE_OPACITY), "value", None)
+    if not isinstance(lerp_on, bool) or not isinstance(cutout, bool):
+        return None
+    endpoints = _badge_f0(fields, lerp_on=lerp_on)
+    if endpoints is None:
+        return None
+    f0_lo, f0_hi = endpoints
+    diff_data = _texture(ns, getattr(fields.get(BADGE_DIFFUSE_MAP), "path", None), MANUFACTURER, (BC7_UNORM, BC7_SRGB))
+    if diff_data is None:
+        return None
+    normal_data = None
+    if cutout:
+        if getattr(fields.get(BADGE_NORMAL_TILING), "value", None) != (1, 1):
+            return None
+        normal_data = _texture(ns, getattr(fields.get(BADGE_NORMAL_MAP), "path", None), MANUFACTURER, (RGBA8_UNORM,))
+        if normal_data is None:
+            return None
+    return BadgeDiffuse(diff_data, normal_data, f0_lo, f0_hi, cutout)
+
+
+def wheel_badge(ns, material):
+    """Dispatch the newer FH4 wheel cutout/badge shaders without affecting legacy paths."""
+    shader = material.params.shader_name
+    if shader == "carpaint_standard":
+        return paint_cutout(ns, material)
+    if shader == "badge_simplemetal":
+        return badge_metal(ns, material)
+    if shader == "badge_ch1difnormglossao":
+        return badge_diffuse(ns, material)
+    return None
+
+
 @dataclass
 class Emblem(carbin.SubSection):
     # Include the binding in section equality when comparing LF and LR.
-    image: tuple[tuple[int, ...], bytes] | Badge | Diffuse | Embossed
+    image: tuple[tuple[int, ...], bytes] | Badge | Diffuse | Embossed | PaintCutout | BadgeMetal | BadgeDiffuse
 
 
 def _srgb(pixels, *, skip_mip0_alpha=False):
@@ -274,6 +442,52 @@ def _pack_diffuse(data):
     # on sample. Alpha stays linear in both formats for the opacity ramp.
     if struct.unpack_from("<I", data, dds.DDS_HEADER_SIZE)[0] == BC7_UNORM:
         pixels[:, :, :3] = np.rint(255 * paint.encode_srgb(pixels[:, :, :3] / 255))
+    return bytes(_srgb(pixels))
+
+
+def _rgba8_alpha(data: bytes) -> np.ndarray:
+    h, w = struct.unpack_from("<II", data, 12)
+    return np.frombuffer(data, np.uint8, w * h * 4, BLOCK_START).reshape(h, w, 4)[:, :, 3]
+
+
+def _pack_badge_metal(rgb: tuple[int, ...], normal: bytes) -> bytes:
+    alpha = _rgba8_alpha(normal)
+    h, w = alpha.shape
+    pixels = np.empty((h, w, 4), np.uint8)
+    pixels[:, :, :3] = rgb
+    pixels[:, :, 3] = alpha
+    return bytes(_srgb(pixels))
+
+
+def _pack_badge_diffuse(binding: BadgeDiffuse, f0_dsf: float) -> bytes:
+    raw = np.array(Image.open(io.BytesIO(binding.diffuse)).convert("RGBA"))
+    fmt = struct.unpack_from("<I", binding.diffuse, dds.DDS_HEADER_SIZE)[0]
+    diff_lin = _SRGB_TO_LINEAR[raw[:, :, :3]] if fmt == BC7_SRGB else raw[:, :, :3] / 255.0
+    # badge_ch1difnormglossaoCarLightScenario.pc.pso lines 137-138 clamp diffuse to [0.02, 0.75].
+    diff_lin = np.clip(diff_lin, 0.02, 0.75)
+    # Lines 148-154: F0 = lerp(CB0[0][1], CB0[0][2]*CB0[0][3], t16.a) when [9].z is on,
+    # else F0 = CB0[0][2]*CB0[0][3]. Lines 1716-1727: normal-incidence linear reflectance
+    # is R_fh4 = diff_lin * (1 - F0) + F0. Invert DSF FORZA_Decal's normal-incidence
+    # reflectance R_dsf(A) = A * (1 - f0_dsf) + f0_dsf (decal_shaders.py, wheel_emblem
+    # FresnelIndex=1.65) to recover the linear decal albedo A without lifting dielectrics.
+    f0_hi = np.asarray(binding.f0_hi, dtype=np.float64)
+    if binding.f0_lo is not None:
+        weight = raw[:, :, 3:4] / 255.0
+        f0 = np.asarray(binding.f0_lo, dtype=np.float64) * (1.0 - weight) + f0_hi * weight
+    else:
+        f0 = f0_hi
+    r_fh4 = diff_lin * (1.0 - f0) + f0
+    lin = np.clip((r_fh4 - f0_dsf) / (1.0 - f0_dsf), 0.0, 1.0)
+    h, w = raw.shape[:2]
+    pixels = np.empty((h, w, 4), np.uint8)
+    pixels[:, :, :3] = np.rint(255 * paint.encode_srgb(lin))
+    if binding.normal is not None:
+        alpha = _rgba8_alpha(binding.normal)
+        if alpha.shape != (h, w):
+            alpha = np.asarray(Image.fromarray(alpha, mode="L").resize((w, h), Image.Resampling.BILINEAR))
+        pixels[:, :, 3] = alpha
+    else:
+        pixels[:, :, 3] = 255
     return bytes(_srgb(pixels))
 
 
@@ -383,7 +597,278 @@ def _groups(artwork, sections, lods):
     return {binding: draws for binding, draws in groups.items() if draws}
 
 
-def plan(artwork, sections, lods):
+# DSF encodes wheel positions as int16 / 4096 m (forza2dsf/materials.py,
+# vertices.py). Vanilla wheel caps clear the rim purely in quantized int16
+# geometry (0 vanilla MACOs set rs_zbias/rs_zslopebias, and Driver.exe
+# 0x00BBC420 does not restore them; research/forza-decal-re.md §2.1).
+_POS_SCALE = 4096.0
+_DET_EPS = 1e-14
+_CLIP_EPS = 1e-12
+_AREA_EPS = 1e-12
+_DEFAULT_FIT = (1.0, 1.0, 0.0, 0.0, 0.0)
+
+
+def _clip_halfspace(poly, a: float, b: float, c: float):
+    """Clip a 2D convex polygon to the closed half-space a + b*y + c*z >= 0."""
+    if not poly:
+        return []
+    out = []
+    n = len(poly)
+    for i in range(n):
+        y0, z0 = poly[i]
+        y1, z1 = poly[(i + 1) % n]
+        d0 = a + b * y0 + c * z0
+        d1 = a + b * y1 + c * z1
+        if d0 >= 0.0:
+            out.append((y0, z0))
+            if d1 < 0.0:
+                t = d0 / (d0 - d1)
+                out.append((y0 + t * (y1 - y0), z0 + t * (z1 - z0)))
+        elif d1 >= 0.0:
+            t = d0 / (d0 - d1)
+            out.append((y0 + t * (y1 - y0), z0 + t * (z1 - z0)))
+    return out
+
+
+def _clip_tri(poly, tri2d):
+    """Clip a 2D convex polygon against the three oriented edges of `tri2d` (3, 2)."""
+    area2 = (tri2d[1, 0] - tri2d[0, 0]) * (tri2d[2, 1] - tri2d[0, 1]) - (tri2d[1, 1] - tri2d[0, 1]) * (
+        tri2d[2, 0] - tri2d[0, 0]
+    )
+    if abs(area2) < _DET_EPS:
+        return []
+    sign = 1.0 if area2 > 0 else -1.0
+    for i in range(3):
+        ay, az = float(tri2d[i, 0]), float(tri2d[i, 1])
+        by, bz = float(tri2d[(i + 1) % 3, 0]), float(tri2d[(i + 1) % 3, 1])
+        dy, dz = by - ay, bz - az
+        # Keep the interior half-space of the oriented triangle edge.
+        poly = _clip_halfspace(poly, sign * (dz * ay - dy * az), -sign * dz, sign * dy)
+        if not poly:
+            return []
+    return poly
+
+
+def _poly_area(poly) -> float:
+    if len(poly) < 3:
+        return 0.0
+    s = 0.0
+    n = len(poly)
+    for i in range(n):
+        y0, z0 = poly[i]
+        y1, z1 = poly[(i + 1) % n]
+        s += y0 * z1 - y1 * z0
+    return 0.5 * abs(s)
+
+
+def _plane(tri):
+    """Exact affine plane x = c0 + c1*y + c2*z through `tri` (3, 3), or None if edge-on."""
+    y0, z0, x0 = float(tri[0, 1]), float(tri[0, 2]), float(tri[0, 0])
+    y1, z1, x1 = float(tri[1, 1]), float(tri[1, 2]), float(tri[1, 0])
+    y2, z2, x2 = float(tri[2, 1]), float(tri[2, 2]), float(tri[2, 0])
+    det = (y1 - y0) * (z2 - z0) - (y2 - y0) * (z1 - z0)
+    if abs(det) < _DET_EPS:
+        return None
+    inv = 1.0 / det
+    c1 = ((x1 - x0) * (z2 - z0) - (x2 - x0) * (z1 - z0)) * inv
+    c2 = ((y1 - y0) * (x2 - x0) - (y2 - y0) * (x1 - x0)) * inv
+    return x0 - c1 * y0 - c2 * z0, c1, c2
+
+
+def _transform_wheel_tris(pos: np.ndarray, tris_i: np.ndarray, fit: tuple[float, ...]):
+    """Transform Forza wheel triangles into DSF wheel space (+x outward) and return (front_tris, ff_mask)."""
+    sx, sr = float(fit[0]), float(fit[1])
+    cx, cy, cz = (float(c) for c in fit[2:5]) if len(fit) >= 5 else (0.0, 0.0, 0.0)
+    wp = np.empty_like(pos, dtype=np.float64)
+    wp[:, 0] = -(pos[:, 0] - cx) * sx
+    wp[:, 1] = (pos[:, 1] - cy) * sr
+    wp[:, 2] = -(pos[:, 2] - cz) * sr
+    tris = wp[tris_i]
+    fn_x = (tris[:, 1, 1] - tris[:, 0, 1]) * (tris[:, 2, 2] - tris[:, 0, 2]) - (tris[:, 1, 2] - tris[:, 0, 2]) * (
+        tris[:, 2, 1] - tris[:, 0, 1]
+    )
+    ff = fn_x > _CLIP_EPS
+    return tris[ff], ff
+
+
+def _alpha_mask(texture_dds: bytes) -> np.ndarray:
+    w, h, raw = dds.decode_dds(texture_dds)
+    # Match FORZA_Decal's clip(t.a - 0.5): 128/255 > 0.5 > 127/255.
+    return np.frombuffer(raw, np.uint8).reshape(h, w, 4)[:, :, 3] >= 128
+
+
+def _has_ink(poly, te: np.ndarray, euv_i: np.ndarray, alpha_pos: np.ndarray) -> bool:
+    u_c = _plane(np.column_stack((euv_i[:, 0], te[:, 1], te[:, 2])))
+    v_c = _plane(np.column_stack((euv_i[:, 1], te[:, 1], te[:, 2])))
+    if u_c is None or v_c is None:
+        return False
+    us = [u_c[0] + u_c[1] * y + u_c[2] * z for y, z in poly]
+    vs = [v_c[0] + v_c[1] * y + v_c[2] * z for y, z in poly]
+    ah, aw = alpha_pos.shape
+    xu0, xu1 = math.floor(min(us) * aw), math.floor(max(us) * aw)
+    yv0, yv1 = math.floor(min(vs) * ah), math.floor(max(vs) * ah)
+    cols = slice(None) if xu1 - xu0 + 1 >= aw else np.arange(xu0, xu1 + 1) % aw
+    rows = slice(None) if yv1 - yv0 + 1 >= ah else np.arange(yv0, yv1 + 1) % ah
+    patch = (
+        alpha_pos[rows, :][:, cols]
+        if isinstance(rows, slice) or isinstance(cols, slice)
+        else alpha_pos[np.ix_(rows, cols)]
+    )
+    return bool(patch.any())
+
+
+def _pair_inv_min(te, teq, tr, trq, pe, peq):
+    """For a strictly-in-front source overlap T_E ∩ T_R, return (pinv, min_gq) if quantization
+    flips or ties its depth order on T_E ∩ T_R ∩ T_Eq ∩ T_Rq, else None."""
+    poly = _clip_tri([(float(te[k, 1]), float(te[k, 2])) for k in range(3)], tr[:, 1:])
+    if len(poly) < 3:
+        return None
+    pr, prq = _plane(tr), _plane(trq)
+    if pr is None or prq is None:
+        return None
+    da, db, dc = pe[0] - pr[0], pe[1] - pr[1], pe[2] - pr[2]
+    # Require strictly positive source clearance across the entire overlap
+    # so penetrating 3D edges and legitimately occluded layers stay untouched.
+    if min(da + db * y + dc * z for y, z in poly) <= 0.0:
+        return None
+    poly = _clip_tri(poly, teq[:, 1:])
+    poly = _clip_tri(poly, trq[:, 1:])
+    if len(poly) < 3:
+        return None
+    qa, qb, qc = peq[0] - prq[0], peq[1] - prq[1], peq[2] - prq[2]
+    pinv = _clip_halfspace(poly, -qa + _CLIP_EPS, -qb, -qc)
+    if _poly_area(pinv) <= _AREA_EPS:
+        return None
+    return pinv, min(qa + qb * y + qc * z for y, z in pinv)
+
+
+def _grid_steps(etris: np.ndarray, euv: np.ndarray, rtris: np.ndarray, texture_dds: bytes) -> int:
+    """Minimum integer DSF position-grid steps (1/4096 m) along +x to restore strict outward
+    ordering for every strictly-in-front source cutout overlap that inverts or ties after int16
+    quantization (#984)."""
+    if not len(etris) or not len(rtris):
+        return 0
+    eq = np.rint(etris * _POS_SCALE) / _POS_SCALE
+    rq = np.rint(rtris * _POS_SCALE) / _POS_SCALE
+    ry0 = np.minimum(rtris[:, :, 1].min(1), rq[:, :, 1].min(1))
+    ry1 = np.maximum(rtris[:, :, 1].max(1), rq[:, :, 1].max(1))
+    rz0 = np.minimum(rtris[:, :, 2].min(1), rq[:, :, 2].min(1))
+    rz1 = np.maximum(rtris[:, :, 2].max(1), rq[:, :, 2].max(1))
+    alpha_pos = None
+    min_gq = math.inf
+    for i in range(len(etris)):
+        te, teq = etris[i], eq[i]
+        ey0, ey1 = (
+            min(float(te[:, 1].min()), float(teq[:, 1].min())),
+            max(float(te[:, 1].max()), float(teq[:, 1].max())),
+        )
+        ez0, ez1 = (
+            min(float(te[:, 2].min()), float(teq[:, 2].min())),
+            max(float(te[:, 2].max()), float(teq[:, 2].max())),
+        )
+        cand = np.flatnonzero((ry1 >= ey0) & (ry0 <= ey1) & (rz1 >= ez0) & (rz0 <= ez1))
+        if not len(cand):
+            continue
+        pe, peq = _plane(te), _plane(teq)
+        if pe is None or peq is None:
+            continue
+        for j in cand:
+            hit = _pair_inv_min(te, teq, rtris[j], rq[j], pe, peq)
+            if hit is None:
+                continue
+            pinv, gq_min = hit
+            if alpha_pos is None:
+                alpha_pos = _alpha_mask(texture_dds)
+            if _has_ink(pinv, te, euv[i], alpha_pos):
+                min_gq = min(min_gq, gq_min)
+    if not math.isfinite(min_gq):
+        return 0
+    return math.floor(max(0.0, -min_gq + _CLIP_EPS) * _POS_SCALE) + 1
+
+
+def _shift_sub(section, sub_idx: int, fit: tuple[float, ...], steps: int) -> Emblem:
+    """Append shifted vertices to the section's pool so every vertex of `sub` advances by exactly
+    `steps` int16 quanta along DSF +x without mutating shared rim vertices."""
+    sub = section.subsections[sub_idx]
+    pool = section.vertices_for(sub)
+    sx = float(fit[0])
+    cx = float(fit[2]) if len(fit) >= 5 else 0.0
+    used = list(dict.fromkeys(sub.indices))
+    base = len(pool)
+    remap = {i: base + j for j, i in enumerate(used)}
+    for i in used:
+        v = pool[i]
+        x_dsf = -(v.position[0] - cx) * sx
+        # Snap to the exact integer tick (rint + steps) so round-half-to-even
+        # (both NumPy np.rint and C++ _accel std::nearbyint) advances by exact +steps
+        # instead of 0 on odd .5 half-ticks or 2 on even .5 half-ticks.
+        qx = float(np.rint(x_dsf * _POS_SCALE)) + steps
+        x_new = cx - qx / (_POS_SCALE * sx)
+        pool.append(replace(v, position=(x_new, v.position[1], v.position[2])))
+    shifted = replace(sub, indices=[remap[i] for i in sub.indices])
+    section.subsections[sub_idx] = shifted
+    return shifted
+
+
+def _rim_triangles(section, sub, fit: tuple[float, ...]) -> np.ndarray:
+    from dsfforza.convert.forza2dsf.wheels import wheel_role
+
+    chunks = []
+    for other in section.subsections:
+        if other is sub or other.lod != sub.lod or wheel_role(other.material) in (None, "tyre"):
+            continue
+        tris_i = other.tri_array()
+        if not len(tris_i):
+            continue
+        pos = carbin.pool_arrays(section.vertices_for(other))[0]
+        rtris, _ = _transform_wheel_tris(pos, tris_i, fit)
+        if len(rtris):
+            chunks.append(rtris)
+    return np.concatenate(chunks, axis=0) if chunks else np.empty((0, 3, 3), dtype=np.float64)
+
+
+def _clear_grid(artwork, sections, lods, fits) -> None:
+    """Restore positive outward depth order on DSF's 1/4096 m grid for cutout wheel emblems (#984)."""
+    from dsfforza.convert.forza2dsf.wheels import WHEEL_BLUR_SECTION
+
+    seen = set()
+    unique_sections = []
+    for section in sections:
+        if id(section) in seen or section.name == WHEEL_BLUR_SECTION:
+            continue
+        seen.add(id(section))
+        unique_sections.append(section)
+
+    replaced_ids = set()
+    for section in unique_sections:
+        fit = fits.get(id(section), _DEFAULT_FIT) if fits else _DEFAULT_FIT
+        for idx, sub in enumerate(section.subsections):
+            if not isinstance(sub, Emblem) or sub.lod not in lods:
+                continue
+            route = artwork.routes.get(id(sub))
+            if route is None or artwork.materials[route.name][1].clip < 0:
+                continue
+            tris_i = sub.tri_array()
+            if not len(tris_i):
+                continue
+            pos = carbin.pool_arrays(section.vertices_for(sub))[0]
+            etris, ff = _transform_wheel_tris(pos, tris_i, fit)
+            if not len(etris):
+                continue
+            rtris = _rim_triangles(section, sub, fit)
+            steps = _grid_steps(etris, route.uv[ff], rtris, artwork.textures[route.name])
+            if steps > 0:
+                replaced_ids.add(id(sub))
+                shifted = _shift_sub(section, idx, fit, steps)
+                artwork.routes[id(shifted)] = route
+
+    if replaced_ids:
+        still_used = {id(sub) for s in unique_sections for sub in s.subsections}
+        for old_id in replaced_ids - still_used:
+            artwork.routes.pop(old_id, None)
+
+
+def plan(artwork, sections, lods, *, fits=None):
     """Override only the sharp draw. Blur still samples the original rim swatch."""
     from dsfforza.convert import decals
 
@@ -392,9 +877,9 @@ def plan(artwork, sections, lods):
         return
     # Install the existing cutouts first so their UIDs stay stable.
     spec = decals.spec("wheel_emblem", {})
-    order = (tuple, Badge, Diffuse, Embossed)
+    order = (tuple, Badge, Diffuse, Embossed, PaintCutout, BadgeMetal, BadgeDiffuse)
     for i, binding in enumerate(sorted(groups, key=lambda b: order.index(type(b)))):
-        opaque = isinstance(binding, Badge) or (isinstance(binding, Diffuse) and not binding.cutout)
+        opaque = isinstance(binding, Badge) or (isinstance(binding, (Diffuse, BadgeDiffuse)) and not binding.cutout)
         name = f"wheel_badge.{i}" if opaque else f"wheel_emblem.{i}"
         finish = replace(spec, clip=-1.0) if opaque else spec
         routes = []
@@ -412,6 +897,13 @@ def plan(artwork, sections, lods):
             # The FH4 ramp saturate((a - .3) * 2.5) crosses the DSF
             # half-alpha clip at exactly .5. Preserve a before filtering.
             artwork.textures[name] = _pack_diffuse(binding.texture)
+        elif isinstance(binding, PaintCutout):
+            artwork.textures[name] = _pack(binding.rgb, binding.mask)
+        elif isinstance(binding, BadgeMetal):
+            artwork.textures[name] = _pack_badge_metal(binding.rgb, binding.normal)
+        elif isinstance(binding, BadgeDiffuse):
+            artwork.textures[name] = _pack_badge_diffuse(binding, finish.gloss[2])
         else:
             artwork.textures[name] = _pack(*binding)
         artwork.materials[name] = (name, finish)
+    _clear_grid(artwork, sections, lods, fits)

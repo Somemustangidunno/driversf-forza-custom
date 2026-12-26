@@ -70,10 +70,11 @@ FORZA_FI_EPS = 0.001
 # 370Z's LCD panels (research/cockpit.md, "Digital clusters"). Such faces are
 # drawn textured (DISPLAY_FACE); the rest as a blank display.
 DIGITAL_TECHNIQUES = {"digital_gauge"}
-# TODO(fit, #507): Forza's cockpit_digital_gauge (FH1 0x9f250 / FM4) samples only
-# digitalGaugeSampler (runtime Dash_<car>.bsg render target over a transparent black
-# clear; no off-state colour in interior_LOD0). Keep the off-screen colour until derived.
-DISPLAY_COLOUR = (12, 14, 16, 255)
+# Confirmed-static (FH1 cockpit_digital_gauge PS 0x9f250, FM4 PS 0x25cdc): samples only
+# digitalGaugeSampler (runtime Dash_<car>.bsg render target cleared to (0, 0, 0, 0),
+# multiplied by DigitalGaugeScale = 0.09, no base colour in interior_LOD0). Unlit or
+# undriven digital_gauge faces therefore evaluate to linear (0, 0, 0) -> (0, 0, 0, 255).
+DISPLAY_COLOUR = (0, 0, 0, 255)
 DISPLAY_FACE = "digital_gauge_face"  # renamed subsection: classify_cockpit -> textured, interior_LOD0
 # A face mapping is a real picture of the display when it is undistorted
 # (median ratio of the UV map's singular values) and at least as dense as a
@@ -82,19 +83,23 @@ DISPLAY_FACE = "digital_gauge_face"  # renamed subsection: classify_cockpit -> t
 # (anisotropy 17 to 320).
 FACE_MAX_ANISOTROPY = 2.0
 FACE_MIN_DENSITY = 1.0
-# Fallback flat colours for synthetic pod geometry (dsf_dial_display/bezel) and
-# subsections whose Forza texture isn't extracted yet (cockpit_wood's wood.xds).
+# Confirmed-static (FH1 ps 0xf5490, FM4 ps 0x1c9cc CTAB; Normal.xml <missing> omits BlackColor):
+# CCarBodyModel fallback technique `missing` uses compiled CTAB default (0.001, 0.001, 0.001) linear
+# (linear_to_srgb(0.001) * 255 = 3.29 -> (3, 3, 3, 255)).
+MISSING_BLACK_LINEAR = (0.001, 0.001, 0.001)
+MISSING_BLACK_RGBA = (3, 3, 3, 255)
+# Fallback flat colours for synthetic converter pod geometry (`dsf_dial_display`/`dsf_dial_bezel`)
+# and untextured placeholders with no finite UV mapping (`FLAT_DEFAULT` -> `missing` fallback).
 # Real Forza cabin/outside trims derive their flat colour from Forza's shaders,
-# Normal.xml / ShaderSettings.xml, Shared.zip means, and interior_LOD0/nodamage_LOD0
-# texels (derived_flat_colour); mirror glass and tiling chrome use DSF's shared chrome.
-# TODO(fit, #507): dsf_dial_bezel, wood fallback (when wood.xds is absent from cache),
-# and FLAT_DEFAULT (borrowed untextured subsections with no atlas family).
+# Normal.xml / ShaderSettings.xml, Shared.zip means, car `wood.xds`, and
+# interior_LOD0/nodamage_LOD0 texels (`derived_flat_colour`); mirror glass and tiling
+# chrome use DSF's shared chrome.
+# TODO(fit, #505): dsf_dial_bezel (synthetic converter pod housing alongside POD_BEZEL = 0.006).
 FLAT_COCKPIT = [
     (re.compile(r"^dsf_dial_display$"), DISPLAY_COLOUR),  # a virtual display's screen (pod_display)
     (re.compile(r"^dsf_dial_bezel$"), (30, 30, 32, 255)),  # ... and its housing
-    (re.compile(r"wood", re.I), (84, 48, 26, 255)),  # fallback when wood.xds is not in car.folder
 ]
-FLAT_DEFAULT = (34, 34, 36, 255)
+FLAT_DEFAULT = MISSING_BLACK_RGBA
 VIRTUAL_ONLY_FLAT = {r"^dsf_dial_display$", r"^dsf_dial_bezel$"}  # only where a wheel display moved (pod_display)
 # Confirmed-static (150-vehicle audit of out/vanilla/Install/dngvehicles.sp, 147 kind-1
 # interiors): 145/147 use GLOBAL_Chassis_LOD1 (10122b9653b14e2a, stride 32, flag 5); the
@@ -167,9 +172,6 @@ UNICOLOR_CARBON_COLOR = (0.10, 0.10, 0.10)  # cockpit_unicolor_carbon_fiber (Nor
 CARBON_NO_ENV_LINEAR = (0.20, 0.20, 0.20)  # cockpit_carbon_fiber_no_env CTAB (FH1 0xb0194 / FM4 0x30468, linear)
 HEADLINER_COLOR = (0.24, 0.24, 0.24)  # cockpit_headliner (FH1 0xa9530, FM4 0x2ca5c)
 BLACK_COLOR = (0.20, 0.20, 0.20)  # black (FH1 0x8adf4, FM4 0x1c9cc)
-# Confirmed-static (FH1 ps 0xf5490, FM4 ps 0x1c9cc CTAB; Normal.xml <missing> omits BlackColor):
-# CCarBodyModel fallback technique `missing` uses compiled CTAB default (0.001, 0.001, 0.001) linear.
-MISSING_BLACK_LINEAR = (0.001, 0.001, 0.001)
 RUBBER_TRIM_COLOR = (0.15, 0.15, 0.15)  # rubber_trim (FH1 0x89034, FM4 0x1c1a0)
 GRILLE_COLOR = (0.80, 0.80, 0.80)  # grille{1,2}{,_alpha} (Normal.xml, sRGB)
 # Confirmed-static (FH1 & FM4 Shared.zip/textures.xml): Grille1Sampler -> grille1_alpha.xds,
@@ -371,7 +373,7 @@ def _procedural_flat_colour(
     cc: dict[str, dict[str, tuple[float, float, float]]],
     *,
     outside: bool,
-    wood_rgb: tuple[float, float, float] | None,
+    wood_lin: tuple[float, float, float] | None,
 ) -> tuple[int, int, int, int] | None:
     """Forza-derived RGBA for procedural / shared-texture shaders with no car-atlas diffuse
     fetch in shaders_v16.fxobj; None for car-atlas shaders."""
@@ -394,7 +396,10 @@ def _procedural_flat_colour(
     if tech == "black":
         rgb = _rgb_param(cc, ("black",), "BlackColor", BLACK_COLOR)
         return tuple(max(0, min(255, round(c * 255))) for c in rgb) + (255,)
-    if tech == "missing" or tech in fm.BODY_WHEEL_BLUR_TECHNIQUES:
+    if tech == "missing" or tech in fm.BODY_WHEEL_BLUR_TECHNIQUES or (outside and "wood" in tech):
+        # Outside `wood` (e.g. FH1 FER_F40_87 a_pillar:wood, 3,956 tris): LOD-0 remapper
+        # (FH1 0x82da03d0 / FM4 0x828f9c30) leaves outside sections un-prefixed (`wood`),
+        # which does not exist in shaders_v16.fxobj, so Forza falls back to `missing`.
         own_missing = cc.get("missing", {}).get("BlackColor")
         if own_missing is not None:
             return tuple(max(0, min(255, round(c * 255))) for c in own_missing) + (255,)
@@ -407,11 +412,15 @@ def _procedural_flat_colour(
         t_lin = GRILLE_TEXEL_LIN[tech]
         return tuple(_srgb_byte(tl * srgb_to_linear(c)) for tl, c in zip(t_lin, gcol)) + (255,)
     if "wood" in tech:
-        if wood_rgb is not None:
+        if wood_lin is not None:
             ps = _scalar_param(ss, ("cockpit_wood",), "PaintScale", WOOD_PAINT_SCALE)
             k = ps / CABIN_BASE_PAINT_SCALE
-            return _scale_srgb_rgb(wood_rgb, (k, k, k))
-        return flat_colour(tech)
+            return tuple(_srgb_byte(c * k) for c in wood_lin) + (255,)
+        # Confirmed-static (FH1 cockpit_wood PS 0xac154, FM4 PS 0x2d740 + Shared.zip textures.xml):
+        # CockpitWoodSampler loads %CARFOLDER%/wood.xds with no shared fallback; when a car zip
+        # genuinely lacks wood.xds (MER_C32AMG_04, MIN_Clubman_11, VW_SciroccoR_11), an unbound
+        # Xenos sampler returns (0, 0, 0) -> 0 * PaintScale = (0, 0, 0, 255).
+        return (0, 0, 0, 255)
     return None
 
 
@@ -452,18 +461,20 @@ def derived_flat_colour(
     *,
     outside: bool = False,
     classifier=None,
-    wood_rgb: tuple[float, float, float] | None = None,
+    wood_lin: tuple[float, float, float] | None = None,
 ) -> tuple[int, int, int, int]:
     """Forza-derived RGBA for a flat cockpit subsection (no eye-chosen fallback where Forza's
     shaders, Normal.xml / ShaderSettings.xml, Shared.zip means, or car atlases supply it)."""
     from dsfforza.convert import forza_materials as fm
 
-    tech = sub.material.lower()
-    if tech in ("dsf_dial_display", "dsf_dial_bezel"):
+    raw_tech = sub.material.lower()
+    if raw_tech in ("dsf_dial_display", "dsf_dial_bezel"):
         return flat_colour(sub.material)
+    src_name = fm.technique_source(sub.material)
+    tech = src_name.lower()
     ss = settings or {}
     cc = colours or {}
-    proc = _procedural_flat_colour(tech, ss, cc, outside=outside, wood_rgb=wood_rgb)
+    proc = _procedural_flat_colour(tech, ss, cc, outside=outside, wood_lin=wood_lin)
     if proc is not None:
         return proc
 
@@ -480,7 +491,7 @@ def derived_flat_colour(
             if scales is not None and scales != (1.0, 1.0, 1.0):
                 return _scale_srgb_rgb(sampled, scales)
         elif outside:
-            k = fm.texel_scale(ss, sub.material)
+            k = fm.texel_scale(ss, src_name)
             if k != 1.0:
                 return _scale_srgb_rgb(sampled, (k, k, k))
         return (round(sampled[0]), round(sampled[1]), round(sampled[2]), 255)
@@ -592,23 +603,80 @@ class Wheel:
     radius: float
 
 
+# TODO(fit, #507): RIM_RADIUS_FRAC (0.75) selects rim-tube vertices from the
+# wheel's radial profile. Tested on 709 cached FM4/FH1 cockpits against radial-gap
+# (< 2 mm gap on 191/709 cars due to continuous spokes, max -37.4 mm drift), Otsu
+# (max -34.3 mm), and histogram peak/valley (up to 74.4 mm / +22.3 mm regressions).
+RIM_RADIUS_FRAC = 0.75
+
+
+def header_wheel(
+    section: carbin.Section,
+    position: tuple[float, float, float] | None,
+    axis: tuple[float, float, float] | None,
+) -> Wheel:
+    """Steering wheel centre, column axis and rim radius from Forza's authored
+    CDriverControls::SteeringWheelPositionLOD0 and SteeringWheelAxisLOD0 (carbin
+    header 0x228/0x238 FM4, 0x22C/0x23C FH1; present on 709/709 non-stub cached
+    cockpits). Falls back to fit_wheel only when the header pair is absent (FH4,
+    stub/missing cockpits, or synthetic header-less sections).
+
+    `position` lies on Forza's exact rotation axis (zero eccentricity on flat-bottom
+    and butterfly wheels and immune to 1 m columns such as FOR_5_FGFalcon_11), while
+    its axial offset along `axis` can sit at the column boss (up to ~83 mm ahead of
+    the rim on CHE_CamaroSS_10 / NIS_370Z_10). Placing `centre = position + depth * axis`
+    preserves the exact rotation line while putting `centre` in the rim plane where
+    DSF's hand rig (`hand_shift`, `grip_params`) grips the wheel."""
+    if position is None or axis is None:
+        return fit_wheel(section)
+    if not (all(math.isfinite(c) for c in position) and all(math.isfinite(c) for c in axis)):
+        return fit_wheel(section)
+    ax_len = math.sqrt(_dot(axis, axis))
+    if ax_len <= 1e-6:
+        return fit_wheel(section)
+    pts = list(set(section_points(section)))
+    if not pts:
+        return fit_wheel(section)
+    import numpy as np
+
+    ax = _scale(axis, 1.0 / ax_len)
+    if ax[2] < 0:
+        ax = _scale(ax, -1)
+    arr = np.asarray(pts, dtype=np.float64)
+    pos = np.asarray(position, dtype=np.float64)
+    ax_arr = np.asarray(ax, dtype=np.float64)
+    d = arr - pos
+    along = d @ ax_arr
+    rad = np.sqrt(np.maximum(0.0, (d * d).sum(axis=1) - along * along))
+    r_max = float(rad.max())
+    if r_max <= 1e-6:
+        return fit_wheel(section)
+    keep = rad >= RIM_RADIUS_FRAC * r_max
+    depth = float(along[keep].mean())
+    radius = float(rad[keep].mean())
+    return Wheel(_add(position, _scale(ax, depth)), ax, radius)
+
+
 def fit_wheel(section: carbin.Section) -> Wheel:
-    """Steering wheel centre and column axis. The axis is the direction of
-    least spread (PCA). The rim is every point at 75% of the largest radius
-    from the centroid or more; the centre is the middle of the rim's extent
-    in the wheel plane (a vertex mean is biased by uneven tessellation), at
-    the rim's mean depth along the axis. The axis is then refitted to the rim
-    alone (fit_wheel_points)."""
+    """Steering wheel centre and column axis from geometry alone (PCA fallback for
+    FH4, stub/missing cockpit carbins, host interiors, and header-less sections;
+    real FM4/FH1 cockpits use header_wheel directly). The axis is the direction of
+    least spread (PCA). The rim is every point at RIM_RADIUS_FRAC of the largest
+    radius from the centroid or more; the centre is the middle of the rim's extent
+    in the wheel plane (a vertex mean is biased by uneven tessellation), at the
+    rim's mean depth along the axis. The axis is then refitted to the rim alone
+    (fit_wheel_points)."""
     return fit_wheel_points(list(set(section_points(section))))
 
 
+# Fallback column-slice guards for fit_wheel_points ONLY (FH4, stubs, header-less
+# meshes; retired from all 709 real FM4/FH1 cockpits by header_wheel).
 # Some Forza wheels are modelled with their column (the FM4 FG Falcon racers: a
 # 1 m shaft to the bulkhead) or a deep quick-release spacer (FM4 TT-R): the
 # column pulls the least-spread direction off the wheel's own (the Falcons'
 # came out 74 deg up, radius 6 cm) and the vanilla hand grips missed by 9 cm.
-# TODO(fit, #507): COLUMN_DEPTH / WHEEL_DEPTH (driver-end slice wins on 15/703 cars
-# where column span is 0.34..0.97 m vs rim axial span 0.02..0.10 m) and the 0.75
-# rim-radius threshold are continuous-distribution guards selected by rim_scatter.
+# TODO(fit, #507): COLUMN_DEPTH / WHEEL_DEPTH remain only in the header-less
+# fit_wheel_points fallback (FH4 / stubs / host_wheel / steering_axle).
 COLUMN_DEPTH = 0.30  # m along Forza z: a deeper section carries its column
 WHEEL_DEPTH = 0.22  # m kept at the driver's end then (a 0.2 m rim at 30 deg spans 0.13)
 RIM_REFITS = 3
@@ -616,7 +684,7 @@ RIM_REFITS = 3
 
 def _fit_rim(pts: list[tuple], axis, about) -> tuple[tuple, tuple, float, list]:
     """(centre, axis, radius, rim points) for a given axis: the rim is every
-    point at 75% of the largest radius about `about` or more."""
+    point at RIM_RADIUS_FRAC of the largest radius about `about` or more."""
     import numpy as np
 
     from dsfforza.formats.carbin import _neumaier3
@@ -629,7 +697,7 @@ def _fit_rim(pts: list[tuple], axis, about) -> tuple[tuple, tuple, float, list]:
     d0_sq = _neumaier3(d0[:, 0] * d0[:, 0], d0[:, 1] * d0[:, 1], d0[:, 2] * d0[:, 2])
     r0 = np.sqrt(np.maximum(0.0, d0_sq - along0 * along0))
     r_max = float(r0.max())
-    keep = r0 >= 0.75 * r_max
+    keep = r0 >= RIM_RADIUS_FRAC * r_max
     rim_arr = arr[keep]
     rim = [pts[i] for i in np.flatnonzero(keep).tolist()]
     us = _neumaier3(rim_arr[:, 0] * u[0], rim_arr[:, 1] * u[1], rim_arr[:, 2] * u[2])
@@ -699,9 +767,9 @@ def fit_wheel_points(pts: list[tuple]) -> Wheel:
     return min(((rim_scatter(w, rim), n, w) for n, (_, w, rim) in enumerate(_wheel_candidates(pts))))[2]
 
 
-# TODO(fit, #507): main-wheel plausibility bounds (703-car roster: main radii 0.101..0.232 m,
-# moves max 0.349 m, 0/703 rejected) and the 1.3 * r + 0.05 retry window in fit_main_wheel.
-MAIN_WHEEL_RADIUS = (0.08, 0.30)  # a plausible main-carbin wheel fit (FH1 Mustang Boss 429's: 0.013)
+# TODO(fit, #507): align_main_wheel plausibility guard (709-car roster: main radii
+# 0.101..0.232 m, moves max 0.352 m, 0/709 rejected; guards synthetic/broken far wheels).
+MAIN_WHEEL_RADIUS = (0.08, 0.30)
 MAIN_WHEEL_MAX_MOVE = 0.5
 CIRCLE_REFITS = 10  # rim picked again about the new circle; it settles in 2 to 4 on the roster
 CIRCLE_SETTLED = 1e-4  # m: the centre moved less than this
@@ -756,7 +824,7 @@ def fit_rim_circle(pts: list[tuple], axis) -> Wheel:
         along = rel @ ax_arr
         radial = np.sqrt(np.maximum(0.0, (rel * rel).sum(axis=1) - along * along))
         r_max = float(radial.max())
-        keep = radial >= 0.75 * r_max
+        keep = radial >= RIM_RADIUS_FRAC * r_max
         if int(keep.sum()) < 3:
             break
         rim_arr = rel[keep]
@@ -801,18 +869,13 @@ MAIN_WHEEL_MAX_TURN = 30.0
 def fit_main_wheel(section: carbin.Section, near: Wheel) -> Wheel | None:
     """The rim of a main-carbin steering wheel at its finest LOD (main_wheel_points,
     fit_rim_circle from the cockpit wheel's axis, `near`: the same wheel, modelled
-    apart). A column or boss modelled with it can still spoil the fit (FH1 Mustang
-    Boss 429: radius 0.013 m); then only the points around the cockpit's wheel are
-    fitted."""
+    apart). Seeding Kasa's circle fit with `near.axis` excludes any modelled column
+    on iteration 0 (0/709 cached cars need a neighbourhood retry, including FH1
+    Mustang Boss 429 at r = 0.1638 m)."""
     pts = main_wheel_points(section)
     if len(pts) < 3:
         return None
-    main = fit_rim_circle(pts, near.axis)
-    if not MAIN_WHEEL_RADIUS[0] <= main.radius <= MAIN_WHEEL_RADIUS[1]:
-        close = [p for p in pts if math.dist(p, near.centre) < 1.3 * near.radius + 0.05]
-        if len(close) >= 12:
-            main = fit_rim_circle(close, near.axis)
-    return main
+    return fit_rim_circle(pts, near.axis)
 
 
 def align_main_wheel(section: carbin.Section, target: Wheel) -> tuple[carbin.Section | None, dict]:
@@ -1655,11 +1718,15 @@ def eye_anchor(
     gamedbs: list[Path],
     header_midpoint: tuple[float, float, float] | None = None,
     wheel: Wheel | None = None,
+    *,
+    rake_pose: tuple[float, float, float] | None = None,
 ) -> tuple[tuple[float, float, float], str]:
     """Forza cockpit camera anchor in carbin space (front -z).
     CCamDriver::vt[27] (FM4 0x8267ce90 via CCar+0x24::vt[7](9), FH1 0x8284cdf8 via
     CCar+0x28::vt[7](9)) reads CarPartPositions[PartId=9] (loaded by FM4 0x823c3be0). Falls back to the
-    carbin header's CDriverControls hand-outer midpoint, then wheel.centre for stubs."""
+    carbin header's CDriverControls hand-outer midpoint, then wheel.centre for stubs.
+    When `rake_pose = (y_pivot, mid_z, theta)` is supplied (FH4 axle-pivot rake pitch),
+    the unpitched database coordinate is pitched to match the cabin geometry."""
     for db in gamedbs:
         if not db or not Path(db).exists():
             continue
@@ -1680,7 +1747,13 @@ def eye_anchor(
             # FH1 placeholder/traffic cars (13 rows, e.g. BUS_TOUR_12, AUD_A4Avant_04)
             # carry an empty (0, 0, 0) PartId=9 entry; fall back to header/wheel.centre.
             if x != 0.0 or y != 0.0 or z != 0.0:
-                return (x, y, -z), f"{Path(db).name} CarPartPositions[9]"
+                pt = (x, y, -z)
+                if rake_pose is not None and abs(rake_pose[2]) > 1e-6:
+                    y_pivot, mid_z, theta = rake_pose
+                    c, s = math.cos(theta), math.sin(theta)
+                    dy, dz = pt[1] - y_pivot, pt[2] - mid_z
+                    pt = (pt[0], y_pivot + dy * c + dz * s, mid_z - dy * s + dz * c)
+                return pt, f"{Path(db).name} CarPartPositions[9]"
     if header_midpoint is not None:
         return header_midpoint, "cockpit header CDriverControls midpoint"
     if wheel is not None:

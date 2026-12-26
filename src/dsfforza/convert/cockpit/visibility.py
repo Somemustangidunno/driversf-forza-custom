@@ -13,16 +13,17 @@ from dsfforza.convert.cockpit.geometry import CockpitFit, PopupPanel, Wheel, _cr
 from dsfforza.formats import carbin
 
 
-def _decimate_section_scalar(section: carbin.Section, cell: float) -> carbin.Section:
+def _decimate_section_scalar(section: carbin.Section, cell: float, *, lod: int = 0) -> carbin.Section:
     import copy
 
     out = copy.copy(section)
-    pool = section.lod0_vertices
+    pool = section.lod0_vertices if lod == 0 else section.lod_vertices
     verts: list = []
     subs = []
     for sub in section.subsections:
-        if sub.lod != 0:
-            subs.append(sub)
+        if sub.lod != lod:
+            if lod == 0:
+                subs.append(sub)
             continue
         mapping: dict = {}
         kept_idx: list[int] = []
@@ -51,22 +52,29 @@ def _decimate_section_scalar(section: carbin.Section, cell: float) -> carbin.Sec
         s2.indices = kept_idx
         s2._triangles = None
         subs.append(s2)
-    out.lod0_vertices = verts
+    if lod == 0:
+        out.lod0_vertices = verts
+    else:
+        out.lod_vertices = verts
     out.subsections = subs
     return out
 
 
-def _decimate_empty_pool(section: carbin.Section) -> carbin.Section:
+def _decimate_empty_pool(section: carbin.Section, *, lod: int = 0) -> carbin.Section:
     import copy
 
     import numpy as np
 
     out = copy.copy(section)
-    out.lod0_vertices = []
+    if lod == 0:
+        out.lod0_vertices = []
+    else:
+        out.lod_vertices = []
     subs = []
     for sub in section.subsections:
-        if sub.lod != 0:
-            subs.append(sub)
+        if sub.lod != lod:
+            if lod == 0:
+                subs.append(sub)
             continue
         s2 = copy.copy(sub)
         s2.index_type = 4
@@ -105,8 +113,8 @@ def _decimate_pool_keys(pos: np.ndarray, nrm: np.ndarray, cell: float) -> np.nda
     return packed.view(np.dtype((np.void, packed.dtype.itemsize * 6))).ravel()
 
 
-def decimate_section(section: carbin.Section, cell: float) -> carbin.Section:
-    """Vertex clustering: snap LOD0 vertices to a `cell` grid per (subsection
+def decimate_section(section: carbin.Section, cell: float, *, lod: int = 0) -> carbin.Section:
+    """Vertex clustering: snap `lod` vertices to a `cell` grid per (subsection
     material, rounded normal), keep one representative each, drop collapsed
     triangles. Crude, but keeps UVs per material."""
     import copy
@@ -115,20 +123,21 @@ def decimate_section(section: carbin.Section, cell: float) -> carbin.Section:
 
     if cell <= 0:
         return section
-    pool = section.lod0_vertices
+    pool = section.lod0_vertices if lod == 0 else section.lod_vertices
     if not pool:
-        return _decimate_empty_pool(section)
+        return _decimate_empty_pool(section, lod=lod)
     out = copy.copy(section)
     pos, nrm, uv0, uv1, ao = carbin.pool_arrays(pool)
     pool_keys = _decimate_pool_keys(pos, nrm, cell)
     if pool_keys is None:
-        return _decimate_section_scalar(section, cell)
+        return _decimate_section_scalar(section, cell, lod=lod)
     chosen_parts: list[np.ndarray] = []
     subs = []
     base = 0
     for sub in section.subsections:
-        if sub.lod != 0:
-            subs.append(sub)
+        if sub.lod != lod:
+            if lod == 0:
+                subs.append(sub)
             continue
         tri = carbin.sub_tri_array(sub)
         s2 = copy.copy(sub)
@@ -166,7 +175,7 @@ def decimate_section(section: carbin.Section, cell: float) -> carbin.Section:
         if isinstance(pool, carbin._VertexPool) and pool._items is None:
             extra_arr = pool._extra_arr[chosen] if pool._extra_arr is not None else None
             quats = pool.quaternions[chosen] if pool.quaternions is not None else None
-            out.lod0_vertices = carbin._VertexPool(
+            new_pool: object = carbin._VertexPool(
                 None,
                 new_arrays,
                 extra_arr=extra_arr,
@@ -175,9 +184,13 @@ def decimate_section(section: carbin.Section, cell: float) -> carbin.Section:
             )
         else:
             new_verts = [pool[i] for i in chosen.tolist()]
-            out.lod0_vertices = carbin._VertexPool(new_verts, new_arrays)
+            new_pool = carbin._VertexPool(new_verts, new_arrays)
     else:
-        out.lod0_vertices = []
+        new_pool = []
+    if lod == 0:
+        out.lod0_vertices = new_pool
+    else:
+        out.lod_vertices = new_pool
     out.subsections = subs
     return out
 
@@ -328,8 +341,11 @@ NEAR_PLANE = 0.01  # m, cube-face near plane for the visibility pass
 # - 0x005b84c2..0x005b8870: 3D G-force sway vector is clamped to Euclidean norm
 #   <= [0x00f08c88] = 0.10 m, with vertical component scaled by 1 + [0x00f08c94]
 #   = 1 + (-1.7) = -0.7 (|dx| <= 0.10 m, |dy| <= 0.07 m, |dz| <= 0.10 m).
-# - 0x005b8a3e..0x005b8b06: the separate speed term p542 * speed_frac * (1 - look_frac)
-#   vanishes at full look. Retain the existing rearward samples pending a moving check.
+# - 0x005b6660..0x005b6792, 0x005b8a3e..0x005b8b06, 0x008d4470: the speed term
+#   advances along yawed forward (+Z DSF / -Z Forza) by p542 * s * (1 - |u|),
+#   combining with parked right look to dZ_DSF <= max(p583, p542 * s) across all
+#   150 vanilla hosts (research/cockpit.md, #937). Retain the existing rearward
+#   samples for compatibility.
 # - 0x005b8159..0x005b82a7: right look advances along neutral forward by
 #   clamp(-look, 0, 1) * p583. Confirmed in both seats (research/cockpit.md, #937).
 # - 0x005b6c20: collision-spring clamp keeps x=0, y in [-p462, +p461] = +-0.125 m,
@@ -342,9 +358,11 @@ SPEED_PULLBACK_MAX = 0.275  # 150-host max of max(p542, p583) (host 286)
 
 
 def cull_offsets(vo3d_data: bytes | None = None) -> list[tuple[float, float, float]]:
-    """Forza-space eye samples in metres. Keep the sway and rearward samples
-    and add the parked full-right eye when the host is known."""
+    """Forza-space eye samples in metres. Keep the sway and rearward samples,
+    and when the host is known add the parked full-right eye (p583) plus the
+    steady-state driving forward eye (p542) when it extends past sway and p583."""
     pullback = SPEED_PULLBACK_MAX
+    p542 = 0.0
     p583 = 0.0
     if vo3d_data is not None:
         from dsfforza.formats.vo3d import VO3D
@@ -376,9 +394,15 @@ def cull_offsets(vo3d_data: bytes | None = None) -> list[tuple[float, float, flo
             ]
         )
     # camera_params sets a level target along DSF +Z, hence Forza -Z for either seat.
-    right_eye = (0.0, 0.0, -round(p583, 6))
+    p583_r = round(p583, 6)
+    right_eye = (0.0, 0.0, -p583_r)
     if right_eye not in offsets:
         offsets.append(right_eye)
+    # Steady-state speed advance (0x005b6660..0x005b6792, 0x005b8a3e..0x005b8b06, 0x008d4470):
+    # advances forward (+Z DSF / -Z Forza) by p542 * s * (1 - |u|), bounded by max(p583, p542).
+    p542_r = round(p542, 6)
+    if p542_r > max(GFORCE_SWAY_MAX, p583_r):
+        offsets.append((0.0, 0.0, -p542_r))
     return offsets
 
 
@@ -743,6 +767,31 @@ def _raster(parts, owner, resolution: int, depth, ids=None, chunk: int = 1 << 16
     return covered, bbox
 
 
+def _visibility_blocks(sections: list[carbin.Section], lods: list[int] | tuple[int, ...] | None):
+    """Collect per-subsection triangle coordinates, global vertex IDs and glass mask."""
+    blocks, points, vertex_ids, glass = [], [], [], []
+    vertex_base = 0
+    for si, s in enumerate(sections):
+        want_lod = 0 if lods is None else lods[si]
+        vpool = s.lod0_vertices if want_lod == 0 else s.lod_vertices
+        pool = None
+        for ui, sub in enumerate(s.subsections):
+            if sub.lod != want_lod:
+                continue
+            if pool is None:
+                pool = carbin.pool_arrays(vpool)[0]
+            t = sub.tri_array().astype(np.int64, copy=False)
+            blocks.append(((si, ui), len(t)))
+            points.append(pool[t])
+            vertex_ids.append(t + vertex_base)
+            is_glass = (
+                fm.classify_cockpit(sub.material)[0] if want_lod == 0 else fm.classify(sub.material)[0]
+            ) == fm.GLASS
+            glass.append(np.full(len(t), is_glass))
+        vertex_base += len(vpool)
+    return blocks, points, vertex_ids, glass, vertex_base
+
+
 def visible_triangles(
     sections: list[carbin.Section],
     eyes: list[tuple],
@@ -751,8 +800,11 @@ def visible_triangles(
     # (3% relative depth tolerance for sub-pixel triangles) are rasteriser visibility guards.
     near_keep: float = 0.25,
     tiny_slack: float = 0.03,
+    *,
+    lods: list[int] | tuple[int, ...] | None = None,
 ) -> dict[tuple[int, int], set[int]]:
-    """Triangles of the LOD-0 subsections that are seen from any of `eyes`:
+    """Triangles of the LOD-0 (or per-section `lods[si]`) subsections that are seen
+    from any of `eyes`:
     an ID buffer per cube-map face (no back-face culling), plus every
     triangle with a vertex within `near_keep` of an eye, plus one ring of
     neighbours (triangles sharing a vertex with a visible one) so slivers
@@ -765,23 +817,7 @@ def visible_triangles(
     kept triangle indices}. Forza space."""
     import numpy as np
 
-    # Per LOD-0 subsection (in order): its key, its triangles' vertex indices into
-    # the section's pool and whether it is glass; points and vertex ids per triangle.
-    blocks, points, vertex_ids, glass = [], [], [], []
-    vertex_base = 0
-    for si, s in enumerate(sections):
-        pool = None
-        for ui, sub in enumerate(s.subsections):
-            if sub.lod != 0:
-                continue
-            if pool is None:
-                pool = carbin.pool_arrays(s.lod0_vertices)[0]
-            t = sub.tri_array().astype(np.int64, copy=False)
-            blocks.append(((si, ui), len(t)))
-            points.append(pool[t])
-            vertex_ids.append(t + vertex_base)
-            glass.append(np.full(len(t), fm.classify_cockpit(sub.material)[0] == fm.GLASS))
-        vertex_base += len(s.lod0_vertices)
+    blocks, points, vertex_ids, glass, vertex_base = _visibility_blocks(sections, lods)
     if not blocks:
         return {}
     points, vertex_ids, glass = np.concatenate(points), np.concatenate(vertex_ids), np.concatenate(glass)
@@ -835,8 +871,10 @@ def visible_triangles(
     return kept
 
 
-def cull_sections(sections: list[carbin.Section], kept: dict[tuple[int, int], set[int]]) -> list[carbin.Section]:
-    """Copies of `sections` whose LOD-0 subsections hold only the kept triangles."""
+def cull_sections(
+    sections: list[carbin.Section], kept: dict[tuple[int, int], set[int]], *, lod: int = 0
+) -> list[carbin.Section]:
+    """Copies of `sections` whose `lod` subsections hold only the kept triangles."""
     import copy
 
     out = []
@@ -845,7 +883,7 @@ def cull_sections(sections: list[carbin.Section], kept: dict[tuple[int, int], se
         s2._source_section = getattr(s, "_source_section", s)
         subs = []
         for ui, sub in enumerate(s.subsections):
-            if sub.lod != 0:
+            if sub.lod != lod:
                 subs.append(sub)
                 continue
             keep = kept.get((si, ui), set())
@@ -856,6 +894,7 @@ def cull_sections(sections: list[carbin.Section], kept: dict[tuple[int, int], se
             sub2._source_sub = getattr(sub, "_source_sub", sub)
             sub2.index_type = 4
             sub2.indices = [i for t in tris for i in t]
+            sub2._triangles = None
             subs.append(sub2)
         s2.subsections = subs
         out.append(s2)

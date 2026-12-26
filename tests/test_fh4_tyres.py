@@ -361,3 +361,270 @@ class StockWheels(unittest.TestCase):
         self.assertEqual(self.dims(hidden=hidden).track_outer, 0.235)
         self.assertEqual(self.dims(hidden=hidden, tyre_widths=(0.14, 0.14)).track_outer, 0.14)
         self.assertEqual(self.dims(hidden=hidden, layout=AxleLayout(0.24, 2, 3, 0)).track_outer, 0.24)
+
+    def test_nominal_anchor_widths_and_def_ride_height_dimensions(self):
+        # Equal-sized wheel: measured mesh (0.3107, 0.195) vs nominal 205/60R15 (0.3159, 0.205).
+        layout = AxleLayout(1.570, 1.500, 2.100, -0.050, None, -0.045, 0.168, 0.168)
+        with (
+            patch.object(fh4, "tyre_size", return_value=(0.3107, 0.195)),
+            patch.object(fh4, "tyre_centre", return_value=(0.0, 0.0, 0.0)),
+        ):
+            d = fh4.dimensions(
+                self.scene,
+                [],
+                layout=layout,
+                tyre_widths=(0.205, 0.205),
+                tyre_radii=(0.3159, 0.3159),
+                front_drawn_radius=None,
+            )
+        self.assertEqual((d.anchor_front_width, d.anchor_rear_width), (0.205, 0.205))
+        self.assertAlmostEqual(d.track, 1.570 - 0.205)
+        # Front hub Y in Forza space = drawn_front_r - ride_height == By + R_nom - H_def.
+        self.assertAlmostEqual(d.radius - d.ride_height, -0.045 + 0.3159 - 0.168, places=9)
+        # Staggered wheel with front_drawn_radius == R_nom_F.
+        staggered = AxleLayout(1.600, 1.660, 2.974, 0.0, None, 0.0, 0.140, 0.220)
+        with (
+            patch.object(fh4, "tyre_size", return_value=(0.310, 0.200)),
+            patch.object(fh4, "tyre_centre", return_value=(0.0, 0.0, 0.0)),
+        ):
+            ds = fh4.dimensions(
+                self.scene,
+                [],
+                layout=staggered,
+                tyre_widths=(0.205, 0.275),
+                tyre_radii=(0.318, 0.355),
+                front_drawn_radius=0.318,
+            )
+        self.assertAlmostEqual(ds.ride_height, 0.180, places=9)  # (H_f + H_r)/2 - B_y
+        self.assertAlmostEqual(ds.wheelbase, (2.974**2 + 0.080**2) ** 0.5, places=9)
+
+    def test_rake_pitch_sign_and_level_tyre_bottoms_for_roadster_and_trophy_truck(self):
+        import math
+
+        import numpy as np
+
+        from dsfforza.convert.cockpit.geometry import Gauge
+        from dsfforza.convert.fh4_backing import Backing
+        from dsfforza.formats import carbin, panel_animation
+
+        cases = [
+            # FOR_RoadsterBJ_32: nose-down (-80 mm rake, H_f < H_r, staggered)
+            ("FOR_RoadsterBJ_32", 2.974, -0.040, 0.0, 0.140, 0.220, 0.318, 0.355, -1),
+            # HON_TrophyTruck_15: nose-up (+92 mm rake, H_f > H_r, equal)
+            ("HON_TrophyTruck_15", 3.180, 0.015, 0.0, 0.427, 0.335, 0.469, 0.469, +1),
+        ]
+        for name, wb, mid_z, by, hf, hr, rf, rr, expected_front_sign in cases:
+            with self.subTest(car=name):
+                layout = AxleLayout(1.6, 1.7, wb, mid_z, None, by, hf, hr)
+                y_pivot, mz, theta, wb_eff = fh4._rake_pose(layout, rf, rr)
+                self.assertEqual(mz, mid_z)
+                self.assertAlmostEqual(wb_eff, math.hypot(wb, hr - hf), places=12)
+
+                # Pre-pitch Forza body space (-Z forward, +Y up): front/rear arch centres and ground contacts.
+                zf, zr = mid_z - wb / 2, mid_z + wb / 2
+                yf, yr = by + rf - hf, by + rr - hr
+                gf, gr = by - hf, by - hr
+
+                v_front_arch = carbin.Vertex((-0.8, yf, zf), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0, -1.0))
+                v_rear_arch = carbin.Vertex((-0.8, yr, zr), (0.0, 0.0), (0.0, 0.0), (0.0, 1.0, 0.0))
+                v_front_ground = carbin.Vertex((0.0, gf, zf), (0.0, 0.0), (0.0, 0.0), (0.0, 1.0, 0.0))
+                v_rear_ground = carbin.Vertex((0.0, gr, zr), (0.0, 0.0), (0.0, 0.0), (0.0, 1.0, 0.0))
+                body_sec = carbin.Section("body", (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+                body_sec.lod_vertices = [v_front_arch, v_rear_arch, v_front_ground, v_rear_ground]
+                cabin_sec = carbin.Section("speed_min", (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+                cabin_sec.lod0_vertices = [carbin.Vertex((0.3, 0.8, -0.5), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0, -1.0))]
+                backing = [
+                    Backing(
+                        1,
+                        np.array([[0.0, yf, zf], [0.0, yr, zr]], dtype=float),
+                        np.array([[0.0, 1.0, 0.0], [0.0, 0.0, -1.0]], dtype=float),
+                        np.array([[0, 1, 0]], dtype=int),
+                        (0.0, 0.0, 0.0),
+                        [],
+                    )
+                ]
+                gauge = Gauge("speed", (0.3, 0.8, -0.5), (0.0, 0.0, -1.0), 220.0, cabin_sec)
+                dials = {"speed": (gauge, None)}
+                track = panel_animation.Track(
+                    panel_animation.POPUP_HEADLAMP,
+                    (panel_animation.Key(0.0, 0.0, 0.0, 0.0), panel_animation.Key(0.0, 0.0, 0.1, 1.0)),
+                    (panel_animation.Key(0.0, 0.0, 0.0, 0.0), panel_animation.Key(0.5, 0.0, 0.0, 1.0)),
+                    b"\x00" * 6,
+                )
+                tracks = {"headlightL": ((0.5, 0.6, zf), track)}
+
+                fh4._apply_rake_pitch([body_sec], [cabin_sec], backing, dials, tracks, y_pivot, mid_z, theta)
+
+                p_fa, p_ra, p_fg, p_rg = (v.position for v in body_sec.lod_vertices)
+                # (a) Front arch moves DOWN on FOR_RoadsterBJ_32 (-1) and UP on HON_TrophyTruck_15 (+1).
+                self.assertGreater((p_fa[1] - yf) * expected_front_sign, 0.03)
+                self.assertGreater((p_ra[1] - yr) * (-expected_front_sign), 0.03)
+                # (b) Ground contacts / tyre bottoms are level to float precision (Y_bot_F == Y_bot_R).
+                self.assertAlmostEqual(p_fg[1], p_rg[1], places=12)
+                y_hub_f = y_pivot + 0.5 * (rf - rr)
+                y_hub_r = y_pivot - 0.5 * (rf - rr)
+                self.assertAlmostEqual(y_hub_f - rf, y_hub_r - rr, places=12)
+                # (c) Pitched arches match target DSF hubs to <= 1.0 mm Z and <= 0.02 mm Y.
+                self.assertLessEqual(abs(p_fa[2] - (mid_z - wb_eff / 2)), 0.001)
+                self.assertLessEqual(abs(p_ra[2] - (mid_z + wb_eff / 2)), 0.001)
+                self.assertLessEqual(abs(p_fa[1] - y_hub_f), 2e-5)
+                self.assertLessEqual(abs(p_ra[1] - y_hub_r), 2e-5)
+                # Normals stay unit length and follow rigid pitch; backing matches body section.
+                for v in body_sec.lod_vertices:
+                    self.assertAlmostEqual(math.dist(v.normal, (0.0, 0.0, 0.0)), 1.0, places=12)
+                self.assertAlmostEqual(backing[0].positions[0, 1], p_fa[1], places=12)
+                self.assertAlmostEqual(backing[0].positions[0, 2], p_fa[2], places=12)
+                self.assertAlmostEqual(backing[0].normals[1, 1], body_sec.lod_vertices[0].normal[1], places=12)
+                # Gauge pivot stays coincident with pitched needle mesh; normal rotates with cabin.
+                self.assertEqual(gauge.pivot, cabin_sec.lod0_vertices[0].position)
+                self.assertEqual(gauge.normal, cabin_sec.lod0_vertices[0].normal)
+                # Popup track hinge pitches in Forza space; DSF-space translation pitches nose-down for theta > 0.
+                new_hinge, new_track = tracks["headlightL"]
+                self.assertGreater((new_hinge[1] - 0.6) * expected_front_sign, 0.03)
+                self.assertGreater(new_track.translation[1].y * expected_front_sign, 0.002)
+                # Pure X-axis popup rotation vector is invariant under X-axis pitch.
+                self.assertAlmostEqual(new_track.rotation[1].x, 0.5, places=12)
+                self.assertAlmostEqual(new_track.rotation[1].y, 0.0, places=12)
+                self.assertAlmostEqual(new_track.rotation[1].z, 0.0, places=12)
+
+    def test_rake_pitch_is_noop_when_level_and_rotates_six_wheeler_middle_axle(self):
+        from dsfforza.formats import carbin
+
+        v = carbin.Vertex((1.0, 2.0, 3.0), (0.1, 0.2), (0.3, 0.4), (0.0, 1.0, 0.0))
+        sec = carbin.Section("body", (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+        sec.lod_vertices = [v]
+        fh4._apply_rake_pitch([sec], [], [], {}, {}, 0.2, 0.0, 0.0)
+        self.assertIs(sec.lod_vertices[0], v)
+
+        # HEN_Velociraptor6x6_18 style 6x6 with -20 mm rake
+        self.scene.part_wheels.models.extend(
+            [spindle("spindleLM", -1, -0.5, "rear"), spindle("spindleRM", 1, -0.5, "rear")]
+        )
+        layout = AxleLayout(2.0, 2.0, 4.74, 0.0, 1.15, 0.0, 0.30, 0.32)
+        d = self.dims(layout=layout, tyre_widths=(0.315, 0.315), tyre_radii=(0.45, 0.45))
+        self.assertIsNotNone(d.middle_axle)
+        self.assertEqual(d.middle_axle[0], 2.0)
+        self.assertAlmostEqual(d.middle_axle[1], 1.15, delta=0.001)
+
+    def test_rake_pitch_preserves_dial_section_trace_and_fm4_default_anchors(self):
+        import numpy as np
+
+        from dsfforza.convert.fh4_dials import DialSection
+        from dsfforza.convert.forza2dsf.car import CarDims
+        from dsfforza.formats import carbin
+
+        # FM4/FH1 CarDims leave anchor_*_width as None so track and half-track stay byte-identical.
+        fm4_dims = CarDims(2.55, 0.0, 1.80, 0.32, 0.24, "MAXData")
+        self.assertIsNone(fm4_dims.anchor_front_width)
+        self.assertIsNone(fm4_dims.anchor_rear_width)
+        self.assertAlmostEqual(fm4_dims.track, 1.80 - 0.24)
+
+        # DialSection (#1030) must keep vertex object identity with the pitched pool.
+        verts = [
+            carbin.Vertex((0.0, 0.5, -0.2), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0, -1.0)),
+            carbin.Vertex((0.1, 0.5, -0.2), (0.5, 0.0), (0.0, 0.0), (0.0, 0.0, -1.0)),
+            carbin.Vertex((0.0, 0.6, -0.2), (0.0, 0.5), (0.0, 0.0), (0.0, 0.0, -1.0)),
+        ]
+        uv = np.array([[0.1, 0.2], [0.3, 0.4], [0.5, 0.6]], dtype=float)
+        sections = {}
+        fh4.add(sections, "cockpit", 0, "interior", verts, np.array([0, 1, 2]), dial=uv)
+        sec = sections["cockpit"]
+        sub = sec.subsections[0]
+        self.assertIsInstance(sub, DialSection)
+        fh4._apply_rake_pitch([], [sec], [], {}, {}, 0.2, 0.0, 0.03)
+        _, _, traced_uv = sub.dial_trace(sec.lod0_vertices, 0, [0, 1, 2], [0, 1, 2])
+        self.assertIsNotNone(traced_uv)
+        self.assertEqual(traced_uv.shape, (1, 3, 2))
+        self.assertTrue(np.allclose(traced_uv[0], uv))
+
+    def test_rake_pitch_pitches_part9_eye_anchor_without_double_pitching_wheel_fallback(self):
+        # #1039: FH4 raked cars must pitch CarPartPositions[PartId=9] with the same rigid
+        # axle-pivot pitch as body/cabin meshes, without double-pitching raw_wheel.centre.
+        import math
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+
+        from dsfforza.convert.cockpit import geometry
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "fh4_gamedb.slt"
+            con = sqlite3.connect(db)
+            con.executescript(
+                """
+                CREATE TABLE Data_Car (Id INT, MediaName TEXT);
+                CREATE TABLE CarPartPositions (Ordinal INT, PartId INT, PartPosX REAL, PartPosY REAL, PartPosZ REAL);
+                INSERT INTO Data_Car VALUES (1, 'TEST_RAKE_11'), (2, 'TEST_FALLBACK_11');
+                INSERT INTO CarPartPositions VALUES (1, 9, -0.40, 1.35, 0.85);
+                """
+            )
+            con.commit()
+            con.close()
+
+            y_pivot, mid_z, theta = 0.25, 0.10, math.radians(0.958)
+            raw_anchor, _ = geometry.eye_anchor("TEST_RAKE_11", [db])
+            pitched_anchor, src = geometry.eye_anchor("TEST_RAKE_11", [db], rake_pose=(y_pivot, mid_z, theta))
+            expected = fh4._pitch_point(raw_anchor, y_pivot, mid_z, math.cos(theta), math.sin(theta))
+            self.assertIn("CarPartPositions[9]", src)
+            for a, b in zip(pitched_anchor, expected, strict=True):
+                self.assertAlmostEqual(a, b, places=9)
+            # Zero rake stays byte-identical.
+            noop_anchor, _ = geometry.eye_anchor("TEST_RAKE_11", [db], rake_pose=(y_pivot, mid_z, 0.0))
+            self.assertEqual(noop_anchor, raw_anchor)
+            # Fallback to an already-pitched wheel centre must not be double-pitched.
+            from types import SimpleNamespace
+
+            wheel = SimpleNamespace(centre=(-0.40, 1.0, -0.8))
+            fb_anchor, fb_src = geometry.eye_anchor(
+                "TEST_FALLBACK_11", [db], wheel=wheel, rake_pose=(y_pivot, mid_z, theta)
+            )
+            self.assertEqual(fb_anchor, wheel.centre)
+            self.assertEqual(fb_src, "wheel centre fallback")
+
+    def test_fh4_popups_convert_translation_to_dsf_space_and_align_rotvec_across_pi(self):
+        # #1062: fh4.popups() must apply active_aero._AXES = diag(-1, 1, -1) to translation
+        # keys and call active_aero._align_rotvec so >180 deg rolling drums never snap across +/-pi.
+        import math
+        from unittest.mock import patch
+
+        import numpy as np
+
+        from dsfforza.convert import active_aero
+
+        class _FakeTrack:
+            def matrix(self, t):
+                # Rotate 0 -> 195 deg about X in GR2 space and translate by (+0.02, -0.05, +0.03) in GR2 space.
+                # basis = diag(1, 1, -1, 1) -> Forza movement (+0.02, -0.05, -0.03)
+                # active_aero._AXES = diag(-1, 1, -1) -> DSF movement (-0.02, -0.05, +0.03).
+                ang = math.radians(195.0) * t
+                c, s = math.cos(ang), math.sin(ang)
+                m = np.eye(4, dtype=float)
+                m[1, 1], m[1, 2] = c, -s
+                m[2, 1], m[2, 2] = s, c
+                m[:3, 3] = np.array([0.5, 0.6, 1.2]) + t * np.array([0.02, -0.05, 0.03])
+                return m
+
+        basis = np.diag([1.0, 1.0, -1.0, 1.0])
+        with patch.object(fh4, "motion", return_value=(1.0, _FakeTrack(), basis)):
+            tracks = fh4.popups(None, {"headlightL": (0.5, 0.6, -1.2)})
+        _, track = tracks["headlightL"]
+        # t = 0 key is exact zero.
+        self.assertEqual((track.translation[0].x, track.translation[0].y, track.translation[0].z), (0.0, 0.0, 0.0))
+        self.assertEqual((track.rotation[0].x, track.rotation[0].y, track.rotation[0].z), (0.0, 0.0, 0.0))
+        # t = 1 translation is in DSF vehicle space: (-0.02, -0.05, +0.03).
+        end_t = track.translation[-1]
+        self.assertAlmostEqual(end_t.x, -0.02, places=6)
+        self.assertAlmostEqual(end_t.y, -0.05, places=6)
+        self.assertAlmostEqual(end_t.z, 0.03, places=6)
+        # Rotation vectors stay continuous across pi (no jump > 0.2 rad between consecutive ticks).
+        import itertools
+
+        rvs = [np.array([k.x, k.y, k.z]) for k in track.rotation]
+        max_step = max(float(np.linalg.norm(b - a)) for a, b in itertools.pairwise(rvs))
+        self.assertLess(max_step, 0.2)
+        self.assertAlmostEqual(float(np.linalg.norm(rvs[-1])), math.radians(195.0), places=5)
+        # Matches active_aero.rodrigues_matrix at end pose.
+        got_rot = active_aero.rodrigues_matrix(tuple(rvs[-1]))
+        end_m = basis @ _FakeTrack().matrix(1.0) @ np.linalg.inv(_FakeTrack().matrix(0.0)) @ basis
+        want_rot = active_aero._AXES @ end_m[:3, :3] @ active_aero._AXES
+        np.testing.assert_allclose(got_rot, want_rot, atol=1e-6)

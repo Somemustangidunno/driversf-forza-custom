@@ -766,16 +766,21 @@ def _eval_opaque_lamp_passes(
 ) -> list[tuple[str, np.ndarray, np.ndarray]]:
     gc = np.asarray(spec.glass_color[:3], dtype=np.float64)[None, :] if spec.family == "reflector" else 1.0
     amb_c = np.asarray(spec.ambient_color, dtype=np.float64)[None, :]
+    is_wb = spec.technique == "white_brake"
+    wb_on = is_wb and state is not None and state.brake > 0.0
+    tint = np.asarray(spec.glow_color("whitebrakecolor"), dtype=np.float64)[None, :] if wb_on else 1.0
     if spec.fm4:
-        tex_eff = lin_t
-        if spec.technique == "white_brake" and state is not None and state.brake > 0.0:
-            tex_eff = lin_t * np.asarray(spec.glow_color("whitebrakecolor"), dtype=np.float64)[None, :]
-        c = amb_c * sh + tex_eff * (gc * spec.paint_scale * hl[:, None] + spec.cube_scale * e2) + glow
+        c = amb_c * sh + lin_t * (gc * tint * spec.paint_scale * hl[:, None] + spec.cube_scale * e2) + glow
     else:
-        c = lin_t * (gc * (spec.paint_scale * sun_c[None, :] * hl[:, None] + amb_c * sh) + spec.cube_scale * e2) + glow
+        c = (
+            lin_t * (gc * tint * (spec.paint_scale * sun_c[None, :] * hl[:, None] + amb_c * sh) + spec.cube_scale * e2)
+            + glow
+        )
     fr_raw = spec.fresnel_scalar * reflection_scaler * fres
     if spec.family == "reflector":
         a = np.minimum(np.maximum(np.maximum(alpha_t, spec.glass_color[3]) + fr_raw, 0.0), spec.glass_max_opacity)
+    elif is_wb:
+        a = np.minimum(np.maximum(1.0 + fr_raw, 0.0), spec.glass_max_opacity)
     elif spec.technique.startswith(_GMAX_ALPHA_PREFIXES):
         a = np.minimum(1.0 + fr_raw, spec.glass_max_opacity)
     else:
@@ -1044,8 +1049,18 @@ def _reference_decal(m, t, own, gloss, paint, *, wheel):
     m.paint = paint
     m.paint_blend = t in decals.BODY | decals.TRIMS | {"badge2", "emblem", "stripe_badge"}
     m.paint_scale = own.get("PaintScale", 1.0)
-    if t in decals.BODY or t == "stripe_badge":
+    if t in decals.BODY:
+        m.program = "paint"
         m.shading = cr.dsf_shading("paint")
+    elif t == "stripe_badge":
+        # FH1 0xDDABC / FM4 0x3F4F4 CTAB defaults; separate stripe coat optics
+        # from the underlying live body palette (#806, car_render._configure_vehicle_material).
+        index = max(1.0, own.get("FresnelIndex", 1.65))
+        f0 = ((index - 1.0) / (index + 1.0)) ** 2
+        scalar = max(0.0, own.get("FresnelScalar", 1.0))
+        m.program = "paint"
+        m.decal_coat = (f0, scalar)
+        m.shading = cr.Shading(1.0, f0, scalar, 1.0, 0.0, 1.0, True)
     else:
         m.shading = _gloss_shading(gloss)
         if gloss is not None:

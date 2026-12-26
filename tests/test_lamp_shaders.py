@@ -2149,6 +2149,7 @@ class TestV4LampBackingAndLampGlass(unittest.TestCase):
 
     def test_backing_spec_covers_fm4_fh1_two_state_slorange_passive_and_translucent(self) -> None:
         # 1. FM4 tail_light: RGB mask (mask_mode=1), HDR BrakeColor=15.0 (FER_512TR_91 -> 589.66 lin)
+        # On two-state 0x18, running emits DSF's 0x18 running colour (0.58776) while braking keeps 589.70 (#1034)
         s_512 = ls.backing_spec(
             "tail_light",
             {"tail_light": {"brakecolor": (15.0, 0.0, 0.0, 1.0)}},
@@ -2158,7 +2159,9 @@ class TestV4LampBackingAndLampGlass(unittest.TestCase):
         )
         self.assertEqual(s_512.mask_mode, 1)
         self.assertAlmostEqual(s_512.glow_rgb_lin[0], ls._srgb_to_lin_scalar(15.0), places=2)
-        self.assertEqual(s_512.run_lvl, 0.0)
+        self.assertAlmostEqual(s_512.run_lvl, 0.2, places=5)
+        self.assertAlmostEqual(s_512.glow_run_rgb_lin[0], _DSF_RUN_RED_LIN, places=4)
+        self.assertEqual(s_512.glow_run_rgb_lin[1:], (0.0, 0.0))
         self.assertAlmostEqual(s_512.inv_slot_scale, 1.0 / _DSF_BRAKE_RED_LIN, places=5)
 
         # 2. FH1 taillight2s: alpha mask (mask_mode=0), two-state TailLightColor -> BrakeColor at run_lvl=0.2
@@ -2285,6 +2288,106 @@ class TestV4LampBackingAndLampGlass(unittest.TestCase):
         self.assertGreater(s_gls_hid.glow_run_rgb_lin[2], s_gls_hid.glow_run_rgb_lin[0])
         s_gls_old = ls.backing_spec("lights_gls_oldhead", {}, fm4=False, dsf_type=0x1D, dsf_colour=8)
         self.assertGreater(s_gls_old.glow_run_rgb_lin[0], s_gls_old.glow_run_rgb_lin[2])
+
+    def test_fm4_tail_light_uses_dsf_running_level_and_preserves_braking_and_dim_lamps(self) -> None:
+        """FM4 tail_light on 0x18/0x19 uses DSF running colour in free roam without breaking braking (#1034)."""
+        # 1. Extreme HDR FM4 BrakeColor (LEX_1_SC430_10: (60, 0, 0) -> 16319.7 lin) on 0x18
+        s_lex = ls.backing_spec(
+            "tail_light",
+            {"tail_light": {"brakecolor": (60.0, 0.0, 0.0, 1.0)}},
+            fm4=True,
+            dsf_type=0x18,
+            dsf_colour=lights.RED,
+        )
+        self.assertEqual(s_lex.mask_mode, 1)
+        self.assertAlmostEqual(s_lex.run_lvl, 0.2, places=5)
+        self.assertAlmostEqual(s_lex.glow_run_rgb_lin[0], _DSF_RUN_RED_LIN, places=4)
+        self.assertEqual(s_lex.glow_run_rgb_lin[1:], (0.0, 0.0))
+        self.assertAlmostEqual(s_lex.glow_rgb_lin[0], ls._srgb_to_lin_scalar(60.0), places=1)
+
+        # 2. Multi-channel HDR BrakeColor (TES_RoadsterS_11: (20, 1, 1) -> (1173.6, 1, 1)) drops pink G/B in running
+        s_tes = ls.backing_spec(
+            "tail_light",
+            {"tail_light": {"brakecolor": (20.0, 1.0, 1.0, 1.0)}},
+            fm4=True,
+            dsf_type=0x18,
+            dsf_colour=lights.RED,
+        )
+        self.assertAlmostEqual(s_tes.run_lvl, 0.2, places=5)
+        self.assertAlmostEqual(s_tes.glow_run_rgb_lin[0], _DSF_RUN_RED_LIN, places=4)
+        self.assertEqual(s_tes.glow_run_rgb_lin[1:], (0.0, 0.0))
+        self.assertAlmostEqual(s_tes.glow_rgb_lin[0], ls._srgb_to_lin_scalar(20.0), places=1)
+        self.assertAlmostEqual(s_tes.glow_rgb_lin[1], 1.0, places=4)
+
+        # 3. Covered HDR BrakeColor (AMC_Pacer_77: 18.0 -> 912.1) keeps full braking punch-through
+        s_amc = ls.backing_spec(
+            "tail_light",
+            {"tail_light": {"brakecolor": (18.0, 0.0, 0.0, 1.0)}},
+            fm4=True,
+            dsf_type=0x18,
+            dsf_colour=lights.RED,
+        )
+        self.assertAlmostEqual(s_amc.glow_run_rgb_lin[0], _DSF_RUN_RED_LIN, places=4)
+        self.assertAlmostEqual(s_amc.glow_rgb_lin[0], ls._srgb_to_lin_scalar(18.0), places=1)
+
+        # 4. Dim FM4 BrakeColor < 2.94 lin (tail_light2 default (0.6,0,0) -> 0.319 lin) preserves 5:1 step
+        s_dim = ls.backing_spec("tail_light2", {}, fm4=True, dsf_type=0x18, dsf_colour=lights.RED)
+        self.assertAlmostEqual(s_dim.run_lvl, 0.2, places=5)
+        self.assertAlmostEqual(s_dim.glow_rgb_lin[0], ls._srgb_to_lin_scalar(0.6), places=4)
+        self.assertAlmostEqual(s_dim.glow_run_rgb_lin[0], 0.2 * ls._srgb_to_lin_scalar(0.6), places=4)
+        self.assertLess(s_dim.glow_run_rgb_lin[0], s_dim.glow_rgb_lin[0])
+
+        # 5. Disabled FM4 bulb (BrakeColor = (0, 0, 0)) stays off
+        s_zero = ls.backing_spec(
+            "tail_light",
+            {"tail_light": {"brakecolor": (0.0, 0.0, 0.0, 1.0)}},
+            fm4=True,
+            dsf_type=0x18,
+            dsf_colour=lights.RED,
+        )
+        self.assertEqual(s_zero.glow_rgb_lin, (0.0, 0.0, 0.0))
+        self.assertEqual(s_zero.glow_run_rgb_lin, (0.0, 0.0, 0.0))
+        self.assertEqual(s_zero.inv_slot_scale, 0.0)
+
+        # 6. Single-state slots (0x02 high stop, 0x08 reverse) keep run_lvl = 0.0 and full Forza colour
+        s_stop = ls.backing_spec(
+            "tail_light",
+            {"tail_light": {"brakecolor": (20.0, 1.0, 1.0, 1.0)}},
+            fm4=True,
+            dsf_type=0x02,
+            dsf_colour=lights.RED,
+        )
+        self.assertEqual(s_stop.run_lvl, 0.0)
+        self.assertEqual(s_stop.glow_run_rgb_lin, (0.0, 0.0, 0.0))
+        self.assertAlmostEqual(s_stop.glow_rgb_lin[0], ls._srgb_to_lin_scalar(20.0), places=1)
+
+        s_rev = ls.backing_spec(
+            "reverse_light",
+            {"reverse_light": {"reverselightcolor": (10.0, 10.0, 10.0, 1.0)}},
+            fm4=True,
+            dsf_type=0x08,
+            dsf_colour=lights.WHITE,
+        )
+        self.assertEqual(s_rev.run_lvl, 0.0)
+        self.assertAlmostEqual(s_rev.glow_rgb_lin[0], ls._srgb_to_lin_scalar(10.0), places=1)
+
+        # 7. US-spec combined brake+indicator (0x19) also gets two-state DSF running colour
+        s_19 = ls.backing_spec(
+            "tail_light",
+            {"tail_light": {"brakecolor": (18.0, 0.0, 0.0, 1.0)}},
+            fm4=True,
+            dsf_type=0x19,
+            dsf_colour=lights.RED,
+        )
+        self.assertAlmostEqual(s_19.run_lvl, 0.2, places=5)
+        self.assertAlmostEqual(s_19.glow_run_rgb_lin[0], _DSF_RUN_RED_LIN, places=4)
+
+        # 8. Rear FORZA_LampCover automatically picks up col0_run and run_lvl0 from BackingSpec
+        ch_map = dm.Texturing._assign_cover_channels(["tail"], front=False)
+        ch, _ = dm.Texturing._resolve_v4_cover_channels({"tail": [(4, "L", s_amc, 1.0)]}, ch_map)
+        self.assertAlmostEqual(ch.run_lvl0, 0.2, places=5)
+        self.assertAlmostEqual(ch.col0_run[0], _DSF_RUN_RED_LIN, places=4)
+        self.assertAlmostEqual(ch.col0[0], ls._srgb_to_lin_scalar(18.0), places=1)
 
     def test_car_render_backing_and_glass_preserve_hdr_and_two_state(self) -> None:
         """car_render FORZA_LampBacking writes unclamped HDR (> 6) and transitions two-state running->brake."""
@@ -2424,6 +2527,122 @@ class TestV4LampBackingAndLampGlass(unittest.TestCase):
             src = ls.HLSL_SOURCES[name]
             self.assertIn("return float4(clamp(outRgb, 0.0, 1024.0), a_lin);", src, name)
             self.assertNotIn("i.lmZw", src, name)
+
+    def test_backing_and_glass_use_midpoint_half_range_hemisphere_ambient(self) -> None:
+        """Issue #1045: Driver.exe uploads midpoint into Upper and half-range into Lower
+        (research/paint-re.md), so ambient must be Upper - dot(N, Dir) * Lower, never lerp."""
+        for name in (
+            "FORZA_LampBacking_Full",
+            "FORZA_LampBacking_LOD1",
+            "FORZA_LampGlass_Full",
+            "FORZA_LampGlass_LOD1",
+        ):
+            src = ls.HLSL_SOURCES[name]
+            self.assertIn("g_LightAmbVariationColBoundUpper.rgb", src, name)
+            self.assertIn(
+                "- dot(N, g_LightAmbVariationDirection.xyz) * g_LightAmbVariationColBoundLower.rgb", src, name
+            )
+            self.assertNotIn("lerp(g_LightAmbVariationColBoundLower", src, name)
+
+    def test_fh1_brinl_brinr_stay_off_during_daytime_running(self) -> None:
+        """Issue #1047: FH1 brinl/brinr emit 0 during daytime running (lvl=0.2 on 0x19/0x1A/0x18)
+        and full BrakeColor on brake/indicator (lvl=1.0)."""
+        for tech, slot_type in (("brinl", 0x19), ("brinr", 0x1A), ("brinl", 0x18)):
+            spec = ls.backing_spec(tech, {}, fm4=False, dsf_type=slot_type, dsf_colour=lights.RED)
+            self.assertEqual(spec.mask_mode, 0)
+            self.assertAlmostEqual(spec.run_lvl, 0.2, places=5)
+            self.assertEqual(spec.glow_run_rgb_lin, (0.0, 0.0, 0.0))
+            self.assertAlmostEqual(spec.glow_rgb_lin[0], 1.5, places=4)
+
+        # Verify car_render evaluates 0.0 emission at lvl=0.2 and full 1.5 at lvl=1.0.
+        tex = np.full((2, 2, 4), 1.0, np.float32)
+        n = np.array([[0.0, 0.0, 1.0]], np.float32)
+        ray = np.array([[0.0, 0.0, -1.0]], np.float32)
+        light = np.array([0.0, 0.0, 1.0], np.float32)
+        uv = np.array([[0.5, 0.5]], np.float32)
+        occ = np.array([1.0], np.float32)
+        lt = cr.Lighting(key=0.0, ambient=0.0, env=0.0)
+        spec = ls.backing_spec("brinl", {}, fm4=False, dsf_type=0x19, dsf_colour=lights.RED)
+        opt = cr.Optics(
+            "backing",
+            is_fm4=False,
+            mask_mode=spec.mask_mode,
+            glow_color=spec.glow_rgb_lin,
+            glow_run_color=spec.glow_run_rgb_lin,
+            run_lvl=spec.run_lvl,
+            inv_slot_scale=spec.inv_slot_scale,
+        )
+        mat = cr.Material("optics_backing", tex, np.zeros(3, np.float32), optics=opt, emissive=True)
+        lamp = np.array([0], np.int32)
+        c_run = cr._shade_optics_backing(
+            mat, light, n, uv, ray, occ, lt, lamp, np.array([[_DSF_RUN_RED_LIN, 0.0, 0.0]], np.float32)
+        )
+        c_brk = cr._shade_optics_backing(
+            mat, light, n, uv, ray, occ, lt, lamp, np.array([[_DSF_BRAKE_RED_LIN, 0.0, 0.0]], np.float32)
+        )
+        self.assertTrue(np.allclose(c_run[0], 0.0, atol=1e-5), c_run)
+        self.assertAlmostEqual(float(c_brk[0, 0]), 1.5, places=4)
+
+    def test_white_brake_uses_decoded_diffuse_tint_swap_in_backing_and_car_render(self) -> None:
+        """Issue #1048: Forza white_brake (FH1 & FM4 shaders_v16.fxobj p0) swaps diffuse tint
+        to WhiteBrakeColor_lin=(0.60383,0,0) when braking with zero additive emission."""
+        for fm4 in (False, True):
+            spec = ls.backing_spec("white_brake", {}, fm4=fm4, dsf_type=0x02, dsf_colour=lights.RED)
+            self.assertEqual(spec.mask_mode, 3)
+            self.assertGreater(spec.inv_slot_scale, 0.0)
+            self.assertAlmostEqual(spec.glow_rgb_lin[0], ls._srgb_to_lin_scalar(0.8), places=4)
+            self.assertEqual(spec.glow_rgb_lin[1:], (0.0, 0.0))
+            self.assertEqual(spec.run_lvl, 0.0)
+
+            tex = np.full((2, 2, 4), 1.0, np.float32)
+            n = np.array([[0.0, 0.0, 1.0]], np.float32)
+            ray = np.array([[0.0, 0.0, -1.0]], np.float32)
+            light = np.array([0.0, 0.0, 1.0], np.float32)
+            uv = np.array([[0.5, 0.5]], np.float32)
+            occ = np.array([1.0], np.float32)
+            lt = cr.Lighting(key=1.0, ambient=0.2, env=0.0)
+            opt = cr.Optics(
+                "backing",
+                glass_color=(*spec.glass_rgb_lin, spec.glass_w),
+                is_fm4=fm4,
+                paint_scale=spec.paint_scale,
+                ambient_color=spec.ambient_rgb_lin,
+                cube_scale=spec.cube_scale,
+                mask_mode=spec.mask_mode,
+                glow_color=spec.glow_rgb_lin,
+                glow_run_color=spec.glow_run_rgb_lin,
+                run_lvl=spec.run_lvl,
+                inv_slot_scale=spec.inv_slot_scale,
+            )
+            mat = cr.Material("optics_backing", tex, np.zeros(3, np.float32), optics=opt, emissive=True)
+            lamp = np.array([0], np.int32)
+            c_off = cr._shade_optics_backing(mat, light, n, uv, ray, occ, lt, lamp, np.zeros((1, 3), np.float32))
+            c_brk = cr._shade_optics_backing(
+                mat, light, n, uv, ray, occ, lt, lamp, np.array([[_DSF_BRAKE_RED_LIN, 0.0, 0.0]], np.float32)
+            )
+            # Off: neutral white/grey; Braking: red dominates (G/B diffuse zeroed by WhiteBrakeColor).
+            self.assertAlmostEqual(float(c_off[0, 0]), float(c_off[0, 1]), places=4)
+            self.assertGreater(float(c_brk[0, 0]), float(c_brk[0, 1]) * 5.0)
+            self.assertLess(float(c_brk[0, 1]), float(c_off[0, 1]) * 0.25)
+
+    def test_assign_cover_channels_omits_lowest_priority_overflow_without_raising(self) -> None:
+        """Issue #1050: >4 incompatible functions behind a lights_glass cover (e.g. fh1/FER_F50_95
+        with brake, fog, indicator, reverse, tail) keeps the 4 highest-priority functions."""
+        ch_rear = dm.Texturing._assign_cover_channels(["brake", "fog", "indicator", "reverse", "tail"], front=False)
+        self.assertEqual(ch_rear, {"tail": 0, "reverse": 1, "indicator": 2, "brake": 3})
+        self.assertNotIn("fog", ch_rear)
+
+        ch_front = dm.Texturing._assign_cover_channels(["drl_ind", "fog", "head", "indicator", "position"], front=True)
+        self.assertEqual(ch_front, {"head": 0, "position": 1, "indicator": 2, "drl_ind": 3})
+        self.assertNotIn("fog", ch_front)
+
+        # _resolve_v4_cover_channels ignores omitted functions cleanly without KeyError.
+        s_2s = ls.backing_spec("taillight2s", {}, fm4=False, dsf_type=0x18, dsf_colour=lights.RED)
+        s_fog = ls.backing_spec("fogred", {}, fm4=False, dsf_type=0x0C, dsf_colour=lights.RED)
+        ch, _ = dm.Texturing._resolve_v4_cover_channels(
+            {"tail": [(1, "L", s_2s, 1.0)], "fog": [(2, "L", s_fog, 1.0)]}, ch_rear
+        )
+        self.assertEqual(ch.slot_l[0], 1.0)
 
 
 if __name__ == "__main__":

@@ -199,6 +199,9 @@ class ConvertOptions:
     occupant_rig: int | str | None = None
     # Source mesh groups relative to the placed car, with the donor's native controller.
     active_aero: Callable | None = None
+    # Opt-in host-free UPVH + MODL skeleton generation from Forza geometry + 266 Desanne
+    # structural schema (src/dsfforza/convert/damage/hierarchy_gen.py, #903).
+    host_free_hierarchy: bool = False
 
 
 def parse_lods(text: str) -> dict[int, int]:
@@ -243,6 +246,18 @@ def _side_wheels(car, rear, lods):
     return sides
 
 
+def _emblem_wheel_fits(front_wheel, rear_wheel, sides, front_fit, front_centre, rear_fit, rear_centre):
+    """Per-section wheel_point fit tuples for FH4 wheel-emblem grid clearance (#984)."""
+    front = (*front_fit, *front_centre)
+    rear = (*rear_fit, *rear_centre)
+    out = {id(s): front for s in front_wheel}
+    if rear_wheel is not None:
+        out.update({id(s): rear for s in rear_wheel})
+    for corner, wheel in sides.items():
+        out[id(wheel[0])] = rear if corner == "RR" else front
+    return out
+
+
 def _part_arch(arches, axles, sides, kind, part):
     axle = axles.get((kind, part), "both")
     arch = arches[axle]
@@ -250,6 +265,62 @@ def _part_arch(arches, axles, sides, kind, part):
         return arch
     # wheel_arches builds each pair in DSF +X, -X order (left, right).
     return replace(arch, hubs=(arch.hubs[1 if (kind, part) in sides else 0],))
+
+
+def _plan_fm4_popups(car, place, donor_upvh: bytes, log):
+    """Try exact pure-hinge 0x4C48 recovery for FM4 (<base>down, <base>up) pairs first;
+    fall back to static 0x4C53 mesh-pair swap (attaching <base>up to car.body) otherwise."""
+    from dsfforza.convert import active_aero
+    from dsfforza.formats import upvh as _upvh
+
+    donor_h = _upvh.parse(donor_upvh)
+    has_front = sum(1 for r in donor_h.records if r.type == 1 and r.role == 37) == 1
+    if not has_front:
+        return car, (), (), ()
+    max_slot = max((r.slot for r in donor_h.records), default=-1)
+    max_vis_model = max(
+        (r.model for r in donor_h.records if r.type == 1 and struct.unpack_from("<H", r.raw, 0x32)[0] != 0),
+        default=-1,
+    )
+    max_model = max((r.model for r in donor_h.records), default=-1)
+    cand_hinges = active_aero.popup_mesh_pair_groups(car.sections, car.body, place, donor_upvh, car.folder)
+    if (
+        cand_hinges
+        and max_slot + len(cand_hinges) < 32
+        and max_vis_model + 1 < 32
+        and max_model + 1 < 64
+        and donor_h.counts["hinges"] + len(cand_hinges) <= 32
+    ):
+        log(
+            "pop-up hinge: derived pure-hinge 0x4C48 tracks for "
+            + ", ".join(s for g in cand_hinges for s in g.sections)
+        )
+        return car, cand_hinges, (), ()
+    cand_down, cand_up = active_aero.popup_swap_pairs(car.sections, car.body, car.folder)
+    if cand_down and cand_up and max_slot + 2 < 32 and max_vis_model + 1 < 32:
+        up_by_name = {s.name: s for s in car.sections if s.name in cand_up}
+        up_secs = [up_by_name[n] for n in cand_up if n in up_by_name]
+        if len(up_secs) == len(cand_up):
+            car = replace(car, body=[*car.body, *up_secs])
+            log(f"pop-up swap: paired {list(cand_down)} <-> {list(cand_up)}")
+            return car, (), cand_down, cand_up
+    return car, (), (), ()
+
+
+def _bind_cockpit_popup_sections(cf, dmg) -> None:
+    """Populate `PopupPanel.section` from `dmg.independent` so kind-1 cockpit conversion
+    resolves both cockpit-carbin and shell-resident 0x4C48 pop-up pods by exact section name."""
+    if dmg is None or dmg.independent is None or not cf.popup_panels:
+        return
+    pair_to_sec = {
+        pair: group.sections[0] for pair, group in dmg.independent.groups.items() if len(group.sections) == 1
+    }
+    cf.popup_panels = tuple(
+        replace(p, section=pair_to_sec[(p.slot, p.model)])
+        if p.section is None and (p.slot, p.model) in pair_to_sec
+        else p
+        for p in cf.popup_panels
+    )
 
 
 def convert(
@@ -319,21 +390,60 @@ def convert(
     # differ (split_rear_wheel; the Jaguar XKR's rear tyre is 42 mm taller than its front).
     # The hubs stand the front tyres on Forza's ground; the rear hubs go to the rear track and
     # up or down by the radius difference, so all four tyres stand on the same ground.
+    # The ground the engine counts camera heights from stays the host's as shipped.
+    from dsfforza.convert import vehicle_cameras
+
+    camera_ground = vehicle_cameras.host_ground(
+        payload(stream, child(child(full, "NONR"), "UPVH")), payload(stream, child(child(full, "NONR"), "VO3D"))
+    )
+    axle_mid = hw.axle_mid if opts.host_axle_mid is None else opts.host_axle_mid
     scene = getattr(car, "scene", None)
     tyres = scene.tyres if scene is not None else axle_tyres(car.name, opts.gamedbs)
     fits = axle_fits(dims.radius, dims.tyre_width, tyres)
     swapped = {lod: wheel_lod(car.wheel, lod) for lod in [*opts.lods.values(), opts.exterior_lod]}
     rear_wheel = _rear_wheel_for_lods(scene, swapped.values())
-    rear_split = None
-    if (
+    want_rear_split = bool(
         opts.split_rear_wheel
-        and not any(axle == "rear" for axle in hw.axles.values())
         and (
             rear_wheel is not None
             or abs(dims.radius * (fits["rear"][1] - fits["front"][1])) > REAR_PART_RADIUS
             or abs(dims.tyre_width * (fits["rear"][0] - fits["front"][0])) > REAR_PART_WIDTH
         )
-    ):
+    )
+    rear_split = None
+    hf_gen = None
+    if opts.host_free_hierarchy and not opts.skip_full:
+        if dims.middle_axle:
+            raise ValueError(f"{car.name}: --host-free-hierarchy does not support 6-wheel vehicles yet")
+        from dsfforza.convert.damage import hierarchy_gen
+
+        host_hub_y = hw.hub_y
+        hf_place = Placement(
+            dy=host_hub_y - dims.radius * fits["front"][1] + dims.ride_height, dz=axle_mid + dims.mid_z
+        )
+        hf_prefix = bytes([seed[0], seed[1], seed[2] ^ 0xA5, (seed[3] ^ 0x5A) & 0x7F])
+        hf_db = next((Path(g) for g in opts.gamedbs if g and Path(g).exists()), None)
+        hf_gen = hierarchy_gen.install_host_free_hierarchy(
+            stream,
+            full,
+            exterior,
+            interior,
+            car,
+            dims,
+            hf_place,
+            uid_prefix=hf_prefix,
+            gamedb=hf_db,
+            engine=getattr(opts.damage_opts, "engine", None),
+            split_rear_wheel=want_rear_split,
+            tyres=tyres,
+            occupant_rig=opts.occupant_rig,
+            retry_cache=opts.retry_cache,
+            log=log,
+        )
+        # Keep the donor's front hub_y (not the mean of staggered front+rear generated hubs)
+        # so place.dy and rear_hub_y stay aligned with the host VO3D ground height.
+        hw = replace(read_wheels(), hub_y=host_hub_y)
+    elif want_rear_split and not any(axle == "rear" for axle in hw.axles.values()):
         rear_split = split_rear_wheel(stream, full, exterior, seed[:3] + bytes([seed[3] ^ 0x66]))
         if rear_split is not None:
             hw = read_wheels()
@@ -355,22 +465,17 @@ def convert(
         and not car.rotors
     ):
         sides = _side_wheels(car, rear_wheel, swapped)
-        split_parts = split_wheel_hubs(stream, full, exterior, interior, seed, corners=tuple(sides))
+        split_parts = split_wheel_hubs(
+            stream, full, exterior, interior, seed, corners=tuple(sides), allow_empty=hf_gen is not None
+        )
         if split_parts:
-            hw = read_wheels()
+            hw = replace(read_wheels(), hub_y=host_hub_y) if hf_gen is not None else read_wheels()
             log(f"handed wheel spinners (full, exterior): {split_parts}")
         else:
             sides.clear()
     right_parts = {
         (kind, p): corner for corner, pair in split_parts.items() for kind, p in zip((0, 2), pair, strict=True)
     }
-    # The ground the engine counts camera heights from stays the host's as shipped.
-    from dsfforza.convert import vehicle_cameras
-
-    camera_ground = vehicle_cameras.host_ground(
-        payload(stream, child(child(full, "NONR"), "UPVH")), payload(stream, child(child(full, "NONR"), "VO3D"))
-    )
-    axle_mid = hw.axle_mid if opts.host_axle_mid is None else opts.host_axle_mid
     # With one shared part (tyres alike, or no copy) the rear wheels are front-sized.
     split = any(axle == "rear" for axle in hw.axles.values())
     rear_fit = fits["rear"] if split else fits["front"]
@@ -432,8 +537,8 @@ def convert(
             log(f"brake rotor ({axle}, LOD {key[2]}): {tris} triangles{' (plain disc)' if section.plain else ''}")
         return wheel if section is None else [*wheel, section]
 
-    half_track = (dims.track_outer - front_width) / 2
-    rear_half_track = ((dims.rear_track_outer or dims.track_outer) - rear_width) / 2
+    half_track = (dims.track_outer - (dims.anchor_front_width or front_width)) / 2
+    rear_half_track = ((dims.rear_track_outer or dims.track_outer) - (dims.anchor_rear_width or rear_width)) / 2
     rear_hub_y = hw.hub_y + rear_radius - front_radius
     # patch_hubs' rest positions, in the same frame as the source body.
     arches = wheel_arches(
@@ -509,6 +614,8 @@ def convert(
         }
     }
 
+    if hf_gen is not None:
+        report["host_free_hierarchy"] = hf_gen.report
     if right_parts:
         report["placement"]["spinner_parts"] = split_parts
     if rear_wheel is not None:
@@ -531,33 +638,16 @@ def convert(
     if brakes:
         report["brake_calipers"] = brakes.report()
 
-    # Static FM4 mesh-pair pop-up headlamps (<base>down / <base>up, #122):
-    # attach the raised <base>up sections before texture/material planning so
-    # their textures and native lamp shaders are built alongside the rest of
-    # the car, while keeping plates, exposed undersides, collision hull,
-    # shadows, cameras, and stowed AO strictly on the stowed geometry.
+    # FM4 mesh-pair pop-up headlamps (<base>down / <base>up, #122, #940):
+    # try exact pure-hinge 0x4C48 recovery from the raw meshes first; only fall
+    # back to static 0x4C53 swap (attaching <base>up before texture/material
+    # planning) when pure-hinge derivation returns empty.
+    popup_hinge_groups: tuple = ()
     swap_down_names: tuple[str, ...] = ()
     swap_up_names: tuple[str, ...] = ()
     if opts.damage and not opts.skip_full and car.body:
-        from dsfforza.convert import active_aero
-        from dsfforza.formats import upvh as _upvh
-
-        cand_down, cand_up = active_aero.popup_swap_pairs(car.sections, car.body, car.folder)
-        if cand_down and cand_up:
-            donor_h = _upvh.parse(payload(stream, child(child(full, "NONR"), "UPVH")))
-            has_front = sum(1 for r in donor_h.records if r.type == 1 and r.role == 37) == 1
-            max_slot = max((r.slot for r in donor_h.records), default=-1)
-            max_vis_model = max(
-                (r.model for r in donor_h.records if r.type == 1 and struct.unpack_from("<H", r.raw, 0x32)[0] != 0),
-                default=-1,
-            )
-            if has_front and max_slot + 2 < 32 and max_vis_model + 1 < 32:
-                up_by_name = {s.name: s for s in car.sections if s.name in cand_up}
-                up_secs = [up_by_name[n] for n in cand_up if n in up_by_name]
-                if len(up_secs) == len(cand_up):
-                    swap_down_names, swap_up_names = cand_down, cand_up
-                    car = replace(car, body=[*car.body, *up_secs])
-                    log(f"pop-up swap: paired {list(swap_down_names)} <-> {list(swap_up_names)}")
+        donor_upvh = payload(stream, child(child(full, "NONR"), "UPVH"))
+        car, popup_hinge_groups, swap_down_names, swap_up_names = _plan_fm4_popups(car, place, donor_upvh, log)
     swap_down_set = frozenset(swap_down_names)
     swap_up_set = frozenset(swap_up_names)
 
@@ -823,6 +913,7 @@ def convert(
                         folder=car.folder,
                         main_sections=car.sections,
                         hd_dash=hd_dash,
+                        rake_pose=car.scene.rake_pose if car.scene is not None else None,
                     )
                     if car.scene is not None:
                         for family, (gauge, calibration) in car.scene.gauges.items():
@@ -836,6 +927,10 @@ def convert(
                             calibration=dict(cf.calibration),
                             unturned=list(cf.unturned),
                         )
+                if car.scene is not None and cf.digital_plan is None:
+                    panel = getattr(car.scene, "digital_panel", None)
+                    if panel is not None:
+                        panel.bind_gauges(cf)
             except ValueError as error:
                 if rcache is not None and fit_key not in rcache:
                     rcache[fit_key] = error
@@ -892,6 +987,7 @@ def convert(
         bool(cf),
         bool(skin),
         bool(opts.textures),
+        bool(opts.host_free_hierarchy),
         swap_up_set,
     )
     incoming = car.body
@@ -901,11 +997,13 @@ def convert(
             if exp_lods == prev_lods:  # the same LODs only (upstream reuses a superset)
                 pe_hit = val
                 break
+    hf_plates: list = []
     if pe_hit is not None:
         import dataclasses
 
-        cached_body, plate_rep, exposed_rep = pe_hit
+        cached_body, cached_hf_plates, plate_rep, exposed_rep = pe_hit
         car = dataclasses.replace(car, body=cached_body)
+        hf_plates = list(cached_hf_plates)
         if plate_rep is not None:
             report["plates"] = plate_rep
         if exposed_rep is not None:
@@ -915,9 +1013,6 @@ def convert(
         up_tail = [s for s in car.body if s.name in swap_up_set] if swap_up_set else []
         stowed_now = [s for s in car.body if s.name not in swap_up_set] if swap_up_set else car.body
         if opts.plates and stowed_now:
-            # Read the host's plates before its geometry is replaced; the plates
-            # join the body as synthetic sections, so damage, LODs and the shadow
-            # treat them like Forza geometry.
             import dataclasses
 
             from dsfforza.convert import paint as _paint
@@ -930,19 +1025,52 @@ def convert(
                 car = dataclasses.replace(car, body=[*stowed_now, *up_tail])
                 plate_rep = {"plates": {}, "dropped_forza_plates": [], "no_plates": True}
             else:
-                host = plates.host_plates(stream, full)
+                # the SFPD fork's front-plate-less cars and hand placements, on both of upstream's plate paths
+                skip = ("front",) if plates.has_no_front_plate(car.name) else ()
+                placement = plates.plate_placement(car.name)
                 stowed_car = dataclasses.replace(car, body=stowed_now) if up_tail else car
                 planning_body = decals.plate_body(stowed_now, car.folder, lods) if opts.textures else None
-                stowed_now, plate_plan = plates.apply(
-                    stowed_car,
-                    place,
-                    hw.hub_y - front_radius,
-                    host,
-                    log=log,
-                    planning_body=planning_body,
-                    skip_ends=("front",) if plates.has_no_front_plate(car.name) else (),
-                    placement=plates.plate_placement(car.name),
-                )
+                if opts.host_free_hierarchy:
+                    # Host-free plates: standard DSF San Francisco sizes/priors (zero reads of
+                    # template 266's plate submodels), synthesized directly via synthesize_plate_mesh().
+                    plate_lods = sorted({sub.lod for s in stowed_car.body for sub in s.subsections if sub.lod > 0})
+                    locators = getattr(getattr(stowed_car, "scene", None), "plate_locators", ())
+                    plate_plan = plates.plan(
+                        stowed_car.body if planning_body is None else planning_body,
+                        place,
+                        hw.hub_y - front_radius,
+                        None,
+                        plate_lods,
+                        log=log,
+                        skip_ends=skip,
+                        placement=placement,
+                        plate_locators=locators,
+                    )
+                    hf_plates = list(plate_plan.plates)
+                    if hf_plates:
+                        stowed_now = plates.without_forza_plates(stowed_now)
+                    for p in hf_plates:
+                        log(
+                            f"plates: {p.end} {p.source} on {p.surface}, {p.size[0]:.3f} x {p.size[1]:.3f} m at "
+                            f"s {p.centre[0]:+.3f} y {p.centre[1]:+.3f}, tilt {p.tilt:+.2f}"
+                            + (f", bend {p.bend:.2f}" if p.bend else "")
+                            + (f" ({p.note})" if p.note else "")
+                        )
+                else:
+                    # Read the host's plates before its geometry is replaced; the plates
+                    # join the body as synthetic sections, so damage, LODs and the shadow
+                    # treat them like Forza geometry.
+                    host = plates.host_plates(stream, full)
+                    stowed_now, plate_plan = plates.apply(
+                        stowed_car,
+                        place,
+                        hw.hub_y - front_radius,
+                        host,
+                        log=log,
+                        planning_body=planning_body,
+                        skip_ends=skip,
+                        placement=placement,
+                    )
                 car = dataclasses.replace(car, body=[*stowed_now, *up_tail])
                 plate_rep = plate_plan.report
             report["plates"] = plate_rep
@@ -968,7 +1096,7 @@ def convert(
             _trim_art._OCCLUDER_CACHE.clear()
         if rcache is not None:
             rcache.setdefault(("_pe_sets", pe_base_key), []).append(
-                (exp_lods, (car.body, plate_rep, exposed_rep), incoming)
+                (exp_lods, (car.body, tuple(hf_plates), plate_rep, exposed_rep), incoming)
             )
 
     if opts.textures:
@@ -978,7 +1106,14 @@ def convert(
             from dsfforza.convert import fh4_emblems
 
             # Include the new CH2 routes without counting duplicate rims in the shared atlas.
-            fh4_emblems.plan(artwork, [*wheels[0], *(wheel[0] for wheel in sides.values())], wheels[1])
+            fh4_emblems.plan(
+                artwork,
+                [*wheels[0], *(wheel[0] for wheel in sides.values())],
+                wheels[1],
+                fits=_emblem_wheel_fits(
+                    car.wheel, rear_wheel, sides, fits["front"], dims.tyre_centre, rear_fit, rear_centre
+                ),
+            )
         if brakes:
             calipers.plan(artwork, car.folder, brakes)
         report["decals"] = artwork.report()
@@ -1013,10 +1148,13 @@ def convert(
             mirror_whole=design.mirror_whole,
             host_cache=rcache,
             exclude_box_sections=swap_up_set,
+            host_free_layout=hf_gen.layout if hf_gen is not None else None,
         )
         if not opts.skip_full:
             groups = opts.active_aero(car.body, place, dmg.upvh) if opts.active_aero is not None else ()
-            if swap_up_names:
+            if popup_hinge_groups and not any(g.owner_role == 37 for g in groups):
+                groups = tuple(groups) + popup_hinge_groups
+            elif swap_up_names:
                 from dsfforza.convert import active_aero
 
                 groups = tuple(groups) + active_aero.popup_swap_groups(swap_down_names, swap_up_names, dmg.upvh)
@@ -1177,23 +1315,50 @@ def convert(
 
     sky_body = _bake_skies(car.body, (*opts.lods.values(), opts.shadow_lod, opts.exterior_lod))
     full_sky = sky_body if full_body is car.body else _bake_skies(full_body, tuple(opts.lods.values()))
+
+    def _synth_rigid_plates(target_builder: Builder, target_lod: int, *, exterior_flag: bool) -> list[NewSub]:
+        if not hf_plates:
+            return []
+        from dsfforza.convert import plates as _plates
+
+        added: list[NewSub] = []
+        for plate in hf_plates:
+            pm = _plates.synthesize_plate_mesh(
+                plate,
+                lod=target_lod,
+                exterior=exterior_flag,
+                s9=(0, 0, 0, 1),
+                uv1=_plates.PLATE_CLEAN_UV1,
+            )
+            idx_list = list(struct.unpack(f"<{len(pm.indices) // 2}H", pm.indices))
+            added.append(target_builder.add_flat(pm.material, pm.vertices, idx_list))
+        return added
+
+    variant_delta = 0
     if not opts.skip_full:
         # Full entry: part 0 gets the body per LOD, the wheel part gets the wheel.
         builder = Builder(seed, layout=layout)
         part_lods: dict[int, dict[int, list[NewSub]]] = {0: {}}
         for mask, lod in opts.lods.items():
             if dmg is not None:  # per-panel parts plus the merged part 0
-                dmg.full_lod(
-                    builder,
-                    part_lods,
-                    mask,
-                    lod,
-                    textures=tex_full,
-                    merge=opts.merge_submodels,
-                    skin=skin,
-                    lamps=lamps,
-                    sky_map=full_sky,
-                )
+                vista = None
+                if car.scene is not None:
+                    from dsfforza.convert import fh4_forzavista
+
+                    vista = fh4_forzavista.replacement(dmg, mask, tex_full)
+                panel_options = {
+                    "textures": tex_full,
+                    "merge": opts.merge_submodels,
+                    "skin": skin,
+                    "lamps": lamps,
+                    "sky_map": full_sky,
+                    "host_free_plates": hf_plates,
+                }
+                original_count = vista.original_draw_count(dmg, builder, lod, panel_options) if vista else None
+                dmg.full_lod(builder, part_lods, mask, lod, vista=vista, **panel_options)
+                if original_count is not None:
+                    # Compare both merges before the calipers append their own body draws.
+                    variant_delta = fh4_forzavista.merged_count(part_lods, tex_full) - original_count
             else:
                 part_lods[0][mask] = add_geometry(
                     builder,
@@ -1207,7 +1372,7 @@ def convert(
                     glass_links=links,
                     lamps=lamps,
                     sky_map=full_sky,
-                )
+                ) + _synth_rigid_plates(builder, lod, exterior_flag=False)
             for wheel_part in hw.full_parts:  # Desanne: part 31; 33 hosts split front/rear
                 part_lods.setdefault(wheel_part, {})[mask] = add_geometry(
                     builder,
@@ -1235,15 +1400,21 @@ def convert(
             glass_links=links,
             lamps=lamps,
             sky_map=sky_body,
-        )
+        ) + _synth_rigid_plates(builder, opts.shadow_lod, exterior_flag=False)
         nonr = child(full, "NONR")
         modl = child(nonr, "MODL")
         host_modl = payload(stream, modl)
         if brakes:
             # One upright bake for both entries, using the sharpest fitted wheel.
             lod = min(opts.lods[min(opts.lods)], opts.exterior_lod)
+            baked_axles: set[str] = set()
             for part in hw.full_parts:
+                if (0, part) in right_parts:
+                    continue
                 axle = hw.axles.get((0, part), "both")
+                if axle in baked_axles:
+                    continue
+                baked_axles.add(axle)
                 sections = wheel_sections(0, part, lod, record=False)
                 calipers.bake(brakes, axle, arches[axle], sections, lod, part_fit(0, part))
             calipers.add_parts(builder, part_lods, min(opts.lods), tex_full, brakes, exterior=False)
@@ -1269,7 +1440,7 @@ def convert(
         middle = None
         if dims.middle_axle:
             outer, model_z = dims.middle_axle
-            middle = ((outer - rear_width) / 2, place.dz - model_z)
+            middle = ((outer - (dims.anchor_rear_width or rear_width)) / 2, place.dz - model_z)
         upvh.payload, hubs = patch_hubs(
             payload(stream, upvh),
             axle_mid + dims.wheelbase / 2,
@@ -1292,6 +1463,10 @@ def convert(
         if dmg is not None:
             upvh = child(nonr, "UPVH")
             upvh.payload, _ = dmg.patch_upvh(payload(stream, upvh))
+            if hf_gen is not None:
+                from dsfforza.convert.damage import hierarchy_gen
+
+                upvh.payload = hierarchy_gen.finalize_host_free_upvh(upvh.payload, dmg, hf_gen)
         if lamps is not None:
             upvh = child(nonr, "UPVH")
             upvh.payload = lamps.rehome_sirens(payload(stream, upvh))  # sirens break with nothing: under the root
@@ -1361,6 +1536,7 @@ def convert(
                     lamps=lamps,
                     shared=SHARED_EXTERIOR,
                     sky_map=sky_body,
+                    host_free_plates=hf_plates,
                 )
             else:
                 ext_body = add_geometry(
@@ -1376,7 +1552,7 @@ def convert(
                     lamps=lamps,
                     shared=SHARED_EXTERIOR,
                     sky_map=sky_body,
-                )
+                ) + _synth_rigid_plates(ext_builder, opts.exterior_lod, exterior_flag=True)
             if cabin_sections and body_cache is not None:
                 body_cache["snap"] = (
                     ext_builder.counter,
@@ -1444,6 +1620,8 @@ def convert(
         )
         log(f"exterior entry: {len(ext_builder.subs)} submodels")
         report["exterior"] = {"submodels": len(ext_builder.subs)}
+        if ext_builder.dial_trace:
+            report["exterior"]["_dial"] = ext_builder.dial_trace
 
     def build_exterior_with_cabin(chase) -> None:
         """build_exterior with the cockpit's whole cabin; where that puts the entry over
@@ -1518,6 +1696,7 @@ def convert(
         if unturned:
             log(f"cockpit: no {', '.join(unturned)} needle: the host has no gauge record to turn it")
         upvh.payload, hier = cockpit.patch_hierarchy(host_upvh, host_cp, place, cf)
+        _bind_cockpit_popup_sections(cf, dmg)
         if gauges_added:
             hier["gauges_added"] = gauges_added
         eye = place.point(cf.eye)
@@ -1537,8 +1716,12 @@ def convert(
         camera = cockpit.camera_params(eye, hier["steering"]["pivot"][0])
         cf.camera = None
         vo3d = child(nonr, "VO3D")
-        # The speedometer stops at the Forza dial's last mark (p605).
-        gauge_vo3d = cockpit.gauge_params(cf)
+        # The speedometer stops at the Forza dial's last mark (p605). For FH4 cars
+        # whose digital speedometer binds later in convert_interior(), surface its
+        # live speed capability before patching VO3D so digital-only speedos get p605=255.
+        panel = getattr(car.scene, "digital_panel", None)
+        panel_provides = panel.provides(cf.static) if panel is not None and cf.digital_plan is None else ()
+        gauge_vo3d = cockpit.gauge_params(cf, provides=panel_provides)
         # The hand rig's offset from the steering marker would move the wheel off its Forza place;
         # dsfcars.asi [hands] puts the hands on the rim the steering report describes.
         vo3d.payload = cockpit.patch_vo3d(
@@ -1628,7 +1811,13 @@ def convert(
         report["paint"] = paint.install(stream, full, colours, nonr_limit=NONR_LIMIT[0] - 0x400)
         log(f"paint: {report['paint'].get('installed')} factory colours (host had {report['paint'].get('host_count')})")
 
-    if opts.full_check is not None and opts.textures and not opts.skip_full:
+    # port_car first retries without optional damage geometry at the same detail.
+    if (
+        opts.full_check is not None
+        and opts.textures
+        and not opts.skip_full
+        and not report.get("damage", {}).get("forzavista")
+    ):
         decals.fit(full, report["decals"], opts.full_check, log)
     full_already_over = (
         not opts.full_only and not opts.skip_full and opts.full_check is not None and bool(opts.full_check(full))
@@ -1669,7 +1858,7 @@ def convert(
                 g_skin.update(door_links)
             g_skin_key = tuple(sorted(g_skin.items())) if g_skin else ()
             popup_key = (
-                tuple((p.slot, p.model) for p in cf.popup_panels),
+                tuple((p.slot, p.model, p.section) for p in cf.popup_panels),
                 (cf.popup_swap.down_skin, cf.popup_swap.up_skin) if cf.popup_swap is not None else None,
             )
             int_key = (
@@ -1770,6 +1959,7 @@ def convert(
         seed,
         log=log,
         full_rebuilt=not opts.skip_full,
+        full_draw_delta=variant_delta,
     )
     tint = (
         wheel_blur_tint

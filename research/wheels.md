@@ -1,6 +1,6 @@
 # Wheels: the Forza wheel model in DSF
 
-Updated: 2026-12-21
+Updated: 2026-12-26
 
 How vanilla DSF wheels work, how Forza wheels map onto them, and every conversion rule in
 `src/dsfforza/convert/forza2dsf/wheels.py`, `car.py`, `wheel_clearance.py`, and `wheel_fit.py`.
@@ -788,6 +788,140 @@ Paired `port_batch` verification against `e64770a0`:
   and `PON_TransAm_73` at `128x32` (5 KiB), `ACU_NSX_97` at `256x512` (170 KiB),
   and `BUG_Veyron_09` with its 16 out-of-tile triangles clamped cleanly.
 
+### FH4 stock non-spinning calipers
+
+Confirmed-static across all 761 non-traffic FH4 cars (759 player scenes) and
+confirmed-runtime in-game. Implemented in `src/dsfforza/convert/fh4_calipers.py`,
+wired through `fh4.py`, `build/fh4.py`, `forza2dsf/car.py` (`SceneCalipers`),
+`forza2dsf/calipers.py`, and `forza2dsf/conversion.py`.
+
+**Filtering and pairing (`fh4_calipers.read`, `calipers.prepare`).**
+Selects `scene.part_brakes.models` with `bone_name in ("hubLF", "hubRF", "hubLR",
+"hubRR")` and `draw_groups & EXTERIOR` (excluding 6-wheel middle axles
+`hubLM`/`hubRM` on `HEN_Velociraptor6x6_18` and `MER_G63AMG6x6_14`, and
+chassis-mounted `inboardCaliper*` on 3 inboard-brake cars). Each corner pairs
+with its stock rotor on raw `m.bone_name == "spindle" + corner` (`"rotor" in
+m.path.lower()`; `fh4.spindle("hubLF")` maps to `"spindleLF"` and is not used
+here). Rejects corners whose paired rotor filename contains `"drum"`, axles
+marked `"Drum"` in stock `List_UpgradeBrakes` / `List_BrakeType` (16 corners on
+8 cars: `AMC_Rebel_70`, `CHE_ElCaminoSS_70`, `DOD_ChallengerHemi_70`,
+`FOR_FalconXAStreet_72`, `FOR_FalconXAStreet_HE_72`, `NIS_Skyline2000GTR_71`,
+`OLD_442_69`, `TRI_TR7_79`), and 12-triangle drum-placeholder cubes
+(`tri_count <= 12`, defensive guard alongside `"drum"` rotor filename rejection
+which already drops `TRI_TR7_79` front spindles). Drops `nodraw` and true cavity-backing
+`backfacinggeo` (`shader in ("simplediffuse", "zeroblack")` or `parent_stem in
+("backfacinggeo", "zeroblack", "frame")`) while keeping real caliper geometry
+whose slot happens to be named `backfacinggeo` (`CHE_CorvetteStingray_67`, 560
+tris per corner on `ch1ch2normlerpch1glossdiff`).
+
+**Hub-relative 3D transform (`CarScene::BrakePart::InitLocalTransforms`
+`0x14250F5B8`, `CarPresentation::SetWheelAndTireTransforms` `0x142A57058`).**
+Reads `rc = bone.transform[3][0]` from the paired rotor's `skeleton.bones` in
+priority order `rotor{corner}_center` -> `rotor_center` -> `rotorLF_center` ->
+any `rotor*_center` -> `0.0` (recovering 20 corners such as `BMW_M5E39_03`,
+`LAN_Delta_92`, `MAS_Ghibli_14`, and `VOL_850_97`). Applies the full 3x3 linear
+part `cal_T[:3, :3]` (automatically handling 47 non-unit scales `0.81..1.32`,
+including 3 cars with non-uniform `cal_T[:3, :3]` scales via `mat_3x3` +
+`inv(mat_3x3).T`, and reversing triangle winding when `det < 0`, as on
+`JEE_Gladiator_20` `hubRF`), hub-relative translation
+`x_off = (spindle_x + rc + hs - width_m / 2) * (-1 if is_right else 1)`,
+`dy = cal_T[3][1] - rot_T[3][1]`, `dz = cal_T[3][2] - rot_T[3][2]`, converts to
+Forza space `(x, y, -z)` (never pitched by `_apply_rake_pitch`), and bakes
+per-axle `tyre_centre` alignment so both front and rear calipers align to
+sub-millimetre precision with `fh4.py`'s embedded rotors.
+
+- **Skeleton `hub -> spindle` offset choice (`_hub_spindle_x_correction`):**
+  `MCL_Speedtail_19` is the sole car in the 761-car roster whose stationary
+  front aero covers (`suspension_a.modelbin`) bind to `hubLF`/`hubRF` and whose
+  `*_skeleton.modelbin` offsets `hubLF`/`hubRF` inboard of child
+  `spindleLF`/`spindleRF` by `±0.1500 m`, matching `mcl_caliperlf_099.modelbin`
+  / `mcl_caliperrf_099.modelbin`'s `translate.x = -0.1500 m` to four decimals.
+  When a caliper misses its paired rotor disc without the skeleton offset,
+  applying `*_skeleton.modelbin`'s exact `hub - spindle` inboard offset (when
+  `spindle.parent == hub` and `|dy|, |dz| < 1 mm`) restores rotor straddle
+  (`MCL_Speedtail_19` `LF`/`RF`: `mid = -0.0402` vs `disc_mid = -0.0407`,
+  0.5 mm error, tucked cleanly behind the front aero cover cutout) while leaving
+  all already-straddling cars (including stale-skeleton `MAS_Ghibli_14` and
+  `MER_CLKGTR_98`) untouched.
+
+**Materials, overrides, cutout atlas, and dual-LOD (`CarLightScenario.pc.pso`
+DXBC, confirmed-static).**
+- Applies CarRenderModel11 v16 `material_overrides` (122 overrides across 24
+  cars, e.g. `BMW_M4GTS_16`, `CHE_Camaro1LE_18`, `HYU_VelosterN_19`,
+  `BUG_Divo_19`, `DOD_ViperACR_16`) and `ManufacturerColors.bin` `seq=0` finish
+  groups when `paint_flags` is nonzero (9 cars, e.g. `BUG_Chiron_17`,
+  `KOE_Jesko_20`, `MER_CLKGTR_98`).
+- Opaque shaders (`render_pass == 0x11`, 20 shaders): evaluates normal-incidence
+  linear reflectance `R_fh4 = diff_lin * (1 - F0) + F0` -> sRGB swatch,
+  including `ch1ch2normlerpch1glossdiff` unconditional `F0 = lerp([3]*[4], 0.04,
+  0.5)` (`MER_AMGGTR_17` satin gold `(184, 143, 73)`), `ext_simplemetal` type-0
+  vector `2475239088`, `ambakes_genericmaterials` type-0 vector `3222774398`,
+  and `carpaint_standard` `PaintColorColorParam [2]` (`CHE_CorvetteZ06_15`
+  yellow). Active opaque diffuse textures (`BASE_MAP` / `carpaint_standard`
+  `[14].w`, 6 draws across the roster including `CIT_DS3Racing_11` and
+  `MER_CLKGTR_98`) are preserved as textured tiles.
+- Alpha-tested logos & badges (`opac_on` / `render_pass & 0x20`, 14 shaders):
+  decodes opacity masks (including `DXGI_FORMAT_BC4_SNORM` via `fh4.signed_mask`
+  for `POR_911TurboS_14`) and optional `BASE_MAP` diffuse into RGBA tiles
+  emitted on `brake_badge` (`clip=0.5`). Undecodable/missing cutout draws (2
+  across 761 cars) are skipped cleanly and never emitted on opaque swatches.
+- Packs `16x16` swatches + 4-texel wrap-padded tiles (0 horizontal guard pad on
+  full-width tiles, which wrap into themselves under `D3DTADDRESS_WRAP` at every
+  mip) into one smallest power-of-two sRGB DXT5 DDS (`dwCaps |= 0x8000`).
+- Emits dual LOD: FH4 LOD0 (`bit 1`, `lod=0`) for exterior and FH4 LOD1 (`bit 2`,
+  `lod=1`, falling back to LOD0 on `FIA_131AbarthStradale_80`'s 4 corners) for
+  full, cutting median triangles per corner from `1,370` to `305` in kind-0
+  entries. `calipers.bake` builds its self-occlusion BVH from `lod == 0` only
+  and bakes sky onto both `lod0_vertices` and `lod_vertices`.
+
+**761-car offline roster survey:**
+- **761** non-traffic FH4 cars (**759** player scenes): **664** cars emit
+  calipers (**573** both axles + **91** front-only = **2,474** corners), **0**
+  crashes, **0** invalid UVs.
+- Draws: **6,124** opaque (including **6** textured opaque), **1,829** cutout
+  logos decoded, **2** missing-texture cutouts skipped, **4** LOD1 fallbacks.
+- Geometry & atlas: median `1,370` tris/corner LOD0 (max `8,473`), `305`
+  tris/corner LOD1 (max `3,890`); atlas median `43,648` B (~43 KiB; 275 cars at
+  `64x64` = 5.4 KiB, p90 `348,288` B, max `696,448` B).
+- Rotor straddle: **2,473 / 2,474 corners (99.96%)** straddle their paired rotor
+  disc within 15 mm; the sole remaining miss is `MIT_LancerEvoVIGSR_99` `RF`
+  (authored defect: `rotorRF` names its `0.0463` bone `controlArm` instead of
+  `rotorRF_center`).
+
+**Paired builds, control checks, and in-game verification (confirmed-runtime):**
+- **FM4/FH1 non-regression (`NIS_370Z_10`, `72f73142` vs `feat/fh4-brake-calipers`,
+  `out/rc/fm4-control`):** `render_compare diff` reports `0 changed, 1 unchanged`
+  (100% byte-identical drawn data).
+- **6-car FH4 paired builds (`out/before-fh4` vs `out/after-fh4`, `out/rc/fh4-brake-calipers`):**
+  `POR_911GT3RS_16`, `MER_AMGGTR_17`, `CHE_CorvetteZ06_15`, `BMW_M4GTS_16`,
+  `MCL_Speedtail_19` (+376..+968 KiB/package, all 5 gain `archive.rear_hubs_v1`
+  and `archive.decal_shaders_v1`, 0 lint problems) and 0-caliper control
+  `PEE_P50_62` (byte-identical `18,138,472` B, no `rear_hubs_v1`, 0 changed
+  pixels across exterior and full).
+- **In-game verification (`-Remote ocean` Wine/DXVK + `dsfcars.asi`, all 5 runs
+  `stage=finished`, `crashed=False`):**
+  - `POR_911GT3RS_16` (ID 304) and `MER_AMGGTR_17` (ID 305): paired `before`
+    (`ocean-20261226-061613`) vs `after` (`ocean-20261226-062800`,
+    `wheel,wheels,wheel+mph50`) and steering lock (`ocean-20261226-063948`,
+    `lock` + `Left`) confirm sharp front & rear calipers with crisp alpha-cutout
+    `PORSCHE` and `AMG CARBON CERAMIC` lettering, stationary under 50 mph wheel
+    blur and turning cleanly with full front steering lock.
+  - `CHE_CorvetteZ06_15` (ID 306) and `MCL_Speedtail_19` (ID 307): paired
+    `before` (`ocean-20261226-064336`) vs `after` (`ocean-20261226-065344`,
+    `wheel,wheels,wheel+mph50`) confirm bright yellow `CORVETTE` calipers
+    stationary under 50 mph blur and `MCL_Speedtail_19`'s silver `McLaren`
+    caliper sitting cleanly behind the front aero cover cutout with zero
+    blur-disc clipping.
+
+**Documented scope / follow-ups:**
+- 19 authored-defect caliper corners across FH4 (including `MIT_LancerEvoVIGSR_99`
+  `RF` missing `rotorRF_center`), 3 inboard-brake cars (`inboardCaliper*`), and
+  2 6-wheelers (`HEN_Velociraptor6x6_18`, `MER_G63AMG6x6_14`, outside the
+  4-wheel hub table).
+- `MCL_Speedtail_19`'s front aero covers live in `suspension_a.modelbin` (bound
+  to `hubLF`/`hubRF` in FH4, currently static on `body` in `fh4.py`), separate
+  from `part_brakes` calipers.
+
 ### Caliper sky (#819)
 
 **Source check (confirmed-static).** FH1 `RUF_Rt12R_11` has four
@@ -1165,6 +1299,51 @@ Confirmed-static and confirmed-runtime (#317).
   `(tyre_width / 2, tyre_radius)` and recomputes header radius (`--no-wheel` skips). Zero entry
   size change; confirmed in game on H1 Alpha, SVT Raptor, Mini Cooper S, Range Rover, Bus, T440.
 
+## Wheel body center
+
+Confirmed-static (`Driver.exe` 1.04 + 150-host / 620-wheel vanilla survey, #936).
+
+Each indexed vanilla wheel record (`r.type == 2`, `0 <= r.wheel < N`, 620 records across all 150
+hosts; four extra `r.wheel == -1` records on hosts 123 and 131 are unbound auxiliary bodies)
+uniquely owns one `0xB0`-byte body entry (`r.body`, `M_body = [R, 0; b, 1]` at `+0x00..+0x3F`,
+vehicle-to-body-local `p_body = p_veh R + b`, identity secondary matrix at `+0x50..+0x8F`) and one
+single-cylinder PDL model (`|c_pdl| < 0.5 µm`, max `0.000481 mm`; local cylinder axis `(±1, 0, 0)`
+to `2.30e-4` Euclidean / `0.013°` on hosts `175` and `303` wheels `0`/`2`, `max(1 - |axis.x|) =
+5.96e-8` across all 620/620).
+
+- **Engine consumers (`Driver.exe` 1.04):**
+  - **`0088E549..0088E6A8` (`spec + 0x3800`):** loads `body + 0x30` (`b`), negates it directly
+    (`-b`, dropping `R`), adds the CoG shift `spec + 0x35F0`, and stores the wheel slot origin at
+    `spec + 0x3800 + 0x10 * slot`. Consumed by `004155F0` (`spec[0x3800] - spec[0x3880]`, 34
+    callers: `008B0809` `PhysicsWheel::Init` hardpoints, `008B0AAC` per-frame Havok suspension
+    raycasts/contacts, deformation/AI bounds), `005B3B30` (`004155F0 - (0, radius, 0)` -> `0088F595`
+    resting ground height `spec + 0x48F0`), and `0088D9A0` (wheelbase/track readout).
+  - **Attached visuals (`008A3F40` -> `008A28D0` gameplay; `008A78E0` / `008A7EA8` preview):** read
+    `wheels[r.wheel]` (`spec + 0x4898`) and `hinges[r.hinge].pivot`, not `body`.
+  - **Detached wheels (`008827C0` `DetachWheel`):** `008828F7` inverts `M_body`
+    (`M_body^-1 = [R^T, 0; -b R^T, 1]`) to spawn the detached Havok cylinder body (`00BD0650`);
+    `00882BD6` computes `M_vis_in_body = M_hub * M_body = [Q R, 0; W R + b, 1]` for the detached
+    visual wheel mesh (`00887780`). Every other `vehicle + 0xAB0` consumer (`00873499`, `00878A70`,
+    `00880B29`, `00883955`, `00885F72`, `0089C384`, `0089C4EB`) treats `M_body` uniformly as
+    vehicle-to-body-local; `0087EC78` copies `+0xA0..+0xAF`.
+- **Vanilla survey (150 hosts, 620 indexed wheels):** `inv_c = (c_pdl - b) R^T` tracks the full
+  opaque wheel mesh midpoint (`p50 = 0.73 mm`; on off-center vanilla meshes 123, 164, 288, `inv_c`
+  matches the full mesh midpoint within `0.02–0.04 mm` on 164/288 with `pdl_w == all_w` to
+  `0.2 mm`, whereas `|-b - W|` exceeds 100 mm). On the 23 rotated wheel bodies (16 hosts, all
+  left-side pure Y-yaw `0.275°–4.044°`), `inv_c` matches `W` to `0.000 mm` on exact-hub hosts
+  (`144, 159, 190, 214, 252`), while `-b` drifts `8.42–94.79 mm` (median `32.92 mm`) because
+  `0088E549` drops `R^T`.
+- **Derived rule (`forza2dsf.entry.patch_hubs`):** Replacement Forza wheels are recentered on
+  their hub `W` (`wheels.wheel_point` shifts by `-tyre_centre`). Aligning both `spec + 0x3800`
+  (`-b = W`) and detached rolling cylinders (`W R + b = c_pdl`, `(±X) R = ±X`) has the unique
+  simultaneous solution `R = I` and `b = c_pdl - W` (with `|c_pdl| < 0.001 mm` on all 620 vanilla
+  wheel PDLs). Applied strictly to reachable, uniquely owned indexed wheel records (`r.type == 2`,
+  `0 <= r.wheel < N`, `0 <= r.body < M`, cylinder PDL), leaving unbound `r.wheel == -1` records
+  untouched. Eliminates the 100 mm proximity guard (which skipped 3 of 4 bodies on host 164 /
+  `CHE_ElCaminoSS_70`), removes donor mesh offsets and rotated-body `spec + 0x3800` drift across
+  the 16 rotated hosts, and is exact/idempotent across repeated `patch_hubs` / `settle_wheels`
+  calls.
+
 ## Body height and wheelbase
 
 Confirmed-static and confirmed-runtime (#301, #406, #421).
@@ -1525,6 +1704,78 @@ parts and blur discs; including body tyre pieces on hosts 119, 208, 215, 217; cl
     -ShotSeconds 3 -WaitSeconds 360 -Asi out\asi\dsfcars.asi`, both `stage=finished
     crashed=False`) confirmed polygonal dark shading blotches on steering wheel rims, dashboard
     brows, gauge pods, and A-pillars are eliminated in game across all 5 cars.
+- **Glass frit, floating decals, and duplicate LOD-1 cockpit occluders (#1026, confirmed-static &
+  confirmed-runtime):** Even at 256 rays with a smooth ONB, sharp polygonal shadows persisted on
+  dashboards / A-pillar corners (`DOD_ChargerSRT8_06`, `HON_CivicR_04`, `NIS_370Z_10`) and
+  exterior paint behind badges (`HON_CivicR_04` `HONDA` / `TYPE R` rear hatch). Static audit of
+  all 254 FH1 + 196 FM4 techniques in `media/shaders/Cars/shaders_v16.fxobj`,
+  `CustomCarShaders.xml`, and all 489 disc cars (328 with `_cockpit.carbin`) identified three
+  occluder-filtering bugs:
+  1. **Glass ceramic frit (`black_glass`, `black_glass_breakable`) & floating badge/decal overlays
+     in `body_occluder_triangles()` (`vertices.py` `_is_sky_occluder_material`):** `black_glass`
+     and `black_glass_breakable` sit directly inside Forza's glass group (FH1 #34..46, FM4
+     #32..42; 866+19 body / 264+6 cockpit subsections across 489 disc cars) and are classified as
+     `fm.TRIM` only so DSF draws the frit opaque; treating them as solid walls paired with
+     inward-facing `interior:solid` to form 1.7–3.9 mm `[F, B]` sandwiches over dashboard tops and
+     A-pillar corners and darkened chase cabins behind rear glass. Likewise, `fm.ALPHA_TESTED`
+     (`emblem`, `badge`, `badge2`, `stripe_badge`, `liveryBadge`, `cockpit_badge`, `brake_badge`,
+     `wheel_emblem*`, `grille1/2_alpha`, `z_gauge_emissive_alpha`) and Forza's floating decal
+     techniques (`badge_chrome` FH1 #174/FM4 #126, `defrost_lines` FH1 #106/FM4 #100,
+     `scaling_text` FH1 #220/FM4 #162, `interior_banner` FH1 #179/FM4 #131,
+     `gauge_emissive_alpha` FH1 #58) sit 0.1–3 mm above paint/glass or are perforated grilles and
+     cast dark polygonal stars onto paint. Because `decals.prepare_body` (`trim_art`) renames
+     trim subsections (`black_glass` -> `dsf_trim_gloss~black_glass`) before `convert_interior`
+     and `body_skies`, `_is_sky_occluder_material` resolves `fm.technique_source(material).lower()`
+     (and `removeprefix("cockpit_")`) before checking `_non_occluder_techniques()`, `fm.SKIP` /
+     `fm.GLASS`, and `lenses.is_glass_technique`. Structural `solid` / `cockpit_solid` remain
+     occluders.
+  2. **Duplicate LOD-1 `car.body` sections in `cockpit_occluders` (`interior.py`
+     `_cockpit_occluder_sets`):** Coarse LOD-1 `car.body` sections whose lowercased names already
+     exist in `uncropped_sections` (`hooda`, `mirrorL`, `mirrorR`, `hood*`, `glass*`, `lexan*`)
+     diverged 0.1–10 mm from LOD-0 curved surfaces and falsely occluded LOD-0 exterior cockpit
+     parts. All three cockpit occluder tuples (`cockpit_occluders`, `swap_up_occluders`,
+     `popup_open_occluders`) now omit `car.body` sections present in `cp_names`.
+  3. **LOD-1 `body` overlapping LOD-0 `a_pillar` (`interior.py` `_trace_cockpit_skies`):** Across
+     all 328 disc cockpits, `a_pillar` (313/328 cockpits) is the only exterior cockpit section
+     split out of `car.body`'s `body` (A-pillars, windscreen frame, wiper cowl). `cockpit_occluders`
+     retains LOD-1 `body` for cabin/shell/chase (pairing outer roof skin with inward
+     `interior:headliner`), while `a_pillar` traces against `apillar_occluders` (without LOD-1
+     `body`).
+  - **8 matched vanilla/Forza pairs (`ALF_8C_08`, `aud_r8v10_10`, `CHE_CamaroSS_69`,
+    `DOD_ChallengerSRT8_09`, `DOD_ViperSRT10ACR_08`, `FOR_GT_05`, `JAG_XFR_10`, `NIS_370Z_10` vs
+    vanilla `dngvehicles.sp`, `decals.prepare_body` included):** exterior paint (10,894 verts)
+    RMSE `0.1505 -> 0.1504`, MAE `0.0711 -> 0.0710`; all cockpit opaque (65,122 verts) RMSE
+    `0.2050 -> 0.1982`, MAE `0.1251 -> 0.1209`, bias `-0.0671 -> -0.0528`; cockpit `a_pillar`
+    (10,277 verts) RMSE `0.2454 -> 0.2277`, MAE `0.1406 -> 0.1272`, bias `-0.0922 -> -0.0688`.
+  - **489-car / 328-cockpit FH1+FM4 disc roster survey (before vs after, `0` darkened vertices
+    across all regions):**
+    - Exterior paint: `459/489` cars shift (`>= 0.01`), `289` cars (`4,915` verts) by `>= 0.15`,
+      `72` cars (`483` verts) severe (`>= 0.30, old <= 0.25`), `0` darkened.
+    - Cockpit `interior`: `237/328` cars (`70,084` verts) by `>= 0.15`, `205` cars (`12,740` verts)
+      severe, `0` darkened; mean `interior` delta `p50 +0.0078 / p90 +0.0260 / max +0.0950`
+      (roof occlusion preserved).
+    - Cockpit `a_pillar`: `313/313` cars (`150,493` verts) by `>= 0.15`, `313/313` (`39,535` verts)
+      severe, `0` darkened.
+    - Cockpit exterior (`hood*`/`mirror*`): `310/328` cars (`52,537` verts) by `>= 0.15`, `0`
+      darkened.
+  - **Paired 5-car build, `render_compare diff`, and VM 1 verification (confirmed-runtime):**
+    Built `HON_CivicR_04` (ID 1), `DOD_ChargerSRT8_06` (ID 2), `POR_944Turbo_89` (ID 3),
+    `FIA_595_68` (ID 4), and `NIS_370Z_10` (ID 5) before (`15067fbb`, `out/before`, 5/5 lint ok) vs
+    after (`da1df438`, `out/after`, 5/5 lint ok). Built-archive vertex audit confirms 100%
+    identical XYZ and `0` darkened vertices across all 5 cars x `ext`/`int`/`full`: brightened
+    `>= 0.15` (`ext`/`int`/`full`) on `HON_CivicR_04` `469/537/29` (max `+0.910`),
+    `DOD_ChargerSRT8_06` `229/1,684/0` (max `+0.871`), `POR_944Turbo_89` `7/373/0` (max `+0.938`),
+    `FIA_595_68` `12/121/6` (max `+0.629`), and `NIS_370Z_10` `572/706/96` (max `+0.859`).
+    `render_compare diff` (`out/rc/body-sky-1026`) reported `5 changed (1 drawn differently, 4
+    alike), 0 unchanged`: `NIS_370Z_10` `2.418 -> 2.396` (`added rear day_lit 58%; added rear day
+    57%; added rear3q day 12%` — rear Nissan emblem halo + rear chase cabin behind `black_glass`),
+    `HON_CivicR_04` `1.35 -> 1.37`, `DOD_ChargerSRT8_06` `1.356 -> 1.356`, `POR_944Turbo_89`
+    `0 -> 0`, `FIA_595_68` `2.419 -> 2.419`. Paired headless VM 1 probe (`vm1-20261225-103417`
+    before vs `vm1-20261225-103941` after; `-ProbeIds '1,2,3,4,5' -Views 'rear' -ShotSeconds 3
+    -WaitSeconds 360 -Asi out\asi\dsfcars.asi`, both `stage=finished crashed=False`) confirmed the
+    rear-hatch badge shadow stars on `HON_CivicR_04` and the dashboard/A-pillar polygonal shadow
+    wedges on `HON_CivicR_04`, `DOD_ChargerSRT8_06`, and `NIS_370Z_10` are completely eliminated in
+    game, with clean rear and cockpit shading on `POR_944Turbo_89` and `FIA_595_68`.
 - **CPU cost:** Native AVX2 `dsff_body_sky` (ABI 17, 256 rays) takes `0.726 s` 1-thread /
   `0.177 s` 4-thread on `NIS_370Z_10` body (4 LODs, 23,280 unique verts), and `2.87–3.78 s`
   1-thread on full 52k–61k-vertex cockpits (`DOD_ChargerSRT8_06`, `CHR_JeepGCSRT8_09`); full
@@ -1679,7 +1930,7 @@ limit), **tooling** (surveys/checks only).
 | `axle_fits`: wheel scaling to `Data_Car` tyre | clamped `0.6..1.6` width, `0.77..1.3` radial | unclamped | Forza draws its wheel at exact `Data_Car` size. Roster radial `0.865..1.202` (never clamped), axial `0.637..1.654` (clamped only on rear of `AST_007_AMRLola_09`, `AST_6_AMRLola_11`, `AUD_2_R15TDI_09`: +12.2 / +12.2 / +10.8 mm wider, hubs 6.1 / 6.1 / 5.4 mm inboard; outer wall unchanged) |
 | `car.arch_fit` track/ride-height source selection (#526) | `wheel_fit.VANILLA_BAND` (vanilla 5th–95th percentiles) | coherent per-source pose, coverage first then strict lexicographic containment violation (`gap`, `lateral`) and arch alignment (`\|lateral\| + \|dy\|`), zero tie tolerance | Pure tyre-to-own-arch geometry on Forza's body; 721-car roster (192 disagreeing): 134/192 pick gamedb, 85 cars change vs master (83 MAXData -> gamedb, 2 gamedb -> MAXData), 6 listed misses ("Track and ride height per car") |
 | Wheel sky (#525) | open 0.64, side share 0.5 | open 0.5, body visibility integrated per ray | Cosine sky and the port's own arches at every hub sharing the part ("Wheel sky term") |
-| Body sky (#597, #895, #975) | `ForzaAO * (0.25 + 0.55 * (1 + n_y)/2)`, `DEFAULT_AO = 0.8` | solid entry-before-exit BVH ray-traced sky visibility `body_sky` (256 cosine rays, smooth `-Y`-pole ONB, `d_y > 0`, `min_t_front < max_t_back`, glass excluded); fallback `SKY_FLOOR = 0`, `SKY_RANGE = 1`, `DEFAULT_AO = 1` | Vanilla's body bake across 140 exteriors, 147 vanilla interiors, 16 ray-traced vanilla cars, 19 matched vanilla/Forza pairs, 8 matched cockpits, 721-car exterior & 30-car cockpit surveys ("Vanilla's body bake", "Forza's PRT bytes and body sky derivation") |
+| Body sky (#597, #895, #975, #1026) | `ForzaAO * (0.25 + 0.55 * (1 + n_y)/2)`, `DEFAULT_AO = 0.8` | solid entry-before-exit BVH ray-traced sky visibility `body_sky` (256 cosine rays, smooth `-Y`-pole ONB, `d_y > 0`, `min_t_front < max_t_back`, glass, `black_glass*` frit, alpha-tested/floating decals & duplicate LOD-1 cockpit sections excluded); fallback `SKY_FLOOR = 0`, `SKY_RANGE = 1`, `DEFAULT_AO = 1` | Vanilla's body bake across 140 exteriors, 147 vanilla interiors, 16 ray-traced vanilla cars, 19 matched vanilla/Forza pairs, 8 matched cockpits, 721-car exterior, 489-car/328-cockpit disc & 30-car cockpit surveys ("Vanilla's body bake", "Forza's PRT bytes and body sky derivation") |
 | Blur disc texels (#560, #407) | Forza's `wheel2.xds` over a grey backdrop 60, x rim PaintScale; UV0 Forza's planar picture map (`blur_picture_map`) | red the converted rim's rotational mean (rims off the atlas at their GLOBAL_Tyre swatch), tint its chroma; UV0 the vanilla disc map | `forza-lamps-blur-re.md` 2.4 and the decoded GPCH 120 ("Speed blur") |
 | Blur disc sky (#407) | `WHEEL_BLUR_SKY` 0.9 (vanilla discs' 0.9..1.0, a 370Z shot) | the rim's sky weighted by its drawn luminance, least squares on the dish's rings (`wheel_blur_skies`) | the light function is affine in the sky (GPCH 120/124, "What the engine does with `s0.w`"); roster lit ratio 2.57 -> 0.997 ("Speed blur") |
 | Blur disc texel green & params (#700) | `WHEEL_BLUR_GLOSS` 0.44 x red; cloned vanilla `SpokeDisc` params unchanged | per-ring linear `tex.g(r)` + cloned MACO's `g_hSpecularPower`, `g_hReflectionAmount`, `g_fCubemapFresnelMin`, `g_hReflectionFresnelBias` (`wheel_blur_gloss`) | GPCH 120 shader + `Driver.exe` `0xbc017e` -> `0xbc3b2c` sRGB decode + rim's own drawn `GlossMaterial` / `Chassis` / `GLOBAL_Tyre` terms ("Speed blur") |

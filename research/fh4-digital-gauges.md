@@ -658,3 +658,976 @@ See `out/islands/` locally for `final-survey.log`, `verify.log`,
 `gauges.jpg`. This checks archive geometry and offline visibility.
 Runtime sampling, illumination and motion still need a driving check.
 Gear, temperature, distance and fuel readings remain open in #935.
+
+## Live DG2_LCD gear islands (confirmed-static)
+
+`convert.fh4_gauges` extends the island finder to drive verified single-field
+`{Binding Gear}` islands live on DSF's native `GEAR` channel (`slot (6, 0)`,
+`v_offset = float32(gear) * float32(1 / 7)` for `R, 1..6` at `Driver.exe`
+`0x00891896`; [digital displays](cockpit.md#digital-displays)), on the same
+512 × 512 sRGB BC3 Volt digital atlas alongside any static markings island.
+
+### Eligibility and derivation
+
+All rules follow directly from FH4's XAML, `.vfont`/`.vfont0`, DXBC shaders
+(`0x5b0fbc0` VS, `0x56c9970` PS, `(-0.5, 0)` origin at `0x5c8f520`,
+`AAtweak = (1, 0.5, 1, 1)` at `0x5c8f530`), and DSF's `GEAR` channel:
+
+1. **Font and coverage**: only `DG2_LCD` (`DG2_LCD-BOLD.vfont` + `.vfont0` in
+   `media/ui/Fonts.zip`), where every gear glyph vertex has `u = 0` and
+   `sign = +1` (affine distance field). Local pen is rounded to nearest Canvas
+   unit before `ScaleX` about block centre (`round((Width - size * advance) / 2)`
+   for `Center` and `round(Width - size * advance)` for `Right`, requiring
+   `RenderTransformOrigin="0.5,0.5"` when `ScaleX != 1`), with fractional
+   `Top + size * ascent` baseline and per-triangle source-over coverage
+   `saturate(0.5 + v / length(grad(v)))` at the output cell scale.
+   `TextAlignment="Right"` local pen rounding is independently verified to
+   1 byte on 3 captures (`Left=601.192, Top=273.209, Width=60, FontSize=42.667`,
+   `remaining=37.5998 -> 38`): `FER_F430Scuderia_07` (1,292/1,292 within 1 byte,
+   1,264 exact), `MAS_MC12_04` (1,292/1,292, 1,267 exact), and `MAS_MC12_HE_04`
+   (1,292/1,292, 1,267 exact); negative controls fail badly (fractional
+   `remaining` max err 118–121, `floor(remaining)` max err 132–137, absolute
+   `round(left + remaining)` max err 93–95). `DG1_Arial` (unsolved vertical
+   offset), `DG3`/`Moire`, `DG4` and `DG5` remain excluded until their
+   placement and edge filtering are verified.
+2. **Per-island XAML subset**: evaluates root/nested `Canvas` elements in
+   document order for the island crop, allowing literal backing colours,
+   integer-placed native RGBA8 `Image` layers (`BG_Merged`, `Background_Gear`),
+   un-controlled `Opacity="0"` masks whose startup storyboard ends at opacity
+   `0` (all 8 live gear cars have only `Start_Up_Mask` fading `1 -> 0` at
+   `0:0:1`), literal static `DG2_LCD` overlays (e.g. `FER_355Berlinetta_94`'s
+   0.3-opacity `"8"`), and one `FastTextBlock` binding `{Binding Gear}` (with
+   strict `StaticResource` style resolution). Off-crop rotated needles (guarding
+   `CenterX/Y` and transform order) and off-crop text (derived from FH4's
+   `DG1`–`DG5` `.vfont` bounds: max `ascent - min(y) = 1.628 em`, min
+   `ascent - max(y) = +0.011 em`, and `<= 0.5 em` bearing overhang on the
+   non-overflowing side) are skipped; explicit `ZIndex`, `Grid`, `ClipToBounds`,
+   non-`"Visible"` `Visibility`, storyboard-targeted `<Canvas>` nodes, active
+   `StoryboardController` targets, and non-`DG2_LCD` fonts are rejected.
+3. **UV containment and 7-state BC3 block isolation**: tries cell scale `1.0`
+   then `0.5` so all 7 rendered cells (`R, 1..6`) fit strictly in one vertical
+   column of the 512 × 512 atlas without overlapping any static crop. Every
+   scaled glyph triangle coordinate must lie inside the tile crop and every
+   interior sample (`cov > 0.5`) of all 7 glyphs must lie strictly inside the
+   island's UV0 triangle union (this excludes 3D bezel components such as the
+   three outer bezel groups on `FER_355Berlinetta_94`). The 7 enclosing 4-row
+   BC3 block ranges `[b0_i, b1_i)` at DSF's `float32(i) * float32(1/7)` offsets
+   must be strictly pairwise disjoint; `_blit_gear_column` clamps each tile's
+   write strictly to `[b0_i, b1_i)` and pads edge rows through block boundaries
+   so bilinear filtering and BC3 compression never bleed across gears.
+4. **DSF gearbox check**: `Panel.bind(..., vo3d_data=vo3d_data)` checks that
+   the passed `VO3D` has a valid 1..6-speed DSF gearbox (`1 <= p282 <= 6`,
+   `p275 < 0`, positive forward ratios `p276..`). At `Panel.bind` time
+   (`cockpit/interior.py`), `vo3d_data` is the host's `VO3D` before
+   `handling.apply` runs later in `port_car` (all 8 live gear FH4 cars have
+   6 forward gears in both FH4 `Data_Car` and their matched hosts).
+
+### Roster survey and paired verification
+
+Across all 759 FH4 player archives (`fh4_gauges.find` with `media/ui/Fonts.zip`),
+the three existing static-markings cars (`MAZ_MX5_16`, `MAZ_RX7_97`,
+`REN_Clio197_07`) remain unchanged and **8** cars gain a live `DG2_LCD` gear
+island (**10** total FH4 digital-panel cars; `MAZ_MX5_16` carries both static
+markings and live gear on the same 512 × 512 atlas, +0 archive bytes):
+
+| Car | Scale | Atlas column | Island tris | 7-state BC3 bleed | Capture full-crop check |
+| --- | ---: | --- | ---: | ---: | --- |
+| MAZ_MX5_16 | 0.5 | 64w @ x=448 | 20 (+29 static) | 0 (7/7 distinct) | blank capture (28), identical geometry to Fiat |
+| FIA_124Spider_17 | 0.5 | 56w @ x=456 | 10 | 0 (7/7 distinct) | 1,587/1,587 class-exact (known Fiat transfer curve) |
+| FER_575_02 | 1.0 | 52w @ x=460 | 10 | 0 (7/7 distinct) | 840/840 within 1 byte |
+| FER_F430Scuderia_07 | 1.0 | 60w @ x=452 | 11 | 0 (7/7 distinct) | 1,020/1,020 within 1 byte |
+| FER_355Berlinetta_94 | 0.5 | 48w @ x=464 | 8 | 0 (7/7 distinct) | 3,072/3,072 within 1 byte |
+| FER_360Challenge_03 | 0.5 | 36w @ x=476 | 2 | 0 (7/7 distinct) | — |
+| MAS_MC12_04 | 0.5 | 32w @ x=480 | 14 | 0 (7/7 distinct) | 1,408/1,408 within 1 byte |
+| MAS_MC12_HE_04 | 0.5 | 32w @ x=480 | 14 | 0 (7/7 distinct) | 1,408/1,408 within 1 byte |
+
+Paired before (`1425322e`) vs after builds of 6 cars (`MAZ_MX5_16`,
+`FIA_124Spider_17`, `FER_575_02`, `FER_F430Scuderia_07`, `FER_355Berlinetta_94`,
+and control `MAZ_RX7_97`) pass `port_car.run_lint` (`0 problem(s)`), show
+`render_compare` visual digests `5 changed, 1 unchanged` (`MAZ_RX7_97`
+unchanged), change only VEHC kind 1 on the 5 affected cars, preserve all
+pre-existing `DashboardInstrument` vertices and `MAZ_MX5_16`'s static `264 × 372`
+BC3 blocks byte-for-byte, and change 100% of offline `car_render` interior
+pixels strictly inside the new digital-display islands (`+534`, `+485`, `+241`,
+`+278`, `+179` px; `0` outside; `0` on `MAZ_RX7_97`).
+
+## Multi-font Loop-Blinn live gear islands (Part 2, confirmed-runtime)
+
+`convert.fh4_gauges` extends live gear islands from `DG2_LCD` only to all four
+capture-verified FH4 digital-gauge `.vfont` families (`DG2_LCD`, `Moire` /
+`DG3_Moire-Bold`, `DG4_PF_Ronda_Seven`, and `DG5_QuartzMS`), using the exact
+disassembled `.vfont` DXBC shader pair and derived WPF layout/animation bounds.
+
+### Loop-Blinn `.vfont` shader and 640 × 360 capture verification
+
+Disassembling the `.vfont` DXBC shaders in `ForzaHorizon4.exe` (`0x5b0fbc0` VS;
+`0x56c9970` and `0x576a950` PS) establishes the exact quadratic curve evaluation:
+
+- VS (`0x5b0fbc0`): transforms `(abs(x), y)` shifted by `(-0.5, 0)` (`0x5c8f520`),
+  emitting `(u, v, sign(x))` where `sign(x) = +1` for `x > 0` and `-1` for `x < 0`.
+- PS (`0x56c9970` / `0x576a950`): computes `d = (v - u * u) * sign`, screen
+  gradient `grad(d) = (grad(v) - 2 * u * grad(u)) * sign`, and
+  `alpha = saturate(d / |grad(d)| / AAtweak.x + AAtweak.y)^AAtweak.z * AAtweak.w`
+  with `AAtweak = (1, 0.5, 1, 1)` (`0x5c8f530`), i.e.
+  `saturate(0.5 + d / |grad(d)|)`. On linear-positive fonts (`DG2_LCD`,
+  `DG4_PF_Ronda_Seven`, `DG5_QuartzMS`, where `u = 0, sign = +1`), this
+  collapses identically to the affine `DG2` formula above; on `Moire`
+  (`DG3_Moire-Bold.vfont`), which contains curved quadratic Bézier triangles
+  (`u != 0, sign = -1`), it renders curved edges analytically.
+
+Testing `_vfont_coverage` at `dy = 0.00` (zero vertical offset) against shipped
+`640 × 360` DX11 `digitalGaugeCapture.swatchbin` red planes across all four
+fonts confirms exact placement and edge alpha:
+
+| Font (`Fonts.zip`) | Verification car (640 × 360 capture) | Pixels within 1 byte | Max abs error | Notes |
+| --- | --- | ---: | ---: | --- |
+| `DG2_LCD` (`DG2_LCD-BOLD.vfont`) | `FER_575_02`, `FER_355Berlinetta_94`, `FER_F430Scuderia_07`, `MAS_MC12_04`, `TOY_GT86_13` (`0`) | 100% (all 6) | 0–1 | Linear positive; `Center` and `Right` |
+| `DG4_PF_Ronda_Seven` (`DG4_PF_Ronda_Seven.vfont`) | `AST_VantageGT12_16` (316/316), `AUD_R8Plus_13` (22/22), `AST_V12Vantages_14` (316/316), `CAD_Escalade_12` (96/96) | 100% | 0–1 | Linear positive |
+| `DG5_QuartzMS` (`DG5_QuartzMS.vfont`) | `POR_911GT3RS_18` (208/208 at capture studio endpoints `16..37`) | 100% | 1 | Linear positive |
+| `Moire` (`DG3_Moire-Bold.vfont`) | `MCL_650SSpider_14` (241/241 at capture studio endpoints `16..234`) | 100% | 1 | Curved Loop-Blinn (`u != 0, sign = -1`) |
+
+Shipped `1280 × 720` captures (`AST_DBS_09`, `POR_911GT3RS_16`, `FER_488Pista_19`)
+show pixel-snapped WPF/DirectWrite authoring renders rather than runtime DX11
+`.vfont` output, whereas `640 × 360` captures match the DX11 shader directly.
+`DG1_Arial` (`DG1_ArialBold.vfont`) remains excluded on-crop because of its
+unsolved +4..6 px vertical offset and is loaded only for exact off-crop literal
+advance bounds.
+
+### Derived XAML layout and animation rules (zero fitting)
+
+Expanding beyond `DG2_LCD` uncovered five literal WPF XAML constructs present on
+production FH4 gear pages, all handled directly from WPF/Forza definitions:
+
+1. **Stable `Panel.ZIndex` ordering** (`_sort_children_zindex`): sorts direct
+   `Canvas` children by integer `Panel.ZIndex` (default `0`, rejecting
+   non-integers).
+2. **Storyboard keyframe geometry hull** (`_record_geom_anim`, `_animated_outside`):
+   for off-crop `Rectangle`/`Image` elements targeted by `Storyboard`
+   `ScaleTransform`/`RotateTransform`/`TranslateTransform`/`Width`/`Height`
+   animations (e.g. fuel/tach bars and needles on Porsche and Nissan clusters),
+   computes the exact convex hull over the base transform and every storyboard
+   keyframe and skips the element only when the entire hull stays strictly
+   outside the island crop; unknown animated properties or in-crop keyframes
+   are rejected.
+3. **Axis-aligned scaled solid `Rectangle` backing** (`_rect_transformed_bounds`):
+   evaluates exact bounds for `ScaleTransform`/`TranslateTransform` on solid
+   backing rectangles with `RenderTransformOrigin` (e.g. `Background_Gear` on
+   `NIS_GTR_17` and `POR_911GT3RS_16`), and skips identical-colour rectangles
+   over an already-uniform buffer as an exact no-op.
+4. **Zero-size unstroked Blend `Path`** (`_is_empty_path`): skips `Width="0"
+   Height="0"` unstroked untargeted Blend placeholder paths (`Data="M-32,608"`).
+5. **Exact off-crop literal text advance and `ScaleY` envelope**: checks
+   non-binding DG literal `FastTextBlock` strings against their actual `.vfont`
+   sum-of-advances span (`_literal_text_outside_crop`), and bounds `ScaleY != 1`
+   off-crop text with its exact affine `Height`/`RenderTransformOrigin` vertical
+   envelope.
+
+Hardening also applied: unsized `<Image>` (`Width <= 0` or `Height <= 0`) is
+rejected; `Opacity="0"` mask steady-state checks cover unparenthesized
+`"Opacity"`, `AutoReverse`, and `RepeatBehavior`; off-crop text requires a
+verified DG `FontFamily` and `ScaleTransform` before `SkewTransform`.
+
+### 759-car roster survey (Part 2)
+
+Across all 759 FH4 player archives, all 3 existing static-markings cars remain
+unchanged (`MAZ_MX5_16`, `MAZ_RX7_97`, `REN_Clio197_07`) and live gear coverage
+grows from **8** to **20** cars (**+12 new cars**, **22** total FH4 digital-panel
+cars), with all 20 verified `7/7 distinct` gear states and `0` cross-cell BC3
+bleed after DXT5 encode/decode:
+
+| Font | Count | Cars (`scale`, atlas column, island tris) |
+| --- | ---: | --- |
+| `DG2_LCD` (existing) | 8 | `MAZ_MX5_16` (`0.5`, 64w@448, 20t + 29t static), `FIA_124Spider_17` (`0.5`, 56w@456, 10t), `FER_575_02` (`1.0`, 52w@460, 10t), `FER_F430Scuderia_07` (`1.0`, 60w@452, 11t), `FER_355Berlinetta_94` (`0.5`, 48w@464, 8t), `FER_360Challenge_03` (`0.5`, 36w@476, 2t), `MAS_MC12_04` (`0.5`, 32w@480, 14t), `MAS_MC12_HE_04` (`0.5`, 32w@480, 14t) |
+| `DG5_QuartzMS` (new) | 9 | `FOR_FiestaSTRX43_15` (`0.5`, 36w@476, 16t), `NIS_GTR_17` (`0.5`, 60w@452, 28t), `NIS_GTR_RETAIL_17` (`0.5`, 60w@452, 28t), `POR_718CaymanGTS_18` (`0.5`, 44w@468, 16t), `POR_911GT3RS_16` (`0.5`, 40w@472, 10t), `POR_911GT3RS_RETAIL_16` (`0.5`, 40w@472, 10t), `POR_CaymanGTS_15` (`0.5`, 44w@468, 10t), `por_caymangt4_16` (`0.5`, 40w@472, 14t), `POR_MecanTurbo_15` (`0.5`, 36w@476, 14t) |
+| `Moire` (new) | 2 | `MCL_650SSpider_14` (`0.5`, 52w@460, 4t), `NIS_370Z_10` (`1.0`, 60w@452, 13t) |
+| `DG4_PF_Ronda_Seven` (new) | 1 | `AST_DBS_09` (`0.5`, 56w@456, 18t) |
+
+Note on DSF 6-gear cap: `Driver.exe FUN_008C2420` and `build/handling.py`
+(`MAX_GEARS = 6`) cap DSF vehicles to `<= 6` forward gears, so DSF's 7-state
+`GEAR` channel `(R, 1..6)` drives 7-speed Forza cars (`POR_911GT3RS_16`,
+`MCL_650SSpider_14`, `POR_MecanTurbo_15`) without wrapping.
+
+### Paired build and headless VM verification (Part 2)
+
+Matched 6-car paired builds (`out/digital-935-p2/before` at `ab2db062` vs
+`out/digital-935-p2/after` from the pre-rebase Part 2 tree; all 20 unlocked
+cars remain byte-identical after rebase and hardening) covering 4 newly
+unlocked cars across all 3 new fonts (`POR_911GT3RS_16`, `NIS_GTR_17`,
+`MCL_650SSpider_14`, `AST_DBS_09`) plus 2 controls (`MAZ_MX5_16` `DG2_LCD` +
+static, `MAZ_RX7_97` static-only):
+
+- `port_car.run_lint`: `0 problem(s)` on all 6 cars before and after.
+- `render_compare diff` (`out/rc/fh4-digital-dash-part2-935`): `4 changed,
+  2 unchanged` (`MAZ_MX5_16` and `MAZ_RX7_97` byte-identical across all VEHC
+  kinds `0/1/2` and `0` changed offline pixels).
+- Offline archive & DriverEye pixel diff: only VEHC kind 1 changed on the 4 new
+  cars (`+262,144` to `+266,240` bytes each), all 7 DSF `GEAR (6,0)` shift
+  states `(R, 1..6)` are distinct (`7/7`), and 100% of changed offline interior
+  pixels land strictly inside the new digital-display islands (`+108`, `+525`,
+  `+281`, `+298` px; `0` outside).
+- Paired headless VM `-HoldMph '0,40,80'` series on `VM 1: dsfforza-test`
+  (`vm1-20261225-191832` before vs `vm1-20261225-192612` after,
+  `stage=finished`, `crashed=False`): confirmed live in-game gear progression
+  `1 -> 3` from rest to 40/80 mph on all 4 cars (`POR_911GT3RS_16`
+  `DG5_QuartzMS` over ghost `"8"`, `NIS_GTR_17` `DG5_QuartzMS` on blue backing,
+  `MCL_650SSpider_14` `Moire` Loop-Blinn amber, and `AST_DBS_09`
+  `DG4_PF_Ronda_Seven`).
+
+## Live right-aligned digital speedometers (Part 3, confirmed-runtime)
+
+`convert.fh4_gauges` extends the island finder to drive planar right-aligned
+`{Binding Speed}` digital speedometers live on DSF's native `SPEED_DIGITS`
+(`id = 2, comp = 0..2`, `Driver.exe FUN_00891670`) or `KMH_DIGITS`
+(`id = 3, comp = 0..2`, `tools/asi/src/mod_dash.cpp`), while rendering the
+complement of the island (backing + unit label such as `MPH`/`mph`) on
+`STATIC (5, 0)` on the same 512 × 512 sRGB BC3 Volt digital atlas alongside
+any static markings or live gear island.
+
+### Derived rules and capture verification (zero fitting)
+
+Every rule comes directly from FH4's `.vfont`/`.vfont0`, XAML, DXBC shaders,
+`Driver.exe`, and `mod_dash.cpp`:
+
+1. **Monospace verification and exact slant derivation from `.vfont` data**
+   (`_speed_font_metrics`, `_glyph_contour_xy`, `_convex_hull_2d`):
+   rather than hardcoding font names, verifies directly from `.vfont` glyph
+   records that digits `'0'..'9'` all share an identical positive advance
+   (`DG2_LCD` `0.525 em`, `DG5_QuartzMS` `0.62598 em`, `Moire` `0.70215 em`;
+   rejects non-monospace `DG4_PF_Ronda_Seven` where `'1'` is `0.375 em` vs
+   `0.75 em`) and have zero digit–digit kerning pairs. Computes the 2D convex
+   hull of exact `d >= 0` interior vertices and `d = 0` triangle-edge crossings
+   across `'0'..'9'` and solves for the minimum-width parallel strip slope
+   `slant_em = argmin_m [max(gx - m*gy) - min(gx - m*gy)]`: `+0.13991` on
+   `DG2_LCD` (eliminating `-0.0373 em` axis-aligned slot overlap with symmetric
+   inter-digit clearance) and `0.0` on `DG5_QuartzMS` and `Moire`.
+2. **Units from FH4 XAML (`_page_use_mph`)**: reads `<local:DigitalGaugeConfig
+   UseMPH="True|False"/>` case-insensitively (5 Porsche pages spell `"TRue"`),
+   routing `UseMPH="True"` to `SPEED_DIGITS (2, 0..2)` and `UseMPH="False"` to
+   `KMH_DIGITS (3, 0..2)`, and rejecting missing, duplicate, or invalid values.
+   Only `TextAlignment="Right"` maps without horizontal drift onto DSF's fixed
+   `comp 0, 1, 2` digit slots (`Center` shifts X with digit count).
+3. **Multi-digit `Right` pen placement and fractional native RGBA8 `Image`
+   filtering (confirmed-static on 640 × 360 captures)**:
+   - Right-aligned multi-digit pen: `pen_0 = round(W - N * size * advance)`,
+     `pen_i = pen_0 + i * size * advance` matches `MAZ_RX8R3_11` (`"50"`,
+     `DG2_LCD`, `ScaleX="0.8"`) **675/675 within 1 byte** (648 exact, max err 1;
+     negative controls: fractional `542/675` max 107, per-slot round `598/675`
+     max 28) and `TOY_GT86_13` (`"0"`, `DG2_LCD`) **1,924/1,924 within 1 byte**.
+     Fixed 3-slot pens `pen_k = round(W - step) - k * step` (`k = 0, 1, 2`)
+     match 1-digit `0` identically and maintain exact `size * advance` spacing.
+   - Fractional-placed native premultiplied RGBA8 `Image` (`_composite_frac_image`):
+     D3D11 bilinear clamp at pixel centre `(x + 0.5)/scale - rx`,
+     `(y + 0.5)/scale - ry` weighted by exact pixel-box edge coverage matches
+     `MAZ_RX8R3_11` (`txt_mph_baked` at `(661.0, 406.03)`) **209/209 within
+     1 byte** (206 exact, max err 1) and `MCL_650S_15` (`mph` at `(777.5, 464.5)`)
+     **203/209 within 1 byte** (max err 4 vs 63 without edge coverage), while
+     leaving the integer-placed path byte-identical.
+4. **Planar UV→3D zero-T-junction slicing (`_is_planar_3d`, `_slice_speed_island`)**:
+   requires strict 3D planarity of the island mesh (max plane deviation
+   `<= 0.1 mm`), consistent UV winding, and complete coverage of all 3 digit
+   parallelograms by the island's UV0 triangle union. Clips every original 3D
+   triangle in 5D `(x, y, px, py, pz)` across the full 3 × 5 grid
+   (`y_top`, `y_bot` and Canvas-space `y`-down slanted lines
+   `x + s_slope * y = s_edge`, corresponding to glyph-space `y`-up
+   `gx - m_em * gy`) so adjacent
+   `STATIC (5, 0)` and `SPEED_DIGITS`/`KMH_DIGITS` cells share exact boundary
+   edges with zero T-junctions, exact area conservation, and coplanar `lift = 0`.
+5. **11-state BC3 isolation and units cell 0 (`_speed_cells_layout`,
+   `_render_speed_slot_column`)**:
+   at `DIGIT_PITCH = float32(23/256)` (`46` texels/cell on 512 × 512,
+   `11 × 46 = 506 <= 512`), selects `shift_v in (2, 1, 0)` yielding 11 strictly
+   pairwise-disjoint 4-row BC3 block ranges `[b0_i, b1_i)`. Tries `digit_scale`
+   `1.0`, `0.5`, and exact analytical vector scale `39.0 / h_ink_nat` (when
+   `h_ink_nat * 0.5 > 39.0` and no raster `Image` overlaps the digit crop;
+   `42 - 1 phase - 2 padding = 39` texels guarantees BC3 disjointness for every
+   fractional phase). Because `Driver.exe FUN_00891670`
+   (`0x008917A1..0x008918E0`) sets `offset_add = 23/256` only after the first
+   nonzero digit, it writes `0.0f` for all places including units (`comp = 0`)
+   at `0 mph`, while `10, 20, ... mph` and `mod_dash.cpp` `0 km/h` write
+   `1 * 23/256` (cell 1). Putting `'0'` in both cell 0 and cell 1 of the units
+   column (`slot_idx == 0`, matching vanilla McLaren MP4-12C `sid=225`'s
+   `0, 0, 1..9` strip) shows `"  0"` at rest while keeping cell 0 blank on tens
+   and hundreds (`slot_idx in (1, 2)`).
+6. **Digital-only `VO3D p605` plumbing (`cockpit/fit.py`,
+   `forza2dsf/conversion.py`)**:
+   `Panel.provides(static_sections)` verifies 3D planarity and containment before
+   `patch_vo3d` (`conversion.py`), passing `provides` into
+   `cockpit.gauge_params(cf, provides=...)` so digital-only speedo cars receive
+   `VO3D p605 = 255.0, p606 = 0.0` while analog+digital cars keep their
+   calibrated `dial_max` and FM4/FH1 cars are unchanged.
+
+### 759-car roster survey (Part 3)
+
+Across all 759 FH4 stock cars (783 player archives, `0` errors), all 3 static
+markings cars and all 20 Part 2 live gear cars remain intact, and **5** cars
+gain live right-aligned digital speedometers (**22 -> 26** total FH4
+digital-panel cars; `MCL_650SSpider_14` combines live `Moire` gear + live
+`Moire` speed on the same 512 × 512 atlas), all 5 verified planar with `0`
+cross-cell BC3 bleed:
+
+| Car | Font | Units | `comp_scale` | `digit_scale` | `slant_em` | Tris | Atlas comp / digit columns | Coexists with |
+| --- | --- | --- | ---: | ---: | ---: | ---: | --- | --- |
+| `TOY_GT86_13` | `DG2_LCD` | mph | 1.0 | 0.4570 | +0.1399 | 42 | `(0,0) 288×192` / `3×36w @ 476,440,404` | — |
+| `MAZ_RX8R3_11` | `DG2_LCD` | mph | 1.0 | 1.0000 | +0.1399 | 85 | `(0,0) 100×80` / `3×28w @ 484,456,428` | — |
+| `POR_911GT2_12` | `DG5_QuartzMS` | mph | 0.5 | 0.5000 | 0.0000 | 152 | `(0,0) 208×112` / `3×36w @ 476,440,404` | — |
+| `MCL_650S_15` | `Moire` | mph | 1.0 | 0.5000 | 0.0000 | 42 | `(0,0) 184×100` / `3×28w @ 484,456,428` | — |
+| `MCL_650SSpider_14` | `Moire` | mph | 1.0 | 0.5000 | 0.0000 | 42 | `(0,0) 184×100` / `3×28w @ 432,404,376` | `Moire` live gear (`52w @ 460`, 4t) |
+
+### Paired build and headless VM verification (Part 3)
+
+Matched 6-car paired builds (`out/digital-935-p3/before` at `a3df9bc0` vs
+`out/digital-935-p3/after`) covering 4 newly unlocked live-speed cars across all
+3 verified monospace fonts (`TOY_GT86_13`, `MAZ_RX8R3_11`, `POR_911GT2_12`,
+`MCL_650SSpider_14`) plus 2 unchanged controls (`MAZ_MX5_16`,
+`POR_911GT3RS_16`):
+
+- `port_car.run_lint`: `0 problem(s)` on all 6 cars before and after.
+- `render_compare diff` (`out/rc/fh4-digital-speed-935`): `4 changed (0 drawn
+  differently, 2 alike), 2 unchanged` (`MAZ_MX5_16` and `POR_911GT3RS_16`
+  byte-identical across all 3 VEHC kinds and `0` changed offline pixels).
+- `VO3D p605` & `DashboardInstrument` audit: `TOY_GT86_13` preserves analog
+  `p605 = 161.0` (`kind1 +266,240 B`); `MAZ_RX8R3_11`, `POR_911GT2_12`, and
+  `MCL_650SSpider_14` set `VO3D p605 = 255.0` (`kind0 +0 B`, `kind1 +266,240 B`
+  and `+4,096 B` on `MCL_650SSpider_14` reusing its existing 512 × 512 atlas);
+  all 4 emit slots `(2, 0..2)` + `(5, 0)`, with `(6, 0)` preserved on
+  `MCL_650SSpider_14`.
+- Paired headless VM `-HoldMph '0,40,80'` series on `VM 1: dsfforza-test`
+  (`vm1-20261226-010246` before vs `vm1-20261226-012140` after, plus initial
+  paired check `vm1-20261226-010538` that caught `FUN_00891670`'s 0-mph blank
+  units write; all `stage=finished`, `crashed=False`): confirmed live in-game
+  `0 -> 40 -> 82` mph progression on all 4 cars (including simultaneous live
+  `Moire` gear `1 -> 3` + speed `0 -> 40 -> 82` on `MCL_650SSpider_14`) with
+  zero clipping, zero BC3 bleed, and zero z-fighting.
+
+Remaining open in #935 (as of Part 3): `DG1_Arial` vertical offset, centered /
+non-monospace `{Binding Speed}` (`Center` alignment, `DG4_PF_Ronda_Seven`,
+`ScaleY != 1` / `SkewTransform`), `AnalogGear`/`AnalogSpeed` image-backed
+gauges (`JAG_IPACE_18`), non-`Gauges` pod attachments, and
+temperature/odometer/trip/fuel readouts without DSF channels.
+
+## DX11 fractional/scaled `<Image>` compositing and live `AnalogGear` storyboards (Part 4, confirmed-runtime)
+
+`convert.fh4_gauges` replaces the integer-only `<Image>` compositor with the
+disassembled DX11 UI shader pair from `ForzaHorizon4.exe` and adds live
+`AnalogGear` storyboard evaluation onto DSF's native `GEAR` channel
+(`slot (6, 0)`, `v_offset = float32(gear) * float32(1 / 7)` for `R, 1..6`).
+
+### Derived rules and capture verification (zero fitting)
+
+1. **DX11 fractional/scaled `<Image>` and `<Rectangle>` compositing
+   (`_vs_aa_cov`, `_composite_dx11_image`, `_composite_dx11_rect`)**:
+   - `ForzaHorizon4.exe` VS `0x5a688c0` expands UI quad edges by `0.5` screen
+     pixels with a 1-pixel linear screen-space AA ramp (`cov_x * cov_y`), and
+     PS `0x56f9cf0` samples premultiplied RGBA8 textures bilinearly at texel
+     centres `((x + 0.5) / scale - rx) / rw * sw - 0.5` with
+     `D3D11_TEXTURE_ADDRESS_BORDER = (0, 0, 0, 0)`, composited premultiplied
+     source-over.
+   - Supports fractional placement, non-native `Width`/`Height` with
+     `Stretch="Fill"` or aspect-matched `Stretch="Uniform"`, and axis-aligned
+     `ScaleTransform`/`TranslateTransform` bounds (`_elem_transformed_bounds`),
+     while keeping exact screen-aligned native-size images (`scale=1.0` integer
+     or `scale=0.5` even-aligned) byte-identical to Parts 1–3.
+2. **Live `AnalogGear` storyboards (`_parse_analog_gear`, `_AnalogGearPlan`,
+   `_analog_gear_island`)**:
+   - Parses `<StoryboardController SeekPct="{Binding AnalogGear}"/>` targeting
+     a single-play `<Storyboard>` and reads integer `MinGear`/`MaxGear`
+     (`MaxGear > MinGear`) from `<local:DigitalGaugeConfig/>`.
+   - Evaluates Forza's linear seek percentage
+     `SeekPct(g) = clamp((g - MinGear) / (MaxGear - MinGear), 0, 1)` across
+     DSF's 7 integer gear slots `g in (-1, 1, 2, 3, 4, 5, 6)` for
+     `ObjectAnimationUsingKeyFrames` (`Visibility`), and
+     `DoubleAnimationUsingKeyFrames` (`Opacity`, `TranslateTransform.X`,
+     `TranslateTransform.Y`), rejecting conflicting secondary storyboards,
+     non-unit `KeyTime`, easing/splines, or overlapping `{Binding Gear}` /
+     `{Binding Speed}` blocks.
+   - Packs multiple disjoint `AnalogGear` islands per car (e.g. `ARM_GurkhaFF_14`
+     and `CAD_Escalade_12`) into disjoint BC3 columns on the same 512 × 512
+     atlas, downscaling to `0.5` when combined `1.0` column widths exceed the
+     remaining atlas width.
+3. **Analytical tall-island gear scale (`_gear_candidate_scales`)**:
+   - When a gear island's height at `0.5x` exceeds `_GEAR_MAX_CELL_PX = 64.0`
+     (7 cells on 512 px = 18 BC3 blocks = 72 px, minus 1 block for phase and
+     1 block for `±1` bilinear padding and integer rounding = 16 BC3 blocks =
+     64 px), evaluates exact `64.0 / h_nat` (governed directly by BC3 layout,
+     containment, and distinct-state checks), unlocking tall `{Binding Gear}`
+     islands (`FER_F12tdf_15`, `FOR_HooniganEscortCosworth_91`) with strictly
+     disjoint 4-row BC3 blocks.
+
+Comparing the rendered predictions at capture resolution against FH4's shipped
+`digitalGaugeCapture.swatchbin` red plane confirms both rules to 1 byte:
+
+| Car | Mode / unlock | Capture | Matching gear | Within 1 byte | Exact | Max abs err |
+| --- | --- | --- | --- | ---: | ---: | ---: |
+| `LAM_LP6704SV_10` | `AnalogGear` (`-1..6`, vis) | 640 × 360 | `1` | 884 / 884 | 880 / 884 | 1 |
+| `ARM_GurkhaFF_14` (island 0) | `AnalogGear` (`-1..6`, vis + frac img) | 640 × 360 | `1` | 4,290 / 4,290 | 4,229 / 4,290 | 1 |
+| `ARM_GurkhaFF_14` (island 1) | `AnalogGear` (`-1..6`, vis + frac img) | 640 × 360 | `1` | 4,312 / 4,312 | 4,216 / 4,312 | 1 |
+| `MER_A45AMG_13` | `AnalogGear` (`-1..1`, `TranslateTransform.X` + frac img) | 640 × 360 | `1` | 5,152 / 5,152 | 5,074 / 5,152 | 1 |
+| `FOR_RangerRaptor_19` | `AnalogGear` (`-1..1`, vis + scaled img) | 1280 × 720 | `1` | 38,304 / 38,304 | 38,281 / 38,304 | 1 |
+| `CAD_Escalade_12` (island 0 / 1) | `AnalogGear` (`-1..1`, `TranslateTransform.X` + fractional rect: `Reticle` X `0 -> 79 -> 159` at `Canvas.Left="118.917" Canvas.Top="-414.917"`) | 640 × 360 | `1` | 77/78, 72/72 | 60/78, 72/72 | 11 (crop rim), 0 |
+
+### 783-car roster survey (Part 4)
+
+Across all 783 FH4 player archives (`367` with stock `Gauges` digital mesh +
+XAML, `0` errors), all 26 existing digital-panel cars are preserved (3 static,
+20 `{Binding Gear}`, 5 planar `{Binding Speed}`, 1 combined gear+speed) and
+**9** new cars are unlocked (**26 -> 35** total FH4 digital-panel cars, all 9
+verified `0` cross-cell BC3 bleed after DXT5 encode/decode):
+
+- **Newly unlocked `{Binding Gear}` (+4 cars: `20 -> 24`)**:
+  - `FER_812Superfast_18` (`Moire`, `0.5`, 72w@440, 14t, `7/7` distinct)
+  - `FER_F12tdf_15` (`Moire`, `0.46022`, 80w@432, 21t, `7/7` distinct)
+  - `FOR_HooniganEscortCosworth_91` (`DG5_QuartzMS`, `0.42763`, 48w@464, 6t, `7/7` distinct)
+  - `NIS_GTR_12` (`DG5_QuartzMS`, `0.5`, 60w@452, 28t, `7/7` distinct)
+- **Newly unlocked `AnalogGear` (+5 cars: `0 -> 5`)**:
+  - `LAM_LP6704SV_10` (`1.0`, 56w@456, 2t, `7/7` distinct `R, 1..6`)
+  - `ARM_GurkhaFF_14` (2 islands at `0.5`: 200w@312 `7/7` distinct `6..1`, 200w@112 `2/7` distinct `R/M`, 4t)
+  - `CAD_Escalade_12` (2 islands at `1.0`: 28w@484 + 28w@456, `2/7` distinct `D/R` LEDs, 4t)
+  - `FOR_RangerRaptor_19` (`0.5`, 308w@204, 2t, `2/7` distinct `R/D`)
+  - `MER_A45AMG_13` (`1.0`, 324w@188, 24t, `2/7` distinct `R/D`; note: in full
+    cockpit builds on host 136 its lower `P R N D C` bar is culled by driver-eye
+    visibility)
+
+### Paired build and headless VM verification (Part 4)
+
+Matched 6-car paired builds (`out/part4-935/before-merged` from `50e0dc88` vs
+`out/part4-935/after-merged` from `e44f2057`) covering `LAM_LP6704SV_10`
+(sid 304), `MER_A45AMG_13` (sid 305), `ARM_GurkhaFF_14` (sid 306),
+`FER_812Superfast_18` (sid 307), plus controls `MCL_650SSpider_14` (sid 308)
+and `MAZ_MX5_16` (sid 309):
+
+- `port_car.run_lint`: `0 problem(s)` on all 6 cars before and after.
+- `render_compare diff` (`out/rc/part4-935`): `4 changed (0 drawn differently,
+  1 alike), 2 unchanged` (`MAZ_MX5_16` and `MER_A45AMG_13` byte-identical across
+  all 3 VEHC kinds; `LAM_LP6704SV_10`, `ARM_GurkhaFF_14`, and
+  `FER_812Superfast_18` change only VEHC kind 1 by `+266,240 B`;
+  `MCL_650SSpider_14` changes only VEHC kind 1 by `+0 B` on its fractional `mph`
+  texels).
+- Offline 1280 × 720 DriverEye cockpit render diff: `LAM_LP6704SV_10` 285 px,
+  `ARM_GurkhaFF_14` 204 px, `FER_812Superfast_18` 992 px, and `0 px` on
+  `MER_A45AMG_13`, `MCL_650SSpider_14`, and `MAZ_MX5_16`.
+- Paired headless VM `-HoldMph '-15,0,40,80'` series on `VM 1: dsfforza-test`
+  (`vm1-20261226-041626` before vs `vm1-20261226-042109` after,
+  `stage=finished`, `crashed=False`): confirmed live in-game gear shifts on
+  `LAM_LP6704SV_10` (`AnalogGear` green dot-matrix LED `1 -> 3`),
+  `ARM_GurkhaFF_14` (`AnalogGear` dual-island `6 5 4 3 2 1` highlighting
+  `1 -> 2 -> 4`), and `FER_812Superfast_18` (`Moire` orange gear `2 -> 3`;
+  note: Forza's opaque tachometer backing sits 0.275 mm behind the digital
+  display polygon, causing intermittent Z-fighting on `FER_812Superfast_18`
+  from DSF's world-space float32 depth jitter — filed as #1140).
+
+## Bounded off-crop text culling, fractional `<Rectangle>` compositing, and 2×2 coarse Loop-Blinn derivatives (Part 5A, confirmed-static)
+
+`convert.fh4_gauges` applies three derived improvements from `.vfont` glyph
+advances and `ForzaHorizon4.exe` DXBC shaders (`VS 0x5a688c0`, `PS 0x56f9cf0`,
+`PS 0x56c9970` / `0x5769a00` / `0x576a950`), plus multi-island `{Binding Gear}`
+column packing matching `AnalogGear`, unlocking **+9** FH4 cars (**+11** live
+displays: `+3` live km/h Speed, `+8` live Gear displays; **35 -> 44** FH4
+digital-panel cars) with zero regressions and zero cross-cell BC3 bleed.
+
+### Derived rules and capture verification (zero fitting)
+
+1. **Bounded off-crop `Right` / `Center` / `Left` text culling
+   (`_BINDING_MAX_CHARS`, `_bounded_text_outside_crop`)**:
+   - All five FH4 DG `.vfont` files (`DG1_ArialBold`, `DG2_LCD-BOLD`,
+     `DG3_Moire-Bold`, `DG4_PF_Ronda_Seven`, `DG5_QuartzMS`) share the exact
+     23-glyph charset (`\x1f ",-./0123456789:DNPR°`), have strictly
+     non-positive kerning (`max_pos_kern == 0.0`, though `read_vfont` also
+     tracks `max_pos_kern` for generality), and have horizontal overhangs
+     `<= 0.0596 em` (bounded by `_DG_MAX_OVERHANG_EM = 0.5`).
+   - Provable worst-case character counts for bounded `DigitalGaugeViewModel`
+     bindings follow directly from `ForzaHorizon4.exe` and `DigitalGaugeConfig`
+     across all 485 FH4 XAMLs:
+     - `{Binding Gear}`: `2` chars (`MaxGear` across all 485 XAMLs reaches `10`:
+       `R/N/P/D/1..10`)
+     - `{Binding Speed}`: `4` chars (integer mph or km/h `<= 9999`)
+     - `{Binding Time}`: `5` chars (`ForzaHorizon4.exe` `0x505fc28` UTF-16LE
+       `"{0}:{1}"` + 23-glyph charset without `A`/`M` -> `HH:MM`)
+     - `{Binding BoostText}`: `6` chars (`MinBoost`/`MaxBoost` in `[-11, 60]`
+       -> `-NN.NN`)
+     - `{Binding ExternalTemp}`: `6` chars (`-99.9°`)
+     - `{Binding TripMeter}`: `9` chars (`000.0` on `MAZ_RX7_97` -> `<= 999,999.9`)
+     - `{Binding Odometer}`: `11` chars (`000,663.7` on `MAZ_RX7_97` ->
+       `<= 9,999,999.9`)
+   - Computes worst-case horizontal span from the loaded `.vfont`'s actual
+     maximum glyph advance (`span = (n * max_adv + (n - 1) * max_pos_kern) * sz`),
+     accounting for alignment (`Right` can overflow left past `Canvas.Left`,
+     `Center` extends symmetrically, `Left` can overflow right past `bx1`),
+     `ScaleX`, `SkewTransform`, local `round()` pen shift (`<= 0.5 * sx`),
+     overhang, and 1-px AA margin. Never culls if the font is unloaded,
+     `Width` is omitted (`0`), or the binding is unknown/unbounded.
+2. **Fractional `<Rectangle>` compositing on all islands (`_fill_rect_pixels`,
+   `_composite_dx11_rect`)**:
+   - Removes the `AnalogGear`-only gate on `_composite_dx11_rect` (`VS 0x5a688c0`
+     1-px AA ramp + `PS 0x56f9cf0` premultiplied blend) so `{Binding Gear}` and
+     `{Binding Speed}` islands also composite fractional `<Rectangle>` edges
+     (e.g. `MCL_650S_15`'s `Gear_Background2` at `y = 236.667`, `POR_CarreraGT_03`
+     and `POR_996GT3_04`'s `Background_Speed`).
+   - Verified against `MCL_650S_15`'s `640 × 360` `digitalGaugeCapture.swatchbin`
+     over `[367, 117)..[413, 125)`: **368 / 368 exact (`max_err = 0`)**, matching
+     the fractional AA row `47 -> 16 -> 0` byte-for-byte.
+3. **DX11 2×2 pixel-quad coarse hardware derivatives in `_vfont_coverage`
+   (`PS 0x56c9970`, `PS 0x5769a00`, `PS 0x576a950`)**:
+   - Disassembling all three `.vfont` pixel shaders in `ForzaHorizon4.exe`
+     (`0x56c9970`, `0x5769a00`, `0x576a950`) confirms each evaluates
+     `d = (v - u*u) * sign(x)` followed by `deriv_rtx_coarse r1.x, r0.x` and
+     `deriv_rty_coarse r1.y, r0.x` (2×2 render-target pixel-quad finite
+     differences anchored at `(x_rt & ~1, y_rt & ~1)`), NOT analytic point
+     derivatives.
+   - Linear triangles (`u = 0`, constant `sign`, i.e. `DG2_LCD`, `DG4`, `DG5`)
+     are mathematically identical to analytic gradients; curved Loop-Blinn
+     triangles (`Moire` `u != 0`) match DX11 hardware output directly.
+   - Capture check on `MCL_650SSpider_14` (`640 × 360` capture, `Moire` `'0'`,
+     rows `205..232` excluding `mph` label, studio endpoints `16..234`):
+     **700 / 700 within 1 byte (681 exact)** vs `642 / 700` with analytic
+     derivatives (`+58` curved-corner pixels fixed) and `674 / 700` with fine
+     derivatives.
+4. **Multi-island `{Binding Gear}` column packing (`_pack_gear_islands`)**:
+   - Shares the right-to-left BC3 column packer already used by `AnalogGear`
+     across `{Binding Gear}` islands so cars with two disjoint live gear
+     displays (`FOR_FiestaSTRX43_15`: `Text_Gear` + `Text_Gear_2`) drive both
+     displays instead of dropping as ambiguous when the second island unlocks.
+5. **`DG1_Arial` deferral note**:
+   - `DG1_Arial` (`DG1_ArialBold.vfont`) remains loaded only for off-crop
+     horizontal advance bounds and is still excluded on-crop pending runtime RE
+     of its `+4..6 px` vertical offset.
+
+Capture spot-checks on newly unlocked cars:
+
+| Car | Mode | Capture | Check region | Within 1 byte | Notes |
+| --- | --- | --- | --- | ---: | --- |
+| `MCL_650S_15` | `Moire` Gear + Speed | `640 × 360` | `Gear_Background2` top edge (`y = 236.667`) | 368 / 368 (368 exact, max 0) | Blank gear capture (`0`), Speed complement 2,530 / 2,530 (max 1) |
+| `MCL_650SSpider_14` | `Moire` Speed `'0'` | `640 × 360` | Curved `'0'` rows `205..232` (endpoints `16..234`) | 700 / 700 (681 exact, max 1) | Up from 642 / 700 analytic (`+58` px from `deriv_rtx/y_coarse`) |
+| `NIS_FairladyZ_03` | `DG5_QuartzMS` km/h Speed | `640 × 360` | Complement (~digit) / full `'0'` | 8,890 / 8,890 (max 1) / 10,812 / 10,920 | Minor `< 0.2` capture-px vertical edge delta on `'0'` top row |
+| `fer_488gtb_16`, `FER_F151_11` | `Moire` Gear | `640 × 360` | Gear `'1'` full island | 2,244 / 2,295, 1,785 / 1,836 | Identical `-0.23` capture-px vertical edge delta; `FER_F142_10` capture blank (`0`) |
+| `POR_CarreraGT_03`, `POR_996GT3_04`, `POR_911TurboS_14`, `POR_Raymond_17` | `DG5_QuartzMS` Speed / Gear | `1280 × 720` | Authoring captures | — | Known `1280 × 720` WPF/DirectWrite authoring-capture edge snapping |
+
+### 759-car roster survey (Part 5A)
+
+Across all 759 FH4 player cars (`367` with stock `Gauges` digital mesh + XAML),
+all 35 existing digital-panel cars remain intact (`0` regressions), **9** new
+cars unlock, and **2** existing cars gain a second live display (**35 -> 44**
+total FH4 digital-panel cars: `3` static, `36` gear, `8` planar speed), all 44
+verified `0` cross-cell BC3 bleed after DXT5 encode/decode:
+
+- **Newly unlocked live km/h `{Binding Speed}` (+3 cars: `5 -> 8`)**:
+  - `NIS_FairladyZ_03` (`DG5_QuartzMS`, `kmh`, `comp=1.0`, `digit=0.5`, planar, `3×28w @ 484,456,428`, 98t)
+  - `POR_CarreraGT_03` (`DG5_QuartzMS`, `kmh`, `comp=1.0`, `digit=0.5`, planar, `3×28w @ 484,456,428`, 90t)
+  - `POR_996GT3_04` (`DG5_QuartzMS`, `kmh`, `comp=1.0`, `digit=0.5`, planar, `3×28w @ 484,456,428`)
+- **Newly unlocked live `{Binding Gear}` (+6 new cars + 2 upgraded existing cars: `29 -> 36` gear cars)**:
+  - `fer_488gtb_16` (`Moire`, `0.5`, `56w@456`, 18t, `7/7` distinct)
+  - `FER_F142_10` (`Moire`, `0.5`, `52w@460`, 18t, `7/7` distinct)
+  - `FER_F151_11` (`Moire`, `0.5`, `56w@456`, 27t, `7/7` distinct)
+  - `POR_911TurboS_14` (`DG5_QuartzMS`, `0.5`, `36w@476`, 10t, `7/7` distinct)
+  - `POR_Cayenne_12` (`DG5_QuartzMS`, `0.5`, `44w@468`, 14t, `7/7` distinct)
+  - `POR_Raymond_17` (`DG5_QuartzMS`, `0.5`, `40w@472`, 10t, `7/7` distinct)
+  - `MCL_650S_15` (existing live `Moire` mph speed now combined with live `Moire` gear `52w@460`, 4t, `7/7` distinct, speed cols shifted to `432,404,376` on the same 512 × 512 atlas, `+0 B`)
+  - `FOR_FiestaSTRX43_15` (existing live `DG5_QuartzMS` gear `36w@476`, 16t now combined with its second live `DG5_QuartzMS` gear display `44w@432`, 6t, `7/7` distinct)
+
+### Paired build and `render_compare` verification (Part 5A)
+
+Matched 6-car paired builds (`out/part5a-935/before-merged` at `68c995ca` vs
+`out/part5a-935/after-merged` at `4230b2b0`) covering `POR_CarreraGT_03` (sid
+304), `NIS_FairladyZ_03` (sid 305), `MCL_650S_15` (sid 306), `fer_488gtb_16`
+(sid 307), `POR_911TurboS_14` (sid 308), and untouched control `MAZ_MX5_16`
+(sid 309):
+
+- `port_car.run_lint`: `0 problem(s)` on all 6 cars before and after.
+- VEHC kind 0/1/2 diff: `MAZ_MX5_16` byte-identical across all 3 kinds;
+  `POR_CarreraGT_03` (`k1 +270,336 B`), `NIS_FairladyZ_03` (`k0 +0 B` VO3D
+  `p605`, `k1 +266,240 B`), `MCL_650S_15` (`k1 +0 B`, reuses existing atlas),
+  `fer_488gtb_16` (`k1 +262,144 B`), `POR_911TurboS_14` (`k1 +262,144 B`).
+- `render_compare diff` (`out/rc/part5a-935`): `5 changed (0 drawn differently,
+  2 alike), 1 unchanged` (`MAZ_MX5_16` unchanged; `POR_CarreraGT_03`
+  `24.642 -> 24.642`, `NIS_FairladyZ_03` `13.323 -> 13.321`; the other three
+  FH4-only cars have no FM4/FH1 reference cache).
+- Offline 1280 × 720 DriverEye cockpit render diff (`out/part5a-935/before-after.jpg`):
+  `POR_CarreraGT_03` 310 px (0 outside digital), `NIS_FairladyZ_03` 370 px (0
+  outside), `MCL_650S_15` 298 px (0 outside), `fer_488gtb_16` 896 px (0
+  outside), `POR_911TurboS_14` 84 px (48 digital + 36 needle AA edge in front
+  of gear window), `MAZ_MX5_16` 0 px.
+
+Remaining open in #935 (as of Part 5A): Part 5B `{Binding Tach}` LED bars /
+shift lights, Part 5C `AnalogSpeed` 2D rotating needles, `Dash`-kind
+`fh4.py:2084` broadening, `DG1_Arial` runtime RE, `#1140` (`FER_812Superfast_18`
+depth jitter), centered / non-monospace `{Binding Speed}`, and non-channel
+readouts (odometer/trip/fuel/temp).
+
+## Live `{Binding Tach}` opacity/visibility LED bars and shift lights (Part 5B, confirmed-runtime)
+
+`convert.fh4_gauges` extends the island finder to drive FH4 `{Binding Tach}`
+`Opacity` and `Visibility` LED bars and shift-light indicators live through
+DSF's existing `FORZA_Dashboard` shader (`dash_shader.UID`,
+`archive.dash_shaders_v1`, `g_fDigiData[19]` needle RPM from `mod_dash.cpp`),
+sharing the same 512 × 512 sRGB BC3 digital atlas alongside any static markings,
+live gear, or live speed displays.
+
+### Derived rules and capture verification (zero fitting)
+
+1. **`{Binding Tach}` SeekPct = `clamp(rpm / MaxRpm, 0, 1)` (confirmed-static)**:
+   - Survey across all 784 FH4 player archives finds `271` `{Binding Tach}`
+     `StoryboardController`s (`0` `AnalogTach` controllers; `4` `{Binding TachMem}`
+     ignored). `ForzaHorizon4.exe` registers `DigitalGaugeConfig.MaxRpm`
+     (`rva 0x50607ac`) alongside `Tach` (`rva 0x5060837`). Comparing all 87
+     `FLASHING` onset keyframes against FH4 `gamedb` engine redlines confirms
+     `KeyTime * MaxRpm == Redline` directly (`FIA_695Abarth_16`: `0.751 * 8000
+     = 6008` vs `6000`; `FER_812Superfast_18`: `0.890 * 10000 = 8900` vs `8900`;
+     `FER_LaFerrari_13`: `0.900 * 10000 = 9000` vs `9000`; `FER_FXXK_16`:
+     `0.930 * 10000 = 9300` vs `9300`).
+   - `_page_max_rpm` reads integer `MaxRpm` in `[1, 65535]` from the sole
+     `<local:DigitalGaugeConfig/>` and stores it in `FORZA_Dashboard`'s
+     `tachMax` word (byte 62 of each layer control block), where `dash_shader.py`
+     evaluates `saturate(track.w / max(1, tachMax)) * dur` (`dur = 10000` for
+     `0.0001` SeekPct precision, `<= 1` RPM on a 10,000 RPM tach).
+2. **Exact ancestor-to-leaf opacity curves, `Loaded` flash gating, and affine
+   foreground fold (`_chain_opacity_curve`, `_curve_to_slide`,
+   `_merge_identical_live_ops`, `_build_tach_island_layers`)**:
+   - Evaluates exact piecewise-linear / step effective opacity `(t, v_left,
+     v_right)` along ancestor `Canvas` -> leaf `Rectangle`/`Image` chains for
+     `ObjectAnimationUsingKeyFrames` (`Visibility`) and
+     `DoubleAnimationUsingKeyFrames` (`Opacity`), rejecting simultaneous
+     non-constant linear ramps (quadratic product), non-unit `KeyTime`,
+     `AutoReverse`/`RepeatBehavior`, conflicting controlled storyboards, or
+     curves exceeding `FORZA_Dashboard`'s 6-key `dash_tracks.KEYS` limit.
+   - For `<EventTrigger RoutedEvent="FrameworkElement.Loaded">`
+     `RepeatBehavior="Forever"` shift-light flash storyboards (e.g.
+     `FOR_FiestaSTRX43_15`, `HON_CivicTypeR_07`, `TVR_Sagaris_05`), requires a
+     `{Binding Tach}` ancestor `Canvas` hidden at `t = 0` (`FLASHING`), evaluates
+     the authored `t = 0` steady-on state (since `FORZA_Dashboard`'s shader ABI
+     gates `FLASH` only on `tachMax == 0 && rpm > 0.9 * redline`, not arbitrary
+     `MaxRpm` thresholds), and collapses spatially/visually identical adjacent
+     `*_On` + `*_FLASHING` pairs when no intervening static or overlapping live
+     layer alters painter order.
+   - Encodes each live layer tile in `FORZA_Dashboard`'s premultiplied EDRAM
+     space (`E = sqrt(srgb_to_linear(c))`, `on_E = E * a <= a`, stored via
+     `linear_to_srgb(on_E)` so hardware sRGB decode recovers `on_E` and squaring
+     at shader exit recovers linear light) using the exact DX11 UI compositor
+     (`VS 0x5a688c0` AA + `PS 0x56f9cf0` bilinear border clamp, tight-bbox
+     cropped). Any static overlays above a live layer are folded exactly via the
+     affine identity `e_premul_folded = a * f_r + (1 - f_a) * e_premul <= a`.
+3. **512 × 512 BC3 block isolation and coexistence (`_pack_tach_group`,
+   `_bind_tach`)**:
+   - Control blocks (`128` bytes per layer, up to `128` layers) occupy the top
+     `4 * ceil(N / 2)` rows of the alpha channel only (`2` texels × `4` rows per
+     byte -> exact DXT5 alpha endpoints, independent of DXT5 RGB blocks used by
+     gear/speed/static tiles).
+   - Deduplicates identical base crops and layer sequences and shelf-packs all
+     base RGB tiles and live RGBA tiles at `y >= max(ctrl_h, reserved_y)` and
+     `x < right_limit` (strictly clear of static/speed crops and right-side
+     gear/speed columns), each in its own 4 × 4 BC3-aligned rectangle with
+     `>= 1`-texel edge padding on all four sides (`0` cross-tile or cross-cell
+     BC3 bleed).
+   - If all tach faces are culled by driver-eye visibility, `_bind_tach` leaves
+     `plan.tracks` and `plan.layers` empty so the stock Volt shader remains
+     untouched.
+
+### 784-archive roster survey and capture verification (Part 5B)
+
+Across all 784 FH4 player archives (`0` errors), all **44** existing Part 5A
+digital-panel cars remain intact (`0` regressions: `3` static, `36` gear, `8`
+speed), **9** new cars unlock, and **1** existing car (`FOR_FiestaSTRX43_15`)
+upgrades with live shift lights alongside its dual live `DG5_QuartzMS` gears
+(**44 -> 53** total FH4 digital-panel cars; **10** live tach cars). All 10
+tach cars pass DXT5 control-block lossless verification (`ctrl_bad = 0`), atlas
+block-overlap verification (`overlap_px = 0`), and `digitalGaugeCapture.swatchbin`
+checks:
+
+| Car | `MaxRpm` | Onset RPM | Islands / Layers / Tris | Scale | Coexists with | Capture check (`rpm = 0`, red plane) |
+| --- | ---: | --- | ---: | ---: | --- | --- |
+| `FOR_FiestaSTRX43_15` | 8000 | 5224–7192 | 8 / 44 / 1,792 | 1.0 | 2× `DG5_QuartzMS` Gear | 640 × 360: 655 / 656 w1 (max 2) |
+| `POR_918Spyder_14` | 9000 | 180–8460 | 46 / 51 / 16,698 | 1.0 | — | 1280 × 720: 4,420 / 4,420 w1 on dark bars (4 idle bars lit at 244 in capture) |
+| `HON_CivicTypeR_07` | 9000 | 6912–8253 | 1 / 12 / 98 | 0.5 | — | 1280 × 720: 19,988 / 20,000 w1 at 1.0× (max 3, mean 0.010) |
+| `TVR_Sagaris_05` | 9000 | 5382–7515 | 3 / 14 / 213 | 1.0 | — | 640 × 360: 33 / 33 w1 (max 1) |
+| `TVR_Sagaris_HE_05` | 9000 | 5382–7515 | 3 / 14 / 213 | 1.0 | — | 640 × 360: 33 / 33 w1 (max 1) |
+| `MIN_JCWBuggy_18` | 5000 | 3520–4495 | 10 / 10 / 1,120 | 1.0 | — | 1280 × 720: 7,925 / 7,925 w1 (max 1) |
+| `CHE_DebertiDriftTruck_18` | 10000 | 6000–8130 | 7 / 38 / 2,226 | 1.0 | — | 1280 × 720: 4,452 / 4,580 w1 at studio `16..235` endpoints |
+| `POR_906_66` | 10000 | 6000–8440 | 2 / 4 / 72 | 1.0 | — | 640 × 360: 308 / 315 w1 (max 4) |
+| `MER_CLKGTR_98` | 8000 | 6008 | 1 / 1 / 69 | 1.0 | — | 640 × 360: 368 / 368 w1 (max 1) |
+| `POR_356CEmory_64` | 8000 | 6832 | 1 / 1 / 16 | 1.0 | — | 1280 × 720: 622 / 622 w1 (max 1) |
+
+### Paired build, `render_compare`, and headless VM verification (Part 5B)
+
+Matched 6-car paired builds (`out/part5b-935/before-merged` from `5843223c` vs
+`out/part5b-935/after-merged` from `44119eae`) covering `FOR_FiestaSTRX43_15`
+(sid 304), `POR_918Spyder_14` (sid 305), `HON_CivicTypeR_07` (sid 306),
+`TVR_Sagaris_05` (sid 307), `MIN_JCWBuggy_18` (sid 308), and untouched control
+`MAZ_MX5_16` (sid 309):
+
+- `port_car.run_lint`: `0 problem(s)` on all 6 cars before and after.
+- VEHC kind 0/1/2 diff & capabilities: `MAZ_MX5_16` byte-identical across all 3
+  kinds (`requires` unchanged); all 5 tach cars change only VEHC kind 1 and add
+  `archive.dash_shaders_v1` (`FOR_FiestaSTRX43_15` `+0 B` reusing its existing
+  512 × 512 atlas, `120` surviving tach tris + `22` gear tris; `POR_918Spyder_14`
+  `+262,144 B`, `92` tris; `HON_CivicTypeR_07` `+266,240 B`, `34` tris;
+  `TVR_Sagaris_05` `+262,144 B`, `55` tris; `MIN_JCWBuggy_18` `+262,144 B`,
+  `100` tris).
+- `render_compare diff` (`out/rc/part5b-935`): `5 changed (0 drawn differently,
+  2 alike), 1 unchanged` (`MAZ_MX5_16` unchanged; `HON_CivicTypeR_07`
+  `20.912 -> 20.912`, `TVR_Sagaris_05` `15.213 -> 15.213`; the other three
+  FH4-only cars have no FM4/FH1 reference cache).
+- Offline 1280 × 720 DriverEye cockpit render diff: `FOR_FiestaSTRX43_15` 74 px,
+  `POR_918Spyder_14` 143 px, `HON_CivicTypeR_07` 133 px, `TVR_Sagaris_05` 158
+  px, `MIN_JCWBuggy_18` 153 px (all strictly inside the tach LED / shift-light
+  bars), and `MAZ_MX5_16` 0 px.
+- Paired headless VM `-DriveSeconds 8 -ShotSeconds 2 -BurstShots 2` series on
+  `VM 2: dsfforza-test2` (`vm2-20261226-102237` before vs `vm2-20261226-103135`
+  after, both `stage=finished`, `crashed=False`): confirmed live in-game LED
+  illumination and dimming with RPM on `FOR_FiestaSTRX43_15` (`3/5` LEDs lit
+  `G G R _ _` coasting at 102 mph -> `5/5` LEDs lit `G G R R R` under full
+  throttle at 109 mph alongside both live `DG5_QuartzMS` `4 -> 6` gears) and
+  `POR_918Spyder_14` (46-segment white tach LED ring tracking the needle live up
+  to `~9,000 RPM` at 134 mph and dimming back down to `~7,500 RPM` when coasting
+  at 87 mph).
+
+Remaining open in #935 (as of Part 5B #1157): Part 5C `AnalogSpeed` 2D rotating
+needles, `Dash`-kind `fh4.py:2084` / `SteeringWheel` broadening, true wall-clock
+flashing at arbitrary `MaxRpm`-scaled thresholds, `DG1_Arial` runtime RE,
+`#1140`, centered / non-monospace `{Binding Speed}`, and non-channel readouts.
+
+### Part 5B follow-up: exact `.vfont` overhang, identity `Canvas.RenderTransform`, Auto `<Image>`, static hidden skip, and time-disjoint commutation (confirmed-runtime)
+
+Five derived WPF/shader refinements extend Part 5B (`#1157`) from **10 -> 16**
+live `{Binding Tach}` LED cars (**53 -> 60** total FH4 digital-panel cars) and
+halve `FORZA_Dashboard` layer counts on multi-LED shift bars:
+
+1. **Exact `.vfont` horizontal overhang (`_font_overhang_em`) and `ScaleY != 1`
+   horizontal bounding (`_text_node_outside_crop`)**: computes exact max glyph
+   overhang past `[0, advance]` from the loaded `.vfont` vertices (`<= 0.0596
+   em` across all five DG fonts vs the `0.5 em` placeholder, without downward
+   clamping) and delegates `ScaleY != 1` vertically overlapping off-crop text to
+   `_bounded_text_outside_crop` with `vert_extent = max(h_max, sy * h_max)`.
+   Unblocks `FOR_FiestaSTRX43_15`'s leftmost green shift LED #1 (`8/10 -> 10/10`
+   LEDs) and `FOR_14_FiestaGRC_17`'s `ScaleY="1.2" SkewX="-5"` `Text_Gear`.
+2. **Exact identity `<Canvas.RenderTransform>` (`_canvas_children_ok`)**: skips
+   Blend boilerplate `<Canvas.RenderTransform>` whose `_parse_transform_group`
+   equals exact identity `(1, 1, 0, 0, False)` when neither the `<Canvas>` nor
+   any named child transform inside `<Canvas.RenderTransform>` is targeted by a
+   storyboard, across `_eval_canvas`, `_eval_tach_canvas`, and
+   `_subtree_outside_crop` (unlocking `FOR_HooniganEscort_78`,
+   `FOR_HooniganF150_77`, `FOR_HooniganFiestaWRC_17`, `FOR_MSportFiesta_17`,
+   `NIS_R390_98`, and live `DG2_LCD` gear on `DOD_43_ViperFD_06`).
+3. **WPF Auto single-dimension `<Image>` aspect resolution
+   (`_image_resolved_dims`)**: resolves omitted `Height` or `Width` from native
+   aspect ratio (`rw * sh / sw`, matching WPF `Viewbox.ComputeScaleFactor` for
+   `Stretch in {"Uniform", "Fill"}` on `FOR_14_FiestaGRC_17`'s `Width="128"`
+   `96 × 96` shift sprites) in both `_eval_tach_image` and
+   `_rect_or_image_outside`.
+4. **Static hidden skip (`_tach_static_skip`)**: skips un-animated
+   `Visibility in {"Hidden", "Collapsed"}` elements (`name not in
+   st.all_targets`, rejecting `{Binding ...}` visibility expressions such as
+   `FER_FXX_05`'s `TCS_Texture_ON` / `ABS_Texture_ON` / `STM_Texture_ON`) and
+   uncontrolled `Opacity="0"` masks regardless of `Visibility`, completing
+   `POR_918Spyder_14` from `46/69 -> 69/69` segments (adding its full
+   23-segment acid-green right-pod ring).
+5. **Time-disjoint commutation in `_merge_identical_live_ops`**: allows
+   identical-box/RGBA `*_On` + `*_Flashing` ops to commute past intervening
+   live ops whenever every spatially overlapping intervening op has strictly
+   disjoint non-zero time support (`_sum_curves(k, j) is not None`), cutting
+   layer counts by `41–50%` (`FOR_FiestaSTRX43_15` `44 -> 26`,
+   `HON_CivicTypeR_07` `12 -> 6`, `TVR_Sagaris_05`/`_HE_05` `14 -> 7`,
+   `CHE_DebertiDriftTruck_18` `38 -> 19`).
+
+#### Roster survey delta (759 FH4 players, 367 `Gauges` + XAML, `0` errors)
+
+- **Zero regressions** on all 53 `#1157` cars (`3` static, `36` prior gear, `8`
+  speed, `10` prior tach).
+- **+6 new live `{Binding Tach}` LED cars** (`10 -> 16`, all `0` BC3 control
+  errors and `0` gear bleed): `FOR_14_FiestaGRC_17` (`MaxRpm=8500`, `10` isl,
+  `26` layers, `150t`), `FOR_HooniganEscort_78` (`9500`, `16` isl, `25` layers,
+  `96t`), `FOR_HooniganF150_77` (`10000`, `6` isl, `6` layers, `12t`; studio
+  capture `5,057/5,207` within 1), `FOR_HooniganFiestaWRC_17` (`9000`, `20` isl,
+  `10` layers, `40t`; studio capture `20,743/21,645` within 1),
+  `FOR_MSportFiesta_17` (`8500`, `20` isl, `10` layers, `40t`), `NIS_R390_98`
+  (`8000`, `2` isl, `2` layers, `96t`; capture `106/111` within 1).
+- **+1 new live `DG2_LCD` gear car** (`36 -> 37`): `DOD_43_ViperFD_06`
+  (`scale=1.0`, `44w@468`, `2t`, `7/7` distinct, `0` BC3 bleed).
+- **Upgraded existing tach cars**: `FOR_FiestaSTRX43_15` (`8 -> 10` islands,
+  `44 -> 26` layers, `120 -> 150` tris, `625/626` w1), `POR_918Spyder_14`
+  (`46 -> 69` islands, `51 -> 76` layers, `7,284/7,284` w1 at `800` RPM sim
+  covering both 62 dark + 7 idle-lit bars), `HON_CivicTypeR_07` (`12 -> 6`
+  layers), `TVR_Sagaris_05`/`_HE_05` (`14 -> 7` layers),
+  `CHE_DebertiDriftTruck_18` (`38 -> 19` layers).
+
+#### Paired build, `render_compare`, and headless VM verification
+
+Matched 6-car paired builds (`out/part5b-935/before-merged` from `5843223c` vs
+`out/part5b-935/after-merged`) covering `FOR_FiestaSTRX43_15` (304),
+`POR_918Spyder_14` (305), `HON_CivicTypeR_07` (306), `TVR_Sagaris_05` (307),
+`MIN_JCWBuggy_18` (308), and untouched control `MAZ_MX5_16` (309):
+
+- `port_car.run_lint`: `0 problem(s)` on all 6 cars before and after; all 5
+  tach `.dsfcar` packages declare `archive.dash_shaders_v1`; `MAZ_MX5_16` is
+  byte-identical across all 3 VEHC kinds.
+- `render_compare diff` (`out/rc/fh4-tach-part5b-935`): `5 changed (0 drawn
+  differently, 2 alike), 1 unchanged` (`HON_CivicTypeR_07` `20.912 -> 20.912`,
+  `TVR_Sagaris_05` `15.213 -> 15.213`).
+- Offline 1280 × 720 DriverEye interior pixel diff (`entry="interior"`,
+  `physical=True`): `FOR_FiestaSTRX43_15` `94/94 px` (up from `74 px` in
+  `#1157`), `POR_918Spyder_14` `179/179 px` (up from `143 px` in `#1157`),
+  `HON_CivicTypeR_07` `133/133 px`, `TVR_Sagaris_05` `158/158 px`,
+  `MIN_JCWBuggy_18` `153/153 px` (`0 px` outside digital material on all 5),
+  and `MAZ_MX5_16` `0 px`.
+- Paired headless VM `-DriveSeconds 10 -ShotSeconds 2 -Asi out\asi\dsfcars.asi`
+  series on `VM 1: dsfforza-test` (`vm1-20261226-123825` before vs
+  `vm1-20261226-124315` after, both `stage=finished`, `70` cockpit speed
+  samples up to `123.1 mph`): confirmed live in-game LED illumination with zero
+  z-fighting on `FOR_FiestaSTRX43_15` (all 5/5 shift LEDs glowing green-green-red-red-red
+  at `117 mph` alongside live `DG5_QuartzMS` gear `4 -> 6`), `TVR_Sagaris_05`
+  (all 3 amber/red/green shift LEDs lit), `MIN_JCWBuggy_18` (progressive LED
+  `#1 -> #2` on the 10-LED arc across `44.6 -> 45.6 mph`), and
+  `POR_918Spyder_14` (newly unlocked 23-segment acid-green right-pod ring
+  glowing live at `8,000+` RPM).
+
+## Live `AnalogSpeed` 2D rotating speedo needles and startup steady-state mask skip (Part 5C, confirmed-runtime)
+
+`convert.fh4_gauges` (plus a 4-line `panel.bind_gauges(cf)` call in
+`convert.forza2dsf.conversion` after `CockpitFit` resolution so both cached
+host-free and uncached legacy fits register 2D needles before `add_gauge_records`
+and `patch_hierarchy`) adds three derived rules extending FH4 digital-gauge
+coverage from **60 -> 64** cars (**+4** newly unlocked, **+2** upgraded, **0**
+regressions across all 60 prior cars):
+
+1. **Triggered single-play startup steady-state mask skip
+   (`_triggered_startup_sbs`, `_startup_steady_states`, confirmed-static)**:
+   - Across all 784 FH4 archives, `89` cars trigger single-play startup
+     animations via `<local:EventFireTrigger Event="StartUp"
+     Storyboard="{StaticResource ...}"/>` (`StartUp` is the only
+     `EventFireTrigger` event in the roster) or `<EventTrigger
+     RoutedEvent="FrameworkElement.Loaded"><BeginStoryboard .../></EventTrigger>`.
+     None of the 89 non-`Forever` startup storyboards set non-default
+     `BeginTime`, `Duration`, `FillBehavior`, or `SpeedRatio`.
+   - `_startup_steady_states` collects targets of triggered single-play startup
+     storyboards whose tracks are strictly opacity/visibility (`_is_single_play`,
+     `_has_default_timing`, not referenced by any non-startup storyboard),
+     producing `(startup_hidden, startup_visible)`:
+     - Targets ending at `Opacity == 0.0` or `Visibility in {"Hidden",
+       "Collapsed"}` enter `startup_hidden` and are skipped in steady-state
+       rendering across `_eval_node`, `_eval_canvas`, `_tach_static_skip`,
+       `_eval_tach_text`, and `_eval_tach_canvas`.
+     - Containers with initial `Visibility="Hidden"` set to `Visible` by the
+       startup storyboard (`Start_Up_Graphics` on `FER_F12_13`,
+       `FER_458Speciale_15`, `FER_488Pista_19`) enter `startup_visible` so the
+       evaluator descends into their children and skips only their
+       steady-state-hidden masks (`Masks`, `Mask_ALL`, `Gear`, `Speedo`,
+       `StartUp_Gear`, `StartUp_MFD`), without falsely skipping visible
+       containers or untriggered orphan storyboards (e.g. `LEX_ISF_09`'s
+       untriggered `Gear Analog`).
+2. **Auto-width (`w == 0`) bounded off-crop text culling
+   (`_bounded_text_outside_crop`, confirmed-static)**:
+   - Verified on `FER_F12_13`'s `digitalGaugeCapture.swatchbin` (`640 × 360`):
+     `Text_Clock` (`{Binding Time}`, `Canvas.Left="74.2"` inside `Canvas.Left="12"`
+     -> `left = 86.2`, omitted `Width`, `ScaleX="1.1"`, `RenderTransformOrigin="0.5,0.5"`)
+     renders `"12:00"` across canvas `x = [84..162]`.
+   - For any auto-width (`w == 0`) bounded text block (`sy == 1.0, skew_x == 0.0`)
+     regardless of alignment (`Left`, `Center`, `Right`) and any `rto_x in [0, 1]`,
+     every scaled glyph lies strictly inside `[left - (1 + sx) * span - pad_x,
+     left + (1 + sx) * span + pad_x]` using `.vfont` glyph advances and
+     `_BINDING_MAX_CHARS`.
+3. **Live `AnalogSpeed` 2D rotating speedo needles (`_parse_analog_speed`,
+   `_extract_needle_sprite_quads`, `_speed_needle_island`, `Panel.bind_gauges`,
+   confirmed-runtime)**:
+   - **`MaxSpeed` units & linear sweep**: `DigitalGaugeConfig.MaxSpeed` is in
+     **m/s** across all 50 `AnalogSpeed` cars (`100 m/s = 360.0 km/h = 223.6936
+     mph` on `FER_F12_13`, `FER_F12tdf_15`, `FER_812Superfast_18`, verified
+     directly against the `0..360 km/h` printed dial `FER_F12_13_Speedo.swatchbin`).
+     Converted via exact `_MPH_PER_MS = 3.6 / digital_dash.KMH_PER_MPH`
+     (`= 1 / 0.44704`). `_parse_analog_speed` requires a single `AnalogSpeed`
+     storyboard targeting one `<Image>`'s `RotateTransform.Angle` from `t = 0`
+     (`a0`) to `t = 1` (`a1`) with collinear intermediate keyframes (`<= 0.001°`
+     deviation via `_NEEDLE_LINEAR_TOL_DEG = 1e-3`; all 22 linear `AnalogSpeed`
+     cars have 2 keyframes = `0.0°`, while the 5 non-linear multi-keyframe cars
+     deviate `>= 0.514°`).
+   - **Exact 2D WPF pivot & sprite contour geometry**: `_needle_canvas_mapper`
+     applies `piv + R(a0) * (S * (local - C))` (including `ScaleX="-1"
+     ScaleY="-1"` and `RenderTransformOrigin="0.484,0.276"`), verified against
+     `digitalGaugeCapture.swatchbin` at `speed = 0`. `_extract_needle_sprite_quads`
+     thresholds the sprite at the exact D3D9/WPF half-alpha (`0.5`) coverage
+     boundary (`alpha >= 128`, `_NEEDLE_ALPHA_CUTOFF`), simplifies the opaque
+     row-run silhouette with Ramer-Douglas-Peucker at the exact half-texel
+     pixel-grid quantization bound (`_NEEDLE_CONTOUR_TOL_PX = 0.5`), and
+     computes a single alpha-weighted linear mean RGB colour via
+     `forza_materials.srgb_to_linear` / `linear_to_srgb` (`(187, 181, 185)` on
+     `FER_F12_13_Gauge_Needle.swatchbin`, producing `19` coplanar quads / `76`
+     double-sided triangles in `1` subsection), matching `digital_dash._needles`'s
+     single-colour `mats.needles` contract without any colour-clustering
+     heuristics. Post-needle overlays inside the swept disk are rejected
+     (`_swept_disk_unchanged`), and `<Image.OpacityMask>` / non-`RenderTransform`
+     children on the needle `<Image>` are rejected defensively.
+   - **Strict 3D planarity & existing `dash_needles` pipeline**:
+     `_speed_needle_plane` enforces `_is_planar_3d` and UV->3D affine residual
+     `<= 0.1 mm` (`0.0022–0.0041 mm` on the three unlocked Ferraris).
+     `Panel.bind_gauges(fit)` feeds the needle into `cockpit.displays.dash_needles`
+     (`GAUGE_IDS["speed"] = 2`, existing `digital_dash.NEEDLE_LIFT = 0.0025 m`
+     dash-needle lift constant tracked in `research/cockpit.md` / #506,
+     `reverse` derived from `dot(e_x × e_y, -towards_eye) * (a1 - a0)`),
+     populating `UPVH` gauge record `id = 2`, `VO3D p605 = 223.7 mph`, and
+     `mats.needles` while preserving any existing 3D speedo needle and omitting
+     `fit.needles["speed"]` so needle-less hosts never promote a stray parked
+     needle. `Panel.provides()` stays scoped to `{Binding Speed}` digital digits
+     so `cockpit.drop_unturned` cleanly drops `VO3D p605` on needle-less hosts.
+   - `Panel.bind` renders the static needle-free dial face onto `STATIC (5, 0)`
+     (4-px BC3-aligned box with `>= 1 px` margin), coexisting with live `{Binding
+     Gear}` on the same 512 × 512 atlas (`0 px` BC3 cross-cell bleed), and skips
+     the dial face if `speed` is absent from `fit.gauges` or in `fit.unturned`.
+
+### 784-archive roster survey and capture verification (Part 5C)
+
+Across all 784 FH4 archives (`759` player scenes, `0` errors) vs `93694f4d`
+(**60 -> 64** total FH4 digital-panel cars; **0** regressions on all 60 prior
+cars; `0 px` BC3 cross-cell bleed on all 6 changed cars):
+
+| Car | Delta | Source | 3D residual | `MaxSpeed` / Sweep | Capture check (`speed = 0`, red plane) |
+| --- | --- | --- | ---: | --- | --- |
+| `FER_F12_13` | New | `Moire` live gear + `AnalogSpeed` needle | `0.0041 mm` | `100 m/s` (`223.7 mph`) / `271°` CW | `640 × 360`: dial non-needle MAE `0.04` (`99.92%` w2); needle area MAE `139.70 -> 76.19` |
+| `FER_F12tdf_15` | Upgraded | `Moire` live gear + `AnalogSpeed` needle | `0.0041 mm` | `100 m/s` (`223.7 mph`) / `271°` CW | `640 × 360`: dial non-needle MAE `0.04` (`99.92%` w2); needle area MAE `139.70 -> 76.19` |
+| `FER_812Superfast_18` | Upgraded | `Moire` live gear + `AnalogSpeed` needle | `0.0022 mm` | `100 m/s` (`223.7 mph`) / `271°` CW | `640 × 360` studio `16..235`: dial non-needle MAE `0.14` (`99.90%` w2); needle area raw MAE `135.52 -> 68.34` |
+| `FER_458Speciale_15` | New | `Moire` live gear (startup mask skip) | — | — | `640 × 360`, `0 px` BC3 bleed (`AnalogSpeed` island has `{Binding Time}` `Text_Clock` at `(1059, 192)`) |
+| `FER_488Pista_19` | New | `Moire` live gear (startup mask skip) | — | — | `1280 × 720`, `0 px` BC3 bleed (`AnalogSpeed` island has `{Binding Time}` `Text_Clock` at `(1059, 192)`) |
+| `FER_CaliforniaT_15` | New | `Moire` live gear (startup mask skip) | — | — | `640 × 360`, `0 px` BC3 bleed |
+
+### Paired build, `render_compare`, and headless VM verification (Part 5C)
+
+Matched 6-car paired builds (`out/part5c-935/before-merged` from `93694f4d` vs
+`out/part5c-935/after-merged` from `54c34d3d`) covering `FER_F12_13` (304),
+`FER_F12tdf_15` (305), `FER_812Superfast_18` (306), `FER_458Speciale_15` (307),
+`FER_488Pista_19` (308), and untouched control `MAZ_MX5_16` (309):
+
+- `port_car.run_lint`: `0 problem(s)` on all 6 cars before and after.
+- VEHC kind 0/1/2 diff & `UPVH`/`VO3D` audit:
+  - `MAZ_MX5_16`: byte-identical across all 3 VEHC kinds (`0 px` offline diff).
+  - `FER_F12_13`, `FER_F12tdf_15`, `FER_812Superfast_18`: VEHC kind 2
+    byte-identical; kind 0 updates `UPVH` gauge record `id = 2` (`sweep = 97`,
+    `reverse = False`, `normal = [0, 0, 1]`) and `VO3D p605 = 223.7` (`None ->
+    223.7`); kind 1 adds the static dial face + single-subsection contoured
+    `speed` needle (`19` quads / `76` tris, `needles`: `['tach'] -> ['speed',
+    'tach']` on `FER_F12_13` / `FER_F12tdf_15`, `[] -> ['speed']` on
+    `FER_812Superfast_18`).
+  - `FER_458Speciale_15`, `FER_488Pista_19`: VEHC kinds 0 and 2 byte-identical;
+    kind 1 adds the 512 × 512 `Moire` live gear atlas (`+262,144 B`).
+- `render_compare diff` (`out/rc/part5c-935`): `5 changed, 1 unchanged`
+  (`MAZ_MX5_16` unchanged; the 5 Ferraris are FH4-only without FM4/FH1
+  reference cache).
+- Offline 1280 × 720 DriverEye interior pixel diff (`entry="interior"`,
+  `physical=True`): `FER_F12_13` `17,059 px`, `FER_F12tdf_15` `12,830 px`,
+  `FER_812Superfast_18` `15,665 px`, `FER_458Speciale_15` `1,925 px`,
+  `FER_488Pista_19` `1,768 px`, and `MAZ_MX5_16` `0 px`.
+- Paired headless VM `-ProbeIds '304,305,306,307' -HoldMph '0,40,80' -ShotSeconds 3`
+  series on `VM 1: dsfforza-test` (`vm1-20261226-144204` before vs
+  `vm1-20261226-144450` after, both `stage=finished`, `crashed=False`, `64`
+  cockpit speed samples up to `80 mph`):
+  - `FER_F12_13` (304): blank gear + blank speedo -> live `Moire` gear `1 -> 3`
+    coexisting with live `0..360 km/h` dial and contoured 2D speedo needle
+    sweeping smoothly clockwise from `0` to `~129 km/h` at `80 mph` with zero
+    z-fighting.
+  - `FER_F12tdf_15` (305) and `FER_812Superfast_18` (306): blank right speedo
+    -> live `0..360 km/h` dial + contoured 2D needle pointing accurately to `0`,
+    `~64 km/h` (`40 mph`), and `~129 km/h` (`80 mph`) alongside live gear
+    `1 -> 3`.
+  - `FER_458Speciale_15` (307): blank gear pod -> live `Moire` gear `1 -> 3`.
+
+Remaining open in #935: `Dash`-kind `fh4.py:2084` / `SteeringWheel` broadening
+(unlocking steering-wheel Ferrari shift lights and `CAT_R500_13`), true
+wall-clock flashing at arbitrary `MaxRpm`-scaled thresholds (requires a
+`FORZA_Dashboard` ABI extension), `DG1_Arial` runtime RE, `#1140`
+(`FER_812Superfast_18` depth jitter), centered / non-monospace `{Binding Speed}`,
+and non-channel readouts (odometer/trip/fuel/temp/clock — including
+`Text_Clock` on `FER_458Speciale_15` / `FER_488Pista_19`'s right-pod speedo).
