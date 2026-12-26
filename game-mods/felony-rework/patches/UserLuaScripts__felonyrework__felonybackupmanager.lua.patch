@@ -1,7 +1,7 @@
 diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 --- a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 +++ b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-@@ -4,8 +4,993 @@ function FelonyRework_initFelonyBackupManager()
+@@ -4,8 +4,1007 @@ function FelonyRework_initFelonyBackupManager()
    addUserUpdateFunction("FelonyRework_managingFelonyBackup", FelonyRework_felonyBackupManagerChecks, 120)
  end
  
@@ -321,18 +321,29 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +scannerRollAt = -100
 +scannerTakeoverRaised = false
 +scannerChaseStartAt = nil          -- when the chase was first seen running
-+scannerFedDue = nil                -- when the feds take effect (the felony score goes up to level 4)
-+FelonyRework_takeoverLevel = 4     -- the felony level the feds take over at (the interceptor class joins from it against a car that outruns the regular cars)
-+FelonyRework_takeoverDelay = {11, 18}  -- s (from, to) after the chase starts until the level rises to 4 and the federal units are sent: sooner than the state units (FelonyRework_stateDelay), not at once
++scannerFedDue = nil                -- when the feds take effect (the felony score goes up to their level)
++FelonyRework_takeoverLevel = 5     -- the felony level the interceptor class joins from against a car that outruns the regular cars (the feds' takeover level)
++FelonyRework_takeoverDelay = {11, 18}  -- s (from, to) after the chase starts until the level rises and the federal units are sent: sooner than the state units (FelonyRework_stateDelay), not at once
 +scannerStateRuleDone = false
-+scannerStateDue = nil              -- when the state units take effect (the felony score goes up to level 3)
-+FelonyRework_stateDelay = {15, 22}  -- s (from, to) after the chase starts until the level rises to 3 and the state units are sent
-+FelonyRework_stateMph = 190       -- a car that can reach this much (mph) draws the state units: the level rises to 3 after FelonyRework_stateDelay
-+FelonyRework_stateScore = 6500    -- (felony_getaway.heat3Score, read when used) the felony score level 3 starts at (felony_getaway.lua)
-+FelonyRework_takeoverScore = 10000  -- (felony_getaway.heat4Score, read when used) the felony score level 4 starts at
-+-- A takeover caused by the player's speed raises the felony score past the start of its level, this share of the way to the next level's start
-+-- (state units: 6500 -> 10000 gives 8250; feds: 10000 -> 30000 gives 20000), so the chase pays above the level it was sent for, below the next.
-+FelonyRework_takeoverFraction = 0.5
++scannerStateDue = nil              -- when the state units take effect (the felony score goes up to their level)
++FelonyRework_stateDelay = {15, 22}  -- s (from, to) after the chase starts until the level rises to 2, 3 or 4 and the state units are sent
++-- What the player's car draws, by the top speed it can reach (mph, topspeeds.lua): the first row it reaches. feds = the federal takeover
++-- (interceptors), state = the state units' takeover, neither = the level only. margin: mph above or below FelonyRework_fastMph (the feds' speed).
++FelonyRework_takeoverTiers = {
++  { mph = 250, level = 6, kind = "feds" },
++  { margin = 0, level = 5, kind = "feds" },
++  { margin = -15, level = 4, kind = "state" },  -- close to the feds' speed
++  { mph = 190, level = 3, kind = "state" },
++  { mph = 175, level = 2, kind = "level" },     -- a bit below the state units' speed
++}
++-- the felony score each level starts at (felony_getaway.heat3Score to heat6Score, read when used)
++local function levelStart(level)
++  local g = felony_getaway
++  return ({ 0, 1500, g.heat3Score or 6500, g.heat4Score or 10000, g.heat5Score or 30000, g.heat6Score or 55000 })[level]
++end
++-- A takeover raises the felony score past the start of its level, this share of the way to the next level's start (level 5: 30000 -> 55000
++-- gives 36250), so the chase pays above the level it was sent for, below the next.
++FelonyRework_takeoverFraction = 0.25
 +-- Willpower: the end of a chase pays (felony score x level multiplier) x pursuitPayMultiplier; a bust takes it x bustedPayMultiplier; a traffic stop
 +-- fine is willpower / fineDivisor, at most 10000 (felony_getaway.lua maxTicketCost: reached at 10 million willpower).
 +FelonyRework_pursuitPayMultiplier = 5
@@ -363,37 +374,39 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +end
 +
 +scannerTiltAt = nil
-+-- the state units are sent: the felony score goes up to where level 3 starts (the pool then deals them)
-+local function scannerRaiseToState()
-+  scannerStateDue = nil
-+  scannerStateRuleDone = true
-+  unifiedPoolAt = nil  -- the cop pool is picked again (all kinds, no longer only regular cars)
++-- the felony score goes up to a level's start and a share more (FelonyRework_takeoverFraction)
++local function scannerRaiseTo(level, rule)
++  unifiedPoolAt = nil  -- the cop pool is picked again
 +  pcall(function()
 +    local score = felony_feedback.felonyHUDTable.value or 0
-+    local lo, hi = felony_getaway.heat3Score or FelonyRework_stateScore, felony_getaway.heat4Score or FelonyRework_takeoverScore
-+    local target = lo + (hi - lo) * FelonyRework_takeoverFraction
++    local lo = levelStart(level)
++    local span = level < 6 and levelStart(level + 1) - lo or lo - levelStart(5)
++    local target = math.floor(lo + span * FelonyRework_takeoverFraction)
 +    if score < target then
 +      felony_feedback.felonyHUDTable.value = target
-+      print(string.format("[Scanner] state rule raises the felony score %.0f -> %.0f (level 3)", score, target))
++      print(string.format("[Scanner] %s raises the felony score %.0f -> %.0f (level %d)", rule, score, target, level))
++      -- at level 6 the pursuit is called off past pursuitTerminationScore (felony_getaway.started: 1.05 to 1.4 x the level's start): a chase
++      -- that jumps there would end almost at once, so the limit moves up with it
++      if level == 6 and felony_getaway.pursuitTerminationScoreSet then
++        felony_getaway.pursuitTerminationScore = math.max(felony_getaway.pursuitTerminationScore or 0, target + math.random(15000, 25000))
++      end
 +    end
 +  end)
 +end
 +
-+-- the feds are sent: the felony score goes up to where level 4 starts (the pool then deals the interceptors)
-+local function scannerRaiseToFeds()
++-- the state units are sent, or only the level rises (kind "level")
++local function scannerRaiseToState(tier)
++  scannerStateDue = nil
++  scannerStateRuleDone = true
++  scannerRaiseTo(tier.level, tier.kind == "state" and "state rule" or "level rule")
++end
++
++-- the feds are sent (the pool then deals the interceptors)
++local function scannerRaiseToFeds(tier)
 +  scannerTakeoverRaised = true
 +  scannerStateRuleDone = true  -- (the state level is passed)
 +  scannerStateDue = nil
-+  unifiedPoolAt = nil
-+  pcall(function()
-+    local score = felony_feedback.felonyHUDTable.value or 0
-+    local lo, hi = felony_getaway.heat4Score or FelonyRework_takeoverScore, felony_getaway.heat5Score or (FelonyRework_takeoverScore * 3)
-+    local target = lo + (hi - lo) * FelonyRework_takeoverFraction
-+    if score < target then
-+      felony_feedback.felonyHUDTable.value = target
-+      print(string.format("[Scanner] takeover raises the felony score %.0f -> %.0f (level 4)", score, target))
-+    end
-+  end)
++  scannerRaiseTo(tier.level, "takeover")
 +end
 +
 +-- the state rule is triggered: the level rises after a wait, not at once
@@ -414,8 +427,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +
 +function FelonyRework_scannerStunts(gv)
 +  -- the units are sent a while after the chase starts, and the level rises first (the radio's lines are about units being sent, not units
-+  -- already there): the state units at level 3 against a car that can reach FelonyRework_stateMph, the feds at level 4 against one that
-+  -- outruns the regular police cars; the pool then deals them
++  -- already there): what comes and to which level is FelonyRework_takeoverTiers' row for the car; the pool then deals them
 +  if Getaway.IsAGetawayActive() then
 +    -- the clock of the takeover delays starts when the felony does (level 1), not when the getaway does: the warning phase before it (the
 +    -- traffic stop, the speeding timer) can last longer than the delays, and the takeover came the second the felony began
@@ -423,18 +435,19 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +      scannerChaseStartAt = g_NetworkTime
 +    end
 +    if scannerChaseStartAt ~= nil and not scannerStateRuleDone and not scannerTakeoverRaised then
-+      if FelonyRework_playerIsFast() then
++      local tier = FelonyRework_playerTier()
++      if tier and tier.kind == "feds" then
 +        scannerFedDue = scannerFedDue or (scannerChaseStartAt + FelonyRework_takeoverDelay[1]
 +          + math.random() * (FelonyRework_takeoverDelay[2] - FelonyRework_takeoverDelay[1]))
 +        if g_NetworkTime >= scannerFedDue then
-+          scannerRaiseToFeds()
++          scannerRaiseToFeds(tier)
 +        end
-+      elseif FelonyRework_playerIsStateFast() then
++      elseif tier then
 +        scannerArmState()
++        if scannerStateDue and g_NetworkTime >= scannerStateDue then
++          scannerRaiseToState(tier)
++        end
 +      end
-+    end
-+    if scannerStateDue and not scannerStateRuleDone and g_NetworkTime >= scannerStateDue then
-+      scannerRaiseToState()
 +    end
 +  end
 +  for _, c in ipairs(scannerChasers()) do
@@ -979,6 +992,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +end
 +
  function FelonyRework_felonyBackupManagerChecks()
++  pcall(FelonyRework_tuneLevels)
 +  pcall(FelonyRework_shiftProbeStep)
 +  FelonyRework_pursuitTraffic()
 +  FelonyRework_pursuitCensus()
@@ -1201,7 +1215,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    end
  end
  
-@@ -209,82 +1197,976 @@ getawayHeavyVehicle = false
+@@ -209,82 +1197,1010 @@ getawayHeavyVehicle = false
  SWATBackup = false
  SWATBackupInvalid = false
  function FelonyRework_felonySWATBackup()
@@ -1365,18 +1379,52 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  return ok and fast == true
 +end
 +
-+-- A car that can reach FelonyRework_stateMph (175 mph) but is not fast enough for the interceptors: a while into the chase the level rises
-+-- to 3 and the state units (the Forza regular cars) are sent (FelonyRework_stateDelay).
-+function FelonyRework_playerIsStateFast()
-+  if FelonyRework_playerIsFast() then
-+    return false
-+  end
-+  local ok, fast = pcall(function()
++-- The row of FelonyRework_takeoverTiers the player's car falls in, nil for a car slower than all of them. A car with no top speed on record
++-- that the speed stat calls fast (FelonyRework_playerIsFast) is the feds' (level 5).
++function FelonyRework_playerTier()
++  local fast = FelonyRework_playerIsFast()
++  local ok, tier = pcall(function()
 +    local vehicle = localPlayer.primaryFelony.getawayGameVehicle
 +    local mph = vehicle and FelonyRework_topSpeedMph(vehicle.model_id)
-+    return mph ~= nil and mph >= FelonyRework_stateMph
++    for _, row in ipairs(FelonyRework_takeoverTiers) do
++      local from = row.mph or ((FelonyRework_fastMph or 195) + row.margin)
++      if mph and mph >= from or not mph and fast and row.margin == 0 then
++        return row
++      end
++    end
++    return nil
 +  end)
-+  return ok and fast == true
++  return ok and tier or nil
++end
++
++-- The pursuit's own settings by felony level, over felony_getaway's Heat and Searching tables (they had one value for every level):
++--   patrollerRadius: how far a patrol car notices the suspect and joins (650 m at every level before);
++--   radius: how near a unit must be to keep him in sight (the game's 110 m), outsideRadiusTime: the cooldown, s out of sight until the escape (20).
++FelonyRework_visionByLevel = { 500, 575, 650, 750, 850, 950 }
++FelonyRework_sightByLevel = { 110, 115, 120, 130, 140, 150 }
++FelonyRework_cooldownByLevel = { 20, 25, 30, 40, 50, 60 }
++-- Busted: a stopped car is caught sooner (3 s, it was 5) and by units a little further away (45 m, it was 35), but only one that really is
++-- stopping (6 m/s, 13 mph; it was 10 m/s, 22 mph)
++FelonyRework_bustedTime, FelonyRework_bustedRadius, FelonyRework_bustedMinSpeed = 3, 45, 6
++levelsTuned = false
++function FelonyRework_tuneLevels()
++  local g = felony_getaway
++  if levelsTuned or type(g.Heat) ~= "table" or type(g.Searching) ~= "table" then
++    return
++  end
++  levelsTuned = true
++  for level = 1, 6 do
++    for _, settings in ipairs({ g.Heat[level], g.Searching[level] }) do
++      settings.patrollerRadius = FelonyRework_visionByLevel[level]
++      settings.radius = FelonyRework_sightByLevel[level]
++      settings.outsideRadiusTime = FelonyRework_cooldownByLevel[level]
++      if settings.bustedTime then
++        settings.bustedTime, settings.bustedRadius = FelonyRework_bustedTime, FelonyRework_bustedRadius
++        settings.bustedMinSpeed = FelonyRework_bustedMinSpeed
++      end
++    end
++  end
++  print("Felony levels: vision, sight, cooldown and busted settings by level are in")
 +end
 +
 +-- the felony level the Forza regular cars (the state units) join from: 3, reached by the state rule after a wait against a fast car
