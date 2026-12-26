@@ -136,6 +136,60 @@ def stripe_colour(gamedb, media: str) -> tuple[int, int, int] | None:
     return (best >> 16) & 255, (best >> 8) & 255, best & 255
 
 
+# TODO(fit): all three chosen, not derived. Forza picks the route per draw with StripeColor.w, and where it gets that value is not decoded yet
+# (research/livery-next.md, "Stripe colour per paint").
+PLAIN_STRIPE = 0.85  # share of the masked texels that must be near their median for the stripe to be of one colour
+PLAIN_TEXELS = 1024  # masked texels under the body: fewer show no stripe, and its colours would be repeat paints (roster: 21, 64, 313, then 2,282)
+PLAIN_REACH = 48  # ... near: this many levels in each channel
+
+
+def per_paint(gamedb, media: str, sections, atlases: fm.AtlasCache) -> dict[int, tuple[int, int, int] | None] | None:
+    """{paint sequence: its stripe's colour, None for a paint without one} of a car whose stripe Forza draws in one colour per paint
+    (Combo_Colors_Exceptions), for paint.forza_colours; None for the other cars. Forza's body shader (FH1 0x7a3e8) then draws the masked texels in
+    StripeColor and not in the texture's own colours, so a car whose texture has a stripe of several colours (the GTO Judge's) keeps it, and
+    one with an inverted mask (INVERTED_STRIPE_CARS) stays as it was."""
+    from PIL import Image, ImageDraw
+
+    if media.lower() in fm.INVERTED_STRIPE_CARS:
+        return None
+    try:
+        db = sqlite3.connect(f"file:{gamedb}?mode=ro", uri=True)
+        try:
+            rows = db.execute(
+                "SELECT k.Sequence, e.HasStripe, e.ColorStripe FROM Combo_Colors k JOIN Data_Car c ON c.Id = k.Ordinal LEFT JOIN "
+                "Combo_Colors_Exceptions e ON e.Ordinal = k.Ordinal AND e.Sequence = k.Sequence WHERE lower(c.MediaName) = lower(?)",
+                (media,),
+            ).fetchall()
+        finally:
+            db.close()
+        width, height, rgba = atlases.get(fm.NODAMAGE)
+    except (sqlite3.Error, FileNotFoundError, OSError):
+        return None
+    if not any(has for _, has, _ in rows):
+        return None
+    covered = Image.new("L", (width, height), 0)
+    draw = ImageDraw.Draw(covered)
+    lods = [sub.lod for s in sections for sub in s.subsections if sub.lod > 0]
+    for section in sections:
+        if section.name.lower().startswith("mirror"):  # a cap of one colour, not the stripe (_texture_colour)
+            continue
+        for sub in section.subsections:
+            m = fm.resolve(section, sub) if sub.lod == min(lods) and sub.material.lower().startswith("body") else None
+            if m is not None and m.family == fm.NODAMAGE:
+                pool = section.vertices_for(sub)
+                for tri in sub.triangles():
+                    draw.polygon([((u := m.uv(pool[i].uv0))[0] * width, u[1] * height) for i in tri], fill=1)
+    texels = np.frombuffer(bytes(rgba), dtype=np.uint8).reshape(height, width, 4)
+    on = texels[(np.array(covered) > 0) & (texels[..., 3] >= 128)][:, :3].astype(int)
+    if len(on) < PLAIN_TEXELS or (np.abs(on - np.median(on, 0)).max(1) <= PLAIN_REACH).mean() < PLAIN_STRIPE:
+        return None
+    colours = {}
+    for sequence, has, raw in rows:
+        value = int(raw or 0) & 0xFFFFFF
+        colours[sequence] = ((value >> 16) & 255, (value >> 8) & 255, value & 255) if has else None
+    return colours
+
+
 def _texture_colour(section, sub, m: fm.SubMaterial, rgba: bytes, width: int, height: int):
     """The mean colour of the masked texels in the box of the paint triangles' UV0 (None where there are none): what a part whose UV lies on
     fixed-colour texels, not on a stripe, really is."""
@@ -169,8 +223,8 @@ def _reaches_mask(section, sub, m: fm.SubMaterial, alpha: np.ndarray) -> bool:
 
 def add_stripes(sections, atlases: fm.AtlasCache, rgb: tuple[int, int, int], lods=None, only_mirrors: bool = False):
     """`sections` with a `dsf_stripe~RRGGBB` sibling beside every body-paint subsection that
-    reaches the stripe mask (at `lods`, None: all). only_mirrors: just the mirrors (a baked stripe, stripe_plate.py,
-    leaves them their own geometry). Returns (sections, report)."""
+    reaches the stripe mask (at `lods`, None: all). only_mirrors: just the mirrors and the panels of STRIPE_PANELS (a baked stripe,
+    stripe_plate.py, and a stripe per paint leave them their own geometry). Returns (sections, report)."""
     try:
         width, height, rgba = atlases.stripe_mask(fm.NODAMAGE)
     except (FileNotFoundError, OSError):
@@ -182,7 +236,8 @@ def add_stripes(sections, atlases: fm.AtlasCache, rgb: tuple[int, int, int], lod
     out, report = [], {}
     for section in sections:
         extra = []
-        if only_mirrors and not section.name.lower().startswith("mirror"):
+        panels_only = only_mirrors and not section.name.lower().startswith("mirror")
+        if panels_only and panel is None:
             out.append(section)
             continue
         for sub in section.subsections:
@@ -198,13 +253,13 @@ def add_stripes(sections, atlases: fm.AtlasCache, rgb: tuple[int, int, int], lod
                     if section.name.lower().startswith("mirror")
                     else None
                 )
-                parts = [(sub, stripe_name(own) if own else name)]
+                parts = [] if panels_only else [(sub, stripe_name(own) if own else name)]
                 if panel is not None and own is None:
                     on_panel, rest = _panel_split(section, sub, panel[1])
                     if on_panel:
                         parts = (
                             [(dataclasses.replace(sub, index_type=4, indices=[i for t in rest for i in t]), name)]
-                            if rest
+                            if rest and not panels_only
                             else []
                         )
                         parts.append(

@@ -168,7 +168,7 @@ float3 g_vec3TintColour2, g_vec3TintColour3MinusTintColour2;
 float g_hCustomFresnelPower, g_hCustomReflectionAmount, g_hCubemapLuminanceBoost;
 float g_hSecondSpecularIntensity, g_hSecondSpecularPower;
 float g_fresnelpower, g_fresnelbias, g_OneMinusFresnelbias, g_hDecalDamageScale;
-float4 g_v4DecalMode, g_v4DecalGloss, g_v4DecalTint;
+float4 g_v4DecalMode, g_v4DecalGloss, g_v4DecalTint, g_vec4TintColour1_Alpha;
 texture g_texLightMap, g_texDecalNormalMap, g_texDirtinessDecalMap;
 sampler2D g_samLightMap = sampler_state { Texture = <g_texLightMap>; };
 sampler2D g_samDecalNormalMap = sampler_state { Texture = <g_texDecalNormalMap>; };
@@ -265,6 +265,11 @@ float4 mainPS(Pixel i) : COLOR0 {
         if (stripe)
             paint = (g_fresnelpower == 5 ? g_vec3TintColour2 : paint)*trans;
     }
+    // FH1 0x7a3e8: with StripeColor.w = 1 the body draws lerp(PaintColor,StripeColor,t.a) and none of the texture's own colour, with
+    // 0 the texture's. The palette entry's stripe (paint.shade) comes in the slot no vanilla vehicle program reads (its w is at most
+    // 1 there, 3 or 4 here), pigment already limited and transmitted like the paint's.
+    if (g_v4DecalMode.w && g_fAlphaClip < 0)
+        ink = lerp(ink,g_vec4TintColour1_Alpha.rgb,saturate(g_vec4TintColour1_Alpha.w-2));
     float3 A = lerp(ink,lerp(paint*g_v4DecalMode.y,ink,t.a),g_v4DecalMode.z);
     float surface = wear(i,A);
     float2 lm = tex2D(g_samLightMap,i.lmUV).xy;
@@ -397,6 +402,7 @@ def _parameters(name):
                 "s_LightSpecularColour",
                 "s_LightSpecularDirection",
                 "g_vec3TintColour2",
+                *(() if trim else ("g_vec4TintColour1_Alpha",)),
                 "g_vec3TintColour3MinusTintColour2",
                 "g_vecDirtinessDecalControl",
                 "g_vecShadowModifier",

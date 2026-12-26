@@ -69,6 +69,9 @@ class ForzaColour:
     metallic: bool
     colour_class: str
     body: dict = field(default_factory=dict)  # the colour's own `body` settings (colour_settings)
+    # the SFPD fork: the car's stripe has a colour per paint (stripes.per_paint); `stripe` is this paint's, None: this paint has no stripe
+    striped: bool = False
+    stripe: tuple[int, int, int] | None = None
 
 
 def srgb_to_linear(c: float) -> float:
@@ -145,7 +148,9 @@ def _add_distinct_finish(colour: ForzaColour, group: list[tuple[ForzaColour, tup
     return True
 
 
-def forza_colours(gamedb: Path, media: str, folder: Path | None = None) -> list[ForzaColour]:
+def forza_colours(
+    gamedb: Path, media: str, folder: Path | None = None, stripes: dict | None = None
+) -> list[ForzaColour]:
     """The car's factory colours, in the game's order (Combo_Colors.Sequence), each with its
     own `body` settings from the car folder (colour_settings).
 
@@ -153,7 +158,10 @@ def forza_colours(gamedb: Path, media: str, folder: Path | None = None) -> list[
     (BaseTexture: stripes), e.g. the FH1 Challenger SRT8 392's 26 rows are 7
     colours, the 500 Abarth's 13 are 5. Rows that share (RGB, metallic) but resolve
     to distinct DSF finishes via per-sequence ColorShaderSettings<Sequence>.xml are
-    kept in Sequence order."""
+    kept in Sequence order.
+
+    `stripes` (the SFPD fork, stripes.per_paint): {sequence: the stripe's colour or None}. The same paint with another stripe is then a colour
+    of its own."""
     db = sqlite3.connect(f"file:{Path(gamedb).as_posix()}?mode=ro", uri=True)
     try:
         row = db.execute("SELECT Id FROM Data_Car WHERE lower(MediaName) = lower(?)", (media,)).fetchone()
@@ -172,9 +180,12 @@ def forza_colours(gamedb: Path, media: str, folder: Path | None = None) -> list[
     out: list[ForzaColour] = []
     seen: dict[tuple[int, bool], list[tuple[ForzaColour, tuple | None]]] = {}
     for seq, rgb, metallic, cls in rows:
-        base = (rgb & 0xFFFFFF, bool(metallic))
+        stripe = (stripes or {}).get(seq)
+        base = (rgb & 0xFFFFFF, bool(metallic), stripe)
         swatch = ((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255)
-        colour = ForzaColour(seq, swatch, bool(metallic), cls, colour_settings(folder, seq))
+        colour = ForzaColour(
+            seq, swatch, bool(metallic), cls, colour_settings(folder, seq), stripes is not None, stripe
+        )
         group = seen.get(base)
         if group is None:
             seen[base] = [(colour, None)]
@@ -186,8 +197,17 @@ def forza_colours(gamedb: Path, media: str, folder: Path | None = None) -> list[
 
 def pick_colours(colours: list[ForzaColour], limit: int = MAX_COLOURS) -> list[ForzaColour]:
     """Take the first distinct finishes in Combo_Colors.Sequence order (forza_colours).
-    Forza's ordered query and the SPSR reader are in paint-re.md section 7."""
-    return colours[: max(0, min(limit, MAX_COLOURS))]
+    Forza's ordered query and the SPSR reader are in paint-re.md section 7. Of a car with a stripe per paint (the SFPD fork) every paint comes
+    before a second stripe on the same paint."""
+    limit = max(0, min(limit, MAX_COLOURS))
+    if len(colours) > limit and any(c.striped for c in colours):
+        seen, first, again = set(), [], []
+        for c in colours:
+            (again if (c.rgb, c.metallic) in seen else first).append(c)
+            seen.add((c.rgb, c.metallic))
+        kept = {id(c) for c in (first + again)[:limit]}
+        return [c for c in colours if id(c) in kept]
+    return colours[:limit]
 
 
 # --- MARP / SPSP ------------------------------------------------------------------
@@ -256,7 +276,26 @@ def set_wheel_blur_colour(stream, full: Entry, rgb) -> bool:
 
 
 def is_metallic(params: dict) -> bool:
-    return params["g_vec4TintColour1_Alpha"][1] > 0.5
+    slot = params["g_vec4TintColour1_Alpha"]
+    return slot[3] > 3.5 if slot[3] > 2 else slot[1] > 0.5  # (a stripe's colour in the slot: stripe_slot)
+
+
+def entry_stripe(params: dict) -> tuple[float, float, float] | None:
+    """The stripe's colour in a palette entry (stripe_slot), None for an entry without the mode."""
+    slot = params.get("g_vec4TintColour1_Alpha", (0, 0, 0, 1))
+    return tuple(float(x) for x in slot[:3]) if slot[3] > 2 else None
+
+
+def stripe_slot(colour: ForzaColour, own: tuple) -> tuple[float, float, float, float]:
+    """g_vec4TintColour1_Alpha of a palette entry (the SFPD fork). No vanilla vehicle program reads it, and the game sends it with the paint to
+    every shader that names it (forza-decal-re.md 1.1 to 1.3): FORZA_Decal draws the body's masked texels in its .rgb where .w is 3 (4: a metallic
+    paint). A paint without a stripe has its `own` colour there, so the mask doesn't show. Other cars: (0, metallic, 0, 1)."""
+    if not colour.striped:
+        return (0.0, 1.0 if colour.metallic else 0.0, 0.0, 1.0)
+    if colour.stripe is not None:
+        body = {k: v for k, v in colour.body.items() if not k.startswith("TwoTone")}
+        own = shade(ForzaColour(colour.sequence, colour.stripe, False, colour.colour_class, body))["g_vec3TintColour2"]
+    return (*own[:3], 4.0 if colour.metallic else 3.0)
 
 
 # --- what an entry shows ----------------------------------------------------------------
@@ -1016,7 +1055,7 @@ def shade(colour: ForzaColour) -> dict:
     if coat["g_hSecondSpecularIntensity"] > sheen_cap:
         coat["g_hSecondSpecularIntensity"] = round(sheen_cap, 4)
     return {
-        "g_vec4TintColour1_Alpha": (0.0, 1.0 if colour.metallic else 0.0, 0.0, 1.0),
+        "g_vec4TintColour1_Alpha": stripe_slot(colour, c2),
         "g_vec3TintColour2": c2 + (1.0,),
         "g_vec3TintColour3": c3 + (1.0,),
         "g_fresnelpower": power,
@@ -1083,6 +1122,7 @@ def install(stream, full: Entry, colours: list[ForzaColour], nonr_limit: int | N
                     "sequence": c.sequence,
                     "rgb": "#{:02x}{:02x}{:02x}".format(*c.rgb),
                     "metallic": c.metallic,
+                    **({"stripe": "#{:02x}{:02x}{:02x}".format(*c.stripe) if c.stripe else None} if c.striped else {}),
                     "class": c.colour_class,
                     "colour2": [round(x, 3) for x in p["g_vec3TintColour2"][:3]],
                     "colour3": [round(x, 3) for x in p["g_vec3TintColour3"][:3]],

@@ -634,6 +634,7 @@ class Paint:
     reflection_power: float = 1.0
     sheen: float = 0.1
     sheen_power: float = 5.0
+    stripe: tuple[float, float, float] | None = None  # the entry's stripe colour (paint.stripe_slot, the SFPD fork)
 
     @classmethod
     def flat(cls, srgb: tuple[int, int, int], metallic: bool = False) -> Paint:
@@ -657,6 +658,7 @@ class Paint:
             float(params.get("g_hCustomFresnelPower", d.reflection_power)),
             float(params.get("g_hSecondSpecularIntensity", d.sheen)),
             float(params.get("g_hSecondSpecularPower", d.sheen_power)),
+            paint.entry_stripe(params),
         )
 
     def at(self, ndv: np.ndarray) -> np.ndarray:
@@ -673,11 +675,11 @@ class Paint:
 DEFAULT_PAINT = Paint((0.8, 0.0, 0.0), (0.0, 0.0, 0.0), sheen=1.0, sheen_power=3.0)
 
 
-def picture_paint(c2, c3, power: float, bias: float, metallic: bool, *, reflection: float = 0.5) -> Paint:
+def picture_paint(c2, c3, power: float, bias: float, metallic: bool, *, reflection: float = 0.5, stripe=None) -> Paint:
     """Palette entry passed through unchanged, matching GPCH 26 (PixelShader.hlsl:337:
     c44 = g_fresnelpower, c42 = g_fresnelbias with no floor or cap; research/paint-re.md,
     "Fresnel", and research/gui-assets.md, "Paint override experiment")."""
-    return Paint(tuple(c2), tuple(c3), power, bias, metallic, reflection=reflection)
+    return Paint(tuple(c2), tuple(c3), power, bias, metallic, reflection=reflection, stripe=stripe)
 
 
 def paint_colour(stream, full, index: int | None = None) -> Paint:
@@ -703,6 +705,7 @@ def paint_colour(stream, full, index: int | None = None) -> Paint:
             float(params.get("g_fresnelbias", 0.0)),
             metallic,
             reflection=float(params.get("g_hCustomReflectionAmount", 0.5)),
+            stripe=paint.entry_stripe(params),
         )
     except (KeyError, TypeError):
         return Paint.flat(tuple(int(255 * paint.linear_to_srgb(x)) for x in paint.apparent(params)), metallic)
@@ -2801,6 +2804,7 @@ def _decal_base(mat: Material, t, paint, cos_v):
     tint = np.array(mat.ink_tint, np.float32)
     ink = _decal_rgb(mat, t) * mat.scale * (tint + alpha * (1 - tint))
     p = mat.paint
+    slot = getattr(p, "stripe", None) if mat.program == "paint" and not mat.alpha_test else None
     if mat.program == "paint" and mat.alpha_test:
         from dsfforza.convert.paint import diffuse_scales
 
@@ -2820,6 +2824,8 @@ def _decal_base(mat: Material, t, paint, cos_v):
         # Paint.at already includes both on the pigment beneath the ink.
         f = p.bias + (1 - p.bias) * (1 - np.clip(cos_v, 0, 1)) ** 5
         ink = ink * (diffuse_scales(ink) * (1 - np.clip(0.9 * p.reflection * f, 0, 1)))[:, None]
+    if slot is not None:  # the palette entry's stripe in place of the texture's own colour (paint.stripe_slot)
+        ink = np.broadcast_to(np.asarray(slot, np.float32), (len(t), 3))
     return ink * alpha + paint * mat.paint_scale * (1 - alpha) if mat.paint_blend else ink
 
 

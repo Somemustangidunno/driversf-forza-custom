@@ -655,6 +655,7 @@ def convert(
     swap_up_set = frozenset(swap_up_names)
 
     tex_full = tex_ext = None
+    paint_stripes = None  # {paint sequence: stripe colour or None} of a car with a stripe per paint (stripes.per_paint)
     plate = None  # the stripe plate's DDS, when the car's neutral stripe is baked (stripe_plate_for)
     layout = dict(MATERIAL_LAYOUT)  # this conversion's materials (no state shared between cars)
     if opts.textures:
@@ -698,7 +699,18 @@ def convert(
             stripe_rgb = (
                 variant.stripe_colour if variant else stripes.stripe_colour(gamedb, car.name) if gamedb else None
             )
-            if stripe_rgb:
+            if (
+                stripe_rgb and not variant
+            ):  # a colour per paint, drawn by FORZA_Decal (decals.py) from the palette entry
+                paint_stripes = stripes.per_paint(gamedb, car.name, car.body, fm.AtlasCache(car.folder, ctx=ctx))
+            if paint_stripes is not None:
+                report["stripe_per_paint"] = len({c for c in paint_stripes.values() if c})
+                log(f"racing stripes: a colour per paint ({report['stripe_per_paint']} colours)")
+                body, _ = stripes.add_stripes(
+                    car.body, fm.AtlasCache(car.folder, ctx=ctx), stripe_rgb, lods=decal_lods, only_mirrors=True
+                )
+                car = dataclasses.replace(car, body=body)
+            elif stripe_rgb:
                 plate = None
                 if (
                     opts.plate_sources and not variant
@@ -782,7 +794,7 @@ def convert(
         # The fork's decal/livery retries change the body before the cut, and the decals and the livery are drawn at the
         # attempt's LODs (decal_lods, bake_paint): a cut body is reused only for the same LODs and the same of those
         # (upstream reuses one cut at more LODs; here that brought back the decals a retry had dropped)
-        fork_state = (opts.decals, opts.livery_atlas, opts.police, plate is not None)
+        fork_state = (opts.decals, opts.livery_atlas, opts.police, plate is not None, paint_stripes is not None)
         cut_trim_hit = None
         if rcache is not None:
             for prev_lods, prev_up, prev_state, val in rcache.get("_cut_trim_sets", ()):
@@ -1807,7 +1819,7 @@ def convert(
             gamedb = next((Path(g) for g in opts.gamedbs if g and Path(g).exists()), None) or paint.find_gamedb(
                 car.folder
             )
-            colours = paint.forza_colours(gamedb, car.name, car.folder) if gamedb else []
+            colours = paint.forza_colours(gamedb, car.name, car.folder, paint_stripes) if gamedb else []
         if opts.police:  # one black paint (the SFPD fork's police.py)
             from dsfforza.convert import police
 
