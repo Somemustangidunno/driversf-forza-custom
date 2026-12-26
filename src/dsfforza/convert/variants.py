@@ -37,8 +37,7 @@ class Variant:
     media_out: str = (
         ""  # the garage car's own media name (package key, picture, ID): the files it is made from keep the GT500's
     )
-    # the nameplate's model name, the generation of the car it is made from after it; the game shows about 40 letters
-    plate: str = "GT500 SUPER SNAKE"
+    plate: str = "SUPER SNAKE"  # added to the model name of the HUD's nameplate (SHELBY GT500 ...)
 
 
 VARIANTS = {
@@ -75,13 +74,13 @@ VARIANTS = {
 
 
 def plate_model(car: dict, model: str) -> str:
-    """The model name a car's nameplate and garage picture read: a variant's own, and a car named for the Super Snake (the cop GT500) that
-    after the model's; the generation ("(S-197 FACELIFT)") stays last."""
-    base, generation = re.fullmatch(r"(.*?)((?: \([^()]*\))?)", model).groups()
+    """The model name a car's nameplate and garage picture read: a variant's plate text after the model's, and a car named for the Super Snake
+    (the cop GT500) that too, both without the model's generation ("(S-197 FACELIFT)"): the game shows about 40 letters."""
+    base = re.sub(r" \([^()]*\)$", "", model)
     variant = VARIANTS.get((car.get("variant") or {}).get("id"))
     if variant:
-        return variant.plate + generation
-    return f"{base} SUPER SNAKE{generation}" if "Super Snake" in car.get("name", "") else model
+        return f"{base} {variant.plate}"
+    return f"{base} SUPER SNAKE" if "Super Snake" in car.get("name", "") else model
 
 
 def get(variant_id: str | None) -> Variant | None:
