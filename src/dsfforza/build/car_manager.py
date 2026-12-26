@@ -1272,7 +1272,7 @@ class Manager:
                 self.state["cars"][key] = old
                 self._restore_id_caches(key, id_snap)
             elif op == "reassign":
-                _, key, old_id, _new_id = item
+                _, key, old_id = item
                 if key in self.state["cars"]:
                     self.state["cars"][key]["id"] = old_id
                 self.state["ids"][key] = old_id
@@ -1750,13 +1750,10 @@ class Manager:
         if enabled:
             self.require_plugin(self.requires(key), key)
         car = self._car(key)
-        old_enabled = car["enabled"]
-        car["enabled"] = enabled
-        if self.defer_gui:
+        with self.batch(atomic=True):
+            self._batch_pending.append(("enabled", key, car["enabled"]))
+            car["enabled"] = enabled
             self._dirty = True
-            self._batch_pending.append(("enabled", key, old_enabled))
-        else:
-            self.save()
         self.log(f"{key}: {'enabled' if enabled else 'disabled'} (ID {car['id']})")
 
     def _set_aside(self, key: str, suffix: str = ".removed") -> Path | None:
@@ -1891,18 +1888,12 @@ class Manager:
             self.require_plugin(self.requires(key), key)
         if not high and old not in archive_ids(self.archive):
             raise SystemExit(f"{key}: ID {old} doesn't clash with {self.archive}; nothing to do")
-        del self.state["ids"][key]
-        try:
+        with self.batch(atomic=True):
+            self._batch_pending.append(("reassign", key, old))
+            del self.state["ids"][key]
             new = self.allocate(key)
-        except BaseException:
-            self.state["ids"][key] = old
-            raise
-        car["id"] = new
-        if self.defer_gui:
+            car["id"] = new
             self._dirty = True
-            self._batch_pending.append(("reassign", key, old, new))
-        else:
-            self.save()
         why = f"past {MAX_INSTALLED_ID}" if high else f"another archive has {old}"
         self.log(f"{key}: ID {old} -> {new} ({why}; its save flags stay with {old})")
         return new
@@ -2119,6 +2110,23 @@ def _ints(text: str) -> list[int]:
     return [int(x) for x in text.replace(";", ",").split(",") if x.strip()]
 
 
+def parse_regions(text: str) -> list[int]:
+    try:
+        regions = _ints(text)
+    except ValueError as error:
+        raise ValueError("Regions are numbers 1 to 17, separated by commas.") from error
+    if not regions:
+        raise ValueError("Enter at least one region to pin.")
+    return regions
+
+
+def _regions(text: str) -> list[int]:
+    try:
+        return parse_regions(text)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from error
+
+
 def add_traffic_parser(sub, common) -> None:
     t = sub.add_parser(
         "traffic",
@@ -2133,7 +2141,7 @@ def add_traffic_parser(sub, common) -> None:
         )
     pin = ts.add_parser("pin", help="these cars always in these interesting-vehicle regions (1 to 17)")
     pin.add_argument("selectors", nargs="+")
-    pin.add_argument("--regions", required=True, type=_ints)
+    pin.add_argument("--regions", required=True, type=_regions)
     ts.add_parser("unpin", help="these cars back to automatic regions").add_argument("selectors", nargs="+")
     a = ts.add_parser(
         "ambient",

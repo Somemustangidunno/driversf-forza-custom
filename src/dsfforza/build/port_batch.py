@@ -90,7 +90,9 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from dsfforza import REPO, _accel, safe_stdio
-from dsfforza.build import _fs, builder_version, forza_roster, gentle
+from dsfforza.build import _fs, builder_version, carstore, forza_roster, gentle
+from dsfforza.build.carstore import WORK_FILES
+from dsfforza.build.pack_reuse import ARCHIVE, MERGE_PLAN
 from dsfforza.formats import vehicle_spool
 from dsfforza.formats.chnk import ENTRY_LIMIT
 from dsfforza.game import game_paths
@@ -622,6 +624,11 @@ def select(args, cars: dict, dsf: Path, dbs: dict[str, Path]) -> list[Pick]:
     named ones in their order, else the roster cars the filters keep; then --exclude,
     --diverse and --max, each car once."""
     requests, named = selection_requests(args, cars)
+    dlc_start = len(requests)
+    if getattr(args, "fm4_dlc_cars", False):
+        requests.extend(_preferred_source(cars, m, g) for m, g in dlc_requests(cars) if not superseded(cars, m))
+    if named and not requests:
+        raise SystemExit("no cars in the requested lists or available FM4 DLC packs")
     picks = describe_cars(
         cars,
         requests,
@@ -631,9 +638,8 @@ def select(args, cars: dict, dsf: Path, dbs: dict[str, Path]) -> list[Pick]:
         host_free=bool(getattr(args, "host_free", False)),
         template_host=getattr(args, "_plan_host", None),
     )
-    if getattr(args, "fm4_dlc_cars", False):  # the DLC cars come last (selection_requests)
-        head = len(picks) - len(dlc_requests(cars))
-        picks = picks[:head] + dlc_slots(picks[head:])
+    if len(requests) > dlc_start:
+        picks[dlc_start:] = dlc_slots(picks[dlc_start:])
     excluded = {e.lower() for e in args.exclude or []}
     keep = (lambda _: True) if named else roster_filter(args)  # a named list is taken as given
     out = [p for p in picks if p.media.lower() not in excluded and keep(p)]
@@ -646,15 +652,14 @@ def select(args, cars: dict, dsf: Path, dbs: dict[str, Path]) -> list[Pick]:
 
 def selection_requests(args, cars: dict) -> tuple[list[tuple[str, str | None]], bool]:
     """(the (media, game or None) requests of a selection, whether they were named): --car,
-    --list and --fm4-dlc-cars in that order, else every roster car (of --game) by name."""
+    --list, else every roster car (of --game) by name. select appends DLC separately
+    so it knows which picks need placeholders for missing packs."""
     named = [(m, g.upper() or None) for m, _, g in (c.partition("@") for c in args.car or [])]
     listed = []
     for path in args.list or []:
         listed += read_list(path)
-    if getattr(args, "fm4_dlc_cars", False):
-        listed += dlc_requests(cars)
     named += [_preferred_source(cars, m, g) for m, g in listed if not superseded(cars, m)]
-    if named:
+    if args.car or args.list or getattr(args, "fm4_dlc_cars", False):
         return named, True
     game = args.game.upper() if args.game else None
     roster_cars = sorted(cars.values(), key=lambda c: c.name.lower())
@@ -1406,7 +1411,7 @@ def _reap_workers(running, slots, idle, pending, jobs_by_media, results, work, l
                 and pending
                 and not pw.should_recycle()
                 and (parallel <= 0 or len(running) < parallel)
-                and jobpool.can_reuse(slot, pending[0]["media"], len(running) + 1)
+                and jobpool.can_reuse(slot, pending[0]["media"])
             ):
                 nxt = pending.pop(0)
                 try:
@@ -2084,7 +2089,6 @@ def write_merged(out: Path, stream, entries: list, count: int, log=print, *, wri
         )
 
 
-MERGE_PLAN = "dngvehicles.plan.json"  # <build>/: what lint merges in memory when the archive isn't written
 SHARDS = "shards"  # <build>/shards/: the garage renders' archives then (removed after the GUI step)
 
 
@@ -2881,7 +2885,6 @@ def name_list(names: list[str], limit: int) -> str:
     return ", ".join(names[:limit]) + (", ..." if len(names) > limit else "")
 
 
-WORK_FILES = ("chnk", "json", "job.json", "log", "first-try.json", "first-try.log")
 STORE = "car store"  # Reuse.taken_from for a car taken from the car store
 
 
@@ -2953,30 +2956,29 @@ class Reuse:
                 f"--rebuild-where {self.where!r} on {job['media']}: {type(error).__name__}: {error}"
             ) from error
 
-    def decide_from(self, job: dict) -> tuple[dict | None, Path | None, str]:
-        """(the earlier report, the build it is in, "") for the first --reuse build that
-        has a matching copy of the car, (None, the store entry, "") for the car store's,
-        else (None, None, why the first build's doesn't)."""
+    def decide_from(self, job: dict) -> tuple[Path | carstore.Entry | None, str]:
+        """First reusable build or store entry, else the first reason we need to rebuild."""
         first_why = None
         for source in self.sources:
-            report, why = self._decide_in(source / "work", job)
-            if report is not None:
-                return report, source, ""
+            why = self._decide_in(source / "work", job)
+            if why is None:
+                return source, ""
             first_why = first_why or why
         if self.store is not None:
             entry, why = self.store.find(job)
             if entry is not None and self.where and self._predicate(entry.report() or {}, job):
                 entry, why = None, "--rebuild-where"
             if entry is not None:
-                return None, entry, ""
+                return entry, ""
             first_why = first_why or why
-        return None, None, first_why or "not built there"
+        return None, first_why or "not built there"
 
-    def _decide_in(self, old: Path, job: dict) -> tuple[dict | None, str]:
+    def _decide_in(self, old: Path, job: dict) -> str | None:
+        """Why the car in that build's work/ can't be reused, None when it can."""
         media = job["media"]
         report = _fs.read_json(old / f"{media}.json")
-        if not report or not report.get("ok") or not (old / f"{media}.chnk").exists():
-            return None, "not built there"
+        if not isinstance(report, dict) or not report.get("ok") or not (old / f"{media}.chnk").exists():
+            return "not built there"
         old_job = _fs.read_json(old / f"{media}.job.json")
         if (
             self.trust_code and old_job
@@ -2986,7 +2988,7 @@ class Reuse:
             why = builder_version.why_not(old_job, job)
         if why is None and self.where and self._predicate(report, job):
             why = "--rebuild-where"
-        return (report, "") if why is None else (None, why)
+        return why
 
     @staticmethod
     def _why_not_trusting(old_job: dict, job: dict) -> str | None:
@@ -3000,38 +3002,26 @@ class Reuse:
     def take(self, job: dict) -> dict | None:
         """Copy the car's earlier output into this build's work/ (and sound/) if it can be
         reused; returns its report."""
-        import shutil
-
-        report, source, why = self.decide_from(job)
+        source, why = self.decide_from(job)
         media = job["media"]
-        if source is not None and not isinstance(source, Path):  # a car store entry
-            report = self.store.take(source, self.work, Path(job["sound_dir"]))
-            if report is None:
-                self.rebuilt[media] = "store: the entry went meanwhile"
-                return None
-            report = refresh_entry(report, job)
-            self._keep_report(media, report)
-            self.taken[media] = report
-            self.taken_from[media] = STORE
-            return {**report, "reused_from": STORE}
-        if report is None:
+        if source is None:
             self.rebuilt[media] = why
             return None
-        for name in WORK_FILES:
-            src = source / "work" / f"{media}.{name}"
-            if src.exists():
-                _fs.link_or_copy(src, self.work / f"{media}.{name}")
-        sound_src = source / "sound" / media
-        if sound_src.is_dir():
-            dst = Path(job["sound_dir"]) / media
-            if dst.exists():
-                shutil.rmtree(dst)
-            shutil.copytree(sound_src, dst, copy_function=_fs.link_or_copy)
+        sound_dir = Path(job["sound_dir"])
+        if isinstance(source, Path):
+            report = carstore.take_car(source, media, self.work, sound_dir)
+            origin = str(source)
+        else:
+            report = self.store.take(source, self.work, sound_dir)
+            origin = STORE
+        if report is None:
+            self.rebuilt[media] = f"{origin}: incomplete copy"
+            return None
         report = refresh_entry(report, job)
         self._keep_report(media, report)
         self.taken[media] = report
-        self.taken_from[media] = str(source)
-        return {**report, "reused_from": str(source)}
+        self.taken_from[media] = origin
+        return {**report, "reused_from": origin}
 
     def _keep_report(self, media: str, report: dict) -> None:
         """Write the refreshed report to work/<media>.json (without transient new_id so its
@@ -3462,8 +3452,6 @@ def open_reuse(args, work: Path) -> tuple[object, Reuse | None]:
     """(the car store every worktree on the PC shares, the Reuse that takes cars from it and
     from the --reuse builds). The store is None with --no-store (or DSFFORZA_STORE=off), the
     Reuse None without a store and --reuse."""
-    from dsfforza.build import carstore
-
     # Cars converted anywhere by the same rule are taken, not converted again.
     store = None if getattr(args, "no_store", False) else carstore.Store.default()
     reuse = Reuse(args, work, store) if getattr(args, "reuse", None) or store is not None else None
@@ -4324,7 +4312,7 @@ def pack_outputs(out_dir: Path, cars: list[dict], *, gui: bool) -> list[str]:
     from dsfforza.build import pack_reuse
 
     names = {f"dsfforza_{c['media'].lower()}" for c in cars}
-    out = ["dngvehicles.sp", "dngvehicles.json", MERGE_PLAN]
+    out = [ARCHIVE, "dngvehicles.json", MERGE_PLAN]
     folder = out_dir / "gui"
     if gui and folder.is_dir():
         for path in sorted(folder.rglob("*")):

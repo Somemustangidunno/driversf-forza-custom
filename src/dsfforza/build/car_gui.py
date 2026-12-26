@@ -11,9 +11,9 @@ with --wide-glyphs.
 - a maker DSF has (gui_assets.vanilla_codes on the vanilla vehicleStats): its vanilla badge
   (Manufacturer, ManufacturerName); else a 16-bit badge glyph from badge.png
   (ManufacturerGlyph, one per maker group) and a ManufacturerName string;
-- a model DSF has under that maker, by its exact name (no family fallback: every Corvette had the one
-  "Corvette" plate): its vanilla plate (Model, ModelName); else a 16-bit
-  plate glyph from plate.png (ModelGlyph, one per text) and a ModelName string;
+- a model DSF has under that maker, by its exact name (no family fallback where the package has a
+  plate of its own: every Corvette had the one "Corvette" plate): its vanilla plate (Model, ModelName); else a 16-bit
+  plate glyph from plate.png (ModelGlyph, shared by name and artwork) and a ModelName string;
 - the garage picture from picture.dds (Picture1 "dsfforza_<media>", the name register.lua
   checks a hud entry against);
 - GarageEmblem = 1..MAX_EMBLEMS when the car's package carries a garage card emblem
@@ -238,7 +238,7 @@ def _plan_entries(
     names = Strings(strings, used_strings)
     code = max([g.WIDE_FIRST - 1, *(c for c in used_codes if c >= g.WIDE_FIRST)]) + 1
     badge_codes: dict[str, int] = {}
-    plate_codes: dict[str, int] = {}
+    plate_codes: dict[tuple[str, bytes], int] = {}
     glyph_paths: dict[int, tuple[str, Path]] = {}
     picture_paths: dict[str, Path] = {}
     hud: dict[int, dict] = {}
@@ -258,26 +258,24 @@ def _plan_entries(
                 glyph_paths[badge_codes[group]] = ("badge", folder / "badge.png")
             if group in badge_codes:
                 entry["ManufacturerGlyph"] = badge_codes[group]
-        family = (n.get("family") or "").upper()
-        vanilla = next(
-            (hit for t in (model, family) if (hit := g.stock_model(models, group, t, norm_models)) is not None),
-            None,
-        )
+        vanilla = g.stock_model(models, group, model, norm_models)
+        path = folder / "plate.png"
+        # The stock family's plate only for a package without a plate of its own (the SFPD fork: packages from before
+        # plate_source carry the full model name too, and every Corvette would show the one "Corvette").
+        if vanilla is None and not path.is_file() and not n.get("renamed_from"):
+            vanilla = g.stock_model(models, group, (n.get("family") or "").upper(), norm_models)
         if vanilla:
             entry["Model"], entry["ModelName"] = vanilla
         else:
             entry["ModelName"] = names.id_of(model)
-            renamed = bool(
-                n.get("renamed_from")
-            )  # the name table's name (the SFPD fork): the package's plate.png shows Forza's
-            if model not in plate_codes and (renamed or (folder / "plate.png").exists()):
-                plate_codes[model], code = code, code + 1
-                glyph_paths[plate_codes[model]] = (
-                    "plate",
-                    _renamed_plate(folder, model) if renamed else folder / "plate.png",
-                )
-            if model in plate_codes:
-                entry["ModelGlyph"] = plate_codes[model]
+            if n.get("renamed_from"):  # the name table's name (the SFPD fork): the package's plate.png shows Forza's
+                path = _renamed_plate(folder, model)
+            if path.is_file():
+                key = (model, path.read_bytes())
+                if key not in plate_codes:
+                    plate_codes[key], code = code, code + 1
+                    glyph_paths[plate_codes[key]] = ("plate", path)
+                entry["ModelGlyph"] = plate_codes[key]
         if (folder / "picture.dds").exists():
             # a police version or a variant has a picture of its own (picture_name): the civilian car it is made from keeps its own
             name = picture_name(car["key"], media)

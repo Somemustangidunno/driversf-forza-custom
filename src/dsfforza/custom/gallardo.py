@@ -9,14 +9,17 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import json
+import shutil
 from pathlib import Path
 
-from dsfforza.build import car_package, clone_vehicle, dsfcar, handling, handling_dsf, handling_sim
+from dsfforza.build import car_package, clone_vehicle, dsfcar, handling, handling_dsf, handling_sim, port_batch
 from dsfforza.build.port_car import uid_prefix
 from dsfforza.convert import dsf_materials
 from dsfforza.custom import stripe
 from dsfforza.formats.chnk import child, find, read_chunk, write_chunk
 from dsfforza.formats.vo3d import VO3D
+from dsfforza.game import gui_assets
 
 SOURCE = 212  # DSF's own LP 560-4
 BASE_MEDIA = (
@@ -222,17 +225,45 @@ def chunk(dsf: Path, media: str, spec: dict, params: dict, path: Path) -> dict:
     return done
 
 
+def pictures(dsf: Path, chunks: dict[str, Path], work: Path) -> dict[str, bytes]:
+    """{media: picture.dds} of the cars, drawn as the ports' garage pictures are (gui_assets.build, on these cars alone)."""
+    plan = [
+        {"chunk": str(path), "chunk_id": CARS[m]["spool"], "spool_id": CARS[m]["spool"], "host": SOURCE}
+        for m, path in chunks.items()
+    ]
+    manifest = work / "manifest.json"
+    cars = [{"media": m, "spool_id": CARS[m]["spool"], "game": "DSF"} for m in chunks]
+    manifest.write_text(json.dumps({"cars": cars}), encoding="utf-8")
+    shards = port_batch.Shards(dsf, plan, work / "shards")
+    try:
+        gui_assets.build(
+            manifest, work / "gui", names={m: CARS[m]["model"] for m in chunks}, archive=shards, jobs=1, root_limit=4000
+        )
+    finally:
+        shards.close()
+    with (work / "gui" / "gui.sp").open("rb") as stream:
+        root = read_chunk(stream, 0)
+        found = {m: gui_assets.find_picture(stream, root, f"dsfforza_{m.lower()}") for m in chunks}
+    return {m: dds for m, dds in found.items() if dds}
+
+
 def build(dsf: Path, out: Path, log=print) -> list[Path]:
     """Both cars' packages in `out`/packages."""
-    folder = out / "packages"
+    folder, work = out / "packages", out / "work"
     folder.mkdir(parents=True, exist_ok=True)
-    made = []
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir()
+    made, chunks, garage = [], {}, {}
     for media, spec in CARS.items():
-        params, bars = fit_handling(dsf, media, spec["handling"], spec["year"])
-        chnk = out / f"{media}.chnk"
-        done = chunk(dsf, media, spec, params, chnk)
-        _, car_sp = car_package.make_bytes(chnk, None, SOURCE, dsf)
-        chnk.unlink()
+        params, garage[media] = fit_handling(dsf, media, spec["handling"], spec["year"])
+        chunks[media] = work / f"{media}.chnk"
+        log(f"{spec['display']}: {chunk(dsf, media, spec, params, chunks[media])}")
+    drawn = pictures(dsf, chunks, work)
+    for media, spec in CARS.items():
+        _, car_sp = car_package.make_bytes(chunks[media], None, SOURCE, dsf)
+        images = {dsfcar.PLATE: dsfcar._png_bytes(gui_assets.nameplate(spec["model"]))}
+        if media in drawn:
+            images[dsfcar.PICTURE] = drawn[media]
         manifest = {
             "format": dsfcar.FORMAT,
             "format_version": dsfcar.FORMAT_VERSION,
@@ -247,15 +278,15 @@ def build(dsf: Path, out: Path, log=print) -> list[Path]:
                 "year": spec["year"],
                 "maker_group": "LAMBORGHINI",
             },
-            "garage": {k.lower(): v for k, v in bars.items() if k.lower() in dsfcar.GARAGE_KEYS},
+            "garage": {k.lower(): v for k, v in garage[media].items() if k.lower() in dsfcar.GARAGE_KEYS},
             "requires": list(dsfcar.PIPELINE_REQUIRES),
             "source": {"pipeline": "dsfforza", "game": "DSF", "media": media},
         }
-        path = dsfcar.write(folder / f"{manifest['key']}{dsfcar.SUFFIX}", manifest, car_sp, {})
+        path = dsfcar.write(folder / f"{manifest['key']}{dsfcar.SUFFIX}", manifest, car_sp, images)
         if problems := dsfcar.validate(path):
             raise ValueError(f"{path.name}: {problems}")
-        log(f"{spec['display']}: {done}")
         made.append(path)
+    shutil.rmtree(work, ignore_errors=True)
     return made
 
 

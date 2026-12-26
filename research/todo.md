@@ -44,7 +44,7 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
 - [rebuild] Honda Civic Si (3rd gen), Mini Coopers, Mercedes 300 SEL: no front plate.
 - [rebuild] Porsche Boxster very unstable, prone to rollovers: the handling floor (patch 23) covers it; drive it after the rebuild.
 - Balboni Gallardo: tops out at 198-201 mph; its stripe is cut off at the badge and should have a small part in another colour
-  (`downloads\Screenshot 2026-12-25 205629.png`). Neither Gallardo shows its name. Idea: the Forza Superleggera front bumper to take the
+  (`downloads\Screenshot 2026-12-25 205629.png`). Their packages carry nameplates and pictures now. Idea: the Forza Superleggera front bumper to take the
   front plate off properly; custom prices for both.
 - [rebuild] Saleen S281 (LOD 3 now, 1 after): the livery shows more on the LOD model than on the real one.
 - Lotus Exige S: an odd shadow effect for scratches.
@@ -78,6 +78,6 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
 - **Done 2026-12-26**: README, INSTALL, NOTICE; the Gallardos (`--gallardos`, dsfforza.custom); active wings checked against upstream (five cars,
   the same movement; the Aventador's wing arms were on the bumper, fixed). VERSION v1.1.0, the next free number for both projects: [ask].
 - The branch becomes main with a merge that takes this branch's tree (`git merge -s ours main` here, then main fast-forwards): [ask], after the test.
-- 17 newer upstream commits (to `c8496dc9`): merge before the big rebuild.
+- **Done 2026-12-26**: the 19 newer upstream commits (to `a0a64928`). The own-nameplate rule, lost in the first merge, is back.
 - [ask] Host-free builds (upstream's default) for the whole roster, once the test cars hold up in the game.
 - After the merge, check hand-set per-car values made against a host (plates are done).
