@@ -11,7 +11,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
    if localPlayer.inZap or localPlayer.currentVehicle then
      if not isMissionActive() and simulation.getSpeed() ~= 0 and not gameStatus.simulationPaused and not localPlayer.inCutsceneOrIcam then
        if localPlayer.currentVehicle and not Getaway.IsAGetawayActive() or localPlayer.currentVehicle and not Chase.IsAChaseActive() then
-@@ -853,3 +856,179 @@
+@@ -853,3 +856,186 @@
  end
  
  FelonyRework_initCrimeWatcher()
@@ -58,6 +58,11 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +  FelonyRework_preReward = math.floor(payout * (FelonyRework_partialEscapeShare or 1))
 +  FelonyRework_fullBonus = math.floor(payout * (FelonyRework_fullEscapeBonus or 0))
 +  FelonyRework_repairPending = true
++  -- the level the suspect got away at: the patrols that come out while the car waits for its repair are that level's cars
++  -- (FelonyRework_policePatrols); the pool is dealt again at once
++  local ok, level = pcall(felony_getaway.getCurrentHeatLevel)
++  FelonyRework_repairHeat = ok and tonumber(level) or 1
++  policePoolAt = nil
 +  FelonyRework_repairVehicle = gameVehicle
 +  FelonyRework_repairSeenIdle = false
 +  FelonyRework_repairPromptAt = g_NetworkTime + 4
@@ -105,6 +110,8 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +
 +function FelonyRework_repairDone(how)
 +  FelonyRework_repairPending = false
++  FelonyRework_repairHeat = nil
++  policePoolAt = nil  -- the patrols go back to the everyday cars at the next deal
 +  FelonyRework_repairVehicle = nil
 +  FelonyRework_repairPromptAt = nil
 +  local bonus = 0

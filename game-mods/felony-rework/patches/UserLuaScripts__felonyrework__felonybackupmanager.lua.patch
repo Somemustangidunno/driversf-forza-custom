@@ -1201,7 +1201,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    end
  end
  
-@@ -209,82 +1197,972 @@ getawayHeavyVehicle = false
+@@ -209,82 +1197,976 @@ getawayHeavyVehicle = false
  SWATBackup = false
  SWATBackupInvalid = false
  function FelonyRework_felonySWATBackup()
@@ -1801,8 +1801,11 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  if g_NetworkTime < patrolsFrom then
 +    return
 +  end
++  -- an escape that waits for its repair: the cops still look for the car, and the new patrols are the cars of the level it
++  -- got away at (sports cars from felony 3, the interceptors from 5); otherwise the everyday patrol cars
++  local heat = FelonyRework_repairPending and math.max(1, FelonyRework_repairHeat or 1) or 1
 +  FelonyRework_policeRotate(0)
-+  FelonyRework_policePool(1)
++  FelonyRework_policePool(heat)
 +end
 +
 +-- "[Patrol] cops in the world": the police cars the game has out in the world (not in a pursuit), the game's own patrol cars and ours, when the
@@ -2063,7 +2066,8 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  local added, waiting = {}, {}
 +  -- the types already in the tables: the game's own cars chosen, the SWAT truck
 +  local room = FelonyRework_policeTypeCap - #policeActive.vanilla - (SWATBackup and 1 or 0)
-+  for kind, from in pairs({ regular = 1, sports = FelonyRework_regularLevel() }) do
++  -- (the interceptors at the Corvette's level: only a partial escape's patrols deal the pool that high, FelonyRework_policePatrols)
++  for kind, from in pairs({ regular = 1, sports = FelonyRework_regularLevel(), interceptor = FelonyRework_corvetteFromLevel or 5 }) do
 +    if heat >= from then
 +      for _, id in ipairs(policeActive[kind]) do
 +        if FelonyRework_policeIsLoaded(id) then
