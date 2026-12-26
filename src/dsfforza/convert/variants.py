@@ -46,7 +46,7 @@ VARIANTS = {
         "Ford Shelby GT500 Super Snake (2010)",
         750 / 550,
         20 * KG_PER_LB,
-        211.0,
+        216.0,  # (the user, 2026-12-27: between the 211 it was meant to do and the 234 it did)
         "supersnake",
         (240, 240, 240),
         media_out="FOR_ShelbyGT500Super_10",
