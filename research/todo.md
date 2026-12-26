@@ -27,11 +27,10 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
 
 ## Scanner and chatter
 
-- **Done 2026-12-26, to be heard**: rolls are called out before routine talk; a hit that wrecks a unit is told as the wreck.
+- **Done 2026-12-26, to be heard**: rolls are called out before routine talk; a hit that wrecks a unit is told as the wreck (checked
+  again after the static); a roadblock's hit or miss is said as he passes it; the "being spotted" bar goes when the cop does. The feds line
+  is not cut off in the logs since the fix of 2026-12-10.
 
-- The feds-coming-in line was cut off after a moment.
-- Delayed callouts for missed or hit roadblocks.
-- The "being spotted" bar freezes on screen.
 - Full chatter-transcript analysis against the 10-codes list the user gave: compare with the said logs (`dsf-scanner/logs/said-*.tsv`,
   every session since 2026-12-26).
 

@@ -11,7 +11,53 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
    if localPlayer.inZap or localPlayer.currentVehicle then
      if not isMissionActive() and simulation.getSpeed() ~= 0 and not gameStatus.simulationPaused and not localPlayer.inCutsceneOrIcam then
        if localPlayer.currentVehicle and not Getaway.IsAGetawayActive() or localPlayer.currentVehicle and not Chase.IsAChaseActive() then
-@@ -853,3 +856,186 @@
+@@ -254,6 +257,9 @@
+   if reportedOffenderGameVehicleSet == true then
+     FelonyRework_reportedOffenderCopRadiusCheck()
+   end
++  if not reportedOffenderGameVehicleSet and (copSpotPrompt or spottingEyeMarker) then
++    FelonyRework_spottingCopMarkerCleanUp()  -- no car is wanted any more: the bar goes too
++  end
+   if offenderGameVehicleReported == true and patrollingCopInRadiusReported == false then
+     FelonyRework_spottingCopMarkerCleanUp()
+   end
+@@ -497,6 +503,8 @@
+ 
+ function FelonyRework_reportedOffenderCopRadiusCheck()
+   local vehEmergencyType = GameVehicleResource.getEmergencyType(localPlayer.currentVehicle.gameVehicle)
++  -- looked at anew each time: a cop that drove off or despawned used to leave this on, and the "being spotted" bar frozen on the screen
++  patrollingCopInRadiusReported = false
+ 
+   if not Getaway.IsAGetawayActive() and not Chase.IsAChaseActive() then
+     -- if offenderGameVehicleSet == true then
+@@ -511,10 +519,6 @@
+         if GameVehicleResource.getEmergencyType(vehicle) == 2 and not SNV.getSNVFromGameVehicle(vehicle) or GameVehicleResource.getEmergencyType(vehicle) == 2 and SNV.getSNVFromGameVehicle(vehicle) and GameVehicleResource.getCharacterSpoolingEntityIndex(vehicle, 0) ~= 65535 then
+ 	      if GameVehicleResource.withinRadius(reportedOffenderGameVehicle.position, vehicle.position, 80) and vehEmergencyType == 0 or GameVehicleResource.withinRadius(reportedOffenderGameVehicle.position, vehicle.position, 80) and vehEmergencyType == 4 then
+ 		    patrollingCopInRadiusReported = true
+-		  else
+-            patrollingCopInRadiusReported = false
+-		  end		  
+-		  if patrollingCopInRadiusReported then
+ 		    if not spottingEyeMarker and not offenderSpotted then
+ 		      copSpottingMarker = Marker:create({
+ 			  type = "World",
+@@ -557,6 +561,7 @@
+ 			  if vehEmergencyType ~= 2 or vehEmergencyType ~= 4 then
+ 	            FelonyRework_startReportedOffenderFelonyGetaway()
+ 		        print("SHOULD START GETAWAY FROM SPOTTING REPORTED VEHICLE")
++		        break  -- the reported car is cleared by the start: there is nothing left to check the other cops against
+ 			  end
+ 			end
+ 		  end
+@@ -564,6 +569,7 @@
+ 		if GameVehicleResource.withinRadius(reportedOffenderGameVehicle.position, vehicle.position, 80) and vehEmergencyType == 2 and not localPlayer.inZap then
+ 		    FelonyRework_startReportedOffenderFelonyChase()
+ 		    print("SHOULD START CHASE")
++		    break
+         end
+ 	  end
+ 	end
+@@ -853,3 +859,186 @@
  end
  
  FelonyRework_initCrimeWatcher()
