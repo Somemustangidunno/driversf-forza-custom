@@ -39,14 +39,13 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
 
 - [rebuild] McLaren F1: drawn at a really bad LOD model. The installed one is LOD 4, the police one LOD 5; both rebuild at LOD 1 (as
   every car checked: the installed roster is patch 16, before the ladder started at LOD 1).
-- [look] Mercedes SL65 Black Series (police) livery: part of a door has no livery. It rebuilds at LOD 1; not seen yet (render_compare
-  fails on this car: `NoneType has no attribute astype`).
+- [rebuild] Mercedes SL65 Black Series (police): half the door without white, and the police Camaro SS with white below the door line: both are
+  the LOD 3 model only (the installed police cars show it up close); a rebuilt car draws LOD 1, then 4, both clean.
 - [rebuild] Honda Civic Si (3rd gen), Mini Coopers, Mercedes 300 SEL: no front plate.
 - [rebuild] Porsche Boxster very unstable, prone to rollovers: the handling floor (patch 23) covers it; drive it after the rebuild.
 - Balboni Gallardo: tops out at 198-201 mph; its stripe is cut off at the badge and should have a small part in another colour
   (`downloads\Screenshot 2026-12-25 205629.png`). Neither Gallardo shows its name. Idea: the Forza Superleggera front bumper to take the
   front plate off properly; custom prices for both.
-- [look] Camaro SS (police): white below the door line; the same in the LOD 1 render (`downloads\oldclipcamaro.png`).
 - [rebuild] Saleen S281 (LOD 3 now, 1 after): the livery shows more on the LOD model than on the real one.
 - Lotus Exige S: an odd shadow effect for scratches.
 - [rebuild] Police liveries may look broken because they load at a lower LOD: right, the installed police cars are LOD 3 to 5.

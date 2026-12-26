@@ -1344,6 +1344,10 @@ def _trim_attributes(mat, uv, section, sub, fibres, index):
         uv *= mat.trim.scale
     if mat.weave is not None:
         pool = section.vertices_for(sub)
+        if (
+            getattr(pool, "quaternions", None) is None
+        ):  # (a carbin without them: the SL65's carbon parts) no fibre direction
+            return
         q = pool.quaternions.astype(float)
         length = np.linalg.norm(q, axis=1, keepdims=True)
         q /= np.where(length == 0, 1, length)
