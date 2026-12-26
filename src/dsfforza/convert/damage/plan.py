@@ -1657,6 +1657,7 @@ class DamagePlan:
         return None
 
     WING_TRUNK_REACH = 0.03  # a wing this near the trunk lid (m) is mounted on it
+    mirror_whole = False  # the SFPD fork: the mirrors stay whole in a crash (set in __init__ from the car's design)
 
     def _wing_on_trunk(self, sections, lod: int, name: str) -> bool:
         """Whether the wing/spoiler section `name` touches the trunk lid, judged on one LOD for all of them."""
@@ -2313,7 +2314,12 @@ class DamagePlan:
                 if section.name.lower() == "interior":
                     cabin.append((section.name, tris, [s[0] for s in shape]))
                 continue
-            allowed = {p.pair for p in self.panels_with(roles)} & set(f.by_pair) or {self.chassis}
+            allowed = {p.pair for p in self.panels_with(roles)} & set(f.by_pair)
+            if 124 in roles and section.name.lower().startswith(("wing", "spoiler")) and self.car.name.lower() not in ACTIVE_SPOILER_CARS:
+                # A Forza wing stays fixed (the SFPD fork): it must not take the host's spoiler record where that has a hinge
+                # (the engine swings it with the car's speed: host 240's, the R8's), whichever way the nearest-record vote would go.
+                allowed -= {p.pair for p in self.panels_with((124,)) if p.record.hinge >= 0}
+            allowed = allowed or {self.chassis}
             labels = [
                 pair or self.chassis
                 for pair in self._nearest_pairs(
@@ -2425,6 +2431,8 @@ class DamagePlan:
                 per_section.setdefault(name, Counter()).update(out[(sid, k)] for sid, k, *_ in picks)
         if mixed_front:
             self._assign_mixed_front(mixed_front, mixed_lamps, lod, sections, out, per_section)
+        self._bumper_structure(sections, lod, out)
+        self._split_mirror_bases(sections, lod, out, per_section)
         self._assign[key] = out
         sub_owner = {id(sub): id(section) for section in sections for sub in section.subsections}
         members = out.members_by_owner(sub_owner)
@@ -2433,6 +2441,58 @@ class DamagePlan:
         self.report.setdefault("sections", {})[str(lod)] = sec_rep
         self._assign_cache_put(sections, lod, out, members, sec_rep)
         return out
+
+    def _bumper_structure(self, sections, lod: int, out) -> None:
+        """The structure drawn behind a bumper skin goes with that bumper (the SFPD fork): on the front structure or
+        chassis it crushed less than the skin in front of it and stood out of a crushed bumper as a grey band (FM3's #16
+        CTS-V, 2026-12-16). That is split_exposed's "front"/"rear" zones, and the body triangles inside a bumper's box (the
+        skin and its frame): FM3's race bodies fill the front behind the bumper skin (the #16 CTS-V, the S4, the R8
+        Ultimate, 2026-12-17)."""
+        bumpers = {"front": self._first((35,)), "rear": self._first((36,))}
+        boxes = {}
+        for kind, test in (("front", lambda n: n.startswith("bumperf")), ("rear", lambda n: n.startswith("bumperr"))):
+            if bumpers[kind] is None:
+                continue
+            pts = [  # (Forza space: the box and the triangles are compared in one space)
+                v.position
+                for s in sections
+                if test(s.name.lower()) and hasattr(s, "vertices_for")
+                for sub in s.subsections
+                if sub.lod == lod
+                for v in s.vertices_for(sub)
+            ]
+            if pts:
+                arr = np.array(pts)
+                boxes[kind] = (arr.min(axis=0), arr.max(axis=0))
+        if boxes:
+            for section in sections:
+                if section_rule(section.name)[0] != "nearest" or not hasattr(section, "vertices_for"):
+                    continue
+                pool_pts = None
+                for sub in section.subsections:
+                    if sub.lod != lod:
+                        continue
+                    t_arr = sub.tri_array()
+                    if not len(t_arr):
+                        continue
+                    if pool_pts is None or pool_pts[0] is not section.vertices_for(sub):
+                        pool = section.vertices_for(sub)
+                        pool_pts = (pool, np.array([v.position for v in pool], dtype=float))
+                    cents = pool_pts[1][t_arr].mean(axis=1)
+                    for kind, (lo, hi) in boxes.items():
+                        inside = np.all((cents >= lo) & (cents <= hi), axis=1)
+                        for k in np.flatnonzero(inside).tolist():
+                            if (id(sub), k) in out:
+                                out[(id(sub), k)] = bumpers[kind]
+        for section in sections:
+            for sub in section.subsections:
+                tag = getattr(sub, "exposed", None)
+                pair = bumpers.get(_kind_of(tag)) if sub.lod == lod and tag else None
+                if pair is None:
+                    continue
+                for k in range(len(sub.tri_array())):
+                    if (id(sub), k) in out:
+                        out[(id(sub), k)] = pair
 
     def _split_mirror_bases(self, sections, lod: int, out: dict, per_section: dict) -> None:
         """Leave each mirror's base on the panel it is mounted on, so that only the head
@@ -2444,10 +2504,13 @@ class DamagePlan:
         mostly base (MIRROR_BASE_MAX) is flush with the body and stays whole."""
         if self.mirror_whole:
             return
+        mount_hint = self.__dict__.setdefault("_mount_hint", {})
         mount_roles = BODY + (4, 5)
         mirrors: dict = defaultdict(list)  # mirror panel -> [(key, section name, corners)]
         bodies: dict = defaultdict(list)  # candidate mount panel -> its vertices
         for section in sections:
+            if not hasattr(section, "vertices_for"):  # (a test's stand-in section)
+                continue
             is_mirror = section.name.lower().startswith("mirror")
             for sub in section.subsections:
                 if sub.lod != lod:
@@ -2458,7 +2521,7 @@ class DamagePlan:
                     panel = self.panels.get(pair)
                     if panel is None:
                         continue
-                    pts = [self.place.point(pool[i].position) for i in t]
+                    pts = [pool[i].position for i in t]  # (Forza space: only distances between the car's own points)
                     if is_mirror and panel.role in MIRRORS:
                         mirrors[pair].append(((id(sub), k), section.name, pts))
                     elif panel.role in mount_roles:
@@ -2471,7 +2534,7 @@ class DamagePlan:
             # The finest LOD decides the mount; coarser ones keep it (a base on the door at
             # one LOD and on the chassis at the next would jump as the car drives away).
             for other, opts in bodies.items():
-                if pair in self._mount_hint and other != self._mount_hint[pair]:
+                if pair in mount_hint and other != mount_hint[pair]:
                     continue
                 q = np.array(opts, dtype=float).reshape(-1, 3)
                 q = q[((q >= lo) & (q <= hi)).all(1)]
@@ -2495,7 +2558,7 @@ class DamagePlan:
                 continue
             for key in base:
                 out[key] = mount
-            self._mount_hint[pair] = mount
+            mount_hint[pair] = mount
             split[self.label(pair)] = {"mount": self.label(mount), "base": len(base), "of": len(tris)}
         if split:
             self.report.setdefault("mirror_base", {})[str(lod)] = split
@@ -4522,6 +4585,9 @@ class DamagePlan:
         """The panel a mirror panel is mounted on: the one with the most mirror points
         within MOUNT_TOUCH of its own (finest full-entry LOD), else the nearest within
         MOUNT_REACH; None if no panel is that close."""
+        hint = self.__dict__.get("_mount_hint") or {}
+        if boxes is None and pair in hint:  # the base was left on it (the SFPD fork's _split_mirror_bases)
+            return hint[pair]
         src = self.boxes if boxes is None else boxes
         pts = np.asarray(src.get(pair, ()), dtype=float).reshape(-1, 3)
         if not len(pts):
