@@ -2875,6 +2875,8 @@ class DamagePlan:
         CTS-V, 2026-12-16). That is split_exposed's "front"/"rear" zones, and the body triangles inside a bumper's box (the
         skin and its frame): FM3's race bodies fill the front behind the bumper skin (the #16 CTS-V, the S4, the R8
         Ultimate, 2026-12-17)."""
+        if self.independent:  # a moving part (an active wing's arms, near the rear bumper) stays on its own panel
+            sections = [s for s in sections if s.name not in self.independent.sections]
         bumpers = {"front": self._first((35,)), "rear": self._first((36,))}
         boxes = {}
         for kind, test in (("front", lambda n: n.startswith("bumperf")), ("rear", lambda n: n.startswith("bumperr"))):

@@ -1,0 +1,275 @@
+"""The two custom Gallardos (LP 560-4 and LP 550-2 Valentino Balboni) as car packages: DSF's own LP 560-4 cloned with resource IDs of
+its own, no front plate, handling fitted with the Forza LP 570-4's data set to each car's figures, and on the Balboni a white centre
+stripe and purple among its colours. The engine sound stays the vanilla car's.
+
+    uv run python -m dsfforza.custom.gallardo --out out/build-custom      # needs the FH1 disc's gamedb, like every handling fit
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+from pathlib import Path
+
+from dsfforza.build import car_package, clone_vehicle, dsfcar, handling, handling_dsf, handling_sim
+from dsfforza.build.port_car import uid_prefix
+from dsfforza.convert import dsf_materials
+from dsfforza.custom import stripe
+from dsfforza.formats.chnk import child, find, read_chunk, write_chunk
+from dsfforza.formats.vo3d import VO3D
+
+SOURCE = 212  # DSF's own LP 560-4
+BASE_MEDIA = (
+    "LAM_GallardoLP570_11"  # FH1's Superleggera: the same V10 and chassis family, its data set to each car's figures
+)
+CARS = {
+    "LAM_GallardoLP5604_08": {
+        "spool": 926,
+        "year": 2008,
+        "model": "GALLARDO LP 560-4",
+        "display": "Lamborghini Gallardo LP 560-4 (2008)",
+        "handling": {"kw": 412.0, "mass": 1560.0, "drive": "AWD", "mph": 210.0, "grip": 1.0},
+    },
+    "LAM_GallardoLP5502VB_09": {
+        "spool": 927,
+        "year": 2009,
+        "model": "GALLARDO LP 550-2 VALENTINO BALBONI",
+        "display": "Lamborghini Gallardo LP 550-2 Valentino Balboni (2009)",
+        "handling": {"kw": 404.0, "mass": 1540.0, "drive": "RWD", "mph": 207.0, "grip": 1.03},
+        "extra_colours": [(84, 30, 112)],  # metallic purple, after the vanilla six
+        "stripe": True,  # the white centre stripe (stripe.py)
+        "stripe_skip_z": [
+            (-0.98, -0.58)
+        ],  # the open vent between the roof and the engine glass (dark detail, the paint shader's)
+    },
+}
+
+
+def fit_handling(dsf: Path, media: str, spec: dict, year: int) -> tuple[dict, dict]:
+    """(VO3D params, garage bars): the vanilla car as the host, the Forza LP 570-4's data with `spec`'s power, mass, drive and speed."""
+    dbs = handling_dsf.default_dbs()
+    base_car = handling.load_forza(BASE_MEDIA, dbs)
+    scale = spec["kw"] / base_car.peak_power[0]
+    car = dataclasses.replace(
+        base_car,
+        media=media,
+        mass=spec["mass"],
+        drive=spec["drive"],
+        rear_split=1.0 if spec["drive"] == "RWD" else base_car.rear_split,
+        curve_nm=[t * scale for t in base_car.curve_nm],
+        top_speed_mph=spec["mph"],
+    )
+    specs = handling_dsf.Specs(spec["mass"], spec["kw"], car.peak_torque[0], spec["drive"], year)
+    real_specs = handling_dsf.specs_from_forza
+    handling_dsf.specs_from_forza = lambda *a, **k: specs  # the car is in no gamedb: its own figures
+    try:
+        host = handling.load_host(dsf, SOURCE)
+        fleet = handling_dsf.load_fleet()
+        order, _same = handling_dsf.ranked_hosts(BASE_MEDIA)
+        ranking = [SOURCE] + [i for i in order if i != SOURCE]
+        ctx = handling_dsf.context(
+            SOURCE, media, fleet, ranking, base=dict(host.vo3d.params), car=car, dbs=dbs, same_model=False
+        )
+        new, _changes = handling_dsf.build(ctx, feel="medoid")
+    finally:
+        handling_dsf.specs_from_forza = real_specs
+    params = {**host.vo3d.params, **new}
+    for pid in (368, 369):
+        if pid in params:
+            params[pid] *= spec["grip"]
+    bars = handling_dsf.stat_bars(params, specs)
+    params, _top = handling_sim.fit_top_speed(params, spec["mph"])
+    return params, bars
+
+
+def add_colours(stream, full, colours) -> int:
+    """Each sRGB colour as one more metallic paint choice after the vanilla palette's (paint.install's shading, its first SPSP as
+    the template)."""
+    import copy
+
+    from dsfforza.convert import paint
+
+    spss = paint.palette_set(stream, full)
+    if spss is None:
+        return 0
+    template = spss.children[0]
+    for i, rgb in enumerate(colours):
+        params = paint.shade(paint.ForzaColour(sequence=100 + i, rgb=tuple(rgb), metallic=True, colour_class="custom"))
+        spsp = copy.deepcopy(template)
+        for marp in spsp.children:
+            if marp.tag != "MARP":
+                continue
+            data = paint._current(stream, marp)
+            name = paint.parse_marp(data)[0]
+            marp.payload = paint.set_marp(data, params[name]) if name in params else data
+        spss.children.append(spsp)
+    return len(colours)
+
+
+def remove_front_plate(stream, vehc) -> int:
+    """The vanilla front plate (plates.host_plates' rule: shared-atlas material, UV0 centroid on the plate, here at the front:
+    DSF +z) collapsed: its vertices moved onto their own centre, so its triangles draw nothing. Returns the vertices moved."""
+    import struct
+
+    import numpy as np
+
+    from dsfforza.convert.dsf_common import SHARED_ATLAS_MATERIALS
+    from dsfforza.convert.plates import PLATE_UV
+    from dsfforza.formats import vehicle_mesh as vm
+
+    drsp = child(child(vehc, "MDXN"), "DRSP")
+    vbs, ibs, subs = {}, {}, []
+    for e in drsp.children:
+        if e.tag == "VXCK":
+            hd = clone_vehicle.read_leaf(stream, child(e, "VXHD"))
+            count, stride = struct.unpack_from("<II", hd, 8)
+            data_entry = child(e, "VXDT")
+            vbs[hd[:8]] = (vm.parse_vdcl(clone_vehicle.read_leaf(stream, child(e, "VDCL"))), stride, count, data_entry)
+        elif e.tag == "IXCK":
+            ibs[clone_vehicle.read_leaf(stream, child(e, "IXHD"))[:8]] = clone_vehicle.read_leaf(
+                stream, child(e, "IXDT")
+            )
+        elif e.tag == "SBMC":
+            d = clone_vehicle.read_leaf(stream, child(e, "SBBH"))
+            subs.append(
+                (
+                    d[8:16],
+                    d[16:24],
+                    struct.unpack_from("<I", d, 0x20)[0],
+                    d[0x30:0x38],
+                    *struct.unpack_from("<II", d, 0x38),
+                )
+            )
+    u0, v0, u1, v1 = PLATE_UV
+    picked: dict[bytes, set] = {}
+    for material, vb_uid, base, ib_uid, first, count in subs:
+        if material not in SHARED_ATLAS_MATERIALS or vb_uid not in vbs or ib_uid not in ibs:
+            continue
+        elements, stride, _, data_entry = vbs[vb_uid]
+        data = clone_vehicle.read_leaf(stream, data_entry)
+        pos_e = elements[0]
+        uv_e = next((x for x in elements if x.semantic == 8), None)
+        if uv_e is None:
+            continue
+        pfmt, _ = vm.COMPONENT_TYPES[pos_e.type]
+        ufmt, _ = vm.COMPONENT_TYPES[uv_e.type]
+        idx = (
+            np.frombuffer(ibs[ib_uid], dtype="<u2", count=count, offset=first * 2).astype(np.int64).reshape(-1, 3)
+            + base
+        )
+        for tri in idx:
+            uv = [struct.unpack_from(f"<{uv_e.components}{ufmt}", data, i * stride + uv_e.offset)[:2] for i in tri]
+            cu, cv = sum(a for a, _ in uv) / 3, sum(b for _, b in uv) / 3
+            if not (u0 - 0.005 < cu < u1 + 0.005 and v0 - 0.005 < cv < v1 + 0.003):
+                continue
+            z = (
+                sum(struct.unpack_from(f"<{pos_e.components}{pfmt}", data, i * stride + pos_e.offset)[2] for i in tri)
+                / 3
+            )
+            if z > 0:  # the front
+                picked.setdefault(vb_uid, set()).update(int(i) for i in tri)
+    moved = 0
+    for vb_uid, verts in picked.items():
+        elements, stride, _, data_entry = vbs[vb_uid]
+        pos_e = elements[0]
+        pfmt, _ = vm.COMPONENT_TYPES[pos_e.type]
+        buf = bytearray(clone_vehicle.read_leaf(stream, data_entry))
+        pts = np.array(
+            [struct.unpack_from(f"<{pos_e.components}{pfmt}", buf, i * stride + pos_e.offset) for i in verts], float
+        )
+        centre = [int(round(x)) for x in pts.mean(axis=0)]
+        # the crushed position too (semantic 12, absolute, f16 m): collapsed only where intact, the plate came back when damaged
+        dmg = next((x for x in elements if x.semantic == 12), None)
+        for i in verts:
+            struct.pack_into(f"<{pos_e.components}{pfmt}", buf, i * stride + pos_e.offset, *centre)
+            if dmg is not None:
+                w = struct.unpack_from("<4e", buf, i * stride + dmg.offset)[3]
+                struct.pack_into(
+                    "<4e", buf, i * stride + dmg.offset, centre[0] / 4096, centre[1] / 4096, centre[2] / 4096, w
+                )
+        data_entry.payload = bytes(buf)
+        moved += len(verts)
+    return moved
+
+
+def chunk(dsf: Path, media: str, spec: dict, params: dict, path: Path) -> dict:
+    """The car's three VEHC entries written to `path`; what was done, for the log."""
+    with dsf.open("rb") as stream:
+        root = read_chunk(stream, 0)
+        clones = clone_vehicle.make_clones(stream, root.entries, SOURCE, spec["spool"], None)
+        clone_vehicle.renew_uids(stream, clones, uid_prefix("renew", media, spec["spool"]))
+        leaf = child(find(clones[0].children or [], "NONR"), "VO3D")
+        vo3d = VO3D.parse(clone_vehicle.read_leaf(stream, leaf))
+        vo3d.params.update(params)
+        leaf.payload = vo3d.build()
+        done = {"colours": add_colours(stream, clones[0], spec.get("extra_colours", ()))}
+        done["plate"] = sum(remove_front_plate(stream, v) for v in clones)
+        if spec.get("stripe"):
+            sources = dsf_materials.plate_sources(stream, root.entries)
+            if sources is None:
+                raise ValueError("the shared paint texture is not in the archive: no stripe")
+            stripe.begin(sources["atlas"])
+            prefix = uid_prefix("stripe", media, spec["spool"])[:4]
+            counter = [0]
+
+            def new_uid() -> bytes:
+                counter[0] += 1
+                return clone_vehicle.vanilla_like_uid(prefix, counter[0])
+
+            done["stripe"] = [stripe.add_stripe(stream, v, new_uid, skip_z=spec["stripe_skip_z"]) for v in clones]
+        with path.open("wb") as out:
+            write_chunk(out, stream, clones, root.version)
+    return done
+
+
+def build(dsf: Path, out: Path, log=print) -> list[Path]:
+    """Both cars' packages in `out`/packages."""
+    folder = out / "packages"
+    folder.mkdir(parents=True, exist_ok=True)
+    made = []
+    for media, spec in CARS.items():
+        params, bars = fit_handling(dsf, media, spec["handling"], spec["year"])
+        chnk = out / f"{media}.chnk"
+        done = chunk(dsf, media, spec, params, chnk)
+        _, car_sp = car_package.make_bytes(chnk, None, SOURCE, dsf)
+        chnk.unlink()
+        manifest = {
+            "format": dsfcar.FORMAT,
+            "format_version": dsfcar.FORMAT_VERSION,
+            "key": dsfcar.key_of("DSF", media),
+            "version": 1,
+            "car": {"file": dsfcar.CAR, "sha256": "", "model_id": spec["spool"], "host": SOURCE},
+            "names": {
+                "display": spec["display"],
+                "make": "LAMBORGHINI",
+                "model": spec["model"],
+                "family": "GALLARDO",
+                "year": spec["year"],
+                "maker_group": "LAMBORGHINI",
+            },
+            "garage": {k.lower(): v for k, v in bars.items() if k.lower() in dsfcar.GARAGE_KEYS},
+            "requires": list(dsfcar.PIPELINE_REQUIRES),
+            "source": {"pipeline": "dsfforza", "game": "DSF", "media": media},
+        }
+        path = dsfcar.write(folder / f"{manifest['key']}{dsfcar.SUFFIX}", manifest, car_sp, {})
+        if problems := dsfcar.validate(path):
+            raise ValueError(f"{path.name}: {problems}")
+        log(f"{spec['display']}: {done}")
+        made.append(path)
+    return made
+
+
+def main(argv: list[str] | None = None) -> int:
+    from dsfforza import REPO
+    from dsfforza.game import game_paths
+
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--dsf", type=Path, default=None, help="the vanilla dngvehicles.sp (default: the game's)")
+    parser.add_argument("--out", type=Path, default=REPO / "out" / "build-custom")
+    args = parser.parse_args(argv)
+    build(game_paths.vanilla(args.dsf or game_paths.game_archive(), quiet=True), args.out)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
