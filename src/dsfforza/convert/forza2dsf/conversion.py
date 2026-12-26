@@ -679,6 +679,13 @@ def convert(
         wheels = (car.wheel, set(swapped.values()))
         if rear_wheel is not None:
             wheels = ([*car.wheel, *rear_wheel], wheels[1] | {wheel_lod(rear_wheel, lod) for lod in swapped})
+        # light rims darkened for the cars that have a "wheel_dark" setting (the SFPD fork: the Viper's white plates between
+        # the spokes): a variant's, else the car's own (police.CAR_TWEAKS, read by every conversion)
+        from dsfforza.convert import police as _police
+
+        dsf_materials.WHEEL_LIGHT_DARKEN = (variant.wheel_dark if variant and variant.wheel_dark else None) or _police.base_tweaks(
+            car.name
+        ).get("wheel_dark")
         tex_full, tex_ext = dsf_materials.prepare(
             stream,
             full,
@@ -993,7 +1000,7 @@ def convert(
         if tex_full is not None:
             from dsfforza.convert import forza_materials as fm
 
-            texel = lights.texel_sampler(fm.AtlasCache(car.folder, read_only=True))
+            texel = lights.texel_sampler(fm.AtlasCache(car.folder, read_only=True, ctx=ctx))
         fh1 = car.game == "FH1"  # the carbin's section version; FH1's lamp states say which tail lamps brake only
         native_lenses = tex_full.texturing.native_lens_subs if tex_full is not None else frozenset()
         popup_transforms = {}
@@ -1016,7 +1023,13 @@ def convert(
             popup_raised=popup_raised,
         )
         data = payload(stream, child(child(full, "NONR"), "UPVH"))
-        light_entries, reason = generated_lights.assign(lamps, data, None if opts.skip_full else dmg, chase_body)
+        if opts.police:
+            # the SFPD fork's sirens take host light entries (LampPlan.add_sirens, below), as they were tested in game: a
+            # generated entry per lamp has none to spare, and a siren's own key isn't the one its triangles are filed under
+            lamps.assign(data)
+            light_entries, reason = None, "police: sirens on the host's light entries"
+        else:
+            light_entries, reason = generated_lights.assign(lamps, data, None if opts.skip_full else dmg, chase_body)
         report["light_generation"] = {"generated": light_entries is not None, "reason": reason}
         if tex_full is not None:
             t_opt = tex_full.texturing
@@ -1039,7 +1052,7 @@ def convert(
                 tuple((l.key, l.light_id, l.flags) for l in lamps.lamps.values()),
                 tuple((lid, l.key if l else None) for _, lid, l in lamps.slots),
             )
-            if rcache is not None and tex_full is not None
+            if rcache is not None and tex_full is not None and not opts.police  # (add_sirens changes the plan: not reused)
             else None
         )
         lamp_hit = rcache.get(lamp_key) if lamp_key is not None else None
@@ -1077,6 +1090,18 @@ def convert(
                         log("lights: native v4 lamp shaders installed: " + "; ".join(parts_log))
             if lamp_key is not None:
                 rcache[lamp_key] = (getattr(tex_full, "_last_dds", None), native_lamps)
+        if opts.police:  # the lightbar's modules light as sirens on spare host entries (the SFPD fork)
+            from dsfforza.convert import police
+
+            specs = [
+                {**s, "position": place.point(s["position"]), "direction": place.normal(s["direction"])}
+                for s in report["police"].get("sirens", [])
+            ]
+            specs.sort(key=lambda s: police.SIREN_ORDER.index(int(s["section"][len("police_siren") :])))
+            n_sirens = lamps.add_sirens(car.body, specs)
+            report["lights"] = lamps.report()
+            report["police"]["sirens_lit"] = n_sirens
+            log(f"police: {n_sirens} of {len(specs)} siren modules on spare light entries")
         log(f"lights: {len(lamps.lamps)} lamps on {len(lamps.slots)} light entries, {len(lamps.unlit)} unlit")
 
     if stock_body is not car.body:
@@ -1244,6 +1269,13 @@ def convert(
         `cabin_sections` (one of its cullings) the cockpit's cabin, on the interior entry's
         materials, replaces the main carbin's LOD-1 cabin."""
         body_sections = chase_body[0] if cabin_sections else car.body
+        if cabin_sections:
+            # the SFPD fork's sun banner (glass.banner_strip) is a strip of the main carbin's own interior section, which the
+            # cockpit's cabin replaces: it stays
+            for sec in car.body:
+                strip = [sub for sub in sec.subsections if sub.material == "interior_banner"]
+                if sec.name.lower() == "interior" and strip:
+                    body_sections = [*body_sections, replace(sec, subsections=strip)]
         # Clean exterior entry: body in part 0, the wheel in the part(s) the wheel records'
         # LOD links name (the last part on the Desanne).
         ext_modl_entry = child(child(exterior, "NONR"), "MODL")
@@ -1533,6 +1565,10 @@ def convert(
                 car.folder
             )
             colours = paint.forza_colours(gamedb, car.name, car.folder) if gamedb else []
+        if opts.police:  # one black paint (the SFPD fork's police.py)
+            from dsfforza.convert import police
+
+            colours = [paint.ForzaColour(1, police.BLACK, False, "Black")]
         # Leave room under the NONR buffer for handling edits made after this.
         report["paint"] = paint.install(stream, full, colours, nonr_limit=NONR_LIMIT[0] - 0x400)
         log(f"paint: {report['paint'].get('installed')} factory colours (host had {report['paint'].get('host_count')})")

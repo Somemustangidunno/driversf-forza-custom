@@ -136,7 +136,7 @@ def is_atlas_kind(kind) -> bool:
     (WHEEL_RIM_PREFIX), the wheel's blur disc (WHEEL_BLUR_MAT), and textured native
     lamp-optics materials (OPTICS_MUL_PREFIX, OPTICS_COV_TEX_PREFIX,
     OPTICS_BACKING_PREFIX, OPTICS_GLASS_PREFIX)."""
-    return kind in (CHASSIS, LIGHTS_MAT, WHEEL_BLUR_MAT) or (
+    return kind in (CHASSIS, LIGHTS_MAT, WHEEL_BLUR_MAT, PLATE_MAT) or (
         isinstance(kind, str)
         and kind.startswith(
             (
@@ -1566,7 +1566,10 @@ class Texturing:
         self.wheel_rim_specs = []
         self.wheel_rim_map = {}
         if self.atlases is None or self.filler or wheels is not None:
-            self.atlases = fm.AtlasCache(self.car_dir, lod0=self.lod0)
+            self.atlases = fm.AtlasCache(self.car_dir, lod0=self.lod0, ctx=self.ctx)
+        if self.paint_through is not None:
+            # a livery printed in the body atlas (the SFPD fork): the artwork takes the atlas area the lamps' texels would
+            self.weights[fm.LIGHTS] = min(self.weights[fm.LIGHTS], LIVERY_LIGHTS_WEIGHT)
         work = [(section, lods) for section in sections]
         if wheels is not None and self.wheel_texture():
             if fm.WHEEL not in self.families:
@@ -2419,6 +2422,10 @@ class Texturing:
 
         settings = fm.wheel_shader_settings(self.car_dir)
         w, h, rgba = self.atlases.get(fm.WHEEL)
+        if WHEEL_LIGHT_DARKEN:  # a police car's rims (the SFPD fork): the light texels (the plates between the spokes) darkened
+            _px = np.frombuffer(rgba, dtype=np.uint8).reshape(h, w, 4)
+            light = _px[:, :, :3].mean(axis=2) > WHEEL_LIGHT_FROM
+            _px[:, :, :3][light] = np.rint(_px[:, :, :3][light] * WHEEL_LIGHT_DARKEN).astype(np.uint8)
         scales: dict[str, float] = {}
         primary = self._wheel_paint_groups(shared_rim or sections, lods, settings, (w, h), scales)
         extra = {}
@@ -3186,6 +3193,8 @@ class Texturing:
         if sid in self.cutout:
             return fm.SKIP
         m = self.submaterial(section, sub)
+        if self.plate and self._on_plate(section, m):  # the SFPD fork's stripe plate
+            return PLATE_MAT
         has_tex = (m.kind == "textured" and sid in self.atlas_subs) or (m.kind == "swatch" and self._has_cell(m))
         if sid in self.optics_mul_map and has_tex:
             return f"{OPTICS_MUL_PREFIX}{self.optics_mul_map[sid]}"
@@ -3214,6 +3223,17 @@ class Texturing:
             return fm.TRIM  # tiling/procedural lamp parts: untextured
         return m.role
 
+
+    def _on_plate(self, section, m: fm.SubMaterial) -> bool:
+        """Whether this body-paint subsection is drawn from the car's stripe plate (the SFPD fork): Forza's paint on its
+        own nodamage UVs (not the mirrors, whose caps take the colour of the texture under them: stripes.add_stripes)."""
+        return (
+            m.role == fm.PAINT
+            and m.kind == "textured"
+            and m.family == fm.NODAMAGE
+            and not m.technique.startswith("dsf_")
+            and not section.name.lower().startswith("mirror")
+        )
     def _has_cell(self, m: fm.SubMaterial) -> bool:
         """Whether a swatch has its colour cell: a subsection at a LOD plan() didn't lay
         out (the cockpit's shell of exterior sections) has none; a trim_art grey cell
@@ -4462,6 +4482,7 @@ class Installed:
     texture: bytes  # TEXC UID the materials sample
     layout: dict[bytes, tuple[int, int]]  # material UID -> (vertex stride, MODL flag)
     mul_to_refl: dict[bytes, bytes] = field(default_factory=dict)  # FORZA_LensMultiply UID -> FORZA_LensReflect UID
+    plate_texture: bytes | None = None  # TEXC UID of the SFPD fork's stripe plate (the PLATE_MAT material samples it)
     optics_order: dict[bytes, int] = field(
         default_factory=dict
     )  # custom optics UID -> -1(inner cover)/0(mul)/1(refl)/2(outer cover)
@@ -5195,6 +5216,8 @@ def prepare(
             brake_rotors=brake_rotors,
             native_decals=True,
             native_optics=use_native_optics,
+            paint_through=paint_through,
+            ctx=ctx,
         )
         t.plan(sections, set(lods), wheels=wheels, wheel_blur=use_blur, shared_rim=shared_rim)
         if tex_key is not None:
@@ -5264,6 +5287,17 @@ def prepare(
     )
     if ext_binding is not None:
         _install_wheel_blur_order(ext_binding.installed, t, lod1=True)
+    if plate is not None:  # the SFPD fork: the car's own copies of the paint materials over its stripe plate (stripe_plate.py)
+        plate_dds, sources = plate
+        full.plate_texture = _plate_install(
+            stream, full_drsp, full, sources["paint"], PAINT, seed[:3] + bytes([seed[3] ^ 0x71]), plate_dds
+        )
+        if ext_binding is not None:
+            ext = ext_binding.installed
+            ext.plate_texture = full.plate_texture
+            ext_drsp = child(child(exterior_vehc, "MDXN"), "DRSP")
+            _plate_install(stream, ext_drsp, ext, sources["paint_lod1"], PAINT_LOD1, seed[:3] + bytes([seed[3] ^ 0x72]), None)
+        log(f"stripe plate: texture {full.plate_texture.hex()}, DDS {len(plate_dds):#x} bytes")
     if not defer_dds:
         log(
             f"{t.summary()}; texture {full.texture.hex()}, DDS {len(dds):#x} bytes (host {len(host) if host else 0:#x})"
