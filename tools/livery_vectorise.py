@@ -59,7 +59,9 @@ def vectorise(name: str, tol: float = 0.0015, min_area: float = 4e-6) -> dict:
     c = police.CELL
     loops = cutout._loops(mask.tolist())
     fill, clear = [], []
-    outer = 1 if loops and cutout._area(max(loops, key=lambda l: abs(cutout._area(l)))) > 0 else -1  # (the biggest loop is the white's own edge: its sign is the filled one)
+    outer = (
+        1 if loops and cutout._area(max(loops, key=lambda l: abs(cutout._area(l)))) > 0 else -1
+    )  # (the biggest loop is the white's own edge: its sign is the filled one)
     for loop in loops:
         area = cutout._area(loop) * outer
         pts = [((i0 + x) * c, (j1 + 1 - y) * c) for x, y in loop]
@@ -78,7 +80,12 @@ def main(argv=None) -> int:
     ap.add_argument("--save", type=Path, help="write the entry here (JSON)")
     a = ap.parse_args(argv)
     entry = vectorise(a.name, a.tol)
-    print(a.name, {k: len(v) for k, v in entry.items()}, "polygon points", sum(len(s["poly"]) for v in entry.values() for s in v))
+    print(
+        a.name,
+        {k: len(v) for k, v in entry.items()},
+        "polygon points",
+        sum(len(s["poly"]) for v in entry.values() for s in v),
+    )
     if a.save:
         a.save.write_text(json.dumps(entry), encoding="utf-8")
     return 0

@@ -78,9 +78,7 @@ def candidates(new: dict[str, dict], cars: list[dict]) -> list[tuple[str, dict, 
 
 def _hashes(folder: Path) -> dict[str, str]:
     return {
-        f.name.lower(): hashlib.md5(f.read_bytes()).hexdigest()
-        for pattern in MODEL_FILES
-        for f in folder.glob(pattern)
+        f.name.lower(): hashlib.md5(f.read_bytes()).hexdigest() for pattern in MODEL_FILES for f in folder.glob(pattern)
     }
 
 
@@ -110,8 +108,14 @@ def check(new: dict[str, dict], game: str, game_dir: Path, cache: Path) -> list[
     """Every candidate pair with its verdict. The new list's own cars are compared with each other too."""
     cars = installed(game_dir)
     own = [
-        {"key": f"new.{game.lower()}.{m}", "game": game.lower(), "media": m, "make": norm(n.get("make")),
-         "year": n.get("year"), "names": [x for x in (n.get("display"), n.get("model_short")) if x]}
+        {
+            "key": f"new.{game.lower()}.{m}",
+            "game": game.lower(),
+            "media": m,
+            "make": norm(n.get("make")),
+            "year": n.get("year"),
+            "names": [x for x in (n.get("display"), n.get("model_short")) if x],
+        }
         for m, n in new.items()
     ]
     rows = []
@@ -119,7 +123,9 @@ def check(new: dict[str, dict], game: str, game_dir: Path, cache: Path) -> list[
         if car["media"] == media or (car["key"].startswith("new.") and car["media"] < media):
             continue  # itself, or a pair of new cars seen the other way round
         verdict, diff = compare(Path(cache) / game.lower() / media, Path(cache) / car["game"] / car["media"])
-        rows.append({"media": media, "other": car["key"], "alike": round(alike, 2), "verdict": verdict, "atlas_diff": diff})
+        rows.append(
+            {"media": media, "other": car["key"], "alike": round(alike, 2), "verdict": verdict, "atlas_diff": diff}
+        )
     return rows
 
 

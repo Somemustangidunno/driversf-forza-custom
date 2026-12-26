@@ -54,6 +54,7 @@ CHASE_AZIMUTHS = 12
 
 # --- the SFPD fork's (ported onto upstream v1.0.2) ---
 
+
 def drifted_uvs(t, family: str, uvs):
     """Atlas UVs for a triangle no planned region holds whose subsection has no flat cell (chase_flats found none of
     its triangles off the regions): the region that holds the triangle's centre (else the nearest), its corners
@@ -71,7 +72,13 @@ def drifted_uvs(t, family: str, uvs):
     r = min(t.regions.get(family, ()), key=distance)
     s, scale = r.src, t._scale_of(r)
     return [
-        r.map(min(s[2], max(s[0], min(1.0, max(0.0, u)) * w)) / w, min(s[3], max(s[1], min(1.0, max(0.0, v)) * h)) / h, (w, h), scale, t.size)
+        r.map(
+            min(s[2], max(s[0], min(1.0, max(0.0, u)) * w)) / w,
+            min(s[3], max(s[1], min(1.0, max(0.0, v)) * h)) / h,
+            (w, h),
+            scale,
+            t.size,
+        )
         for u, v in uvs
     ], (family, t.regions[family].index(r))
 
@@ -737,7 +744,9 @@ class ChaseBinding:
         r = region_of(t, m.family, uvs)
         if r is None:
             key, suv = self._flat_uv(section, sub)
-            if key is None and t.regions.get(m.family):  # the SFPD fork: no flat cell, its UVs drifted off the atlas regions
+            if key is None and t.regions.get(
+                m.family
+            ):  # the SFPD fork: no flat cell, its UVs drifted off the atlas regions
                 self.atlas_triangles += 1
                 return drifted_uvs(t, m.family, uvs)
             self.flat_triangles += 1

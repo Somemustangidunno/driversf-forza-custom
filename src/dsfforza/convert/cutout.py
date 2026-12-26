@@ -732,7 +732,9 @@ STRIPE_LIFT = 0.004  # m: a racing stripe (stripes.py) lies this far off the pai
 BACKING_LIFT = 0.75  # the under-layer lies this share of STRIPE_LIFT off the paint
 
 
-STRIPE_MIN_HIDDEN = 0.02  # a stripe triangle is kept whole only when the mask hides under this share of it (a coarse LOD's triangle is
+STRIPE_MIN_HIDDEN = (
+    0.02  # a stripe triangle is kept whole only when the mask hides under this share of it (a coarse LOD's triangle is
+)
 
 
 # large: the 20% of CUT_MIN_HIDDEN drew lobes of stripe beyond the mask)
@@ -748,7 +750,9 @@ WELD_COS = 0.5  # normals of vertices at one point count as one surface when the
 FORK_CUT_TOLERANCE = 0.75  # the fork's stripe outline simplification (texels) at LOD 0 to 2, x (LOD - 1) beyond
 
 
-FORK_CUT_MIN_HIDDEN = 0.2  # the fork's alpha-tested cut share (the stripe cutter below falls back to it for non-stripes)
+FORK_CUT_MIN_HIDDEN = (
+    0.2  # the fork's alpha-tested cut share (the stripe cutter below falls back to it for non-stripes)
+)
 
 
 def _edge_point(key, alpha, h: int, w: int) -> tuple[float, float]:
@@ -925,7 +929,9 @@ def _fork_tri_mask(alpha, size, pts):
     return padded.tolist(), x0 - 1, y0 - 1, int(inside.sum()), int((inside & passing).sum()), window
 
 
-def _fork_mask_triangles(mask, x_off: float = 0.0, y_off: float = 0.0, tolerance: float = CUT_TOLERANCE, alpha=None, exact: bool = False):
+def _fork_mask_triangles(
+    mask, x_off: float = 0.0, y_off: float = 0.0, tolerance: float = CUT_TOLERANCE, alpha=None, exact: bool = False
+):
     """Triangles (texel-space points, offset by (x_off, y_off)) covering a
     boolean mask sampled at texel centres; the outlines run half-way between
     filled and empty samples. Outlines that cross themselves once simplified are
@@ -964,7 +970,9 @@ def _fork_triangulate(simple, exact=False):
                 break
         part = _ear_clip(poly) if ok else None
         want = _area(outer) + sum(_area(q) for q in groups[i])
-        if part is None or abs(sum(_cross(*t) for t in part) / 2 - want) > ((1e-6 * abs(want) + 1e-6) if exact else 0.01 * abs(want) + 0.5):
+        if part is None or abs(sum(_cross(*t) for t in part) / 2 - want) > (
+            (1e-6 * abs(want) + 1e-6) if exact else 0.01 * abs(want) + 0.5
+        ):
             return None  # self-crossing after simplification
         tris += part
     return tris
@@ -983,7 +991,9 @@ def cut_stripes(sections, atlases: fm.AtlasCache, lods=None, classifier=fm.class
         subs, pools, changed = [], {}, False
         for sub in section.subsections:
             stripe = sub.material.startswith("dsf_stripe")  # stripes.py: a mask over the paint
-            if not stripe or (lods is not None and sub.lod not in lods):  # stripes only: cut_alpha_tested (upstream) does the decals
+            if not stripe or (
+                lods is not None and sub.lod not in lods
+            ):  # stripes only: cut_alpha_tested (upstream) does the decals
                 subs.append(sub)
                 continue
             m = fm.resolve(section, sub, classifier)

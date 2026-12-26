@@ -47,10 +47,22 @@ STRIPE_COLOUR_CARS = {
     "che_corvettegs_10": (255, 255, 255),
     "che_corvettegsc_10": (255, 255, 255),
     "aud_r8_08": (14, 14, 15),
-    "for_shelbygt500_13": (220, 220, 220),  # silver (0xDCDCDC, one of its paints' stripes; the most common, near-black, hid on dark paints)
+    "for_shelbygt500_13": (
+        220,
+        220,
+        220,
+    ),  # silver (0xDCDCDC, one of its paints' stripes; the most common, near-black, hid on dark paints)
     "for_shelbygt500lce_13": (220, 220, 220),  # (the database lists none for the Launch Edition)
-    "she_gt500_07": (240, 240, 240),  # its stripes are white in the car's texture and in the game's pictures (the database lists grey, #646464)
-    "mas_mc12_04": (29, 64, 112),  # the navy of the lower body, sides and tail in its texture (alpha mask, no HasStripe in the database, so the lower body took the white paint: the car is white over navy)
+    "she_gt500_07": (
+        240,
+        240,
+        240,
+    ),  # its stripes are white in the car's texture and in the game's pictures (the database lists grey, #646464)
+    "mas_mc12_04": (
+        29,
+        64,
+        112,
+    ),  # the navy of the lower body, sides and tail in its texture (alpha mask, no HasStripe in the database, so the lower body took the white paint: the car is white over navy)
 }
 
 
@@ -64,8 +76,14 @@ STRIPE_IS_PAINT = frozenset({"mas_mc12_04"})
 # mask holds its black tail panel (between the tail lamps, the trunk's rear face: the database's near-black stripe colour); laid in the
 # stripe's silver, it was a silver panel.
 STRIPE_PANELS = {
-    "for_shelbygt500_13": ((14, 14, 15), lambda section, normal: section.lower().startswith("trunk") and normal[2] > 0.5),
-    "for_shelbygt500lce_13": ((14, 14, 15), lambda section, normal: section.lower().startswith("trunk") and normal[2] > 0.5),
+    "for_shelbygt500_13": (
+        (14, 14, 15),
+        lambda section, normal: section.lower().startswith("trunk") and normal[2] > 0.5,
+    ),
+    "for_shelbygt500lce_13": (
+        (14, 14, 15),
+        lambda section, normal: section.lower().startswith("trunk") and normal[2] > 0.5,
+    ),
 }
 
 
@@ -126,7 +144,9 @@ def _texture_colour(section, sub, m: fm.SubMaterial, rgba: bytes, width: int, he
     if not len(uvs):
         return None
     x0, y0 = (max(0, int(np.floor(v))) for v in (uvs[:, 0].min() * width, uvs[:, 1].min() * height))
-    x1, y1 = (min(n, int(np.ceil(v)) + 1) for v, n in ((uvs[:, 0].max() * width, width), (uvs[:, 1].max() * height, height)))
+    x1, y1 = (
+        min(n, int(np.ceil(v)) + 1) for v, n in ((uvs[:, 0].max() * width, width), (uvs[:, 1].max() * height, height))
+    )
     crop = np.frombuffer(rgba, dtype=np.uint8).reshape(height, width, 4)[y0:y1, x0:x1]
     on = crop[..., 3] >= 128
     return tuple(int(v) for v in crop[on][:, :3].mean(0)) if on.any() else None
@@ -173,13 +193,26 @@ def add_stripes(sections, atlases: fm.AtlasCache, rgb: tuple[int, int, int], lod
                 continue
             if _reaches_mask(section, sub, m, alpha):
                 # a mirror's UV is a cap, not a stripe: it takes the colour of the texture under it (the GT500's mirrors are black, in the stripe's grey they were not)
-                own = _texture_colour(section, sub, m, rgba, width, height) if section.name.lower().startswith("mirror") else None
+                own = (
+                    _texture_colour(section, sub, m, rgba, width, height)
+                    if section.name.lower().startswith("mirror")
+                    else None
+                )
                 parts = [(sub, stripe_name(own) if own else name)]
                 if panel is not None and own is None:
                     on_panel, rest = _panel_split(section, sub, panel[1])
                     if on_panel:
-                        parts = [(dataclasses.replace(sub, index_type=4, indices=[i for t in rest for i in t]), name)] if rest else []
-                        parts.append((dataclasses.replace(sub, index_type=4, indices=[i for t in on_panel for i in t]), stripe_name(panel[0])))
+                        parts = (
+                            [(dataclasses.replace(sub, index_type=4, indices=[i for t in rest for i in t]), name)]
+                            if rest
+                            else []
+                        )
+                        parts.append(
+                            (
+                                dataclasses.replace(sub, index_type=4, indices=[i for t in on_panel for i in t]),
+                                stripe_name(panel[0]),
+                            )
+                        )
                 for part, material in parts:
                     top = dataclasses.replace(part, material=material)
                     # a second copy of the pieces just under it (cutout.BACKING_LIFT): where the top layer has a pinhole at a T-junction
@@ -256,11 +289,21 @@ def lift_marks(sections, atlases: fm.AtlasCache, lods=None):
                     if i not in index:
                         index[i] = len(verts)
                         v = pool[i]
-                        verts.append(dataclasses.replace(v, position=tuple(float(p + MARK_LIFT * n) for p, n in zip(v.position, v.normal, strict=True))))
+                        verts.append(
+                            dataclasses.replace(
+                                v,
+                                position=tuple(
+                                    float(p + MARK_LIFT * n) for p, n in zip(v.position, v.normal, strict=True)
+                                ),
+                            )
+                        )
                     idx.append(index[i])
             subs.append(dataclasses.replace(sub, index_type=4, indices=idx))
         out.append(dataclasses.replace(section, subsections=kept) if changed else section)
         if subs:
-            extra.append(dataclasses.replace(section, name=section.name + "Marks", lod_vertices=verts, lod0_vertices=verts, subsections=subs))
+            extra.append(
+                dataclasses.replace(
+                    section, name=section.name + "Marks", lod_vertices=verts, lod0_vertices=verts, subsections=subs
+                )
+            )
     return [*out, *extra]
-

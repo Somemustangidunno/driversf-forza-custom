@@ -309,7 +309,14 @@ def make_bytes(
 
 
 def make(
-    chnk: Path, new_id: int | None, host: int, archive: Path, out: Path, category: int | None = None, *, compression: str = "off"
+    chnk: Path,
+    new_id: int | None,
+    host: int,
+    archive: Path,
+    out: Path,
+    category: int | None = None,
+    *,
+    compression: str = "off",
 ) -> int:
     """Write the package; returns the ID the car had in chnk. new_id None keeps that ID
     (a distributed package: dsfcars.asi writes the listed ID in memory)."""

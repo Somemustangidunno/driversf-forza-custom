@@ -65,7 +65,7 @@ CUSTOM_SPEEDS = {"LAM_GallardoLP5604_08": 207.5, "LAM_GallardoLP5502VB_09": 202.
 
 def render(vanilla: dict[int, float], forza: dict[str, float]) -> str:
     lines = [
-        "module(\"felony_rework\", package.seeall)",
+        'module("felony_rework", package.seeall)',
         "-- written by `dsff topspeeds` (src/dsfforza/build/topspeeds.py): the top speed (mph) of every car, for the fast-car rule",
         f"FelonyRework_fastMph = {FAST_MPH}",
         "FelonyRework_topSpeedByModel = {",
@@ -92,7 +92,9 @@ def write(game: Path, build: Path | list[Path], dsf: Path | None = None) -> Path
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--build", type=Path, action="append", required=True, help="a build folder with work/*.json (repeatable)")
+    parser.add_argument(
+        "--build", type=Path, action="append", required=True, help="a build folder with work/*.json (repeatable)"
+    )
     parser.add_argument("--game", type=Path, required=True, help="the game folder")
     parser.add_argument("--dsf", type=Path, help="the vanilla archive (default: the game's)")
     args = parser.parse_args(argv)

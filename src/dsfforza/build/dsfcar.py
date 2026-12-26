@@ -125,7 +125,19 @@ CAPABILITIES = {
 PIPELINE_REQUIRES = ["archive.packages", "archive.ids"]
 
 KEY = re.compile(r"^[a-z0-9]+\.[a-z0-9]+\.[A-Za-z0-9_\-]+$")
-TOP_KEYS = {"format", "format_version", "key", "version", "car", "names", "garage", "images", "requires", "source", "police"}
+TOP_KEYS = {
+    "format",
+    "format_version",
+    "key",
+    "version",
+    "car",
+    "names",
+    "garage",
+    "images",
+    "requires",
+    "source",
+    "police",
+}
 CAR_KEYS = {"file", "sha256", "model_id", "host", "sound_host"}
 NAME_KEYS = {"display", "make", "model", "family", "year", "maker_group"}
 GARAGE_KEYS = {"speed", "strength", "drift"}  # vehicleStats Speed/Strength/Drift: the garage stat bars, 0..1
@@ -140,6 +152,7 @@ VSCT_SIZE = 3 * VSCT_RECORD.size  # three 28-byte records
 
 
 # --- the SFPD fork's (ported onto upstream v1.0.2) ---
+
 
 def _car_key(car: dict) -> str:
     return key_of(car["game"], _shown(car), bool(car.get("police")), (car.get("variant") or {}).get("id"))
@@ -1556,9 +1569,15 @@ def _pack_one_car(
     images[EMBLEM] = emblem
     raw_sha_box: list[str] | None = [] if (record_index and fp is None and chunk_digest is None) else None
     model_id, car_sp = car_package.make_bytes(
-        chnk_path, None, car["host"], vanilla,
-        car_package.POLICE_CATEGORY if car.get("police") else None,  # the SFPD fork's police versions: the game's police category
-        as_bytearray=True, raw_sha256_out=raw_sha_box,
+        chnk_path,
+        None,
+        car["host"],
+        vanilla,
+        car_package.POLICE_CATEGORY
+        if car.get("police")
+        else None,  # the SFPD fork's police versions: the game's police category
+        as_bytearray=True,
+        raw_sha256_out=raw_sha_box,
     )
     if record_index and fp is None:
         c_digest = (
@@ -1576,7 +1595,11 @@ def _pack_one_car(
     bars = (car.get("handling") or {}).get("bars") or {}
     requires = list(PIPELINE_REQUIRES)
     requires.extend(shader_requirements(car_sp, summary=summary))
-    source = {"pipeline": "dsfforza", "game": car["game"], "media": _shown(car)}  # a variant's own media (the SFPD fork)
+    source = {
+        "pipeline": "dsfforza",
+        "game": car["game"],
+        "media": _shown(car),
+    }  # a variant's own media (the SFPD fork)
     if car_builder is not None:
         source["builder"] = car_builder
     manifest = {
@@ -1598,7 +1621,9 @@ def _pack_one_car(
         "source": source,
     }
     if car.get("police"):
-        manifest["police"] = car["police"].get("kind", "regular")  # police.KINDS: in the garage, not in the traffic, in the pursuit pools
+        manifest["police"] = car["police"].get(
+            "kind", "regular"
+        )  # police.KINDS: in the garage, not in the traffic, in the pursuit pools
     sound_host = (car.get("sound") or {}).get("sound_host")
     if _is_int(sound_host):
         manifest["car"]["sound_host"] = sound_host

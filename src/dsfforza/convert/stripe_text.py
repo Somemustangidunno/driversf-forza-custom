@@ -87,7 +87,9 @@ class Canvas:
     def lettering(self, name: str, x: float, width: float, height: float, dy: float = 0.0):
         """Cut the lettering assets/stripe_text/`name`.png in: `width` x `height` texels, left edge at canvas x, `dy` below the
         centre line, tilted with the stripe."""
-        tile = Image.open(ASSETS / f"{name}.png").convert("L").resize((int(width * HI), int(height * HI)), Image.LANCZOS)
+        tile = (
+            Image.open(ASSETS / f"{name}.png").convert("L").resize((int(width * HI), int(height * HI)), Image.LANCZOS)
+        )
         self._cut(tile, x + width / 2, dy)
 
     def _cut(self, tile: Image.Image, cx: float, dy: float):
@@ -126,11 +128,18 @@ class Canvas:
         S = 4
         solid = np.asarray(art.resize((W * S, H * S), Image.LANCZOS)) > 127
         pad = 2 * S + 1
-        closed = np.asarray(
-            Image.fromarray((solid * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(pad)).filter(ImageFilter.MinFilter(pad))
-        ) > 127
+        closed = (
+            np.asarray(
+                Image.fromarray((solid * 255).astype(np.uint8))
+                .filter(ImageFilter.MaxFilter(pad))
+                .filter(ImageFilter.MinFilter(pad))
+            )
+            > 127
+        )
         inner = closed.copy()
-        inner[1:-1, 1:-1] = closed[1:-1, 1:-1] & closed[:-2, 1:-1] & closed[2:, 1:-1] & closed[1:-1, :-2] & closed[1:-1, 2:]
+        inner[1:-1, 1:-1] = (
+            closed[1:-1, 1:-1] & closed[:-2, 1:-1] & closed[2:, 1:-1] & closed[1:-1, :-2] & closed[1:-1, 2:]
+        )
         pix = (closed & ~inner) | (closed & ~solid)
         low = pix.reshape(H, S, W, S).any(axis=(1, 3))
         # the two long points taper to nothing: their lines are drawn whole (the artwork's 1000 px coordinates; nfs.png is its box 5,228 halved)
@@ -138,7 +147,9 @@ class Canvas:
         draw = ImageDraw.Draw(lines)
         sx, sy = W / art.width, H / art.height
         for (x0, y0), (x1, y1) in (((800, 410), (972, 240)), ((8, 815), (285, 640))):
-            draw.line([((x0 - 5) / 2 * sx, (y0 - 228) / 2 * sy), ((x1 - 5) / 2 * sx, (y1 - 228) / 2 * sy)], fill=255, width=1)
+            draw.line(
+                [((x0 - 5) / 2 * sx, (y0 - 228) / 2 * sy), ((x1 - 5) / 2 * sx, (y1 - 228) / 2 * sy)], fill=255, width=1
+            )
         low |= np.asarray(lines) > 0
         # onto the canvas: the stripe's slope is a shear (a column moves as one, so a line stays connected)
         rising_right = not self.s.flip
@@ -174,11 +185,18 @@ def _lay_out(c: Canvas, variant: str) -> None:
     a, b = sorted((c.fx(796), c.fx(1545)))
     c.band(-24, 24, a, b, 0)  # both stock bands go
     a, b = sorted((front, rear))
-    c.band(-9, 9, a, b, 255)  # the band (18 texels = 4.7 cm: the whole stripe is 7.4 cm tall in the photographs, it was 10.6; the photo's band is 47 px)
+    c.band(
+        -9, 9, a, b, 255
+    )  # the band (18 texels = 4.7 cm: the whole stripe is 7.4 cm tall in the photographs, it was 10.6; the photo's band is 47 px)
     c.band(-14, -11, a, b, 255)  # pinstripes
     c.band(11, 14, a, b, 255)
     scale = 18 / 47  # photo pixels -> texels
-    gt, snake, gap, margin = 180 * scale, 124 * scale, 5 * scale, 14 * scale  # (the photograph's lettering starts close to the stripe's end)
+    gt, snake, gap, margin = (
+        180 * scale,
+        124 * scale,
+        5 * scale,
+        14 * scale,
+    )  # (the photograph's lettering starts close to the stripe's end)
     block = gt + gap + snake
     # the photo's side: GT 500 first, then Super Snake, from the nose; the other side has them the other way round
     if towards_rear > 0:
@@ -192,7 +210,9 @@ def _lay_out(c: Canvas, variant: str) -> None:
     if variant == "jack":
         # Jack Rourke's car carries the Need for Speed mark near the rear end (photographs of it): a little taller than the band, its bars
         # reaching past the band's lower edge, so they cut the lower pinstripe, and not up to the upper one
-        c.nfs_mark(rear - 57.5 if towards_rear > 0 else rear + 32.5, 19, 1.5)  # (the solid mark; outline=True draws the outline version of the close photograph, kept)
+        c.nfs_mark(
+            rear - 57.5 if towards_rear > 0 else rear + 32.5, 19, 1.5
+        )  # (the solid mark; outline=True draws the outline version of the close photograph, kept)
 
 
 HIRES = 2  # the finer mask of a variant's stripes (hires_mask): this many times the atlas's texels, for the lettering's thin strokes
@@ -241,7 +261,9 @@ def patched(ctx, family: str, width: int, height: int, rgba: bytes, folder: Path
         px[..., 3] = a
         return bytearray(px.tobytes())
     a = apply(a, variant, fine)
-    if variant == "jack" and ctx.body is not None:  # the centre stripes and decals, laid on the paint triangles' own texels
+    if (
+        variant == "jack" and ctx.body is not None
+    ):  # the centre stripes and decals, laid on the paint triangles' own texels
         a = jack_3d(a, ctx.body)
     ctx.fine[family] = (a, fine)
     if (width, height) != (ATLAS, ATLAS):
@@ -268,7 +290,9 @@ LETTERED = {
     # "FORD GTX1": a plate on the Ford GTX1's rocker, one place in the atlas (FH1 files)
     "gtx1": Lettering((((0, 118, 205, 138), False),), (1070, 978, 1133, 1623)),
     # "FORD GT" in the Ford GT's side stripes: one place per side (FH1 files)
-    "ford_gt": Lettering((((326, 366, 418, 378), True), ((326, 954, 418, 966), False)), (1965, 1398, 2037, 2041), fine=True),
+    "ford_gt": Lettering(
+        (((326, 366, 418, 378), True), ((326, 954, 418, 966), False)), (1965, 1398, 2037, 2041), fine=True
+    ),
 }
 
 
@@ -297,10 +321,14 @@ def _lettered(ctx, family: str, px: np.ndarray, spec: Lettering, folder: Path | 
         box = ((tx0 - left) * k, (ty0 - 1) * k, (tx1 + 1) * k, (ty1 + 1) * k)  # in the 2048 atlas's texels
         # the source's rows are y (along the lettering, its start at the bottom) and columns x (across it)
         crop = src_alpha[sy0 - m : sy1 + left * m, sx0 - m : sx1 + m]
-        crop = np.rot90(crop, k=1 if flip else -1)  # clockwise: reads left to right (turned half a round on the other side)
+        crop = np.rot90(
+            crop, k=1 if flip else -1
+        )  # clockwise: reads left to right (turned half a round on the other side)
         size = ((box[2] - box[0]) * HIRES, (box[3] - box[1]) * HIRES)
         big = np.asarray(Image.fromarray(np.ascontiguousarray(crop)).resize(size, Image.BICUBIC))
-        a[box[1] : box[3], box[0] : box[2]] = np.asarray(Image.fromarray(big).resize((box[2] - box[0], box[3] - box[1]), Image.BOX))
+        a[box[1] : box[3], box[0] : box[2]] = np.asarray(
+            Image.fromarray(big).resize((box[2] - box[0], box[3] - box[1]), Image.BOX)
+        )
         fine[box] = big
     ctx.fine[family] = (a, fine)
     if width != ATLAS:
@@ -313,7 +341,9 @@ def hires_mask(ctx, family: str, width: int, height: int, rgba) -> tuple[int, in
     """The stripe mask a variant's side lettering is cut from (stripes.py, cutout.py), HIRES times as fine as the atlas: the atlas's texels (2.6 mm) are
     about as wide as the strokes of the small "Super Snake" lettering. None where the car has none (the atlas as it is is then the mask)."""
     got = ctx.fine.get(family)
-    if got is None or width != height or (ATLAS * HIRES) % width:  # (an atlas of 1024 or 2048: its texels repeat to the finer size)
+    if (
+        got is None or width != height or (ATLAS * HIRES) % width
+    ):  # (an atlas of 1024 or 2048: its texels repeat to the finer size)
         return None
     a, fine = got
     big = np.asarray(Image.fromarray(a).resize((ATLAS * HIRES, ATLAS * HIRES), Image.BICUBIC), np.uint8).copy()
@@ -373,7 +403,11 @@ def _texels(uv: np.ndarray, pos: np.ndarray, size: int = ATLAS):
 
 # the centre stripes: the stock twin stripes (|x| from 0.025 to 0.32 m, on the hood, roof, boot lid, wing and the bumpers' ends) become one
 # band with a pinstripe on each side, as on Jack's car
-BAND, PIN_GAP, PIN = 0.17, 0.02, 0.022  # m: the band's half width, the gap, a pinstripe (narrower than the stock stripes; photographs)
+BAND, PIN_GAP, PIN = (
+    0.17,
+    0.02,
+    0.022,
+)  # m: the band's half width, the gap, a pinstripe (narrower than the stock stripes; photographs)
 # the hood: the band stops at the vent (z from -2.04 to -1.78) and starts again in front of it as a rectangle in a loop of pinstripe
 HOOD_VENT = (-2.04, -1.78)
 HOOD_RECT_END = -2.17
@@ -399,7 +433,9 @@ def _centre_stripes(alpha: np.ndarray, sections) -> None:
         if n.startswith("bumperf"):  # the black front panel: no stripe on the nose
             value = np.zeros(len(ax), np.uint8)
         else:
-            value = np.where((ax < BAND) | ((ax > BAND + PIN_GAP) & (ax < BAND + PIN_GAP + PIN)), 255, 0).astype(np.uint8)
+            value = np.where((ax < BAND) | ((ax > BAND + PIN_GAP) & (ax < BAND + PIN_GAP + PIN)), 255, 0).astype(
+                np.uint8
+            )
             if n.startswith("hood"):
                 z = p[:, 2]
                 _inner, _side = ax < BAND, (ax > BAND + PIN_GAP) & (ax < BAND + PIN_GAP + PIN)
@@ -413,7 +449,13 @@ def _centre_stripes(alpha: np.ndarray, sections) -> None:
 # VIEW_RES metres, the outermost body texel of the 2010 that faces the view. copy_2010_3d lays it on another car by position.
 VIEW_RES = 0.0027
 VIEW_EXTENT = {"x": (-1.1, 1.1), "y": (-0.1, 1.35), "z": (-2.7, 2.5)}  # Forza metres
-VIEW_AXES = {"side_p": ("y", "z"), "side_n": ("y", "z"), "top": ("z", "x"), "front": ("y", "x"), "rear": ("y", "x")}  # (rows, columns)
+VIEW_AXES = {
+    "side_p": ("y", "z"),
+    "side_n": ("y", "z"),
+    "top": ("z", "x"),
+    "front": ("y", "x"),
+    "rear": ("y", "x"),
+}  # (rows, columns)
 VIEWS_FILE = ASSETS / "gt500_10_views.npz"
 
 
@@ -472,14 +514,18 @@ def copy_2010_3d(alpha: np.ndarray, sections, scale: int = 1) -> np.ndarray:
         rows, cols, _, inside = view_pixels(key, p)
         v = np.zeros(len(p), np.uint8)
         v[inside] = _VIEWS[key][rows[inside], cols[inside]]
-        if name.lower().startswith("bumperr"):  # (the 2010's tail pieces: the top of the bumper only, its diffuser is another shape on the 2013)
+        if name.lower().startswith(
+            "bumperr"
+        ):  # (the 2010's tail pieces: the top of the bumper only, its diffuser is another shape on the 2013)
             v[p[:, 1] < 0.40] = 0
         known = v > 0
         out[iy[known], ix[known]] = np.where(v[known] == 2, 255, 0).astype(np.uint8)
     return out
 
 
-def _decal(alpha: np.ndarray, sections, want, anchor, right, tile: Image.Image, width: float, height: float, value: int) -> None:
+def _decal(
+    alpha: np.ndarray, sections, want, anchor, right, tile: Image.Image, width: float, height: float, value: int
+) -> None:
     """Lay `tile` (coverage, 255 inked) on the body paint triangles `want(name, point)` selects: `anchor` is the centre of the
     decal, `right` the body direction its text reads along, `width` x `height` m; where it is inked the mask becomes `value`."""
     base = np.asarray(tile, np.float32) / 255
@@ -549,10 +595,14 @@ def _nation_letters() -> Image.Image:
             rect(0, 0, stem, cap, x)
         elif ch == "O":
             d.rounded_rectangle((x * S, 0, (x + w) * S - 1, cap * S - 1), radius=18 * S, fill=255)
-            d.rounded_rectangle(((x + stem) * S, 14 * S, (x + w - stem) * S - 1, (cap - 14) * S - 1), radius=8 * S, fill=0)
+            d.rounded_rectangle(
+                ((x + stem) * S, 14 * S, (x + w - stem) * S - 1, (cap - 14) * S - 1), radius=8 * S, fill=0
+            )
         x += w + gap
     img = img.resize((total, cap), Image.LANCZOS)
-    return img.transform((total + int(shear * cap), cap), Image.AFFINE, (1, shear, -shear * cap, 0, 1, 0), Image.BICUBIC)
+    return img.transform(
+        (total + int(shear * cap), cap), Image.AFFINE, (1, shear, -shear * cap, 0, 1, 0), Image.BICUBIC
+    )
 
 
 _NATION = None
@@ -620,8 +670,33 @@ def jack_3d(alpha: np.ndarray, sections) -> np.ndarray:
     nfs = Image.open(ASSETS / "nfs.png").convert("L")
     rear = lambda n, p: n.lower().startswith(("trunk", "bumperr")) & (p[:, 2] > 2.2) & (np.abs(p[:, 0]) < 0.32)  # noqa: E731
     # the Need for Speed mark right of the band, a little below the boot badge's centre (jackgt500 7.png, read along the car's own axes: the photo is rolled about 20 degrees), as the viewer behind the car sees it
-    _decal(out, sections, lambda n, p: n.lower().startswith(("bumperr", "trunk")) & (p[:, 2] > 2.1) & (p[:, 0] > 0.20) & (p[:, 0] < 0.45) & (p[:, 1] > 0.62),
-           (0.26, 0.70, 2.25), (1, 0, 0), nfs, 0.08, 0.048, 255)
+    _decal(
+        out,
+        sections,
+        lambda n, p: (
+            n.lower().startswith(("bumperr", "trunk"))
+            & (p[:, 2] > 2.1)
+            & (p[:, 0] > 0.20)
+            & (p[:, 0] < 0.45)
+            & (p[:, 1] > 0.62)
+        ),
+        (0.26, 0.70, 2.25),
+        (1, 0, 0),
+        nfs,
+        0.08,
+        0.048,
+        255,
+    )
     # the Shelby American, Inc. decal in the band on the rear bumper, a little below the boot lid (photographs; 0.28 m, the logo's own proportions)
-    _decal(out, sections, rear, (0.0, 0.605, 2.35), (1, 0, 0), _shelby_american(), 0.28, 0.28 * _shelby_american().height / _shelby_american().width, 0)
+    _decal(
+        out,
+        sections,
+        rear,
+        (0.0, 0.605, 2.35),
+        (1, 0, 0),
+        _shelby_american(),
+        0.28,
+        0.28 * _shelby_american().height / _shelby_american().width,
+        0,
+    )
     return out

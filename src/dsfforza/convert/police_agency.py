@@ -142,7 +142,9 @@ def text_layers(text, px=64):
 
 
 def chp_badge(sections, lods, frame, paint_x):
-    zc, yc = (frame.get("door_centre") or (frame["door_seeds"][0], (frame["door"][2] + frame["door"][3]) / 2 + 0.03))[:2]
+    zc, yc = (frame.get("door_centre") or (frame["door_seeds"][0], (frame["door"][2] + frame["door"][3]) / 2 + 0.03))[
+        :2
+    ]
     return decals(sections, lods, frame, "police_star", chp_layers(), CHP_WIDTH, (zc, yc), paint_x)
 
 
@@ -150,7 +152,9 @@ def chp_badge(sections, lods, frame, paint_x):
 SKIP_SURFACE = ("glass", "wheel", "tire", "tyre", "mirror", "police_", "light", "lamp", "brake", "interior")
 STRIPE_LIFT = 0.005  # m: the strip stands this far out of the body
 STRIPE_PITCH = 0.03  # m along the car between two samples of the surface
-STRIPE_STEP = 0.03  # m: a surface that jumps more than this between two samples is a gap (an arch, a shut line), not a strip
+STRIPE_STEP = (
+    0.03  # m: a surface that jumps more than this between two samples is a gap (an arch, a shut line), not a strip
+)
 
 
 def side_surface(sections, zs, ys, sign):
@@ -253,10 +257,29 @@ def fbi_livery(sections, lods, frame, paint_x):
     # lettering: each side its own words on the stripe at the door's front edge, the unit number low on the door
     zw = frame["door"][0] + 0.28
     for sign, word in ((1, "PURSUIT"), (-1, "HWY CMD")):
-        sec = decals(sections, lods, frame, f"police_word{'p' if sign > 0 else 'm'}", text_layers(word), 0.24, (zw, yc), surface_at(sections, zw, yc, paint_x), sides=(sign,))
+        sec = decals(
+            sections,
+            lods,
+            frame,
+            f"police_word{'p' if sign > 0 else 'm'}",
+            text_layers(word),
+            0.24,
+            (zw, yc),
+            surface_at(sections, zw, yc, paint_x),
+            sides=(sign,),
+        )
         if sec is not None:
             extra.append(sec)
-    sec = decals(sections, lods, frame, "police_unit", text_layers("C790"), 0.18, (door_z + 0.10, sill + 0.14), surface_at(sections, door_z + 0.10, sill + 0.14, paint_x, 0.10))
+    sec = decals(
+        sections,
+        lods,
+        frame,
+        "police_unit",
+        text_layers("C790"),
+        0.18,
+        (door_z + 0.10, sill + 0.14),
+        surface_at(sections, door_z + 0.10, sill + 0.14, paint_x, 0.10),
+    )
     if sec is not None:
         extra.append(sec)
     return sections, extra, sum(len(v) for v in groups.values())
@@ -296,5 +319,7 @@ def slicktop(sections, lods, frame):
         if section is None:
             continue
         out.append(section)
-        sirens.append({"section": f"police_siren{module}", "position": (x, y, z), "direction": (0.0, 0.0, face), "flags": flags})
+        sirens.append(
+            {"section": f"police_siren{module}", "position": (x, y, z), "direction": (0.0, 0.0, face), "flags": flags}
+        )
     return (out, sirens) if out else None

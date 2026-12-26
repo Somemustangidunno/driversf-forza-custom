@@ -154,11 +154,17 @@ def paint_ink(sections, atlases: fm.AtlasCache, lods=None) -> float:
         width, height, rgba = atlases.get(fm.NODAMAGE)
     except (FileNotFoundError, OSError):
         return 0.0
-    ink = (np.frombuffer(rgba, dtype=np.uint8).reshape(height, width, 4)[..., :3].min(axis=2) < INK_RGB).astype(np.uint8) * 255
+    ink = (np.frombuffer(rgba, dtype=np.uint8).reshape(height, width, 4)[..., :3].min(axis=2) < INK_RGB).astype(
+        np.uint8
+    ) * 255
     found = list(_paint_subsections(sections, lods))
     if not found:
         return 0.0
-    lod = min(sub.lod for _, sub, _ in found if sub.lod > 0) if any(sub.lod > 0 for _, sub, _ in found) else found[0][1].lod
+    lod = (
+        min(sub.lod for _, sub, _ in found if sub.lod > 0)
+        if any(sub.lod > 0 for _, sub, _ in found)
+        else found[0][1].lod
+    )
     total = inked = 0.0
     for section, sub, m in found:
         if sub.lod != lod:
@@ -200,9 +206,11 @@ def fixed_layers(sections, media: str):
         return sections, 0
     out, changed = [], 0
     for section in sections:
-        subs = [dataclasses.replace(sub, material=layers[sub.material]) if sub.material in layers else sub for sub in section.subsections]
+        subs = [
+            dataclasses.replace(sub, material=layers[sub.material]) if sub.material in layers else sub
+            for sub in section.subsections
+        ]
         n = sum(1 for a, b in zip(section.subsections, subs) if a is not b)
         changed += n
         out.append(dataclasses.replace(section, subsections=subs) if n else section)
     return out, changed
-

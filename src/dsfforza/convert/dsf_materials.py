@@ -2422,7 +2422,9 @@ class Texturing:
 
         settings = fm.wheel_shader_settings(self.car_dir)
         w, h, rgba = self.atlases.get(fm.WHEEL)
-        if WHEEL_LIGHT_DARKEN:  # a police car's rims (the SFPD fork): the light texels (the plates between the spokes) darkened
+        if (
+            WHEEL_LIGHT_DARKEN
+        ):  # a police car's rims (the SFPD fork): the light texels (the plates between the spokes) darkened
             _px = np.frombuffer(rgba, dtype=np.uint8).reshape(h, w, 4)
             light = _px[:, :, :3].mean(axis=2) > WHEEL_LIGHT_FROM
             _px[:, :, :3][light] = np.rint(_px[:, :, :3][light] * WHEEL_LIGHT_DARKEN).astype(np.uint8)
@@ -3078,7 +3080,11 @@ class Texturing:
             import dataclasses
 
             return dataclasses.replace(m, role=fm.PAINT)
-        if technique in ("dsf_stripe", "dsf_panel", "dsf_siren"):  # a racing stripe (stripes.py), a police panel (police.py): one flat colour cell
+        if technique in (
+            "dsf_stripe",
+            "dsf_panel",
+            "dsf_siren",
+        ):  # a racing stripe (stripes.py), a police panel (police.py): one flat colour cell
             import dataclasses
 
             from dsfforza.convert import stripes
@@ -3100,8 +3106,12 @@ class Texturing:
             xo, xs, yo, ys = m.uv_transform
             b = grilles.BLOCK
             return TileWrapped(
-                technique=m.technique, role=fm.TEXTURED, family=grilles.grille_family(fm.NODAMAGE, pattern), kind="textured",
-                uv_transform=(xo / b, xs / b, yo / b, ys / b), bounds=(0.0, 0.0, 1.0, 1.0),
+                technique=m.technique,
+                role=fm.TEXTURED,
+                family=grilles.grille_family(fm.NODAMAGE, pattern),
+                kind="textured",
+                uv_transform=(xo / b, xs / b, yo / b, ys / b),
+                bounds=(0.0, 0.0, 1.0, 1.0),
             )
         tiling_lamp = m.role == fm.TEXTURED and fm.base_family(m.family) == fm.LIGHTS and m.kind == "tiling"
         if tiling_lamp and self.atlases is not None and self.classifier is None:
@@ -3223,7 +3233,6 @@ class Texturing:
             return fm.TRIM  # tiling/procedural lamp parts: untextured
         return m.role
 
-
     def _on_plate(self, section, m: fm.SubMaterial) -> bool:
         """Whether this body-paint subsection is drawn from the car's stripe plate (the SFPD fork): Forza's paint on its
         own nodamage UVs (not the mirrors, whose caps take the colour of the texture under them: stripes.add_stripes)."""
@@ -3234,6 +3243,7 @@ class Texturing:
             and not m.technique.startswith("dsf_")
             and not section.name.lower().startswith("mirror")
         )
+
     def _has_cell(self, m: fm.SubMaterial) -> bool:
         """Whether a swatch has its colour cell: a subsection at a LOD plan() didn't lay
         out (the cockpit's shell of exterior sections) has none; a trim_art grey cell
@@ -4026,9 +4036,16 @@ class Texturing:
         if is_nodamage:
             pt = (a < PAINT_THROUGH_ALPHA) & (np.minimum(np.minimum(r, g), b) > PAINT_THROUGH_MIN_RGB)
             if pt.any():
-                if self.paint_through is not None:  # a livery's own colour, as _convert_texel (the fork's race liveries)
+                if (
+                    self.paint_through is not None
+                ):  # a livery's own colour, as _convert_texel (the fork's race liveries)
                     pr, pg, pb = self.paint_through
-                    out[pt] = (pr, pg, pb, max(0, min(255, int(((pr + pg + pb) / 3 - CHASSIS_ALPHA_LUM) * CHASSIS_ALPHA_GAIN))))
+                    out[pt] = (
+                        pr,
+                        pg,
+                        pb,
+                        max(0, min(255, int(((pr + pg + pb) / 3 - CHASSIS_ALPHA_LUM) * CHASSIS_ALPHA_GAIN))),
+                    )
                 else:
                     out[pt] = self.plain
         return out
@@ -4444,7 +4461,9 @@ def plate_sources(stream, entries) -> dict | None:
     return {"paint": macos[PAINT], "paint_lod1": macos[PAINT_LOD1], "atlas": atlas}
 
 
-def _plate_install(stream, drsp: Entry, installed: Installed, maco: Entry, layout_of: bytes, prefix: bytes, dds: bytes | None):
+def _plate_install(
+    stream, drsp: Entry, installed: Installed, maco: Entry, layout_of: bytes, prefix: bytes, dds: bytes | None
+):
     """Add the plate to one entry's DRSP: its TEXC (`dds`, full entry only) and a copy of the shared paint
     material `maco` sampling it; recorded in `installed` as PLATE_MAT. Returns the texture's UID."""
     from dsfforza.convert.dsf_common import MATERIAL_LAYOUT
@@ -4453,7 +4472,9 @@ def _plate_install(stream, drsp: Entry, installed: Installed, maco: Entry, layou
     at = max([i for i, e in enumerate(kids) if e.tag in ("TEXC", "MACO")], default=-1) + 1
     texture = installed.plate_texture
     if dds is not None:
-        template = next(e for e in kids if e.tag == "TEXC" and payload(stream, child(e, "UIDC"))[:8] == installed.texture)
+        template = next(
+            e for e in kids if e.tag == "TEXC" and payload(stream, child(e, "UIDC"))[:8] == installed.texture
+        )
         texture = gloss_uid(prefix, 0)
         kids.insert(at, texture_entry(template, dds, texture))
         at += 1
@@ -5287,7 +5308,9 @@ def prepare(
     )
     if ext_binding is not None:
         _install_wheel_blur_order(ext_binding.installed, t, lod1=True)
-    if plate is not None:  # the SFPD fork: the car's own copies of the paint materials over its stripe plate (stripe_plate.py)
+    if (
+        plate is not None
+    ):  # the SFPD fork: the car's own copies of the paint materials over its stripe plate (stripe_plate.py)
         plate_dds, sources = plate
         full.plate_texture = _plate_install(
             stream, full_drsp, full, sources["paint"], PAINT, seed[:3] + bytes([seed[3] ^ 0x71]), plate_dds
@@ -5296,7 +5319,9 @@ def prepare(
             ext = ext_binding.installed
             ext.plate_texture = full.plate_texture
             ext_drsp = child(child(exterior_vehc, "MDXN"), "DRSP")
-            _plate_install(stream, ext_drsp, ext, sources["paint_lod1"], PAINT_LOD1, seed[:3] + bytes([seed[3] ^ 0x72]), None)
+            _plate_install(
+                stream, ext_drsp, ext, sources["paint_lod1"], PAINT_LOD1, seed[:3] + bytes([seed[3] ^ 0x72]), None
+            )
         log(f"stripe plate: texture {full.plate_texture.hex()}, DDS {len(plate_dds):#x} bytes")
     if not defer_dds:
         log(

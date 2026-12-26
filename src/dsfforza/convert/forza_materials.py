@@ -155,7 +155,9 @@ _add(
 )
 # Synthetic plate sections (src/dsfforza/convert/plates.py): paint material, UVs on the
 # shared atlas's plate (not a Forza technique).
-_add(PAINT, None, "dsf_plate dsf_inner dsf_paintpanel")  # dsf_paintpanel: police.py (a door/roof panel on the shared paint)  # dsf_inner: damage.split_exposed (panel undersides)
+_add(
+    PAINT, None, "dsf_plate dsf_inner dsf_paintpanel"
+)  # dsf_paintpanel: police.py (a door/roof panel on the shared paint)  # dsf_inner: damage.split_exposed (panel undersides)
 # Trim triangles on light artwork (trim_art.split_trim_art: the Alfa GTA's quadrifoglio
 # badges are `misc` triangles on white and green texels): drawn through the atlas.
 _add(TEXTURED, NODAMAGE, "dsf_trim_art")
@@ -1142,12 +1144,18 @@ class AtlasCache:
             from dsfforza.convert import grilles
 
             if grilles.SEP in family:  # the SFPD fork: a grille pattern's block (grilles.block_image)
-                self._cache[family] = grilles.block_image(grilles.pattern_file(self.car_dir, family.split(grilles.SEP, 1)[1]))
+                self._cache[family] = grilles.block_image(
+                    grilles.pattern_file(self.car_dir, family.split(grilles.SEP, 1)[1])
+                )
             elif (atlas := decoded_atlas(self.car_dir)) is not None and (
                 family == LIGHTS_RAW or base_family(family) == family
             ):
                 width, height, rgba = atlas
-                rgba = (rgba if self.read_only else bytearray(rgba)) if family == LIGHTS_RAW else self._designed(family, width, height, rgba)
+                rgba = (
+                    (rgba if self.read_only else bytearray(rgba))
+                    if family == LIGHTS_RAW
+                    else self._designed(family, width, height, rgba)
+                )
                 self._cache[family] = (width, height, rgba)
             elif family == LIGHTS_RAW:
                 width, height, rgba = _decoded(texture_path(self.car_dir, LIGHTS, self.lod0))
@@ -1188,7 +1196,9 @@ class AtlasCache:
         if key not in self._cache:
             from dsfforza.convert import stripe_text
 
-            if stripe_text.fine_mask(self.ctx.design, family):  # the lettering is drawn in the 2048 lod0 atlas's texels (its badges are blank: get() has them)
+            if stripe_text.fine_mask(
+                self.ctx.design, family
+            ):  # the lettering is drawn in the 2048 lod0 atlas's texels (its badges are blank: get() has them)
                 width, height, rgba = _decoded(texture_path(self.car_dir, family, True))
                 rgba = stripe_text.patched(self.ctx, family, width, height, bytearray(rgba), self.car_dir)
             else:
@@ -1196,7 +1206,9 @@ class AtlasCache:
             import numpy as np
 
             mask = stripe_text.hires_mask(self.ctx, family, width, height, rgba) or (width, height, rgba)
-            if self.car_dir.name.lower() in INVERTED_STRIPE_CARS:  # the mask is the other region: see INVERTED_STRIPE_CARS
+            if (
+                self.car_dir.name.lower() in INVERTED_STRIPE_CARS
+            ):  # the mask is the other region: see INVERTED_STRIPE_CARS
                 w, h, px = mask
                 alpha = np.frombuffer(bytes(px), dtype=np.uint8).copy()
                 alpha[3::4] = 255 - alpha[3::4]

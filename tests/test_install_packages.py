@@ -329,7 +329,11 @@ class InstallPackagesTest(unittest.TestCase):
         # the SFPD fork's replay guard (dsf_replayguard.asi) logs beside the plugin
         self.assertEqual(
             record["runtime_files"],
-            ["plugins\\dsfcars.log", "plugins\\dsf_replayguard.log", "Common\\UserLuaScripts\\felonyrework\\topspeeds.lua"],
+            [
+                "plugins\\dsfcars.log",
+                "plugins\\dsf_replayguard.log",
+                "Common\\UserLuaScripts\\felonyrework\\topspeeds.lua",
+            ],
         )
 
     def test_an_old_named_install_migrates_on_its_ids(self):

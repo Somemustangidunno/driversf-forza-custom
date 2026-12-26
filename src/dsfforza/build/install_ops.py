@@ -613,7 +613,10 @@ def unlimiter_files(repo: Path = REPO) -> list[Path]:
 
 def crash_guard_file(repo: Path = REPO) -> Path | None:
     """The crash guard plugin: plugin/dsf_replayguard.asi in a release zip, else game-mods/replay-guard's built copy."""
-    for candidate in (Path(repo) / "plugin" / "dsf_replayguard.asi", Path(repo) / "game-mods" / "replay-guard" / "dsf_replayguard.asi"):
+    for candidate in (
+        Path(repo) / "plugin" / "dsf_replayguard.asi",
+        Path(repo) / "game-mods" / "replay-guard" / "dsf_replayguard.asi",
+    ):
         if candidate.is_file():
             return candidate
     return None
@@ -1663,11 +1666,22 @@ def _apply_install(
         guard = crash_guard_file(opts.repo) if opts.crash_guard else None
         if guard is not None:  # stops eight null-read crashes of Driver.exe 1.04 (game-mods/replay-guard/README.md)
             writer.install_file(guard, "plugins\\dsf_replayguard.asi")
-        for unlimiter in unlimiter_files(opts.repo) if opts.unlimiter else []:  # the engine's model slots (game-mods/unlimiter)
+        for unlimiter in (
+            unlimiter_files(opts.repo) if opts.unlimiter else []
+        ):  # the engine's model slots (game-mods/unlimiter)
             writer.install_file(unlimiter, f"plugins\\{unlimiter.name}")
-        if not (opts.unlimiter and unlimiter_files(opts.repo)) and not (game / "plugins" / UNLIMITER_FILES[0]).is_file():
+        if (
+            not (opts.unlimiter and unlimiter_files(opts.repo))
+            and not (game / "plugins" / UNLIMITER_FILES[0]).is_file()
+        ):
             log(
-                "  WARNING: no Unlimiter in plugins (" + ("--no-unlimiter" if not opts.unlimiter else "this release has not got game-mods"+chr(92)*2+"unlimiter") + "): "
+                "  WARNING: no Unlimiter in plugins ("
+                + (
+                    "--no-unlimiter"
+                    if not opts.unlimiter
+                    else "this release has not got game-mods" + chr(92) * 2 + "unlimiter"
+                )
+                + "): "
                 "the game will hang on the loading screen (Chapter 1, 'waitingForTrafficSettings') once the police cars and the "
                 "chapter's traffic need more than the engine's stock 35 model slots. Install it (run the installer without "
                 "--no-unlimiter) or put DriverSF_Unlimiter_USERCAP_R10_DSF.asi and its INI in plugins yourself."

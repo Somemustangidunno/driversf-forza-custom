@@ -153,7 +153,9 @@ def _colour_blocks_hq(px, opaque) -> np.ndarray:
     best (least error over the counted texels) kept. px: (blocks, 16, 3) ints, opaque: (blocks, 16) bool."""
     count = np.maximum(opaque.sum(axis=1), 1)
     mean = (px * opaque[:, :, None]).sum(axis=1) / count[:, None]
-    flat = np.where(opaque[:, :, None], px, np.rint(mean)[:, None, :].astype(px.dtype))  # transparent texels take the mean
+    flat = np.where(
+        opaque[:, :, None], px, np.rint(mean)[:, None, :].astype(px.dtype)
+    )  # transparent texels take the mean
     weight = opaque.astype(np.float64)
     best_bytes = _colour_blocks(flat)
 
@@ -214,8 +216,9 @@ def _colour_blocks_hq(px, opaque) -> np.ndarray:
 def encode_dxt5_hq(rgba: bytes | bytearray, width: int, height: int) -> bytes:
     """encode_dxt5 for art with soft, saturated edges (glyphs): colour from _colour_blocks_hq, alpha as encode_dxt5."""
     px = _blocks(rgba, width, height)
-    return np.concatenate((_alpha_blocks(px[:, :, 3]), _colour_blocks_hq(px[:, :, :3], px[:, :, 3] > 0)), axis=1).tobytes()
-
+    return np.concatenate(
+        (_alpha_blocks(px[:, :, 3]), _colour_blocks_hq(px[:, :, :3], px[:, :, 3] > 0)), axis=1
+    ).tobytes()
 
 
 def encode_dxt1(rgba: bytes | bytearray, width: int, height: int) -> bytes:

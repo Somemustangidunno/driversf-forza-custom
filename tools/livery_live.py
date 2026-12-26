@@ -32,7 +32,9 @@ from dsfforza.convert import forza_materials as fm
 from dsfforza.convert import police
 from dsfforza.convert.forza2dsf.car import load_car
 
-PPM = round(1 / police.CELL)  # picture pixels per metre: one per brush cell (police.CELL), so a brush cell is one picture pixel and follows every colour change
+PPM = round(
+    1 / police.CELL
+)  # picture pixels per metre: one per brush cell (police.CELL), so a brush cell is one picture pixel and follows every colour change
 MARGIN = 20
 CACHE_DIR = REPO / "out" / "cache"
 CARS: dict = {}  # media -> (ForzaCar, extent)
@@ -65,7 +67,15 @@ def car_of(name: str):
                     pts.append(police._positions(s, sub))
         p = np.concatenate([q for q in pts if len(q)])
         c = police.CELL  # the picture's edges on the cell grid, so its pixels are the cells
-        CARS[name] = (car, (math.floor(p[:, 2].min() / c) * c, math.ceil(p[:, 2].max() / c) * c, math.floor(p[:, 1].min() / c) * c, math.ceil(p[:, 1].max() / c) * c))
+        CARS[name] = (
+            car,
+            (
+                math.floor(p[:, 2].min() / c) * c,
+                math.ceil(p[:, 2].max() / c) * c,
+                math.floor(p[:, 1].min() / c) * c,
+                math.ceil(p[:, 1].max() / c) * c,
+            ),
+        )
     return CARS[name]
 
 
@@ -73,9 +83,13 @@ def editable(tweaks: dict) -> dict:
     """The shapes of a tweaks dict as the page edits them: {"door": [[z, y]...] | None, "fill": [...], "clear": [...]}."""
     return {
         "door": tweaks.get("door_poly"),
-        "fill": [b["poly"] for b in tweaks.get("fill", ()) if "poly" in b and not b.get("cell")],  # (the brush's own triangles are not shapes)
+        "fill": [
+            b["poly"] for b in tweaks.get("fill", ()) if "poly" in b and not b.get("cell")
+        ],  # (the brush's own triangles are not shapes)
         "clear": [b["poly"] for b in tweaks.get("clear", ()) if "poly" in b and not b.get("cell")],
-        "runs": {k: list(tweaks.get("cells", {}).get(k, ())) for k in ("fill", "clear")},  # the brush's cells (police.cell_boxes)
+        "runs": {
+            k: list(tweaks.get("cells", {}).get(k, ())) for k in ("fill", "clear")
+        },  # the brush's cells (police.cell_boxes)
     }
 
 
@@ -89,7 +103,9 @@ def merged(name: str, shapes: dict) -> dict:
     runs = shapes.get("runs") or {}
     for key in ("fill", "clear"):
         cells = police.cell_boxes(runs.get(key, ()))
-        own = {_corners(b["poly"]) for b in cells}  # a shape that is one of the brush's triangles came from an earlier page that listed them as shapes
+        own = {
+            _corners(b["poly"]) for b in cells
+        }  # a shape that is one of the brush's triangles came from an earlier page that listed them as shapes
         tw[key] = (
             [b for b in tw.get(key, ()) if "poly" not in b and not b.get("cell")]
             + [{"poly": p} for p in shapes.get(key, ()) if len(p) >= 3 and _corners(p) not in own]
@@ -104,7 +120,11 @@ def merged(name: str, shapes: dict) -> dict:
 
 
 BACKGROUND = (150, 160, 170)
-SHUT_LINE = (24, 24, 28)  # the door's shut line (and any seam of the car's plastic between its paint and white): drawn dark, not the mid grey of a pixel that half a thin triangle covers
+SHUT_LINE = (
+    24,
+    24,
+    28,
+)  # the door's shut line (and any seam of the car's plastic between its paint and white): drawn dark, not the mid grey of a pixel that half a thin triangle covers
 WALL_NX = 0.7  # a paint triangle this edge-on to the side (|normal x|) is a wall: the gap round a door that is geometry in the car's own paint (the 2014 Stingray's)
 # Cars whose door gap is a strip of their own paint (the rule below): it blackened pieces of other cars (the Gallardo's roof pillars), so it is
 # opt-in per car
@@ -148,7 +168,11 @@ def mirror_box(body):
     return pts.min(0) - MIRROR_REACH, pts.max(0) + MIRROR_REACH
 
 
-CLASS_PAINT, CLASS_WHITE, CLASS_STAR = 60, 120, 240  # the class picture's grey: the car's own paint / the paint made white / the star (anything else is 0)
+CLASS_PAINT, CLASS_WHITE, CLASS_STAR = (
+    60,
+    120,
+    240,
+)  # the class picture's grey: the car's own paint / the paint made white / the star (anything else is 0)
 
 
 def _visible(tris, W: int, H: int, z0: float, y1: float):  # noqa: N803
@@ -197,7 +221,9 @@ def draw(body, lod: int, extent, paint=(60, 60, 66), walls_on: bool = False) -> 
         for sub in s.subsections:
             if sub.lod != lod and not (lod == 1 and sub.lod == 0):
                 continue
-            if sub.material == "stripe_badge":  # a side graphic the game does not draw (the SVT Raptor's: the shape covered the bed's paint)
+            if (
+                sub.material == "stripe_badge"
+            ):  # a side graphic the game does not draw (the SVT Raptor's: the shape covered the bed's paint)
                 continue
             pool = s.vertices_for(sub)
             cls = CLASS_STAR if n == "police_star" else 0
@@ -205,7 +231,9 @@ def draw(body, lod: int, extent, paint=(60, 60, 66), walls_on: bool = False) -> 
                 base, layer = (240, 240, 244), 2
                 cls = CLASS_WHITE
             elif n == "police_star":
-                base, layer = (tuple(navy), 3) if sub.material == police.panel_name(navy) else ((240, 240, 244), 4)  # the navy star under its white outline and lettering
+                base, layer = (
+                    (tuple(navy), 3) if sub.material == police.panel_name(navy) else ((240, 240, 244), 4)
+                )  # the navy star under its white outline and lettering
             else:
                 m = fm.resolve(s, sub)
                 layer = 0
@@ -219,7 +247,12 @@ def draw(body, lod: int, extent, paint=(60, 60, 66), walls_on: bool = False) -> 
             unpainted = n == "body" and fm.resolve(s, sub).role != fm.PAINT
             for t in sub.triangles():
                 p = np.array([pool[i].position for i in t])
-                if unpainted and mirror is not None and (mirror[0] <= p.mean(0)).all() and (p.mean(0) <= mirror[1]).all():
+                if (
+                    unpainted
+                    and mirror is not None
+                    and (mirror[0] <= p.mean(0)).all()
+                    and (p.mean(0) <= mirror[1]).all()
+                ):
                     continue  # the mirror's base: plastic of the body round the mirror
                 nrm = np.cross(p[1] - p[0], p[2] - p[0])
                 ln = np.linalg.norm(nrm)
@@ -227,11 +260,27 @@ def draw(body, lod: int, extent, paint=(60, 60, 66), walls_on: bool = False) -> 
                     continue
                 shade = 0.55 + 0.45 * abs(nrm[0] / ln)
                 wall = walls_on and cls == CLASS_PAINT and layer == 0 and abs(nrm[0] / ln) < WALL_NX
-                tris.append((layer, float(-p[:, 0].min()), p, tuple(int(c * shade) for c in base), cls, "glass" in n or "lexan" in n, wall))
-    img = Image.new("RGB", (W * SUPERSAMPLE, H * SUPERSAMPLE), BACKGROUND)  # (the colour picture is drawn larger and shrunk: a shut line a fraction of a pixel wide stays a faint line, not gaps)
+                tris.append(
+                    (
+                        layer,
+                        float(-p[:, 0].min()),
+                        p,
+                        tuple(int(c * shade) for c in base),
+                        cls,
+                        "glass" in n or "lexan" in n,
+                        wall,
+                    )
+                )
+    img = Image.new(
+        "RGB", (W * SUPERSAMPLE, H * SUPERSAMPLE), BACKGROUND
+    )  # (the colour picture is drawn larger and shrunk: a shut line a fraction of a pixel wide stays a faint line, not gaps)
     kinds = Image.new("L", (W, H), 0)  # (the class picture stays one pixel to a brush cell)
-    cover = Image.new("L", (W * COVER, H * COVER), 0)  # where the white is, drawn at its true size and finer than a cell
-    seam = Image.new("L", (W * SUPERSAMPLE, H * SUPERSAMPLE), 0)  # what is on top at the colour picture's scale: 1 the car's other plastic (a seam), 2 anything else drawn
+    cover = Image.new(
+        "L", (W * COVER, H * COVER), 0
+    )  # where the white is, drawn at its true size and finer than a cell
+    seam = Image.new(
+        "L", (W * SUPERSAMPLE, H * SUPERSAMPLE), 0
+    )  # what is on top at the colour picture's scale: 1 the car's other plastic (a seam), 2 anything else drawn
     d, dk, dc, ds = ImageDraw.Draw(img), ImageDraw.Draw(kinds), ImageDraw.Draw(cover), ImageDraw.Draw(seam)
     tris.sort(key=lambda r: (r[0], r[1]))
     placed = False
@@ -250,9 +299,15 @@ def draw(body, lod: int, extent, paint=(60, 60, 66), walls_on: bool = False) -> 
         kinds = Image.fromarray(cls_t[hit[SUPERSAMPLE // 2 :: SUPERSAMPLE, SUPERSAMPLE // 2 :: SUPERSAMPLE]])
         d, dk, ds = ImageDraw.Draw(img), ImageDraw.Draw(kinds), ImageDraw.Draw(seam)
     for layer, _, p, col, cls, glass, wall in tris:
-        xy = [((z - z0) * PPM + MARGIN - 0.5, (y1 - y) * PPM + MARGIN - 0.5) for z, y in zip(p[:, 2], p[:, 1])]  # (PIL fills the pixel whose index a shape contains: a pixel is its middle, half a pixel on)
-        if layer >= 3 and not placed:  # the white is done (the stars lie on it): a cell is white when the white covers half of it or more
-            white = np.asarray(cover.reduce(COVER)) >= 128  # (a hairline gap between two cut triangles is a fraction of a cell: shut; a cut cell is not)
+        xy = [
+            ((z - z0) * PPM + MARGIN - 0.5, (y1 - y) * PPM + MARGIN - 0.5) for z, y in zip(p[:, 2], p[:, 1])
+        ]  # (PIL fills the pixel whose index a shape contains: a pixel is its middle, half a pixel on)
+        if (
+            layer >= 3 and not placed
+        ):  # the white is done (the stars lie on it): a cell is white when the white covers half of it or more
+            white = (
+                np.asarray(cover.reduce(COVER)) >= 128
+            )  # (a hairline gap between two cut triangles is a fraction of a cell: shut; a cut cell is not)
             k = np.asarray(kinds).copy()
             k[white] = CLASS_WHITE
             kinds = Image.fromarray(k)
@@ -282,15 +337,36 @@ def draw(body, lod: int, extent, paint=(60, 60, 66), walls_on: bool = False) -> 
             out[ok] = src[ok]
             bad &= ~ok
     top = np.asarray(seam) == 1
-    seen = top.reshape(top.shape[0] // SUPERSAMPLE, SUPERSAMPLE, top.shape[1] // SUPERSAMPLE, SUPERSAMPLE).any(axis=(1, 3))  # (a seam shows in a pixel when any part of it is on top)
+    seen = top.reshape(top.shape[0] // SUPERSAMPLE, SUPERSAMPLE, top.shape[1] // SUPERSAMPLE, SUPERSAMPLE).any(
+        axis=(1, 3)
+    )  # (a seam shows in a pixel when any part of it is on top)
     line = _shut_lines(seen, k) & (k != CLASS_STAR)
-    walls = (np.asarray(seam) == 3).reshape(top.shape[0] // SUPERSAMPLE, SUPERSAMPLE, top.shape[1] // SUPERSAMPLE, SUPERSAMPLE).any(axis=(1, 3))
-    step = max(1, int(WALL_REACH * PPM) // 2)  # (the white's reach on a coarse grid: a filter of the whole picture's size is slow)
-    coarse = Image.fromarray(((k == CLASS_WHITE) * 255).astype(np.uint8)).reduce(step).point(lambda v: 255 if v else 0).filter(ImageFilter.MaxFilter(5))
-    near = np.asarray(coarse.resize((k.shape[1] // step * step or step, k.shape[0] // step * step or step), Image.NEAREST))
-    near = np.pad(near, ((0, k.shape[0] - near.shape[0]), (0, k.shape[1] - near.shape[1])))[: k.shape[0], : k.shape[1]] > 0
-    has_line = np.asarray(Image.fromarray((line * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(13))) > 0  # (a door that already has its line from the car's trim keeps just that)
-    out[walls & near & ~has_line & (k != CLASS_STAR) & (k != CLASS_WHITE)] = SHUT_LINE  # (still car colour for the brush: only its look changes)
+    walls = (
+        (np.asarray(seam) == 3)
+        .reshape(top.shape[0] // SUPERSAMPLE, SUPERSAMPLE, top.shape[1] // SUPERSAMPLE, SUPERSAMPLE)
+        .any(axis=(1, 3))
+    )
+    step = max(
+        1, int(WALL_REACH * PPM) // 2
+    )  # (the white's reach on a coarse grid: a filter of the whole picture's size is slow)
+    coarse = (
+        Image.fromarray(((k == CLASS_WHITE) * 255).astype(np.uint8))
+        .reduce(step)
+        .point(lambda v: 255 if v else 0)
+        .filter(ImageFilter.MaxFilter(5))
+    )
+    near = np.asarray(
+        coarse.resize((k.shape[1] // step * step or step, k.shape[0] // step * step or step), Image.NEAREST)
+    )
+    near = (
+        np.pad(near, ((0, k.shape[0] - near.shape[0]), (0, k.shape[1] - near.shape[1])))[: k.shape[0], : k.shape[1]] > 0
+    )
+    has_line = (
+        np.asarray(Image.fromarray((line * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(13))) > 0
+    )  # (a door that already has its line from the car's trim keeps just that)
+    out[walls & near & ~has_line & (k != CLASS_STAR) & (k != CLASS_WHITE)] = (
+        SHUT_LINE  # (still car colour for the brush: only its look changes)
+    )
     out[line] = SHUT_LINE
     k = k.copy()
     k[line] = 0  # (the line is plastic, not car colour: "only the car colour" leaves it alone)
@@ -306,7 +382,11 @@ def render(name: str, lod: int, shapes: dict | None, paint: str = "") -> dict:
     base = police.tweaks_for(name)
     tw = merged(name, shapes) if shapes is not None else base
     body, rep = police.apply(car.body, kind=kind, tweaks=tw)
-    rgb = tuple(int(paint[i : i + 2], 16) for i in (1, 3, 5)) if re.fullmatch(r"#[0-9a-fA-F]{6}", paint or "") else (60, 60, 66)
+    rgb = (
+        tuple(int(paint[i : i + 2], 16) for i in (1, 3, 5))
+        if re.fullmatch(r"#[0-9a-fA-F]{6}", paint or "")
+        else (60, 60, 66)
+    )
     img, kinds = draw(body, lod, extent, rgb, name.lower() in WALL_CARS)
     buf, kbuf = io.BytesIO(), io.BytesIO()
     img.save(buf, "PNG")
@@ -404,7 +484,9 @@ def save(name: str, shapes: dict) -> None:
     else:
         entry.pop("door_poly", None)
     for key in ("fill", "clear"):
-        entry[key] = [{"poly": [[round(z, 3), round(y, 3)] for z, y in b["poly"]]} if "poly" in b else b for b in entry[key]]
+        entry[key] = [
+            {"poly": [[round(z, 3), round(y, 3)] for z, y in b["poly"]]} if "poly" in b else b for b in entry[key]
+        ]
     path.write_text(json.dumps(data), encoding="utf-8")
 
 
@@ -421,7 +503,13 @@ class Handler(BaseHTTPRequestHandler):
             from dsfforza.build import port_batch
 
             pools = port_batch.police_pools()  # (read afresh: the list may have been edited since the server started)
-            self._send(200, PAGE.replace("/*CARS*/[]", json.dumps([[n, k, pools.get(n.lower(), "regular")] for n, k in police_list()])).encode(), "text/html; charset=utf-8")
+            self._send(
+                200,
+                PAGE.replace(
+                    "/*CARS*/[]", json.dumps([[n, k, pools.get(n.lower(), "regular")] for n, k in police_list()])
+                ).encode(),
+                "text/html; charset=utf-8",
+            )
         else:
             self._send(404, b"not found", "text/plain")
 

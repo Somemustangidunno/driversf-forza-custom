@@ -158,7 +158,9 @@ def build_zip(
         "sha256": sha256(asi),
         "sources": install.asi_sources_digest(repo / "tools" / "asi"),
     }
-    with zipfile.ZipFile(target, "w", zipfile.ZIP_STORED) as z:  # not compressed: the zip is small (text and one plugin) and opens fastest as it is
+    with zipfile.ZipFile(
+        target, "w", zipfile.ZIP_STORED
+    ) as z:  # not compressed: the zip is small (text and one plugin) and opens fastest as it is
         for f in files:
             z.write(repo / f, f"{name}/{f}")
         z.write(asi, f"{name}/plugin/dsfcars.asi")
@@ -170,7 +172,9 @@ def build_zip(
                 json.dumps({"version": version, "commit": stamp["commit"], **accel_stamp}, indent=1) + "\n",
             )
         z.writestr(f"{name}/plugin/dsfcars.build.json", json.dumps(stamp, indent=1) + "\n")
-        guard = repo / "game-mods" / "replay-guard" / "dsf_replayguard.asi"  # the SFPD fork's crash guard the installer puts in plugins
+        guard = (
+            repo / "game-mods" / "replay-guard" / "dsf_replayguard.asi"
+        )  # the SFPD fork's crash guard the installer puts in plugins
         if guard.is_file():
             z.write(guard, f"{name}/plugin/dsf_replayguard.asi")
         # the fonts of the stripe art (the NFS font of Jack's car's front lettering, super_snake.py), kept out of git: from disk

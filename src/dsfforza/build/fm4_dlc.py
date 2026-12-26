@@ -182,7 +182,9 @@ def merged_gamedb(
     counts = merge(disc, patches, target)
     stamp = {"game": game, "disc": str(disc), "packs": [p.name for p in packs], "patches": counts}
     _fs.write_atomic(folder / "merge.json", json.dumps(stamp, indent=1).encode(), keep_if_locked=True)
-    log(f"{game} gamedb with {len(packs)} DLC packs: {sum(counts.values())} rows from {len(counts)} patches -> {target}")
+    log(
+        f"{game} gamedb with {len(packs)} DLC packs: {sum(counts.values())} rows from {len(counts)} patches -> {target}"
+    )
     return target
 
 
@@ -203,9 +205,7 @@ def for_source(source, isos: list[Path], cache: Path) -> Path | None:
     from dsfforza.build import port_car
 
     if source.dlc:
-        return merged_gamedb(isos, cache, game=source.game) or port_car.extract_gamedb(
-            isos, source.game, cache
-        )
+        return merged_gamedb(isos, cache, game=source.game) or port_car.extract_gamedb(isos, source.game, cache)
     return port_car.extract_gamedb(isos, source.game, cache)
 
 
@@ -252,7 +252,10 @@ def car_names(media: list[str], isos: list[Path] | None = None, cache: Path | No
     cache_root = Path(cache) if cache else REPO / "out" / "cache"
     wanted = {m.lower(): m for m in media}
     out: dict[str, dict] = {}
-    for game, packs in by_game.items():  # each game's packs (the SFPD fork: FH1's as well as FM4's), with that game's disc tables
+    for (
+        game,
+        packs,
+    ) in by_game.items():  # each game's packs (the SFPD fork: FH1's as well as FM4's), with that game's disc tables
         disc_db = cache_root / game.lower() / "gamedb.slt"
         has_db = disc_db.is_file()
         strings_dir = cache_root / game.lower() / "strings"

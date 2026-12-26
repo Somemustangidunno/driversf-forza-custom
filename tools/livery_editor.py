@@ -46,7 +46,13 @@ def initial_tweaks(name: str, frame: dict) -> dict:
             boxes.append(box)
             continue
         z0, z1, y0, y1 = police._box_edges(shape, box)
-        boxes.append({"zm": [round(z0, 3), round(z1, 3)], "ym": [round(y0, 3), round(y1, 3)], **({"snap": True} if box.get("snap") else {})})
+        boxes.append(
+            {
+                "zm": [round(z0, 3), round(z1, 3)],
+                "ym": [round(y0, 3), round(y1, 3)],
+                **({"snap": True} if box.get("snap") else {}),
+            }
+        )
     tw["fill"] = boxes
     clear = []
     for box in tw.get("clear", []):
@@ -54,7 +60,13 @@ def initial_tweaks(name: str, frame: dict) -> dict:
             clear.append(box)
             continue
         z0, z1, y0, y1 = police._box_edges(shape, box)
-        clear.append({"zm": [round(z0, 3), round(z1, 3)], "ym": [round(y0, 3), round(y1, 3)], **({"snap": True} if box.get("snap") else {})})
+        clear.append(
+            {
+                "zm": [round(z0, 3), round(z1, 3)],
+                "ym": [round(y0, 3), round(y1, 3)],
+                **({"snap": True} if box.get("snap") else {}),
+            }
+        )
     tw["clear"] = clear
     return tw
 
@@ -72,6 +84,7 @@ def car_entry(build: Path, o: dict, kinds: dict) -> dict | None:
     bg.convert("RGB").save(buf, "JPEG", quality=85)
     view = cr._View(scene, CAMERA, WIDTH, HEIGHT)
     x_side = float(scene.pos.reshape(-1, 3)[:, 0].min()) + 0.1  # the right side, a little inside the body
+
     # picture position of the converter's (z, y): the car is placed in the game's space by (see Placement)
     def px(z, y):
         x, yy, _ = view.project(np.array([x_side, y + frame["dy"], -z + frame["dz"]]))

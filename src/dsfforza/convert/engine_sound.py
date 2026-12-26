@@ -2572,7 +2572,9 @@ def main(argv: list[str] | None = None) -> None:
         help="emission for set B (VSVH+0C, emitter B at the exhaust marker; default Exhaust)",
     )
     c.add_argument("--whine", action="store_true", help="a race car: transmission whine mixed into the loops (WHINE)")
-    c.add_argument("--electric", action="store_true", help="the synthetic electric motor instead of the car's Forza recording")
+    c.add_argument(
+        "--electric", action="store_true", help="the synthetic electric motor instead of the car's Forza recording"
+    )
     c.add_argument("--max-seconds", type=float, default=MAX_SECONDS[0], help="longest loop kept (NONR budget)")
     c.add_argument("--engine-type", type=int, help="VSVH+4C value (default: the template's)")
     a = sub.add_parser("apply")
@@ -2596,7 +2598,11 @@ def main(argv: list[str] | None = None) -> None:
 
         sbak, vsvh = vanilla_sound(args.dsf, args.host)
         isos = args.iso or default_images()
-        forza = electric_engine() if args.electric else forza_engine(args.car, args.game, isos, args.cache, package=args.package)
+        forza = (
+            electric_engine()
+            if args.electric
+            else forza_engine(args.car, args.game, isos, args.cache, package=args.package)
+        )
         if args.whine:
             forza["whine"] = WHINE
         reserved = vanilla_index(args.dsf)["reserved"]

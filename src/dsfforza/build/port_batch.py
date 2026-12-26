@@ -122,7 +122,13 @@ def worker_ram(job: dict) -> int:
         except (OSError, ValueError):
             _PEAKS = {}
     mib = _PEAKS.get(_car_key(job))
-    return max(WORKER_RAM, int(mib * PEAK_MARGIN) << 20) if isinstance(mib, int | float) and mib > 0 else WORKER_RAM_UNMEASURED
+    return (
+        max(WORKER_RAM, int(mib * PEAK_MARGIN) << 20)
+        if isinstance(mib, int | float) and mib > 0
+        else WORKER_RAM_UNMEASURED
+    )
+
+
 RENDER_RAM = 400 << 20  # a garage-picture render process: 304 MiB peak over the 10 largest chunks
 LINT_RAM = 400 << 20  # an upvh lint-many process: 216 MiB (64 cars) to 362 MiB (all 721) on shallow --plan
 DIFF_RAM = 2900 << 20  # a render_compare diff process, one car each: 2805 MiB over 80 cars (one drawing 20: 3381)
@@ -331,8 +337,11 @@ def dlc_requests(cars: dict, path: Path = DLC_LIST) -> list[tuple[str, str | Non
         if car is not None and any(s.dlc and s.kind == "car" for s in car.sources):
             out.append((car.name, game))
             seen.add(car.name.lower())
-        elif car is not None and game and not any(s.game == game and s.kind == "car" for s in car.sources) and any(
-            s.kind == "car" for s in car.sources
+        elif (
+            car is not None
+            and game
+            and not any(s.game == game and s.kind == "car" for s in car.sources)
+            and any(s.kind == "car" for s in car.sources)
         ):
             # the list asks for this pack's version (`NAME@fm4`) and the pack is not there, but a disc has the car: that one
             out.append((car.name, None))
@@ -1528,7 +1537,7 @@ def remembered_attempts(job: dict, cache: Path | None = None) -> int | None:
 
 
 def _remembered(job: dict, cache: Path | None = None):
-    for path in ((cache,) if cache else (ATTEMPTS_CACHE, ATTEMPTS_SEED)):
+    for path in (cache,) if cache else (ATTEMPTS_CACHE, ATTEMPTS_SEED):
         try:
             value = read_cache(path).get(_car_key(job))
         except AttributeError:  # not a JSON object
@@ -2725,8 +2734,12 @@ class Reuse:
         count = getattr(args, "verify_reuse", None)
         self.verify_count = count if count is not None else (2 if self.sources else 0)
         self.seed = getattr(args, "verify_seed", None)
-        self.where = getattr(args, "rebuild_where", None)  # --update-cars: the cars an expression over their earlier report picks, built again anyway
-        self.trust_code = getattr(args, "trust_code", False)  # ... and the builder version left out of the comparison (only inputs and --rebuild-where decide)
+        self.where = getattr(
+            args, "rebuild_where", None
+        )  # --update-cars: the cars an expression over their earlier report picks, built again anyway
+        self.trust_code = getattr(
+            args, "trust_code", False
+        )  # ... and the builder version left out of the comparison (only inputs and --rebuild-where decide)
         self.taken: dict[str, dict] = {}
         self.taken_from: dict[str, str] = {}  # media -> the build it was taken from
         self.rebuilt: dict[str, str] = {}
@@ -2788,7 +2801,9 @@ class Reuse:
         if not report or not report.get("ok") or not (old / f"{media}.chnk").exists():
             return None, "not built there"
         old_job = _fs.read_json(old / f"{media}.job.json")
-        if self.trust_code and old_job:  # a fix whose cars --rebuild-where names: only the car's own inputs decide, not the builder version
+        if (
+            self.trust_code and old_job
+        ):  # a fix whose cars --rebuild-where names: only the car's own inputs decide, not the builder version
             why = self._why_not_trusting(old_job, job)
         else:
             why = builder_version.why_not(old_job, job)
@@ -3092,7 +3107,17 @@ def cmd_build(args) -> None:
     warm_caches(dsf, port_args)
     timings["plan"] = round(time.time() - started, 1)
 
-    jobs = build_jobs(picks, dsf, isos, args.cache, port_options, out_dir, police=getattr(args, "police", False), agencies=getattr(args, "agencies", False), variant=getattr(args, "variant", None))
+    jobs = build_jobs(
+        picks,
+        dsf,
+        isos,
+        args.cache,
+        port_options,
+        out_dir,
+        police=getattr(args, "police", False),
+        agencies=getattr(args, "agencies", False),
+        variant=getattr(args, "variant", None),
+    )
     print_version()
     store, reuse = open_reuse(args, work)
     t = time.time()
@@ -3792,7 +3817,11 @@ def build_gui(
 
     # the garage names (the SFPD fork's tools/batches/car-names.tsv): the pictures' nameplates read them as the car manager does
     table = car_names()
-    names = {c["media"]: table[c["media"].lower()] for c in json.loads(Path(manifest).read_text())["cars"] if c["media"].lower() in table}
+    names = {
+        c["media"]: table[c["media"].lower()]
+        for c in json.loads(Path(manifest).read_text())["cars"]
+        if c["media"].lower() in table
+    }
     cache = (
         pack.picture_cache() if pack is not None else _PictureWriter(out_dir / pack_reuse.FOLDER / pack_reuse.PICTURES)
     )
@@ -4355,7 +4384,9 @@ def build_parser() -> argparse.ArgumentParser:
                 metavar="EXPR",
                 help="with --reuse: also build the cars whose earlier report matches this Python expression "
                 "(names: r = the work/<media>.json report, entry, media, game, host), e.g. "
-                + repr("'cockpit' in entry") + " or " + repr("host == 198"),
+                + repr("'cockpit' in entry")
+                + " or "
+                + repr("host == 198"),
             )
             p.add_argument(
                 "--trust-code",

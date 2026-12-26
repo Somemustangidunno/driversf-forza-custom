@@ -1590,7 +1590,9 @@ class LampPlan:
         """The hierarchy with the siren entries' records under the root (rehome_lights). After the damage plan has
         patched it: that hangs every light record under the panel its lamp is on again."""
         data = bytearray(upvh)
-        sirens = [i for i, (_, _, lamp) in enumerate(self.slots) if isinstance(lamp, SirenLamp)]  # table positions, as records point
+        sirens = [
+            i for i, (_, _, lamp) in enumerate(self.slots) if isinstance(lamp, SirenLamp)
+        ]  # table positions, as records point
         if sirens:
             rehome_lights(data, sirens)
         return bytes(data)
@@ -1625,7 +1627,11 @@ class LampPlan:
         the nearest placed siren of its colour. Returns how many modules got an entry of their own."""
         spare = [i for i, (_, _, lamp) in enumerate(self.slots) if lamp is None]
         giving = sorted(
-            (i for i, (_, _, lamp) in enumerate(self.slots) if lamp is not None and lamp.function in (POSITION, FOG, REVERSE)),
+            (
+                i
+                for i, (_, _, lamp) in enumerate(self.slots)
+                if lamp is not None and lamp.function in (POSITION, FOG, REVERSE)
+            ),
             key=lambda i: -PRIORITY[self.slots[i][2].function],
         )
         free = spare + giving
@@ -1745,7 +1751,10 @@ def rehome_lights(data: bytearray, light_ids) -> int:
 
     h = uv.parse(bytes(data))
     count = len(h.records)
-    rows = [{"raw": bytearray(r.raw), "light": r.light if r.type == 17 else None, "subtree": r.subtree, "was": k} for k, r in enumerate(h.records)]
+    rows = [
+        {"raw": bytearray(r.raw), "light": r.light if r.type == 17 else None, "subtree": r.subtree, "was": k}
+        for k, r in enumerate(h.records)
+    ]
     moved = 0
     for lid in sorted(set(light_ids)):
         i = next((k for k, r in enumerate(rows) if r["light"] == lid), None)

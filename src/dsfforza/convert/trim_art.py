@@ -145,8 +145,10 @@ ART, DETAIL, GREY, GLOSS = "art", "detail", "grey", "gloss"
 # The Challenger SRT8s' grille (the SFPD fork) is a plastic2 mesh picture: with plastic2's gloss (the source technique the textured
 # classes keep) the game draws it as a mirror and the black mesh is gone. Their triangles in this box (Forza x, y, z; the grille and its
 # surround, at the front) are drawn as plain detail from the atlas, with no gloss.
-MATTE_BOX = {"dod_challengersrt8392_12": ((-0.47, 0.47), (0.40, 0.70), (-9.0, -2.2)),
-             "dod_challengersrt8_09": ((-0.47, 0.47), (0.40, 0.70), (-9.0, -2.2))}
+MATTE_BOX = {
+    "dod_challengersrt8392_12": ((-0.47, 0.47), (0.40, 0.70), (-9.0, -2.2)),
+    "dod_challengersrt8_09": ((-0.47, 0.47), (0.40, 0.70), (-9.0, -2.2)),
+}
 MATTE = "matte"
 
 
@@ -978,7 +980,11 @@ def split_trim_art(sections, atlases: fm.AtlasCache, lods=None, settings: dict |
             family, scale, _, _, kinds = found[(si, ui)]
             keep, parts, area = [], {}, 0.0
             pool = section.vertices_for(sub)
-            box = MATTE_BOX.get(str(getattr(atlases, "car_dir", None) and atlases.car_dir.name).lower()) if sub.material == "plastic2" else None
+            box = (
+                MATTE_BOX.get(str(getattr(atlases, "car_dir", None) and atlases.car_dir.name).lower())
+                if sub.material == "plastic2"
+                else None
+            )
             for k, tri in enumerate(sub.triangles()):
                 if k not in picked:
                     keep += tri

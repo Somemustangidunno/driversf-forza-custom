@@ -165,14 +165,8 @@ def reserved_ids() -> set[int]:
     return set(RESERVED_IDS)
 
 
-# Model IDs 3000..9999: a plugin with this capability gives them their interior and exterior as N + 10000 and N + 20000
-# (research/id-limit.md; 1000..2999 are the low IDs' own). A car gets one only when the low IDs are all taken.
-HIGH_IDS_CAPABILITY = "archive.high_ids"
-HIGH_IDS = range(3000, 10000)
-
-
-def id_order(high: bool = False) -> list[int]:
-    """The order free IDs are taken in: port_batch's "asi" policy (1..303, then 304 up), then, with `high`, 3000 up."""
+def id_order() -> list[int]:
+    """The order free IDs are taken in: port_batch's "asi" policy (1..303, then 304 up)."""
     from dsfforza.build.port_batch import ASI_LOW_IDS
 
     return [*ASI_LOW_IDS, *range(dsfcar.VANILLA_IDS, MAX_INSTALLED_ID + 1)]
@@ -871,7 +865,9 @@ class Manager:
                 m = None
             if isinstance(m, dict):
                 renamed = car_names().get(((m.get("source") or {}).get("media") or "").lower())
-                if renamed and isinstance(m.get("names"), dict):  # the name table (tools/batches/car-names.tsv) over Forza's model name
+                if renamed and isinstance(
+                    m.get("names"), dict
+                ):  # the name table (tools/batches/car-names.tsv) over Forza's model name
                     m["names"] = dict(m["names"], model=renamed, renamed_from=m["names"].get("model"))
             self._manifests[key] = m if isinstance(m, dict) else None
         return self._manifests[key]
@@ -895,7 +891,9 @@ class Manager:
         return [
             other
             for other in sorted(self.state["cars"])
-            if other != key and other.partition(".")[0] == kind and other.partition(".")[2].partition(".")[2].casefold() == media
+            if other != key
+            and other.partition(".")[0] == kind
+            and other.partition(".")[2].partition(".")[2].casefold() == media
         ]
 
     def _same_car_key(self, key: str) -> str | None:
@@ -1447,7 +1445,9 @@ class Manager:
                 # the game's Lua refuses a number literal past +-8388606 (2^23 - 2): packages.lua with a 10,000,000 price
                 # didn't load and no car was registered (2026-12-18)
                 fields.append(f"price = {min(price, MAX_PRICE)}")
-            if m.get("police"):  # a police version (police.py): out of the traffic, into the pursuit pools (and in the garage, like the game's own police cars)
+            if m.get(
+                "police"
+            ):  # a police version (police.py): out of the traffic, into the pursuit pools (and in the garage, like the game's own police cars)
                 fields.append(f"police = {_lua_string(m['police'])}")
                 pool = pools.get((src.get("media") or "").lower())
                 category = categories.get((src.get("media") or "").lower())
@@ -1522,7 +1522,9 @@ class Manager:
         clash = self.key_clash(key)
         if clash:
             raise SystemExit(f"{key}: {clash} differs only in case and would share its files; not installed")
-        for other in self._other_game_keys(key):  # an earlier build's version from another game: removed, its ID goes to this one
+        for other in self._other_game_keys(
+            key
+        ):  # an earlier build's version from another game: removed, its ID goes to this one
             self.log(f"{key}: replaces {other}")
             self.remove(other)
         old = self.state["cars"].get(key)
@@ -2121,7 +2123,9 @@ def add_traffic_parser(sub, common) -> None:
     iv.add_argument("--per-region", type=int)
     iv.add_argument("--vanilla", choices=["on", "off"], help="the game's own interesting vehicles")
     iv.add_argument("--mix", choices=["on", "off"], help="spread the cars through each list, not after the game's")
-    iv.add_argument("--rotate", type=int, metavar="MINUTES", help="deal the cars to the regions again every N minutes (0: once)")
+    iv.add_argument(
+        "--rotate", type=int, metavar="MINUTES", help="deal the cars to the regions again every N minutes (0: once)"
+    )
 
 
 def run_traffic(m: Manager, args) -> None:

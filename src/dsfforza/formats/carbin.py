@@ -156,9 +156,13 @@ def read_header_gauges(data: bytes, version: int, header_end: int | None = None)
             return {}
         out[name] = HeaderGauge((x, y, z), (ax, ay, az), mr)
     return out
+
+
 FM3_VERTEX_SIZE = 40
 FM3_SMALL_VERTEX_SIZE = 16  # brake rotors and calipers: f16 x,y,z,s, f16 uv0[2], u32 normal
-FM3_WHEEL_VERTEX_SIZE = 44  # wheels: the brake parts' 16 bytes, then 28 more (two more 11:11:10 words among them: tangents?)
+FM3_WHEEL_VERTEX_SIZE = (
+    44  # wheels: the brake parts' 16 bytes, then 28 more (two more 11:11:10 words among them: tangents?)
+)
 FM3_VERTEX_SIZES = (FM3_SMALL_VERTEX_SIZE, FM3_VERTEX_SIZE, FM3_WHEEL_VERTEX_SIZE)
 FM3_UV_IDENTITY = (0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0)  # FM3 UVs are atlas UVs (no per-subsection transform)
 
@@ -921,7 +925,10 @@ def _fm3_uv_regions(section: Section) -> None:
         else:
             pos, nrm, uv0, uv1 = (np.asarray(a, dtype=np.float64) for a in arrays[:4])
         # a few sections' uv1 halves are NaN or garbage (the DB9's and the Ultimate TT RS's trunk): no box from them
-        uv0, uv1 = np.nan_to_num(uv0, nan=0.0, posinf=0.0, neginf=0.0), np.nan_to_num(uv1, nan=0.0, posinf=0.0, neginf=0.0)
+        uv0, uv1 = (
+            np.nan_to_num(uv0, nan=0.0, posinf=0.0, neginf=0.0),
+            np.nan_to_num(uv1, nan=0.0, posinf=0.0, neginf=0.0),
+        )
 
         def box(uv: np.ndarray) -> tuple[float, float, float, float]:
             lo, hi = uv.min(axis=0), uv.max(axis=0)

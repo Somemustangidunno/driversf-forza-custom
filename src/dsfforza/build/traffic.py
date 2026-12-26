@@ -458,7 +458,9 @@ class TrafficControl:
             elif sel in cars:
                 hits = [sel]
             else:
-                raise SystemExit(f"{sel}: no installed car or selector (a key, make:<MAKE>, game:FH1|FM4, dlc, livery, all)")
+                raise SystemExit(
+                    f"{sel}: no installed car or selector (a key, make:<MAKE>, game:FH1|FM4, dlc, livery, all)"
+                )
             out += [k for k in hits if k not in out]
         return out
 

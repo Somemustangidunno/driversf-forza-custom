@@ -18,7 +18,9 @@ from dataclasses import dataclass, field
 class Design:
     id: str
     media: str = ""  # the Forza car the files are (lower case); "" for cars without a design of their own
-    stripe: str | None = None  # the side stripe design stripe_text draws into the nodamage mask: "supersnake", "jack", "gtx1" (stripe_text.LETTERED: the lettering redrawn from the finer atlas) or "copy2010" (the 2010 GT500's design laid on by position: the 2013 has none of its own) (none: the stock mask)
+    stripe: str | None = (
+        None  # the side stripe design stripe_text draws into the nodamage mask: "supersnake", "jack", "gtx1" (stripe_text.LETTERED: the lettering redrawn from the finer atlas) or "copy2010" (the 2010 GT500's design laid on by position: the 2013 has none of its own) (none: the stock mask)
+    )
     fine_mask: bool = False  # the stripe mask is read from the 2048 `nodamage_lod0` atlas (its lettering is finer); the other textures from the 1024 one
     badges: bool = False  # the Super Snake's badge art goes into the atlas's free pocket (super_snake.patch_atlas)
     mirror_whole: bool = False  # the mirrors stay whole in a crash (damage plan: no foot of the mirror left on the door). The DB9's: the part of its mirror that touches the body is a stalk root
@@ -26,7 +28,9 @@ class Design:
     # What a police build of the design is (the SFPD Super Snake is the 2010 GT500 with 750 hp instead of 550, research/custom-cars.md):
     garage_name: str = ""  # its garage name
     torque: float = 1.0  # engine torque factor (VO3D p18) on top of port_car.POLICE_BOOST
-    top_speed: float | None = None  # mph before the police boost (the Super Snake: 725 hp reaches 200 in NFS; this has 750), not the GT500's 198
+    top_speed: float | None = (
+        None  # mph before the police boost (the Super Snake: 725 hp reaches 200 in NFS; this has 750), not the GT500's 198
+    )
     extra_kg: float = 0.0  # mass added to the GT500's
 
 

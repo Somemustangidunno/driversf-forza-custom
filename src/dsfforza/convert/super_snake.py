@@ -35,9 +35,36 @@ POCKET = {"boot": (1568, 1496, 192, 192), "grille": (1768, 1496, 136, 84), "fend
 # damage.host.section_rule: a grille badge goes with the front bumper, the boot lid's with the boot lid, a fender's with its body panel)
 _H = 0.075
 BADGES = (
-    ("badge_bars.png", "grille", (0.29, 0.49, -2.27), (-1, 0, 0), (0, 0, -1), _H * 917 / 570, _H, "bumperFaSnake"),  # the grille (seen from the front -x is right)
-    ("badge_bars.png", "fender", (-0.93, 0.50, -0.88), (0, 0, 1), (-1, 0, 0), 0.10, 0.062, "snakeFender"),  # the fender on the -x side (read towards +z)
-    ("badge_bars.png", "fender", (0.93, 0.50, -0.88), (0, 0, -1), (1, 0, 0), 0.10, 0.062, "snakeFender"),  # the fender on the +x side
+    (
+        "badge_bars.png",
+        "grille",
+        (0.29, 0.49, -2.27),
+        (-1, 0, 0),
+        (0, 0, -1),
+        _H * 917 / 570,
+        _H,
+        "bumperFaSnake",
+    ),  # the grille (seen from the front -x is right)
+    (
+        "badge_bars.png",
+        "fender",
+        (-0.93, 0.50, -0.88),
+        (0, 0, 1),
+        (-1, 0, 0),
+        0.10,
+        0.062,
+        "snakeFender",
+    ),  # the fender on the -x side (read towards +z)
+    (
+        "badge_bars.png",
+        "fender",
+        (0.93, 0.50, -0.88),
+        (0, 0, -1),
+        (1, 0, 0),
+        0.10,
+        0.062,
+        "snakeFender",
+    ),  # the fender on the +x side
 )
 
 
@@ -56,9 +83,17 @@ def _without_stock(sections):
     for section in sections:
         subs = []
         for sub in section.subsections:
-            if sub.material in ("emblem", "badge") and section.name in ("body", "bumperFa", "trunk") and sub.triangles():
+            if (
+                sub.material in ("emblem", "badge")
+                and section.name in ("body", "bumperFa", "trunk")
+                and sub.triangles()
+            ):
                 pool = section.vertices_for(sub)
-                keep = [t for t in sub.triangles() if not _stock(section.name, sub.material, np.mean([pool[i].position for i in t], axis=0))]
+                keep = [
+                    t
+                    for t in sub.triangles()
+                    if not _stock(section.name, sub.material, np.mean([pool[i].position for i in t], axis=0))
+                ]
                 if len(keep) != len(sub.triangles()):
                     if not keep:
                         continue
@@ -99,7 +134,12 @@ def _surface_at(corners, normals, outward, plane, pts, fallback):
     a, b = tri[:, :, plane[0]], tri[:, :, plane[1]]
     best = np.full(len(pts), -np.inf)
     for k, (u, v) in enumerate(pts):
-        near = (np.minimum.reduce(a.T) - 0.005 <= u) & (np.maximum.reduce(a.T) + 0.005 >= u) & (np.minimum.reduce(b.T) - 0.005 <= v) & (np.maximum.reduce(b.T) + 0.005 >= v)
+        near = (
+            (np.minimum.reduce(a.T) - 0.005 <= u)
+            & (np.maximum.reduce(a.T) + 0.005 >= u)
+            & (np.minimum.reduce(b.T) - 0.005 <= v)
+            & (np.maximum.reduce(b.T) + 0.005 >= v)
+        )
         for i in np.nonzero(near)[0]:
             (x0, y0), (x1, y1), (x2, y2) = zip(a[i], b[i])
             det = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2)
@@ -120,9 +160,13 @@ def _art(file: str, key: str, scale: float = 1.0):
     """The badge's artwork (RGBA) at the size of its pocket rectangle (x scale)."""
     _, _, w, h = POCKET[key]
     art = Image.open(ART / file).convert("RGBA")
-    if key == "boot":  # the round badge's black face (the cobra, SUPER SNAKE, GT 500) cut from the art: the ring is the car's own
+    if (
+        key == "boot"
+    ):  # the round badge's black face (the cobra, SUPER SNAKE, GT 500) cut from the art: the ring is the car's own
         cx, cy, r = FACE_CENTRE[0], FACE_CENTRE[1], FACE_RADIUS
-        art = art.crop((round(cx - r), round(cy - r), round(cx + r), round(cy + r))).resize((round(w * scale), round(h * scale)), Image.LANCZOS)
+        art = art.crop((round(cx - r), round(cy - r), round(cx + r), round(cy + r))).resize(
+            (round(w * scale), round(h * scale)), Image.LANCZOS
+        )
         mask = Image.new("L", art.size, 0)
         ImageDraw.Draw(mask).ellipse((1, 1, art.width - 2, art.height - 2), fill=255)
         art.putalpha(mask)
@@ -175,15 +219,28 @@ def badge_sections(sections, lods):
         art = np.asarray(_art(file, key))
         tris, _ = cutout._fork_mask_triangles((art[..., 3] > 128).tolist(), 0.0, 0.0, TOLERANCE)
         flat = None
-        if key == "boot":  # the badge face is a flat disc over the stock badge's relief (the cobra stands off it): above the highest of it
+        if (
+            key == "boot"
+        ):  # the badge face is a flat disc over the stock badge's relief (the cobra stands off it): above the highest of it
             g = np.linspace(-0.5, 0.5, 15)
-            grid = np.array([(centre[plane[0]] + gx * w * right[plane[0]], centre[plane[1]] + gy * h) for gx in g for gy in g if gx * gx + gy * gy <= 0.25])
+            grid = np.array(
+                [
+                    (centre[plane[0]] + gx * w * right[plane[0]], centre[plane[1]] + gy * h)
+                    for gx in g
+                    for gy in g
+                    if gx * gx + gy * gy <= 0.25
+                ]
+            )
             flat = float(_surface_at(corners, normals, outward, plane, grid, centre[axis]).max()) + LIFT / 2
         for t in tris:
             px = np.array(t, float)  # (3, 2) texels of the pocket rectangle, y down
             world = np.tile(np.asarray(centre, float), (3, 1)) + np.outer((px[:, 0] / rw - 0.5) * w, right)
             world[:, 1] += (0.5 - px[:, 1] / rh) * h
-            world[:, axis] = flat if flat is not None else _surface_at(corners, normals, outward, plane, world[:, plane], centre[axis]) + outward[axis] * LIFT
+            world[:, axis] = (
+                flat
+                if flat is not None
+                else _surface_at(corners, normals, outward, plane, world[:, plane], centre[axis]) + outward[axis] * LIFT
+            )
             a, b, c = world
             n = np.cross(b - a, c - a)
             if np.linalg.norm(n) < 1e-12:
@@ -195,39 +252,69 @@ def badge_sections(sections, lods):
             built.setdefault(name, []).append(((a, b, c), uv, outward))
     out = []
     for name, tris in built.items():
-        verts = [carbin.Vertex(tuple(float(v) for v in p), uv[i], (0.0, 0.0), tuple(float(v) for v in o)) for (pts, uv, o) in tris for i, p in enumerate(pts)]
+        verts = [
+            carbin.Vertex(tuple(float(v) for v in p), uv[i], (0.0, 0.0), tuple(float(v) for v in o))
+            for (pts, uv, o) in tris
+            for i, p in enumerate(pts)
+        ]
         idx = list(range(len(verts)))
-        subs = [carbin.SubSection("emblem", lod, 4, (0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0), list(idx)) for lod in sorted(lods) if lod in LODS]
+        subs = [
+            carbin.SubSection("emblem", lod, 4, (0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0), list(idx))
+            for lod in sorted(lods)
+            if lod in LODS
+        ]
         if not subs:
             continue
         lo = tuple(min(v.position[k] for v in verts) for k in range(3))
         hi = tuple(max(v.position[k] for v in verts) for k in range(3))
-        out.append(carbin.Section(name, (0.0, 0.0, 0.0), lo, hi, list(verts), list(verts), subs, sections[0].version if sections else 0))
+        out.append(
+            carbin.Section(
+                name, (0.0, 0.0, 0.0), lo, hi, list(verts), list(verts), subs, sections[0].version if sections else 0
+            )
+        )
     return out
 
 
 def black_front(sections):
     """`sections` with the lower front panel (Jack Rourke's car: the bumper's paint below 40 cm between -0.5 and 0.5 across) a flat black: whole paint
     triangles of the front bumper cut to that box, on a flat cell."""
-    planes = ((1, 0.40, False), (0, 0.5, False), (0, -0.5, True))  # y below 0.40, x between -0.5 and 0.5 (police.whiten's cut planes)
+    planes = (
+        (1, 0.40, False),
+        (0, 0.5, False),
+        (0, -0.5, True),
+    )  # y below 0.40, x between -0.5 and 0.5 (police.whiten's cut planes)
 
     def pick(section, sub, pool, tris):
         if not tris or section.name != "bumperFa":
             return None
-        near = {k for k, t in enumerate(tris) if np.mean([pool[i].position[1] for i in t]) < 0.55 and abs(np.mean([pool[i].position[0] for i in t])) < 0.7}
+        near = {
+            k
+            for k, t in enumerate(tris)
+            if np.mean([pool[i].position[1] for i in t]) < 0.55 and abs(np.mean([pool[i].position[0] for i in t])) < 0.7
+        }
         return (near, planes) if near else None
 
-    out, _ = police.whiten(sections, pick, rgb=(24, 24, 26), technique="dsf_panel", kinds=("textured", "tiling"), skip=())
+    out, _ = police.whiten(
+        sections, pick, rgb=(24, 24, 26), technique="dsf_panel", kinds=("textured", "tiling"), skip=()
+    )
     return out
 
 
-FRONT_TEXT_COLOUR = (150, 150, 156)  # the lettering on the black panel: a mid grey (a flat cell: the stripe colour is the car's one, dark grey)
-FRONT_TEXT_X0, FRONT_TEXT_WIDTH, FRONT_TEXT_TOP = -0.03, 0.44, 0.345  # m: from -x (the viewer in front reads -x as right), the lettering's width, its top edge
+FRONT_TEXT_COLOUR = (
+    150,
+    150,
+    156,
+)  # the lettering on the black panel: a mid grey (a flat cell: the stripe colour is the car's one, dark grey)
+FRONT_TEXT_X0, FRONT_TEXT_WIDTH, FRONT_TEXT_TOP = (
+    -0.03,
+    0.44,
+    0.345,
+)  # m: from -x (the viewer in front reads -x as right), the lettering's width, its top edge
 FRONT_TEXT_PX = 330  # texels across the lettering (1.3 mm each)
 
 
 def _front_text_image() -> Image.Image:
-    """"NEED FOR SPEED" with the NFS mark after it (the photographed lettering is wide and airy: letters spaced, a little wide), white on black."""
+    """ "NEED FOR SPEED" with the NFS mark after it (the photographed lettering is wide and airy: letters spaced, a little wide), white on black."""
     from PIL import ImageDraw, ImageFont
 
     # the Need for Speed font (NFS by JLTV, dafont.com/nfs-font.font: kept out of the repository, its licence is the author's); italic bold Arial without it
@@ -264,7 +351,10 @@ def front_text(sections):
     out_tris = []
     for t in tris:
         px = np.array(t, float)
-        xy = np.stack([FRONT_TEXT_X0 - px[:, 0] / img.width * FRONT_TEXT_WIDTH, FRONT_TEXT_TOP - px[:, 1] / img.height * height], axis=1)
+        xy = np.stack(
+            [FRONT_TEXT_X0 - px[:, 0] / img.width * FRONT_TEXT_WIDTH, FRONT_TEXT_TOP - px[:, 1] / img.height * height],
+            axis=1,
+        )
         z = _surface_at(corners, normals, outward, [0, 1], xy, -2.27) - LIFT
         a, b, c = (np.array([x, y, zz]) for (x, y), zz in zip(xy, z))
         n = np.cross(b - a, c - a)
@@ -274,7 +364,11 @@ def front_text(sections):
             b, c = c, b
         out_tris.append(((tuple(a), tuple(b), tuple(c)), tuple(outward)))
     lods = {sub.lod for s in sections for sub in s.subsections}
-    section = police._grouped_section("bumperFaText", {FRONT_TEXT_COLOUR: out_tris}, lods, sections, lambda lod: lod in LODS) if out_tris else None
+    section = (
+        police._grouped_section("bumperFaText", {FRONT_TEXT_COLOUR: out_tris}, lods, sections, lambda lod: lod in LODS)
+        if out_tris
+        else None
+    )
     return [section] if section is not None else []
 
 
@@ -329,12 +423,23 @@ def _lift_lettering(sections):
                         if i not in index:
                             index[i] = len(verts)
                             v = pool[i]
-                            verts.append(dataclasses.replace(v, position=tuple(float(p + LETTER_LIFT * n) for p, n in zip(v.position, v.normal, strict=True))))
+                            verts.append(
+                                dataclasses.replace(
+                                    v,
+                                    position=tuple(
+                                        float(p + LETTER_LIFT * n) for p, n in zip(v.position, v.normal, strict=True)
+                                    ),
+                                )
+                            )
                         idx.append(index[i])
                 subs.append(dataclasses.replace(sub, index_type=4, indices=idx))
         out.append(dataclasses.replace(section, subsections=kept))
         if subs:
-            extra.append(dataclasses.replace(section, name="trunkSnakeLetters", lod_vertices=verts, lod0_vertices=verts, subsections=subs))
+            extra.append(
+                dataclasses.replace(
+                    section, name="trunkSnakeLetters", lod_vertices=verts, lod0_vertices=verts, subsections=subs
+                )
+            )
     return [*out, *extra]
 
 

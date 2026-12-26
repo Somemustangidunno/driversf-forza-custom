@@ -21,10 +21,26 @@ DROP = ("undercarriagea", "cagerace")
 
 CARS = {
     "gt500": {"paint": "#2b62b8", "stripe": "#f0f0f0", "variant": None, "add": (), "drop": DROP, "rim": (70, 70, 76)},
-    "supersnake": {"paint": "#2b62b8", "stripe": "#f0f0f0", "variant": "supersnake", "add": (), "drop": DROP, "rim": (70, 70, 76), "badges": True},
+    "supersnake": {
+        "paint": "#2b62b8",
+        "stripe": "#f0f0f0",
+        "variant": "supersnake",
+        "add": (),
+        "drop": DROP,
+        "rim": (70, 70, 76),
+        "badges": True,
+    },
     # Jack Rourke's (always white): dark-grey stripes, Ford street hood, the default spoiler, the thin skirts, black wheels, black front panel
-    "jack": {"paint": "#f1f1ee", "stripe": "#3b3b40", "variant": "jack", "add": ("hoodd", "skirtLb", "skirtRb"),
-                 "drop": DROP + ("hooda",), "rim": (28, 28, 30), "front_black": True, "badges": True},
+    "jack": {
+        "paint": "#f1f1ee",
+        "stripe": "#3b3b40",
+        "variant": "jack",
+        "add": ("hoodd", "skirtLb", "skirtRb"),
+        "drop": DROP + ("hooda",),
+        "rim": (28, 28, 30),
+        "front_black": True,
+        "badges": True,
+    },
 }
 
 
@@ -64,7 +80,12 @@ def _front_text():
 
 
 def black_front(base, tid, pos, scene):
-    hit = (scene.names[tid] == "bumperFa") & (scene.meta[tid, 0] == cr.Scene.PAINT) & (pos[:, 1] < 0.40) & (np.abs(pos[:, 0]) < 0.5)
+    hit = (
+        (scene.names[tid] == "bumperFa")
+        & (scene.meta[tid, 0] == cr.Scene.PAINT)
+        & (pos[:, 1] < 0.40)
+        & (np.abs(pos[:, 0]) < 0.5)
+    )
     base[hit] = (24, 24, 26)
     # "NEED FOR SPEED" and the NFS mark on the panel's right half, as the viewer in front sees it (photographs): white on the black
     cov = _front_text()
@@ -75,7 +96,11 @@ def black_front(base, tid, pos, scene):
     if inside.any():
         c = cov[(v[inside] * h).astype(int), (u[inside] * w).astype(int)]
         idx = np.nonzero(inside)[0][c > 0.5]
-        base[idx] = (245, 247, 250)  # the photographs: mid grey on the black panel; the shading takes it down to about 135
+        base[idx] = (
+            245,
+            247,
+            250,
+        )  # the photographs: mid grey on the black panel; the shading takes it down to about 135
     return base
 
 
@@ -101,10 +126,31 @@ def _badges():
         rear = np.asarray(Image.open(ART / "badge_rear.png").convert("RGBA"), np.float32)
         h = 0.075
         _BADGES = [
-            (bars, (0.29, 0.49, -2.27), (-1, 0, 0), (0, 0, 1), h * 917 / 570, h),  # the grille (the viewer in front reads -x as right)
-            (bars, (-0.93, 0.50, -0.88), (0, 0, 1), (1, 0, 0), 0.10, 0.062),  # the fender on the -x side (read towards +z)
+            (
+                bars,
+                (0.29, 0.49, -2.27),
+                (-1, 0, 0),
+                (0, 0, 1),
+                h * 917 / 570,
+                h,
+            ),  # the grille (the viewer in front reads -x as right)
+            (
+                bars,
+                (-0.93, 0.50, -0.88),
+                (0, 0, 1),
+                (1, 0, 0),
+                0.10,
+                0.062,
+            ),  # the fender on the -x side (read towards +z)
             (bars, (0.93, 0.50, -0.88), (0, 0, -1), (1, 0, 0), 0.10, 0.062),  # the fender on the +x side
-            (rear, (0.0, 0.739, 2.28), (1, 0, 0), (0, 0, 1), 0.165, 0.165),  # the boot lid: the stock GT500 badge's size and place
+            (
+                rear,
+                (0.0, 0.739, 2.28),
+                (1, 0, 0),
+                (0, 0, 1),
+                0.165,
+                0.165,
+            ),  # the boot lid: the stock GT500 badge's size and place
         ]
     return _BADGES
 
@@ -112,7 +158,9 @@ def _badges():
 def badges(base, tid, pos, scene):
     for art, centre, right, normal, w, h in _badges():
         d = pos - np.asarray(centre)
-        on_plane = np.abs(d @ np.asarray(normal, float)) < (0.18 if centre[2] > 0 else 0.06)  # (the boot lid's face slopes)
+        on_plane = np.abs(d @ np.asarray(normal, float)) < (
+            0.18 if centre[2] > 0 else 0.06
+        )  # (the boot lid's face slopes)
         if normal[0]:  # a fender: only its own side
             on_plane &= pos[:, 0] * centre[0] > 0
         u = d @ np.asarray(right, float) / w + 0.5
@@ -130,7 +178,9 @@ def badges(base, tid, pos, scene):
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("out", type=Path)
-    ap.add_argument("--views", nargs="+", default=["front34", "front", "side", "back", "rear34"], choices=list(cr.VIEWS))
+    ap.add_argument(
+        "--views", nargs="+", default=["front34", "front", "side", "back", "rear34"], choices=list(cr.VIEWS)
+    )
     ap.add_argument("--scale", type=int, default=320)
     ap.add_argument("--cars", nargs="+", default=list(CARS), choices=list(CARS))
     a = ap.parse_args(argv)
@@ -143,8 +193,21 @@ def main(argv=None):
                 base = f(base, tid, pos, scene)
             return base
 
-        paths = cr.render(MEDIA, a.views, a.out, cr.hexrgb(c["paint"]), cr.hexrgb(c["stripe"]), c["add"], c["drop"], c["rim"], a.scale,
-                          extra if extras else None, f"_{name}", c["variant"], badge_skip if c.get("badges") else None)
+        paths = cr.render(
+            MEDIA,
+            a.views,
+            a.out,
+            cr.hexrgb(c["paint"]),
+            cr.hexrgb(c["stripe"]),
+            c["add"],
+            c["drop"],
+            c["rim"],
+            a.scale,
+            extra if extras else None,
+            f"_{name}",
+            c["variant"],
+            badge_skip if c.get("badges") else None,
+        )
         for p in paths:
             p.replace(a.out / f"{name}_{p.stem.rsplit('_', 1)[-1]}.png")
 

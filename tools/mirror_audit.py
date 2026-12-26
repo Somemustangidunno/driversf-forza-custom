@@ -96,7 +96,9 @@ def audit(path: Path) -> list[dict]:
             pos = struct.unpack_from("<3f", h.data, at + 0x30)
             centre = np.array([-sum(rot[a][k] * pos[a] for a in range(3)) for k in range(3)])
             row["centre"] = [round(float(c), 3) for c in centre]
-            row["centre_out"] = round(float(np.linalg.norm(np.maximum(0.0, np.maximum(mine[0] - centre, centre - mine[1])))), 3)
+            row["centre_out"] = round(
+                float(np.linalg.norm(np.maximum(0.0, np.maximum(mine[0] - centre, centre - mine[1])))), 3
+            )
         row["geometry"] = [[round(float(c), 3) for c in mine[0]], [round(float(c), 3) for c in mine[1]]]
         if par[r.index] is not None:
             parent = h.records[par[r.index]]
@@ -122,7 +124,9 @@ def main(argv=None) -> None:
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--limit", type=int)
     ap.add_argument("--centre", type=float, default=0.05, help="m: a body centre this far off its mirror is a fault")
-    ap.add_argument("--gap", type=float, default=0.03, help="m: a mirror this far off the door it hangs under is a fault")
+    ap.add_argument(
+        "--gap", type=float, default=0.03, help="m: a mirror this far off the door it hangs under is a fault"
+    )
     ap.add_argument("--out", type=Path)
     a = ap.parse_args(argv)
     files = sorted(a.work.glob("*.chnk"))[: a.limit]
@@ -143,7 +147,9 @@ def main(argv=None) -> None:
             if m.get("centre_out", 0) > a.centre:
                 faults.append(f"role {m['role']} centre {m['centre_out']} m off the mirror")
             if m.get("parent_role") in DOORS and m.get("parent_gap", 0) > a.gap:
-                faults.append(f"role {m['role']} hangs under a door (role {m['parent_role']}) but is {m['parent_gap']} m off it")
+                faults.append(
+                    f"role {m['role']} hangs under a door (role {m['parent_role']}) but is {m['parent_gap']} m off it"
+                )
         if faults:
             bad += 1
             print(f"{name}: " + "; ".join(faults))

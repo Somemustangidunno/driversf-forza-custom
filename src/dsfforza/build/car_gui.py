@@ -72,6 +72,7 @@ GUI_ROOT_LIMIT = 16384
 
 # --- the SFPD fork's (ported onto upstream v1.0.2) ---
 
+
 def alphabetical_makers(hud: dict, makers_of: dict, strings: dict[int, str], used: set[int]) -> dict:
     """The makers' string IDs in alphabetical order: {"strings": {id: text}, "vanilla": {old ID string: new},
     ...}. `hud` entries of the packages' cars are changed in place; `makers_of`: car ID -> its maker text."""
@@ -266,10 +267,15 @@ def _plan_entries(
             entry["Model"], entry["ModelName"] = vanilla
         else:
             entry["ModelName"] = names.id_of(model)
-            renamed = bool(n.get("renamed_from"))  # the name table's name (the SFPD fork): the package's plate.png shows Forza's
+            renamed = bool(
+                n.get("renamed_from")
+            )  # the name table's name (the SFPD fork): the package's plate.png shows Forza's
             if model not in plate_codes and (renamed or (folder / "plate.png").exists()):
                 plate_codes[model], code = code, code + 1
-                glyph_paths[plate_codes[model]] = ("plate", _renamed_plate(folder, model) if renamed else folder / "plate.png")
+                glyph_paths[plate_codes[model]] = (
+                    "plate",
+                    _renamed_plate(folder, model) if renamed else folder / "plate.png",
+                )
             if model in plate_codes:
                 entry["ModelGlyph"] = plate_codes[model]
         if (folder / "picture.dds").exists():
@@ -301,7 +307,9 @@ def plan(
 ):
     """({id: hud.lua entry}, {code: glyph Image}, {string ID: text}, {picture name: DDS}).
     `emblem`: the IDs (or {id: 1-based slot}) whose garage card shows an emblem (GarageEmblem)."""
-    hud, glyph_paths, new_strings, picture_paths, maker_map = _plan_entries(cars, strings, used_codes, used_strings, emblem=emblem)
+    hud, glyph_paths, new_strings, picture_paths, maker_map = _plan_entries(
+        cars, strings, used_codes, used_strings, emblem=emblem
+    )
     glyphs = {code: _image(path.read_bytes(), kind) for code, (kind, path) in glyph_paths.items()}
     pictures = {name: path.read_bytes() for name, path in picture_paths.items()}
     return hud, glyphs, new_strings, pictures, maker_map
@@ -658,7 +666,9 @@ def generate(
             stale.unlink(missing_ok=True)
 
     if rt_pictures or rt_fonts:
-        hud, glyph_paths, new_strings, picture_paths, maker_map = _plan_entries(cars, strings, codes, used_strings, emblem=shown)
+        hud, glyph_paths, new_strings, picture_paths, maker_map = _plan_entries(
+            cars, strings, codes, used_strings, emblem=shown
+        )
         glyphs = {} if rt_fonts else {c: _image(p.read_bytes(), k) for c, (k, p) in glyph_paths.items()}
         pictures = {} if rt_pictures else {n: p.read_bytes() for n, p in picture_paths.items()}
     else:

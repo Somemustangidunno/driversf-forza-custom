@@ -2806,7 +2806,12 @@ if __name__ == "__main__":
 
 BANNER_SECTION = "bannerF"  # a body part, not glass, to the damage plan
 BANNER_COLOUR = "dsf_panel~0E0E10"  # a flat, opaque dark cell (the police black): the sun banner is a solid colour
-BANNER_SHARES = {"f430gt": 0.38, "f1gtr": 0.3, "dod_1_vipergtsr": 0.3, "pan_81_esperantegtlm": 0.3}  # the #1 Zakspeed Viper, #81 Panoz: the user, 2026-12-18  # car folder (lower case) contains -> the top share of the windscreen that is the banner
+BANNER_SHARES = {
+    "f430gt": 0.38,
+    "f1gtr": 0.3,
+    "dod_1_vipergtsr": 0.3,
+    "pan_81_esperantegtlm": 0.3,
+}  # the #1 Zakspeed Viper, #81 Panoz: the user, 2026-12-18  # car folder (lower case) contains -> the top share of the windscreen that is the banner
 
 
 def banner_strip(sections):
@@ -2821,7 +2826,10 @@ def banner_strip(sections):
         if section.name.lower() == "interior":
             section = dataclasses.replace(
                 section,
-                subsections=[dataclasses.replace(sub, material="interior_banner") if sub.material == "body" else sub for sub in section.subsections],
+                subsections=[
+                    dataclasses.replace(sub, material="interior_banner") if sub.material == "body" else sub
+                    for sub in section.subsections
+                ],
             )
         out.append(section)
     return out
@@ -2879,7 +2887,11 @@ def windscreen_banner(sections, share: float = 0.3, colour: str = BANNER_COLOUR)
         out.append(dataclasses.replace(section, lod_vertices=pools[False], lod0_vertices=pools[True], subsections=subs))
         # The banner is a section of its own (damage.host.section_rule: a body panel, not the windscreen's glass record): on
         # the glass record the game drew it as glass up close (the garage and the driven car; the shift view was right).
-        out.append(dataclasses.replace(section, name=BANNER_SECTION, lod_vertices=pools[False], lod0_vertices=pools[True], subsections=banner))
+        out.append(
+            dataclasses.replace(
+                section, name=BANNER_SECTION, lod_vertices=pools[False], lod0_vertices=pools[True], subsections=banner
+            )
+        )
     return out
 
 

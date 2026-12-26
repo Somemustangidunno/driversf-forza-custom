@@ -340,7 +340,9 @@ class PictureRootLimitTest(unittest.TestCase):
 
         with (
             mock.patch.object(car_gui, "font_state", return_value=(set(), False)),
-            mock.patch.object(car_gui, "plan", return_value=({}, {}, {}, {"dsfforza_x": b"DDS"}, {"vanilla": {}, "strings": {}})),
+            mock.patch.object(
+                car_gui, "plan", return_value=({}, {}, {}, {"dsfforza_x": b"DDS"}, {"vanilla": {}, "strings": {}})
+            ),
             mock.patch.object(gui_assets, "read_strings", return_value={}),
             mock.patch.object(gui_assets, "require_vanilla_stats"),
             mock.patch.object(gui_assets, "add_pictures", side_effect=add_pictures) as add,

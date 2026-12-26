@@ -77,7 +77,9 @@ class Scene:
                 if self.variant and fam == fm.NODAMAGE:
                     from dsfforza.convert import designs, stripe_text
 
-                    px = stripe_text.patched(designs.Context(designs.resolve(self.car.name, self.variant)), fam, w, h, px)
+                    px = stripe_text.patched(
+                        designs.Context(designs.resolve(self.car.name, self.variant)), fam, w, h, px
+                    )
                     if self.variant == "jack":
                         arr = np.frombuffer(bytes(px), np.uint8).reshape(h, w, 4).copy()
                         arr[..., 3] = stripe_text.jack_3d(arr[..., 3], self.sections)
@@ -89,7 +91,9 @@ class Scene:
         return self.fam_ids[fam]
 
     # role codes
-    PAINT, TEXT, FLAT, GLASS, CHROME, TIRE, RIM, INNER, SKIP, BANNER = range(10)  # BANNER: the cabin's sun banner strip, drawn unlit in its artwork's colours
+    PAINT, TEXT, FLAT, GLASS, CHROME, TIRE, RIM, INNER, SKIP, BANNER = range(
+        10
+    )  # BANNER: the cabin's sun banner strip, drawn unlit in its artwork's colours
 
     def _add(self, s, name, xform, pos, nrm, uv, meta, rgb):
         for sub in s.subsections:
@@ -124,7 +128,9 @@ class Scene:
             elif role == "chrome":
                 code, col = self.CHROME, CHROME
             elif role == "tyre":
-                code = {"tire": self.TIRE, "tyre": self.TIRE, "rim": self.RIM, "inner_rim": self.INNER}.get(tech, self.INNER)
+                code = {"tire": self.TIRE, "tyre": self.TIRE, "rim": self.RIM, "inner_rim": self.INNER}.get(
+                    tech, self.INNER
+                )
             elif m.kind == "swatch":
                 c = m.colour
                 code, col = self.FLAT, tuple(int(v) for v in (c[:3] if c else TRIM))
@@ -156,6 +162,7 @@ class Scene:
 
 def transform(rot, sign):
     """Wheel placement: `sign` -1 mirrors it to the other side."""
+
     def f(p, n):
         out_p = [rot(np.array(q) * np.array([sign, 1, 1])) for q in p]
         out_n = [rot(np.array(q) * np.array([sign, 1, 1]), vec=True) for q in n]
@@ -271,7 +278,7 @@ def shade(scene: Scene, ids, ba, bb, cam, paint, stripe, extra=None):
         bm = code[idx] == Scene.BANNER  # (the alpha is the paint mask's here, not opacity)
         if bm.any():
             base[idx[bm]] = px[bm][:, :3].astype(np.float32)
-        tm = (code[idx] == Scene.TEXT)
+        tm = code[idx] == Scene.TEXT
         if tm.any():
             rgba = px[tm]
             vis = rgba[:, 3] >= 100
@@ -288,7 +295,12 @@ def shade(scene: Scene, ids, ba, bb, cam, paint, stripe, extra=None):
     sky = 0.5 + 0.5 * nrm[:, 1]
     lit = 0.30 + 0.55 * lam + 0.15 * sky
     lit = np.where(code == Scene.BANNER, 1.0, lit)
-    spec = np.clip((nrm @ LIGHT) * 0 + np.maximum(0, np.sum((2 * (nrm @ LIGHT)[:, None] * nrm - LIGHT) * cam, axis=1)), 0, 1) ** 24
+    spec = (
+        np.clip(
+            (nrm @ LIGHT) * 0 + np.maximum(0, np.sum((2 * (nrm @ LIGHT)[:, None] * nrm - LIGHT) * cam, axis=1)), 0, 1
+        )
+        ** 24
+    )
     shine = np.where((code == Scene.PAINT) | (code == Scene.CHROME) | (code == Scene.GLASS), 1.0, 0.15)
     px = base * lit[:, None] + 255 * 0.28 * (spec * shine)[:, None]
     # glossy paint: the sky shows at grazing angles
@@ -298,8 +310,29 @@ def shade(scene: Scene, ids, ba, bb, cam, paint, stripe, extra=None):
     return np.clip(out, 0, 255).astype(np.uint8)
 
 
-def render(media: str, views, out_dir: Path, paint, stripe, add=(), drop=(), rim=(60, 60, 64), scale=320, extra=None, tag="", variant=None, skip=None, banner=False, lod=1, snake=False, jack=False):
-    car = forza2dsf.load_car(Path(f"out/cache/fm4/{media}") if Path(f"out/cache/fm4/{media}").exists() else Path(f"out/cache/fh1/{media}"), media.lower())
+def render(
+    media: str,
+    views,
+    out_dir: Path,
+    paint,
+    stripe,
+    add=(),
+    drop=(),
+    rim=(60, 60, 64),
+    scale=320,
+    extra=None,
+    tag="",
+    variant=None,
+    skip=None,
+    banner=False,
+    lod=1,
+    snake=False,
+    jack=False,
+):
+    car = forza2dsf.load_car(
+        Path(f"out/cache/fm4/{media}") if Path(f"out/cache/fm4/{media}").exists() else Path(f"out/cache/fh1/{media}"),
+        media.lower(),
+    )
     sections = pick_sections(car, add, drop)
     if banner:  # the converter's windscreen sun banner (glass.windscreen_banner), as the conversion applies it
         from dsfforza.convert import glass as _glass
@@ -316,7 +349,16 @@ def render(media: str, views, out_dir: Path, paint, stripe, add=(), drop=(), rim
 
         sections = super_snake.whiten_body(super_snake.front_panel(sections))
     scene = Scene(car, sections, rim, variant, skip, lod)
-    nose = np.mean([v.position[2] for s in car.sections if s.name == "bumperFa" for sub in s.subsections if sub.lod == 1 for v in s.vertices_for(sub)])
+    nose = np.mean(
+        [
+            v.position[2]
+            for s in car.sections
+            if s.name == "bumperFa"
+            for sub in s.subsections
+            if sub.lod == 1
+            for v in s.vertices_for(sub)
+        ]
+    )
     front_sign = 1.0 if nose > 0 else -1.0
     ys = scene.pos.reshape(-1, 3)[:, 1]
     dims = forza2dsf.car_dims(car)
@@ -348,7 +390,20 @@ def main(argv=None):
     ap.add_argument("--variant", default=None, help="stripe_text variant (sharp, supersnake)")
     ap.add_argument("--tag", default="")
     a = ap.parse_args(argv)
-    render(a.media, a.views, a.out, hexrgb(a.paint), hexrgb(a.stripe), a.parts, a.no_parts, hexrgb(a.rim), a.scale, None, a.tag, a.variant)
+    render(
+        a.media,
+        a.views,
+        a.out,
+        hexrgb(a.paint),
+        hexrgb(a.stripe),
+        a.parts,
+        a.no_parts,
+        hexrgb(a.rim),
+        a.scale,
+        None,
+        a.tag,
+        a.variant,
+    )
 
 
 if __name__ == "__main__":

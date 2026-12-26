@@ -23,7 +23,10 @@ def table(game: Path) -> list[str]:
         picture = re.search(r'Picture1 = "([^"]*)"', body)
         year = re.search(r'Year = "([^"]*)"', body)
         if picture:
-            rows[int(block.group(1))] = ("base game", f"{picture.group(1).replace('_', ' ').upper()} ({year.group(1) if year else '?'})")
+            rows[int(block.group(1))] = (
+                "base game",
+                f"{picture.group(1).replace('_', ' ').upper()} ({year.group(1) if year else '?'})",
+            )
     packages = read(game / "Common" / "UserLuaScripts" / "dsfcars" / "packages.lua")
     for m in re.finditer(r'\[(\d+)\] = \{ host = \d+, key = "([^"]+)", media = "[^"]*", name = "([^"]*)"', packages):
         key = m.group(2)
@@ -38,7 +41,12 @@ def main() -> None:
     game = Path(ap.parse_args().game)
     lines = table(game)
     out = game / "Common" / "UserLuaScripts" / "suspect_ids.txt"
-    out.write_text("ID    kind      car (not every base game ID is a drivable car: the menu skips those)\r\n" + "\r\n".join(lines) + "\r\n", encoding="utf-8")
+    out.write_text(
+        "ID    kind      car (not every base game ID is a drivable car: the menu skips those)\r\n"
+        + "\r\n".join(lines)
+        + "\r\n",
+        encoding="utf-8",
+    )
     print(f"{len(lines)} cars written to {out}")
 
 

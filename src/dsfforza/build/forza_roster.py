@@ -54,7 +54,12 @@ from dsfforza.formats.forzazip import ForzaZip
 from dsfforza.formats.stfs import MAGICS, Stfs, StfsError, in_image
 from dsfforza.formats.xiso import XIso
 
-TITLES = {0x4D530910: "FM4", 0x4D5309C9: "FH1", 0x4D530AA4: "FH2", 0x4D53084D: "FM3"}  # FH2: Forza Horizon 2 for the Xbox 360; FM3: Forza Motorsport 3 (Ultimate Collection: its DLC on disc 2, research/fm3.md)
+TITLES = {
+    0x4D530910: "FM4",
+    0x4D5309C9: "FH1",
+    0x4D530AA4: "FH2",
+    0x4D53084D: "FM3",
+}  # FH2: Forza Horizon 2 for the Xbox 360; FM3: Forza Motorsport 3 (Ultimate Collection: its DLC on disc 2, research/fm3.md)
 OPTIONAL_GAMES = frozenset({"FM3"})  # source games a build takes only when asked (install --fm3-ultimate)
 XEX_EXECUTION_INFO = 0x00040006
 # DLC packages read as car sources: FM4's (the 16 surveyed packs, research/forza-sources.md,

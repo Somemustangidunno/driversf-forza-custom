@@ -53,7 +53,13 @@ def build(folder: Path) -> dict[str, np.ndarray]:
             if not empty.any():
                 break
             pad = np.pad(img, 1)
-            stack = np.stack([pad[1 + dy : 1 + dy + img.shape[0], 1 + dx : 1 + dx + img.shape[1]] for dy in (-1, 0, 1) for dx in (-1, 0, 1)])
+            stack = np.stack(
+                [
+                    pad[1 + dy : 1 + dy + img.shape[0], 1 + dx : 1 + dx + img.shape[1]]
+                    for dy in (-1, 0, 1)
+                    for dx in (-1, 0, 1)
+                ]
+            )
             stripes, paint = (stack == 2).sum(0), (stack == 1).sum(0)
             fill = np.where(stripes > paint, 2, np.where(paint > 0, 1, 0)).astype(np.uint8)
             img[empty] = fill[empty]

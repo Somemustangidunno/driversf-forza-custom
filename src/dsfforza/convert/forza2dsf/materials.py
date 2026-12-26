@@ -118,7 +118,9 @@ STRIPE_GREYS = {
     201: (735.5 / 1024, 363.5 / 512),  # (201, 200, 0)
     255: (519.5 / 1024, 123.5 / 512),  # (255, 255, 0): white
 }
-FLAT_STRIPES = {"0E0E0F"}  # a neutral stripe colour that still stays a flat cell (no paint reflection): the Audi R8's side blades, as black as its other black parts
+FLAT_STRIPES = {
+    "0E0E0F"
+}  # a neutral stripe colour that still stays a flat cell (no paint reflection): the Audi R8's side blades, as black as its other black parts
 STRIPE_NEUTRAL = 28  # a stripe whose colour channels differ by more than this is coloured: it keeps its own cell
 
 
@@ -176,7 +178,9 @@ def raised_lamp(name: str, names) -> bool:
 
 
 # Decals that Forza models at its finer LODs only: copied into the section's coarser LODs (_carry_decals)
-CARRIED_DECALS = frozenset({"badge", "badge2", "badge_chrome", "emblem", "stripe_badge", "liverybadge", "liverybadge_art"})
+CARRIED_DECALS = frozenset(
+    {"badge", "badge2", "badge_chrome", "emblem", "stripe_badge", "liverybadge", "liverybadge_art"}
+)
 
 
 def _carry_decals(section: carbin.Section) -> None:

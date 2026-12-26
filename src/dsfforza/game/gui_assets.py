@@ -799,22 +799,120 @@ PLATE_STYLES = {
     "": {"font": "RussoOne-Regular.ttf", "italic": 0.12, "band": 150, "outline": 0.5},  # a maker without a look
     "muscle": {"font": "Bungee-Regular.ttf", "italic": 0.16, "band": 150, "outline": 0.5},  # blocky American
     "euro": {"font": "SairaCondensed-Bold.ttf", "italic": 0.0, "band": 120, "outline": 0.45},  # clean and upright
-    "ferrari": {"font": "RacingSansOne-Regular.ttf", "italic": 0.0, "band": 150, "outline": 0.5},  # racing italic of its own
-    "lambo": {"font": "Orbitron-VF.ttf", "variation": "Bold", "italic": 0.0, "band": 110, "outline": 0.45},  # angular, wide
+    "ferrari": {
+        "font": "RacingSansOne-Regular.ttf",
+        "italic": 0.0,
+        "band": 150,
+        "outline": 0.5,
+    },  # racing italic of its own
+    "lambo": {
+        "font": "Orbitron-VF.ttf",
+        "variation": "Bold",
+        "italic": 0.0,
+        "band": 110,
+        "outline": 0.45,
+    },  # angular, wide
     "porsche": {"font": "BarlowCondensed-Bold.ttf", "italic": 0.08, "band": 130, "outline": 0.45},
     "japan": {"font": "ChakraPetch-BoldItalic.ttf", "italic": 0.0, "band": 140, "outline": 0.45},
-    "british": {"font": "Cinzel-VF.ttf", "variation": "Bold", "italic": 0.0, "band": 100, "outline": 0.4},  # classical capitals
+    "british": {
+        "font": "Cinzel-VF.ttf",
+        "variation": "Bold",
+        "italic": 0.0,
+        "band": 100,
+        "outline": 0.4,
+    },  # classical capitals
     "hyper": {"font": "Audiowide-Regular.ttf", "italic": 0.0, "band": 120, "outline": 0.45},
 }
 PLATE_STYLE_OF = {  # maker name (upper case, as car_texts gives it) -> PLATE_STYLES key
-    **dict.fromkeys(("DODGE", "CHEVROLET", "FORD", "PONTIAC", "PLYMOUTH", "BUICK", "AMC", "SHELBY", "SALEEN", "OLDSMOBILE", "MERCURY", "CHRYSLER", "CADILLAC", "DEVON", "GMC", "VIPER", "HUMMER"), "muscle"),
-    **dict.fromkeys(("BMW", "AUDI", "MERCEDES-BENZ", "MERCEDES", "VOLKSWAGEN", "VW", "OPEL", "VOLVO", "SAAB", "SMART", "MINI", "CITROEN", "PEUGEOT", "RENAULT", "VAUXHALL", "ALFA ROMEO", "FIAT", "ABARTH", "SEAT", "SKODA", "HOLDEN", "TESLA"), "euro"),
+    **dict.fromkeys(
+        (
+            "DODGE",
+            "CHEVROLET",
+            "FORD",
+            "PONTIAC",
+            "PLYMOUTH",
+            "BUICK",
+            "AMC",
+            "SHELBY",
+            "SALEEN",
+            "OLDSMOBILE",
+            "MERCURY",
+            "CHRYSLER",
+            "CADILLAC",
+            "DEVON",
+            "GMC",
+            "VIPER",
+            "HUMMER",
+        ),
+        "muscle",
+    ),
+    **dict.fromkeys(
+        (
+            "BMW",
+            "AUDI",
+            "MERCEDES-BENZ",
+            "MERCEDES",
+            "VOLKSWAGEN",
+            "VW",
+            "OPEL",
+            "VOLVO",
+            "SAAB",
+            "SMART",
+            "MINI",
+            "CITROEN",
+            "PEUGEOT",
+            "RENAULT",
+            "VAUXHALL",
+            "ALFA ROMEO",
+            "FIAT",
+            "ABARTH",
+            "SEAT",
+            "SKODA",
+            "HOLDEN",
+            "TESLA",
+        ),
+        "euro",
+    ),
     "FERRARI": "ferrari",
     "LAMBORGHINI": "lambo",
     "PORSCHE": "porsche",
-    **dict.fromkeys(("NISSAN", "TOYOTA", "HONDA", "ACURA", "MAZDA", "MITSUBISHI", "SUBARU", "LEXUS", "SUZUKI", "HYUNDAI", "INFINITI", "SCION", "DATSUN"), "japan"),
-    **dict.fromkeys(("ASTON MARTIN", "JAGUAR", "BENTLEY", "MASERATI", "LOTUS", "ROLLS-ROYCE", "MORGAN", "TVR", "AC"), "british"),
-    **dict.fromkeys(("MCLAREN", "PAGANI", "KOENIGSEGG", "BUGATTI", "SSC", "HENNESSEY", "ZENVO", "SPYKER", "NOBLE", "RADICAL", "PANOZ"), "hyper"),
+    **dict.fromkeys(
+        (
+            "NISSAN",
+            "TOYOTA",
+            "HONDA",
+            "ACURA",
+            "MAZDA",
+            "MITSUBISHI",
+            "SUBARU",
+            "LEXUS",
+            "SUZUKI",
+            "HYUNDAI",
+            "INFINITI",
+            "SCION",
+            "DATSUN",
+        ),
+        "japan",
+    ),
+    **dict.fromkeys(
+        ("ASTON MARTIN", "JAGUAR", "BENTLEY", "MASERATI", "LOTUS", "ROLLS-ROYCE", "MORGAN", "TVR", "AC"), "british"
+    ),
+    **dict.fromkeys(
+        (
+            "MCLAREN",
+            "PAGANI",
+            "KOENIGSEGG",
+            "BUGATTI",
+            "SSC",
+            "HENNESSEY",
+            "ZENVO",
+            "SPYKER",
+            "NOBLE",
+            "RADICAL",
+            "PANOZ",
+        ),
+        "hyper",
+    ),
 }
 _PLATE_STYLE_OF_TEXT: dict = {}  # plate text (as text_plate keys it) -> style name: set by car_texts, read by text_plate
 
@@ -874,13 +972,20 @@ def _font_coverage(text: str, height: int, look: dict, cell: float):
     layers = []
     for stroke_w in (0, out):
         im = PILImage.new("L", (width_s, height_s), 0)
-        ImageDraw.Draw(im).text((pad, base), text, font=font, fill=255, anchor="ls", stroke_width=stroke_w, stroke_fill=255)
+        ImageDraw.Draw(im).text(
+            (pad, base), text, font=font, fill=255, anchor="ls", stroke_width=stroke_w, stroke_fill=255
+        )
         if shear:
             im = im.transform(im.size, PILImage.AFFINE, (1, shear, -shear * base, 0, 1, 0), PILImage.BICUBIC)
         layers.append(im.resize((width_s // ss, height_s // ss), PILImage.BOX))
     core = np.asarray(layers[0], dtype=np.float64) * 9 / 255
     ring = np.asarray(layers[1], dtype=np.float64) * 9 / 255
-    return core.round().astype(np.int64), np.clip(ring - core, 0, 9).round().astype(np.int64), width_s // ss, height_s // ss
+    return (
+        core.round().astype(np.int64),
+        np.clip(ring - core, 0, 9).round().astype(np.int64),
+        width_s // ss,
+        height_s // ss,
+    )
 
 
 def _text_plate(text: str, height: int, italic: float, style: str = "") -> Image:
@@ -914,7 +1019,9 @@ def _text_plate(text: str, height: int, italic: float, style: str = "") -> Image
         width = max(width, math.ceil(max(p[0] for seg in segs for p in seg) + stroke + outline + 1))
     ss = 3
     font = _font_coverage(text, height, look, cell) if look.get("font") else None
-    if font is not None:  # the maker's typeface: its own width, the letters' top and height from the grid's (origin_y, 6 cells)
+    if (
+        font is not None
+    ):  # the maker's typeface: its own width, the letters' top and height from the grid's (origin_y, 6 cells)
         core, edge, width, height = font
         img = Image(width, height)
     else:
@@ -926,7 +1033,9 @@ def _text_plate(text: str, height: int, italic: float, style: str = "") -> Image
         t = (py - origin_y) / (6 * cell)  # 0 top .. 1 bottom of the letters
         # chrome: bright top, a dark band just under the middle, bright again below
         shades.append(235 - look["band"] * math.exp(-(((t - 0.55) / 0.18) ** 2)) - 40 * max(0.0, t))
-    if font is not None:  # the typefaces' plates are flat white letters on their dark outline (the stroke font's are chrome)
+    if (
+        font is not None
+    ):  # the typefaces' plates are flat white letters on their dark outline (the stroke font's are chrome)
         shades = [255] * height
     # Per covered pixel, as numpy over the image (the same float operations per pixel):
     # alpha = min(1, c + e), lum = max(0, (shade * c + 20 * e) / max(alpha, 1e-6)), int().

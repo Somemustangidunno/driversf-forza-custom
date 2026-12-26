@@ -43,14 +43,23 @@ def pattern_file(car_dir: Path, pattern: str) -> Path | None:
     short = pattern[len("grille") :]  # extracted under the zip member's prefix: grille1_s_LOD0.xds -> 1_s_LOD0.xds
     from dsfforza.formats import xds
 
-    names = (f"{pattern}_s_LOD0.xds", f"{short}_s_LOD0.xds", f"{pattern}.xds", f"{short}.xds", f"{pattern}_alpha.xds", f"{short}_alpha.xds")
+    names = (
+        f"{pattern}_s_LOD0.xds",
+        f"{short}_s_LOD0.xds",
+        f"{pattern}.xds",
+        f"{short}.xds",
+        f"{pattern}_alpha.xds",
+        f"{short}_alpha.xds",
+    )
     found = [folder / n for n in names if (folder / n).is_file()]
     # a block format first (FM3's grille1.xds is DXT5 where its grille1_alpha.xds is 8_8_8_8; FM4's grille1.xds is a format
     # the decoder doesn't read), the 8_8_8_8 one as the last resort
     for path in found:
         if xds.parse_header(path.read_bytes()[: xds.HEADER_SIZE])[0] in xds.FORMATS:
             return path
-    return next((path for path in found if xds.parse_header(path.read_bytes()[: xds.HEADER_SIZE])[0] == FORMAT_8888), None)
+    return next(
+        (path for path in found if xds.parse_header(path.read_bytes()[: xds.HEADER_SIZE])[0] == FORMAT_8888), None
+    )
 
 
 FORMAT_8888 = 6  # Xenos k_8_8_8_8, uncompressed: FM3's loose grille1_alpha.xds / grille2_alpha.xds
@@ -89,7 +98,9 @@ def block_image(path: Path) -> tuple[int, int, bytearray]:
     else:
         blocks, w, h, fourcc = xds.untile(data)
         mask_u8 = np.frombuffer(bytes(xds.decode_rgba(blocks, w, h, fourcc)), np.uint8).reshape(h, w, 4)[..., 3]
-    mask = np.asarray(Image.fromarray(np.ascontiguousarray(mask_u8)).resize((TILE, TILE), Image.BILINEAR), float) / 255.0
+    mask = (
+        np.asarray(Image.fromarray(np.ascontiguousarray(mask_u8)).resize((TILE, TILE), Image.BILINEAR), float) / 255.0
+    )
     tile = np.empty((TILE, TILE, 4), np.uint8)
     for c in range(3):
         tile[..., c] = np.round(HOLE[c] + (BAR[c] - HOLE[c]) * mask)
@@ -162,7 +173,11 @@ def split_section(section) -> int:
         for tri in sub.triangles():
             corners = [(tuv(section.lod_vertices[i]), {i: 1.0}) for i in tri]
             us, vs = [c[0][0] for c in corners], [c[0][1] for c in corners]
-            cells = [(i, j) for i in range(math.floor(min(us)), math.ceil(max(us))) for j in range(math.floor(min(vs)), math.ceil(max(vs)))]
+            cells = [
+                (i, j)
+                for i in range(math.floor(min(us)), math.ceil(max(us)))
+                for j in range(math.floor(min(vs)), math.ceil(max(vs)))
+            ]
             if len(cells) <= 1 or len(cells) > MAX_CELLS:
                 indices += list(tri)
                 continue

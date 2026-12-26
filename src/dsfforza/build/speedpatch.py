@@ -54,7 +54,13 @@ def _state(data: bytes) -> str:
     found = [data[_offset(va) + at : _offset(va) + at + 4] for va, at in SITES]
     boost = struct.unpack_from("<f", data, BOOST_OFFSET)[0]
     stock, limited = _count(data, BOOST_ORIGINAL), _count(data, LIMIT)
-    if all(f == old for f in found) and data[CAVE : CAVE + 4] == b"\xcc" * 4 and abs(boost - BOOST_ORIGINAL) < 0.001 and stock == BOOST_COUNT and limited == 0:
+    if (
+        all(f == old for f in found)
+        and data[CAVE : CAVE + 4] == b"\xcc" * 4
+        and abs(boost - BOOST_ORIGINAL) < 0.001
+        and stock == BOOST_COUNT
+        and limited == 0
+    ):
         return "original"
     if all(f == new for f in found) and struct.unpack_from("<f", data, CAVE)[0] > 100 and boost > 100:
         if stock == 0 and limited == BOOST_COUNT:
@@ -90,7 +96,9 @@ def problems(game: Path) -> list[str]:
         return [f"--uncap-speed: {exe} is not there"]
     state = _state(exe.read_bytes())
     if state == "other":
-        return [f"--uncap-speed: {exe} is not the Driver.exe this patch is made for ({SIZE} bytes, the unpatched or the patched one)"]
+        return [
+            f"--uncap-speed: {exe} is not the Driver.exe this patch is made for ({SIZE} bytes, the unpatched or the patched one)"
+        ]
     return []
 
 
@@ -105,7 +113,9 @@ def apply(game: Path) -> list[str]:
     backup = game / BACKUP
     if not backup.exists():
         backup.parent.mkdir(parents=True, exist_ok=True)
-        backup.write_bytes(data if state == "original" else _original(data))  # a patched exe with no backup: the original is rebuilt
+        backup.write_bytes(
+            data if state == "original" else _original(data)
+        )  # a patched exe with no backup: the original is rebuilt
     if state == "patched":
         return []
     try:

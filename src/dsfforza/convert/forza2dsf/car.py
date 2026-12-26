@@ -49,9 +49,7 @@ def sane_wheel_lods(wheel):
     bad = {lod for lod, r in size.items() if lod >= 1 and r - ref > WHEEL_LOD_SIZE * ref}
     if not bad:
         return wheel
-    return [
-        dataclasses.replace(s, subsections=[sub for sub in s.subsections if sub.lod not in bad]) for s in wheel
-    ]
+    return [dataclasses.replace(s, subsections=[sub for sub in s.subsections if sub.lod not in bad]) for s in wheel]
 
 
 def window_lenses(sections):
@@ -61,7 +59,9 @@ def window_lenses(sections):
     out = []
     for section in sections:
         subs = section.subsections
-        if section.name.lower() in WINDOW_SECTION_NAMES and any(s.material.lower().startswith("detail_glass") for s in subs):
+        if section.name.lower() in WINDOW_SECTION_NAMES and any(
+            s.material.lower().startswith("detail_glass") for s in subs
+        ):
             subs = [
                 dataclasses.replace(s, material="window") if s.material.lower().startswith("detail_glass") else s
                 for s in subs

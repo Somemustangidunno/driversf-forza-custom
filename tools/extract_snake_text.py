@@ -19,7 +19,10 @@ from PIL import Image
 
 OUT = Path(__file__).resolve().parent.parent / "assets" / "stripe_text"
 SLOPE = 0.04  # the band's rise per pixel towards the rear in the photo
-BAND_X = (918, 931)  # photo columns clear of lettering (it ends at 915; the door gap is at 935), where the band's rows are measured
+BAND_X = (
+    918,
+    931,
+)  # photo columns clear of lettering (it ends at 915; the door gap is at 935), where the band's rows are measured
 TEXT_X = (595, 930)
 
 
@@ -27,7 +30,7 @@ def main(photo: str) -> None:
     gray = Image.open(photo).convert("L")
     leveled = gray.rotate(-math.degrees(math.atan(SLOPE)), resample=Image.BICUBIC, center=(760, 505), fillcolor=0)
     g = np.asarray(leveled, np.float32)
-    col = g[440:580, BAND_X[0]:BAND_X[1]].mean(1)
+    col = g[440:580, BAND_X[0] : BAND_X[1]].mean(1)
     dark = np.nonzero(col < 120)[0] + 440
     # the longest run of dark rows is the band
     runs, start = [], dark[0]

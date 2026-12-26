@@ -92,7 +92,10 @@ def main() -> int:
         tmp.replace(results_path)
         r = results[key]
         done = len(results)
-        print(f"[{done}/{total}] {key}: {r['peak_mib']} MiB, {r['seconds']} s{'' if r['ok'] else ' FAILED ' + str(r['error'])[:120]}", flush=True)
+        print(
+            f"[{done}/{total}] {key}: {r['peak_mib']} MiB, {r['seconds']} s{'' if r['ok'] else ' FAILED ' + str(r['error'])[:120]}",
+            flush=True,
+        )
 
     by_key = {k: j for k, _, j in load_jobs(args.builds, args.out)}
     queue = list(jobs)
@@ -140,7 +143,9 @@ def main() -> int:
     merged = {**old, **table}
     args.table.write_text(json.dumps(dict(sorted(merged.items())), indent=1) + "\n", encoding="utf-8")
     failed = [k for k, r in results.items() if not r["ok"]]
-    print(f"{len(table)} cars measured into {args.table} in {(time.time() - started_all) / 3600:.1f} h; {len(failed)} failed: {', '.join(failed)}")
+    print(
+        f"{len(table)} cars measured into {args.table} in {(time.time() - started_all) / 3600:.1f} h; {len(failed)} failed: {', '.join(failed)}"
+    )
     return 0
 
 

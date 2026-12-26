@@ -115,6 +115,7 @@ from dsfforza.game import game_paths
 
 # --- the SFPD fork's (ported onto upstream v1.0.2) ---
 
+
 def _extract_wheel(
     source: Source, media: str, cache: Path, log=print, wheel_zip: str | None = None, stock: bool = False
 ) -> list[str]:
@@ -122,7 +123,9 @@ def _extract_wheel(
     car files; its own stamp, so caches made before stay valid. Returns the files
     written (cached: the stamp's list; none if the car has no wheel archive)."""
     folder = cache / source.game.lower() / media
-    path, prefix = wheel_source(source, wheel_zip or media)  # (a variant's own wheel archive: media/wheels/<wheel_zip>.zip)
+    path, prefix = wheel_source(
+        source, wheel_zip or media
+    )  # (a variant's own wheel archive: media/wheels/<wheel_zip>.zip)
     wanted = {w.format(name=wheel_zip or media).lower(): WHEEL_RENAME.get(w, w).lower() for w in WHEEL_FILES}
 
     def open_wheel():
@@ -150,7 +153,9 @@ def _extract_wheel(
     expected = {"path": path, "prefix": prefix, "wanted": list(WHEEL_FILES)}
     if stock:  # the stamp of the car's own (empty) archive stays apart: WHEEL_STAMP's own key
         expected["stock"] = wheel_zip
-    cached, written = _extract_stamped(folder, WHEEL_STAMP if not stock else WHEEL_STAMP + ".stock", expected, open_wheel, match)
+    cached, written = _extract_stamped(
+        folder, WHEEL_STAMP if not stock else WHEEL_STAMP + ".stock", expected, open_wheel, match
+    )
     if not cached:
         log(
             f"{media}: wheel texture {', '.join(written) if written else 'not found'} ({path}{'::' + prefix if prefix else ''})"
@@ -376,7 +381,9 @@ def car_entry(
     return {
         "media": media,
         # the SFPD fork: a variant's own name, a police car's garage name (designs.cop), else the car's
-        "name": (report.get("variant") or {}).get("name") or _police_name(media, report) or display_name(media, year, make=make),
+        "name": (report.get("variant") or {}).get("name")
+        or _police_name(media, report)
+        or display_name(media, year, make=make),
         "year": year,
         "game": source.game,
         "games_available": games,
@@ -834,7 +841,9 @@ def extract_dash_media(isos: list[Path], game: str, cache: Path) -> Path | None:
                     out.parent.mkdir(parents=True, exist_ok=True)
                     write_atomic(out, archive.read(info))
                 found.add(f"{path}:{member}")
-            if "media/cars/shared.zip:grille" not in found:  # FM3 keeps them loose: Media/Cars/Shared/grille1_alpha.xds ...
+            if (
+                "media/cars/shared.zip:grille" not in found
+            ):  # FM3 keeps them loose: Media/Cars/Shared/grille1_alpha.xds ...
                 loose = [f for f in image.files() if f.path.lower().startswith("media/cars/shared/grille")]
                 for f in loose:
                     out = target / "shared/grilles" / f.path.split("/")[-1]
@@ -1013,7 +1022,16 @@ def forza_sound_plan(
         + (f"; {forza['et_substitute']}" if forza.get("et_substitute") else "")
     )
     plan = engine_sound.Plan(
-        stream, entries, media, game, forza, templates, index["reserved"], etype, info.engine.text(), log,
+        stream,
+        entries,
+        media,
+        game,
+        forza,
+        templates,
+        index["reserved"],
+        etype,
+        info.engine.text(),
+        log,
         # a police version or a variant (the SFPD fork) salts its Wwise IDs: built from the same media as the civilian car, it
         # would share its namespace (car_namespace: game and media) and its bank's IDs
         kind=getattr(args, "variant", None) or ("police" if getattr(args, "police", None) else ""),
@@ -1109,7 +1127,9 @@ def _apply_post_convert(
     settle_rep = None
     tune_reps = {}  # the report entries of handling, the police boost and a variant's tune
     if not args.no_handling:
-        tune_reps["handling"] = apply_handling(stream, full, spool_id, car_name, gamedb, log, host=host, mode=args.handling)
+        tune_reps["handling"] = apply_handling(
+            stream, full, spool_id, car_name, gamedb, log, host=host, mode=args.handling
+        )
     target = ((tune_reps.get("handling") or {}).get("top_speed") or {}).get("target")
     if getattr(args, "police", None):
         tune_reps["police_boost"] = police_boost(stream, full, log, target, car_name, args.police)
@@ -1291,7 +1311,9 @@ def build_car(
             police=getattr(args, "police", None),
             agencies=getattr(args, "agencies", False),
             variant=getattr(args, "variant", None),
-            plate_sources=dsf_materials.plate_sources(stream, entries) if getattr(args, "stripe_plate", False) else None,
+            plate_sources=dsf_materials.plate_sources(stream, entries)
+            if getattr(args, "stripe_plate", False)
+            else None,
             blur_materials=blur_materials,
             glass_materials=glass_materials,
             full_only=probe,
@@ -1358,7 +1380,9 @@ def build_car(
                 "brake_rotors": bool(report.get("brake_rotors")),
                 "brake_calipers": sorted(report.get("brake_calipers", {})),
                 "decals": report.get("decals", 0),  # the SFPD fork's decal and livery steps
-                "livery_atlas": list(_livery.LIVERY_ATLASES[livery_level] or ()) if report.get("livery_paint") else None,
+                "livery_atlas": list(_livery.LIVERY_ATLASES[livery_level] or ())
+                if report.get("livery_paint")
+                else None,
                 "problems": {k: p for k, (_, p) in checks.items() if p},
             }
         )
@@ -1428,7 +1452,9 @@ def build_car(
         ):
             # a paint split held as a stripe (stripes.STRIPE_IS_PAINT, the MC12's navy): the full entry steps a LOD first
             fi += 1
-            log(f"{car.name}: over the limits; the full entry at the next LOD, keeping its two-colour paint (stripes.STRIPE_IS_PAINT)")
+            log(
+                f"{car.name}: over the limits; the full entry at the next LOD, keeping its two-colour paint (stripes.STRIPE_IS_PAINT)"
+            )
             continue
         if use_decals and over & {0, 2} and report.get("decals"):
             # livery decals and racing stripes are the first detail to give way (the SFPD fork): they never cost the body a LOD;
@@ -1460,7 +1486,9 @@ def build_car(
                 # the livery's sharper atlas is the last detail to give way: the next size, from the finest LODs again
                 livery_level += 1
                 rotor_mode, use_decals, fi, ei = not getattr(args, "no_brake_rotors", False), 2, 0, 0
-                log(f"{car.name}: over the size limits at the coarsest LODs; retrying with the livery's next atlas size")
+                log(
+                    f"{car.name}: over the size limits at the coarsest LODs; retrying with the livery's next atlas size"
+                )
                 continue
             raise SystemExit(f"{car.name}: over the size limits at the coarsest LODs; see the log above")
         log(f"{car.name}: over the limits, retrying with coarser LODs")
@@ -1629,7 +1657,9 @@ def apply_handling(
 
         base = handling.VO3D.parse(payload(stream, vo3d_entry))
         params, report = handling_dsf.apply(dict(base.params), host, media, [gamedb], log=log, fh4=mode == "fh4")
-        if forza.top_speed_mph:  # the SFPD fork: a car that reaches the Forza car's top speed (handling_sim.fit_top_speed)
+        if (
+            forza.top_speed_mph
+        ):  # the SFPD fork: a car that reaches the Forza car's top speed (handling_sim.fit_top_speed)
             from dsfforza.build import handling_sim
 
             params, report["top_speed"] = handling_sim.fit_top_speed(params, forza.top_speed_mph)

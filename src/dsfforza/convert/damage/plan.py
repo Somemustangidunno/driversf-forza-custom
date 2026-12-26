@@ -901,7 +901,6 @@ class DamagePlan:
         interior=None,
         engine: str | None = None,
         mirror_whole: bool | None = None,
-
         *,
         host_cache: dict | None = None,
         exclude_box_sections: frozenset[str] = frozenset(),
@@ -1666,6 +1665,7 @@ class DamagePlan:
         key = (id(sections), lod)
         cache = self.__dict__.setdefault("_wing_trunk", {})
         if key not in cache:
+
             def points(match):
                 pts = [
                     self.place.point(v.position)
@@ -1683,7 +1683,10 @@ class DamagePlan:
                 for n in {sec.name for sec in sections if sec.name.lower().startswith(("wing", "spoiler"))}:
                     wing = points(lambda m, n=n: m == n.lower())
                     best = min(
-                        (float(np.linalg.norm(wing[i : i + 300, None] - trunk[None], axis=2).min()) for i in range(0, len(wing), 300)),
+                        (
+                            float(np.linalg.norm(wing[i : i + 300, None] - trunk[None], axis=2).min())
+                            for i in range(0, len(wing), 300)
+                        ),
                         default=9.0,
                     )
                     near[n] = best <= self.WING_TRUNK_REACH
@@ -2136,7 +2139,12 @@ class DamagePlan:
         trunk_z = None  # z range of the Forza car's trunk lid (a lid the rear window may sit in), None without one (the SFPD fork)
         for s in sections:
             if s.name.lower().startswith("trunk") and hasattr(s, "vertices_for"):
-                zs = [self.place.point(v.position)[2] for sub in s.subsections if sub.lod == lod for v in s.vertices_for(sub)]
+                zs = [
+                    self.place.point(v.position)[2]
+                    for sub in s.subsections
+                    if sub.lod == lod
+                    for v in s.vertices_for(sub)
+                ]
                 if zs:
                     trunk_z = (min(zs), max(zs))
         dy, dz = self.place.dy, self.place.dz
@@ -2315,7 +2323,11 @@ class DamagePlan:
                     cabin.append((section.name, tris, [s[0] for s in shape]))
                 continue
             allowed = {p.pair for p in self.panels_with(roles)} & set(f.by_pair)
-            if 124 in roles and section.name.lower().startswith(("wing", "spoiler")) and self.car.name.lower() not in ACTIVE_SPOILER_CARS:
+            if (
+                124 in roles
+                and section.name.lower().startswith(("wing", "spoiler"))
+                and self.car.name.lower() not in ACTIVE_SPOILER_CARS
+            ):
                 # A Forza wing stays fixed (the SFPD fork): it must not take the host's spoiler record where that has a hinge
                 # (the engine swings it with the car's speed: host 240's, the R8's), whichever way the nearest-record vote would go.
                 allowed -= {p.pair for p in self.panels_with((124,)) if p.record.hinge >= 0}
@@ -2549,11 +2561,7 @@ class DamagePlan:
             if best is None:
                 continue
             _, mount, q = best
-            base = [
-                key
-                for key, _, pts in tris
-                if (_nearest(np.array(pts, dtype=float), q) <= MIRROR_BASE).all()
-            ]
+            base = [key for key, _, pts in tris if (_nearest(np.array(pts, dtype=float), q) <= MIRROR_BASE).all()]
             if not base or len(base) > MIRROR_BASE_MAX * len(tris):
                 continue
             for key in base:
