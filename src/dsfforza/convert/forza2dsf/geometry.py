@@ -927,6 +927,8 @@ def _prepare_fast_items(
         x_off, x_scale, y_off, y_scale = sub.uv_transform[:4]
         role = wheel_role(sub.material) if wheel else None
         grey_uv = chrome_uv(sub.material) if is_chrome else None
+        if is_paint:
+            grey_uv = stripe_uv(sub.material)  # a neutral racing stripe on the shared paint (None otherwise)
         shown = getattr(sub, "exposed_uv", None) if (exposed and not wheel) else None
         route = routes.get(id(sub))
         sub_key = (id(pool), x_off, x_scale, y_off, y_scale, role, shown, grey_uv, route.origin if route else None)
@@ -1463,6 +1465,8 @@ def add_geometry(
                 # Shared chrome: its grey's texel (bare metal's own, chrome_uv); in the vertex
                 # key, so metal of two greys on one vertex pool keeps both.
                 grey_uv = chrome_uv(sub.material) if is_chrome else None
+                if is_paint:
+                    grey_uv = stripe_uv(sub.material)  # a neutral racing stripe on the shared paint (None otherwise)
                 route = getattr(textures, "decals", {}).get(id(sub))
                 disc = wheel and is_blur_disc(sub)  # wheel_blur_section: fades in, or always drawn
                 base_s9 = _resolve_base_s9(section, sub, skin, disc=disc, fade_rim=fade_rim, role=role, route=route)

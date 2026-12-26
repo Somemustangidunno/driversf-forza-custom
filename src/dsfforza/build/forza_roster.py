@@ -655,7 +655,7 @@ def _apply_car_metadata(
     """Attach Data_Car model years and per-source player-selectable flags after scanning discs."""
     for key, car in cars.items():
         base = key[:-5] if key.endswith("_slod") else key
-        for game in ("FM4", "FH1"):
+        for game in ("FM4", "FH1", "FH2", "FM3"):
             if car.year is None and base in years.get(game, {}):
                 car.year = years[game][base]
         if car.year is None:  # a DLC car: its pack's own Data_Car row

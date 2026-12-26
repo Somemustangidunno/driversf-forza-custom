@@ -170,6 +170,13 @@ def build_zip(
                 json.dumps({"version": version, "commit": stamp["commit"], **accel_stamp}, indent=1) + "\n",
             )
         z.writestr(f"{name}/plugin/dsfcars.build.json", json.dumps(stamp, indent=1) + "\n")
+        guard = repo / "game-mods" / "replay-guard" / "dsf_replayguard.asi"  # the SFPD fork's crash guard the installer puts in plugins
+        if guard.is_file():
+            z.write(guard, f"{name}/plugin/dsf_replayguard.asi")
+        # the fonts of the stripe art (the NFS font of Jack's car's front lettering, super_snake.py), kept out of git: from disk
+        for font in sorted((repo / OWN_ART).glob("*.ttf")):
+            if f"{OWN_ART}{font.name}" not in files:
+                z.write(font, f"{name}/{OWN_ART}{font.name}")
         z.writestr(f"{name}/assets/PUT-YOUR-FORZA-ISOS-HERE.txt", ASSETS_NOTE.replace("\n", "\r\n"))
         # The builder version a player's builds reuse cars by (builder_version.read: its first word).
         z.writestr(f"{name}/VERSION", f"{version} {stamp['commit']}\n")

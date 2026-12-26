@@ -1594,12 +1594,20 @@ def cockpit_overrides(name: str, gamedbs: list[Path]) -> CockpitOverrides:
     """Read Forza's seven cockpit CameraOverrides fields from the first gamedb with the car.
     CCamDriver::vt[28] (FM4 0x8267cf18, FH1 0x8284ce80) falls back to DEFAULT_EYE_OFFSET
     and zero wheel offsets only when all seven fields are zero; if any is non-zero, the row's
-    literal CamCockpitOffset and CockpitWheelPosition/RotationOffset are used."""
+    literal CamCockpitOffset and CockpitWheelPosition/RotationOffset are used.
+    FM3's gamedb (the SFPD fork's source game) is skipped: its offsets are for its own camera (the same cars: x 0.01..0.08
+    where FM4 has 0, y 0.03..0.12 higher; the #42 NSX's eye sat 8 cm inboard of its wheel), so an FM3 car gets the fleet
+    median; FM3's CameraOverrides has no Splitscreen columns."""
+    skipped = None
     for db in gamedbs:
         if not db or not Path(db).exists():
             continue
         con = sqlite3.connect(f"file:{Path(db).as_posix()}?mode=ro", uri=True)
         try:
+            columns = {r[1] for r in con.execute("PRAGMA table_info(CameraOverrides)")}
+            if columns and "SplitscreenCamCockpitOffsetX" not in columns:
+                skipped = f"{Path(db).name} is FM3's (its own camera): fleet median"
+                continue
             try:
                 row = con.execute(
                     "SELECT o.CamCockpitOffsetX, o.CamCockpitOffsetY, o.CamCockpitOffsetZ, "
@@ -1633,7 +1641,7 @@ def cockpit_overrides(name: str, gamedbs: list[Path]) -> CockpitOverrides:
                 0.0,
                 f"{Path(db).name} CameraOverrides is zero: Forza default",
             )
-    return CockpitOverrides(DEFAULT_EYE_OFFSET, _ZERO_VEC3, 0.0, "no CameraOverrides row: Forza default")
+    return CockpitOverrides(DEFAULT_EYE_OFFSET, _ZERO_VEC3, 0.0, skipped or "no CameraOverrides row: Forza default")
 
 
 def eye_offset(name: str, gamedbs: list[Path]) -> tuple[tuple[float, float, float], str]:
@@ -1657,12 +1665,6 @@ def eye_anchor(
             continue
         con = sqlite3.connect(f"file:{Path(db).as_posix()}?mode=ro", uri=True)
         try:
-            # FM3's offsets are for its own camera (the same cars: x 0.01..0.08 where FM4 has 0, y 0.03..0.12 higher; the
-            # #42 NSX's eye sat 8 cm inboard of its wheel): its gamedb (no Splitscreen columns) gives the fleet median.
-            columns = {r[1] for r in con.execute("PRAGMA table_info(CameraOverrides)")}
-            if columns and "SplitscreenCamCockpitOffsetX" not in columns:
-                skipped = f"{Path(db).name} is FM3's (its own camera): fleet median"
-                continue
             row = con.execute(
                 "SELECT p.PartPosX, p.PartPosY, p.PartPosZ "
                 "FROM CarPartPositions p JOIN Data_Car c ON c.Id = p.Ordinal "

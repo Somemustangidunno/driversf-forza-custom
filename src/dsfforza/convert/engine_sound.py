@@ -1822,6 +1822,8 @@ def _apply_volume_mix(
     anchor_db = 10.0 * math.log10(tpl_upper / forza_upper) if tpl_upper > 0 and forza_upper > 0 else 0.0
     if recordings:
         anchor_db = _hybrid_anchor(anchor_db, recordings, forza_slot, decoded_rms)
+    level = forza.get("level") or ENGINE_LEVEL.get(str(forza.get("et", "")).removesuffix("_ET.xml"), 1.0)
+    anchor_db += 20.0 * math.log10(level)  # a car's own level (ENGINE_LEVEL: the Venom GT), a dB shift of the whole mix
     objs = bank.by_id()
     metrics: dict[str, list[dict]] = {}
     for name, slots in sets.items():
@@ -2129,6 +2131,7 @@ class Plan:
         engine: int | None,
         engine_text: str,
         log=print,
+        kind: str = "",
         *,
         namespace: int | None = None,
     ):

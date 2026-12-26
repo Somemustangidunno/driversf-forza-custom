@@ -949,7 +949,10 @@ def forza_sound_plan(
         + (f"; {forza['et_substitute']}" if forza.get("et_substitute") else "")
     )
     plan = engine_sound.Plan(
-        stream, entries, media, game, forza, templates, index["reserved"], etype, info.engine.text(), log
+        stream, entries, media, game, forza, templates, index["reserved"], etype, info.engine.text(), log,
+        # a police version or a variant (the SFPD fork) salts its Wwise IDs: built from the same media as the civilian car, it
+        # would share its namespace (car_namespace: game and media) and its bank's IDs
+        kind=getattr(args, "variant", None) or ("police" if getattr(args, "police", None) else ""),
     )
     return plan, {"ok": False, "reason": "not built"}
 
