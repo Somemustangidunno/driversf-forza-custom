@@ -287,6 +287,11 @@ def fit_top_speed(
         p[361] = p[361] * stretch
         report["gearing x"] = round(stretch, 3)
     now = shown_top_speed(p)
+    if (
+        p.get(282) == 1
+    ):  # a one-speed electric car: its motor's torque acts in its only gear, so more of it is all acceleration (the Leaf's
+        report["after"] = round(now, 1)  # 0-60 mph in 4 s for Forza's 11.4), and its top speed is what its gear allows
+        return p, report
     drag = accessor(p)(509)
     if now < target_mph * TOP_SPEED_TOLERANCE and drag > 0:
         low = TOP_SPEED_DRAG_FLOOR

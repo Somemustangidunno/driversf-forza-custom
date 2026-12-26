@@ -221,13 +221,33 @@ def _one(con, sql: str, *args) -> sqlite3.Row:
     return row
 
 
+def _disc_motor(con, cid) -> bool:
+    """Whether a disc game's stock motor reads as FH4's (samples 100 RPM apart): its peak power is then the car's own SimPeakPower
+    (in 100 W). FM4's Leaf: 80.0 kW at 314 rad/s, Data_Car 799.93 at 314.16 (the SFPD fork, research/handling.md)."""
+    try:
+        row = con.execute(
+            """SELECT t.*, c.SimPeakPower FROM List_UpgradeMotor u JOIN Data_Motor m ON m.MotorID=u.MotorID
+            JOIN List_TorqueCurve t ON t.TorqueCurveID=m.TorqueCurveFullThrottleID
+            JOIN Data_Car c ON c.Id=u.Ordinal WHERE u.Ordinal=? AND u.IsStock=1""",
+            (cid,),
+        ).fetchone()
+        if row is None or not row["SimPeakPower"]:
+            return False
+        watts = max(
+            row[f"v{i}"] * row["TorqueScale"] * i * 100 * math.pi / 30 for i in range(int(row["NumTorqueValues"]))
+        )
+    except (sqlite3.Error, IndexError, TypeError):
+        return False
+    return abs(watts / (row["SimPeakPower"] * 100) - 1) < 0.01
+
+
 def _stock_power_unit(con, cid):
     engine = con.execute("SELECT EngineID FROM List_UpgradeEngine WHERE Ordinal = ? AND IsStock = 1", (cid,)).fetchone()
     if engine is not None:
         return _one(con, "SELECT * FROM List_UpgradeEngineCamshaft WHERE EngineID = ? AND IsStock = 1", engine[0])
     from dsfforza.formats import fh4_db
 
-    if not fh4_db.has_powertrain(con):
+    if not fh4_db.has_powertrain(con) and not _disc_motor(con, cid):
         raise ValueError(f"no stock engine for ordinal {cid}")
     motors = con.execute(
         """SELECT m.*, t.NumTorqueValues FROM List_UpgradeMotor u

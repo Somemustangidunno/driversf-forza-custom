@@ -7,9 +7,6 @@ Things that are not done, kept so they are not lost. Nothing here is in the buil
   (Forza's race body families, `host_select.forza_info(...).body == "race"`: 86 of the 828 car entries), and for upgraded cars if the mod
   gets an upgrade system. Open: Forza's real recordings are in the shared `Transmissions.fsb` bank (FM4 has helix and straight-cut whine
   loops at several rpm, FH1 three); which loop belongs to which car is not worked out. The mixed tone has not been heard in the game.
-- **Single-speed gearing for the electric cars.** The Leaf keeps its host's gearbox: the handling needs a stock engine and `gamedb.slt` has none for
-  it. Its data is in the motor tables instead: `List_UpgradeMotor` -> `Data_Motor` (torque curve, 10,390 rpm) and a transmission with one
-  forward gear (2.65, final drive 3.0). DSF has a car of that kind, the Volt (250: `p282 = 1`). Not built.
 - **Electric motor sound: done 2026-12-27** (Forza's ElectricEngine recordings, `electric_sound.py`; not heard in the game).
 
 ## Tone-on-tone stripes (parked; see research/livery-next.md: a colour per paint covers it)
@@ -22,11 +19,7 @@ black, greys) and coloured ones (flat swatch) are what is built now (stripes.STR
 ## Model nameplates with the car's own design: done upstream (#139, #1191)
 The car's own model logo from Forza where there is one, otherwise the Forza game's own font.
 
-## Sun banner with its lettering (not done)
-The race cars' banner is a flat colour now (`glass.banner_colour`). The real artwork ("Risi Competizione", "HANKOOK", "Farnbacher racing.com",
-"Team BMW Motorsport") is a strip of the `interior` section's paint at the windscreen's top, UV on the atlas. Moved to a section of its own
-with the badge technique (`liveryBadge_art`) it drew nothing; kept in the cabin as paint it is tinted by the car's paint colour. It needs a
-textured, untinted, double-sided material on the strip (a `dsf_panel`-like cell per car baked from the atlas region would do).
+## Sun banner with its lettering: done (glass.banner_strip draws the car's own artwork; seen in renders 2026-12-27)
 
 ## Damaged mirrors (not done)
 The host's mirror panel records have no hinge (role 40/41: hinge -1, crush 0.001): a mirror moves only with the record it hangs under (the door,

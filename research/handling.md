@@ -1776,3 +1776,9 @@ Default is the value `FUN_0088AC20` writes. Type comes from `0x00F3E450`
 | 604 | dual_rear_tyres | 19 | 1.401e-45 / 1.401e-45 / 1.401e-45 | 0 | b | 86D9F0 |
 | 605 |  | 46 | 88 / 121.5 / 220 | 255 | f | 891670 |
 | 606 |  | 1 | 15 / 15 / 15 | 0 | f | 891670 |
+
+## FM4 electric cars (the SFPD fork, 2026-12-27)
+
+The Leaf has no engine row. `List_UpgradeMotor` -> `Data_Motor` -> `List_TorqueCurve` (131 samples, 100 RPM apart) gives 80.0 kW at 314 rad/s,
+its own `Data_Car` SimPeakPower 799.93 and SimPeakAngVel 314.16; its transmission has one forward gear (2.65 x 3.0). So it is built as DSF's
+Volt is (`p282 = 1`). `fit_top_speed` gives a one-speed car gearing only: more torque made its 0-60 mph 4 s. Simulated 12.3 s, Forza 11.4.

@@ -269,7 +269,9 @@ def _plan_entries(
         else:
             entry["ModelName"] = names.id_of(model)
             if n.get("renamed_from"):  # the name table's name (the SFPD fork): the package's plate.png shows Forza's
-                path = _renamed_plate(folder, model)
+                # ... unless the build knew the name already: its plate has the car's badge or its maker's typeface
+                if n["renamed_from"].upper() != model or "plate_source" not in car["manifest"].get("source", {}):
+                    path = _renamed_plate(folder, model)
             if path.is_file():
                 key = (model, path.read_bytes())
                 if key not in plate_codes:

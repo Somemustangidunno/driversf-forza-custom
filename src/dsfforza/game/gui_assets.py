@@ -47,6 +47,7 @@ import itertools
 import json
 import math
 import os
+import re
 import struct
 import sys
 import zipfile
@@ -1070,6 +1071,9 @@ def nameplate(
     if one.h * render_h / plate.h >= min_h or len(words) < 2:  # the letters' height, without room for accents
         return one
     best = min(range(1, len(words)), key=lambda k: abs(len(" ".join(words[:k])) - len(" ".join(words[k:]))))
+    for part in (words[:best], words[best:]):  # the whole name's typeface
+        if style := _PLATE_STYLE_OF_TEXT.get(text.upper().translate(TEXT_FOLD)):
+            _PLATE_STYLE_OF_TEXT.setdefault(" ".join(part).upper().translate(TEXT_FOLD), style)
     lines = [text_plate(" ".join(words[:best]), render_h), text_plate(" ".join(words[best:]), render_h)]
     width = max(l.w for l in lines)
     stacked = Image(width, sum(l.h for l in lines))
@@ -1931,7 +1935,7 @@ def _forza_car_cache_dir(media: str, game: str | None = None, cache_root: Path |
 
 
 def _default_gamedbs() -> list[Path]:
-    return [p for p in (REPO / "out" / "db" / "fh1_gamedb.slt", REPO / "out" / "db" / "fm4_gamedb.slt") if p.is_file()]
+    return [p for g in ("fh1", "fm4", "fh2", "fm3") if (p := REPO / "out" / "db" / f"{g}_gamedb.slt").is_file()]
 
 
 def emblem_nameplate(
@@ -1958,10 +1962,65 @@ def emblem_nameplate(
     return _select_emblem_plate(clusters, make, model, family=family, logo_parts=logo_parts, max_w=max_w, max_h=max_h)
 
 
+# Which of a car's badges its nameplate shows and the word under a badge that is only a trim name, chosen by eye (the SFPD fork).
+BADGE_TABLE = REPO / "tools" / "batches" / "nameplate-badges.tsv"
+BADGE_LINE_H, BADGE_LINE_GAP = 11, 1  # px of the 34 a second line under the badge takes
+
+
+def badge_table(path: Path = BADGE_TABLE) -> dict[str, tuple[str, str]]:
+    """{media lower: (badge: "auto", "-" or its number in _extract_emblem_clusters, the word under it)}."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {}
+    rows = [(line + "\t\t").split("\t") for line in lines if line.strip() and not line.startswith("#")]
+    return {media.strip().lower(): (badge.strip() or "auto", word.strip()) for media, badge, word, *_ in rows}
+
+
+def split_label(model: str) -> tuple[str, str]:
+    """A name of the name table (car-names.tsv) as (Forza's model name, what tells the car apart): ("M3", "(E92)") of M3 (E92); a race car's
+    number stands for its team, ("CTS-V", "#16 (GT)")."""
+    m = re.fullmatch(r"(.*?)\s*(\([^()]*\))?", model.strip())
+    base, tag = m[1], m[2] or ""
+    number = re.match(r"#\w+", base)
+    return base, " ".join(x for x in (number[0] if number else "", tag) if x)
+
+
+def badge_with_line(badge: Image, line: str) -> Image:
+    """The badge with a small second line under it, in the plate's box."""
+    if not line:
+        return badge
+    width, height = EMBLEM_PLATE_BOX
+    text = _text_plate(line.upper().translate(TEXT_FOLD), PLATE_RENDER_H, 0.0, "euro").fit(width, BADGE_LINE_H)
+    top = badge.fit(width, height - BADGE_LINE_H - BADGE_LINE_GAP)
+    out = Image(max(top.w, text.w), top.h + BADGE_LINE_GAP + text.h)
+    out.paste(top, (out.w - top.w) // 2, 0)
+    out.paste(text, (out.w - text.w) // 2, top.h + BADGE_LINE_GAP)
+    out.kind = "plate"
+    return out
+
+
 def _emblem_plate_task(args: tuple) -> tuple[str, Image | None]:
-    car_dir, media, make, model, family, logo_rgba, gamedbs = args
-    logo = Image(*logo_rgba) if logo_rgba is not None else None
-    return media, emblem_nameplate(car_dir, media, make, model, family=family, logo=logo, gamedbs=gamedbs)
+    car_dir, media, make, model, family, logo_rgba, gamedbs, stock = args
+    badge, word = badge_table().get(media.lower(), ("auto", ""))
+    base, tag = split_label(model)
+    if stock is not None:  # DSF's own logotype of the model
+        plate, word = Image(*stock), ""
+    elif badge == "-" or car_dir is None:
+        return media, None
+    elif badge.isdigit():
+        clusters = _extract_emblem_clusters(Path(car_dir), media, gamedbs=gamedbs)
+        if int(badge) >= len(clusters):
+            return media, None
+        plate = Image.from_array(clusters[int(badge)]["img"]).fit(*EMBLEM_PLATE_BOX)
+    else:
+        logo = Image(*logo_rgba) if logo_rgba is not None else None
+        plate = emblem_nameplate(car_dir, media, make, base, family=family, logo=logo, gamedbs=gamedbs)
+        if plate is None:
+            return media, None
+    plate = badge_with_line(plate, " ".join(x for x in (word, tag) if x))
+    plate.kind = "plate"
+    return media, plate
 
 
 def _collect_emblem_plates(
@@ -1974,24 +2033,30 @@ def _collect_emblem_plates(
     *,
     jobs: int = 1,
     cache_root: Path | None = None,
+    font=None,
 ) -> dict[str, Image]:
-    """Extract Forza emblem nameplates for cars without a vanilla stock plate or `--name` override."""
+    """Extract Forza emblem nameplates for cars without a vanilla stock plate. A car the name table renames keeps its badge, or DSF's own
+    logotype of the model, with what the table adds on a second line (`font`: glyph_images' sheet and records; the SFPD fork)."""
     gamedbs = _default_gamedbs()
     tasks = []
     for car in cars:
         media = car["media"]
-        if media in overrides:
-            continue
         t = texts[media]
         key = t.get("dsf_make") or dsf_make(t["make"], t["model"])
+        stock = None
+        if media in overrides and font is not None:
+            base, _ = split_label(t["model"])
+            code = stock_model(models, key, base, norm_models)
+            glyph = vanilla_glyph(*font, code[0], "plate") if code else None
+            stock = (glyph.w, glyph.h, bytes(glyph.px)) if glyph is not None else None
         if stock_model(models, key, t["model"], norm_models) is not None:
             continue
         car_dir = _forza_car_cache_dir(media, car.get("game"), cache_root=cache_root)
-        if car_dir is None:
+        if car_dir is None and stock is None:
             continue
         logo = logos(key) or logos(t["make"])
         logo_rgba = (logo.w, logo.h, bytes(logo.px)) if logo is not None else None
-        tasks.append((car_dir, media, t["make"], t["model"], t.get("family"), logo_rgba, gamedbs))
+        tasks.append((car_dir, media, t["make"], t["model"], t.get("family"), logo_rgba, gamedbs, stock))
     if not tasks:
         return {}
     if jobs > 1 and len(tasks) > 1:
@@ -4730,8 +4795,8 @@ def _source_plates(cars, texts, resolved, isos):
     rendered = {}
     for car in cars:
         media = car["media"]
-        if media in resolved:
-            continue
+        if media in resolved or texts[media]["make"].upper().strip() in PLATE_STYLE_OF:
+            continue  # a maker with a typeface of its own keeps it (the SFPD fork); Forza's for the others
         game = (car.get("game") or "").upper()
         if game not in faces:
             faces[game] = plate_fonts.xbox_face(game, isos)
@@ -4742,7 +4807,9 @@ def _source_plates(cars, texts, resolved, isos):
         key = game, model
         if key not in rendered:
             rgba = face.render(model, EMBLEM_PLATE_BOX)
-            if rgba is None:
+            if rgba is None or (
+                len(rgba) < BADGE_LINE_H and " " in model
+            ):  # a long name: nameplate sets it on two lines
                 continue
             image = Image.from_array(rgba)
             image.kind = "plate"
@@ -4781,7 +4848,7 @@ def standalone_nameplates(cars, texts, overrides, logos, *, isos=None, pool=None
         except FileNotFoundError:
             pass
     subset = {car["media"]: texts[car["media"]] for car in cars}
-    emblems = _collect_emblem_plates(cars, subset, models, normalized_models(models), overrides, logos)
+    emblems = _collect_emblem_plates(cars, subset, models, normalized_models(models), overrides, logos, font=font)
     return resolve_nameplates(subset, models, font, emblems, cars=cars, isos=isos, pool=pool)
 
 
@@ -5335,7 +5402,9 @@ def _build(
         t["dsf_make"] = dsf_make(t["make"], t["model"])
     font_sheet, font_records = glyph_images(fonts)
     norm_models = normalized_models(models)
-    emblem_plates = _collect_emblem_plates(data["cars"], texts, models, norm_models, names, logos, jobs=jobs)
+    emblem_plates = _collect_emblem_plates(
+        data["cars"], texts, models, norm_models, names, logos, jobs=jobs, font=(font_sheet, font_records)
+    )
     resolved = _plate_artwork(texts, models, (font_sheet, font_records), emblem_plates)
     faces = _source_plates(data["cars"], texts, resolved, isos)
     plate_digests = {m: plate.cache_key() for m, plate in resolved.items()}

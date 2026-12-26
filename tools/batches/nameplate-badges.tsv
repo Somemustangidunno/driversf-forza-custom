@@ -1,0 +1,193 @@
+# The real badge on a car's nameplate (gui_assets.badge_table): media, which badge, the word under it. Chosen by eye 2026-12-27.
+# badge: auto (the extractor's), - (none: it names the maker or a part, not the car), or the number of the badge on the car.
+# word: for a badge that is only a trim or engine name (SRT8, RS).
+ALF_Giulietta_11	0	
+ALF_Montreal_70	-	
+ALF_Spider_86	-	
+AMC_Gremlin_73	-	
+AST_DB5Vantage_64	1	DB5
+AST_V8Vantage_77	1	VANTAGE
+AUD_LCESportQuattro_83	-	
+AUD_R8GT_11	auto	R8
+AUD_S4_00	-	
+AUD_TT_07	auto	TT
+BEN_ContinentalSS_10	1	CONTINENTAL
+BMW_1M_11	auto	1 SERIES
+BMW_2002Turbo_73	auto	2002
+BMW_M3GTR_05	0	GTR
+BMW_M3GTS_10	0	
+BMW_M635CSi_84	auto	M635CSI
+BMW_MCoupe_02	auto	Z3 M COUPE
+BMW_Z4Design_08	auto	Z4 M COUPE
+BMW_Z4MCoupe_08	auto	Z4 M COUPE
+BUI_GSX_70	0	
+CAD_CTSV_09	auto	CTS-V
+cad_ctsvcoupe_11	auto	CTS-V COUPE
+CAD_Escalade_12	-	
+CHE_CamaroSS_10	auto	CAMARO
+CHE_CamaroSS_69	0	CAMARO SS
+CHE_CamaroZ28_69	2	Z28
+CHE_CamaroZ28_70	0	CAMARO
+CHE_CamaroZ28_79	0	CAMARO
+CHE_Chevelle_70	0	CHEVELLE
+CHE_Cobalt_05	-	
+CHE_CobaltSS_10	-	
+CHE_CorvetteGrandSport_96	0	CORVETTE
+CHE_CorvetteZ06_02	0	CORVETTE
+CHE_CorvetteZ06_06	0	CORVETTE
+CHE_ElCaminoSS_70	0	EL CAMINO
+CHE_NovaSS_66	auto	NOVA
+CHE_NovaSS_69	-	
+CHE_Volt_11	0	
+CHR_300_12	auto	300
+CHR_300C_08	auto	300C
+CHR_Crossfire_06	auto	CROSSFIRE
+CHR_JeepGCSRT8_09	auto	GRAND CHEROKEE
+CHR_JeepGCSRT8_12	auto	GRAND CHEROKEE
+CHR_PTCruiser_04	auto	PT CRUISER
+CIT_C4VTS_09	auto	C4
+DOD_Challenger392_12	0	CHALLENGER
+DOD_ChallengerSRT8392_12	0	CHALLENGER
+DOD_ChallengerSRT8_09	auto	CHALLENGER
+DOD_ChargerRT_69	0	CHARGER
+DOD_ChargerSRT8_06	auto	CHARGER
+DOD_ChargerSRT8_12	auto	CHARGER
+DOD_Durango_99	auto	DURANGO
+DOD_LCEChargerSRT8_12	auto	CHARGER LCE
+DOD_RampageChallenger_11	auto	CHALLENGER
+DOD_RamSRT10_06	auto	RAM
+DOD_ViperCC_03	0	
+DOD_ViperGTSACR_99	0	
+DOD_ViperSRT10_03	0	
+DOD_ViperSRT10ACR_08	0	VIPER
+EAG_Talon_98	auto	TALON
+FIA_500AbarthSS_10	0	ESSEESSE
+FIA_Coupe_00	-	
+FIA_PuntoEvoSport_10	0	
+FOR_10_Mustang_04	-	
+FOR_1_Fusion_11	0	
+FOR_CountrySquire_66	1	
+FOR_Coupe_40	2	
+FOR_F100_56	0	F100
+FOR_FocusRS500_10	auto	FOCUS RS500
+FOR_FocusRS_09	auto	FOCUS
+FOR_FocusST_12	auto	FOCUS
+FOR_FocusSVT_03	0	
+FOR_FusionStockCar_07	0	
+FOR_Ka_11	1	
+FOR_Mustang_95	-	
+FOR_MustangBOSS429_70	0	
+FOR_MustangCobraR_00	-	
+FOR_MustangGT_05	auto	MUSTANG
+FOR_MustangKingCobra_78	0	KING COBRA
+FOR_MustangSVTCobraR_93	-	
+FOR_RS200Evolution_87	-	
+FOR_TaurusSHO_10	auto	TAURUS
+FOR_XBFalconGT_73	0	FALCON
+HEN_VenomGT_12	auto	VENOM GT
+HOL_HSVGTS_11	-	
+HON_CivicSi_86	auto	CIVIC
+HON_CRXsi_91	auto	CR-X
+HON_CRZ_11	auto	CR-Z
+HON_NSXR_05	0	
+HON_PreludeSiR_00	-	
+HON_S2000_03	0	
+HUM_H1Alpha_06	-	
+HYU_GenesisCoupe_10	-	
+HYU_GenesisCoupeForza_10	-	
+HYU_Veloster_12	auto	VELOSTER
+JAG_Etype_61	0	
+JAG_XFR_10	auto	XFR
+JAG_XJ220_93	0	
+JAG_XKRS_09	auto	XKR-S
+JEE_Wrangler_12	0	WRANGLER
+JOS_JT1_10	-	
+KEN_T440_12	-	
+KOE_Agera_11	0	
+KOE_CCX_06	1	
+KOE_CCXR_09	-	
+LAM_GallardoLP570_11	0	GALLARDO
+LAM_GallardoLP570Spyder_12	0	GALLARDO
+LAM_Huracan_15	0	HURACAN
+LAM_LP6704SV_10	1	MURCIELAGO
+LAN_Delta_92	auto	DELTA
+LAN_Stratos_74	0	
+LOT_2Eleven_09	2	
+LOT_Exige240_06	1	CUP 240
+LR_RangeRover_08	-	
+LR_RangeRover_12	-	
+MAS_Ghibli_97	0	
+MAS_GranSport_06	1	
+MAZ_RX3_73	0	
+MAZ_RX7_85	1	
+MER_190E_90	0	190E
+MER_C63AMG_12	-	
+MIN_CoupeJCW_12	auto	COUPE
+MIT_EclipseGSX_95	auto	ECLIPSE
+MIT_EclipseGTS_03	auto	ECLIPSE
+MIT_FTO_98	auto	FTO
+MIT_GalantVR4_92	auto	GALANT
+MIT_LancerEvoVIIIMR_04	auto	LANCER EVO VIII
+NIS_240SX_94	auto	240SX
+NIS_510_70	0	DATSUN
+NIS_Fairlady432Z_69	-	
+NIS_FairladyZvSTwinTurbo_94	auto	FAIRLADY Z
+NIS_Micra_11	-	
+NIS_R390_98	0	
+NIS_Skyline2000GTR_71	-	
+NIS_SkylineGTR_93	auto	SKYLINE GT-R
+NIS_SkylineGTRVspec_95	auto	SKYLINE GT-R
+NIS_SkylineGTRVSpecII_02	auto	SKYLINE GT-R
+PAG_ZondaCinque_09	1	
+PEU_308GTI_11	auto	308
+PON_FieroGT_88	auto	FIERO
+PON_Firebird_68	auto	FIREBIRD
+PON_G8GXP_09	auto	G8
+PON_GTO_06	0	
+PON_TransAm_02	auto	TRANS AM
+PON_TransAmGTA_87	0	
+POR_911GT2_12	auto	911
+POR_911SportClassic_10	0	
+POR_911Turbo_82	0	911
+POR_944Turbo_89	auto	944
+POR_996GT1_98	0	
+POR_996GT3_04	auto	911
+POR_997GT2_08	auto	911
+POR_997GT3_07	auto	911
+POR_BoxsterS_03	0	
+POR_Cayenne_12	0	
+POR_CaymanS_06	0	
+REN_5Turbo_80	auto	5
+REN_AlpineA110_73	1	A110
+REN_MeganeRS250_10	auto	MEGANE
+REN_Twingo_09	auto	TWINGO
+SAA_99Turbo_78	auto	99
+sal_s281_06	0	
+SAL_S331Supercab_08	-	
+SEA_LeonCupraR_03	auto	LEON
+SEA_LeonCupraR_10	auto	LEON
+SHE_Cobra427_65	1	
+SHE_CobraDaytona_65	0	
+SHE_GT500428CJ_69	0	GT500
+SHE_GT500_07	auto	GT500
+SHE_Series1_99	0	
+SSC_UltimateAero_10	0	
+SUB_WRXSTi_08	auto	IMPREZA
+TOY_MR2GT_95	auto	MR2
+TOY_MRSTomsW123_02	0	MR-S
+TOY_Supra20GT_92	auto	SUPRA
+TVR_Sagaris_05	0	
+TVR_TuscanS_01	0	
+VAU_Astra_12	auto	ASTRA
+VAU_CorsaVXR_09	auto	CORSA
+VAU_MonaroVXR_05	auto	MONARO
+VIP_Viper_13	0	
+VOL_242Turbo_83	auto	242
+VW_Corrado_95	auto	CORRADO
+VW_GolfGTi16vMk2_92	auto	GOLF
+VW_GolfGTi_06	auto	GOLF
+VW_GolfR_10	0	GOLF
+VW_KarmannGhia_67	0	
+VW_SciroccoGT_09	auto	SCIROCCO
+CHE_Camaro35thAnniversary_02	auto	CAMARO
+MIT_LancerEvoIXMR_06	auto	LANCER EVO IX
