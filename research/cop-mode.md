@@ -1,89 +1,44 @@
-# Playing as a cop: what the felony rework and the scanner do there, and what to port
+# Cop mode: ideas
 
-> **Work in progress.** Playing as a cop is not finished: the scanner's cop-mode chatter and music, the takeovers (none is triggered in cop mode yet) and the mod menu's Random Suspect and Suspect by ID are only lightly tested.
+The game's own cop mode is `Common/LuaScripts/gamelogic/felony/felony_chase.lua` (the player is a cop, an AI car is the suspect; the
+Felony Rework patches it). What it does now: the suspect's driving is one of four bands picked by `getawayRoutePreference` (route preset,
+skill, reaction, desired speed 25-34 up to 70-100), the fast-car flag (`felony_rework.getawayFastVehicle`) only moves it up a band; the AI
+cops that join (`chaseChasers`) attack in waves and hold back in between (`FelonyRework_chaseTuning` by level, `chaseCopTacticsManager`);
+the suspect is busted when slow and near a chaser (`evaderManager`). The scanner knows the mode (`Director.cop_mode`: no warning phase,
+the suspect is the AI car). Nothing here is built; each needs an in-game look first.
 
-Read from the game's scripts (`felony_chase.lua`, `felony_suspiciousvehiclemanager.lua`) and the felony rework's
-(`felonyrework.lua`, `felonybackupmanager.lua`, `roadblocks.lua`). Nothing here was run in the game: it is what the code says.
+## The suspect
 
-## How a cop pursuit works (the game's own)
+- **Driving from the car itself.** The band comes from the route preference, not from what the suspect drives: a Veneno and a Prius flee
+  alike. `topspeeds.lua` already has every car's top speed (the felony rework's fast-car rule reads it): the desired speed and the
+  rubber-band velocities could follow the suspect's own top speed and the band only set the skill and the route.
+- **Forza cars as suspects.** The suspects are traffic cars, so the traffic mix (`dsfcars` `trafficMix`) decides how often a Forza car
+  is the one fleeing: a cop-mode weight for the sports and super cars would make the chases more varied.
+- **Suspect tactics.** Ramming the player when boxed in, cutting through oncoming traffic, braking hard to make a unit overshoot; the
+  ActiveLifeAI traits the bands set (`drivingSkill`, `reactionTime`) are the knobs that exist; anything more needs the AI's other
+  personality fields found first.
+- **Losing the suspect.** Now the chase only ends with a bust, a wreck or the suspect getting out of range. A search phase (the suspect
+  out of sight: the units fan out, the helicopter at felony 3 and up, as in the player's own getaway) would make it closer to the other side.
 
-- **Two modules.** `felony_getaway.lua` (`Getaway`) is the pursuit where you are the suspect and the cops are AI. `felony_chase.lua`
-  (`Chase`) is the one where you are a cop (`settings.chaseMode == "Cop"`) and the suspect is an AI car. They are separate scripts
-  with separate callbacks (`started`, `ended`, `busted`, `wrecked`, `escaped`, `allChasersWrecked`, `chaserAdded`, `chaserRemoved`,
-  `escapingStarted/Stopped`, `leftChaseArea`).
-- **The suspect** is an AI car the suspicious-vehicle manager picked (`StartChaseFromTrafficEvent`). On `started` it gets a random
-  route difficulty (`getawayRoutePreference`, 1 to 4: over-cautious, cautious, average, professional) with a desired speed from 25 to 100.
-- **Rewards** are the felony HUD value times a time multiplier from how long the pursuit lasted (1 up to 10 after 10 minutes).
-  There is no felony level and no willpower threshold in the game's own cop mode.
-- **Ending.** Busted (cops stop it), wrecked (damage 1), escaped (the chase area is left or the escape timer runs out),
-  all chasers wrecked; `ended` then clears the pursuit's state and the HUD. The suspect is simply gone after an escape, as you saw:
-  the scripts have no "lost him" phase, no search and no cooldown, and I found no code that keeps the car.
+## The units with the player
 
-## Vehicle spawning in a cop pursuit (what you asked)
+- **Backup on request.** The player asks for backup (a key), the scanner says it (`backupontheway` / `denybackup`, already in the chatter),
+  and units are dealt from the same felony-level pool as in a getaway.
+- **Roadblocks ahead of the suspect.** `roadblocks.lua` places them for the player's getaway; the same code with the suspect's position
+  and heading would put them on its route at felony 3 and up (and spike strips, if they come back: `todo.md`).
+- **Tactics that follow the level.** The waves (`FelonyRework_chaseTuning`) hold back less at higher levels; the units could box the
+  suspect in at levels 1-2 (follow left/right/behind: the commented `groupTakeDown*` parameters) and ram only from level 3.
+- **The units' own cars.** The AI cops in cop mode could come from the Forza police pool by level, as in a getaway (the police deal),
+  and get the same torque as the getaway's units (patch 24).
 
-Four sources of police cars, none of them driven by felony levels:
+## The radio
 
-1. **Cops already in the world.** `FelonyRework_addIdleCopToFelonyChase` (every tick while the chase runs) takes every patrol car
-   within the chase radius and makes it a chaser (`FelonyRework_addPatrollerAsChaser`), up to 10 chasers.
-2. **Backup the rework spawns** (`FelonyRework_felonyChaseBackupManager`, from 5 s into the chase): one car at a time, 650 m ahead
-   of you (2 times in 3, driving towards you) or 650 m behind (1 in 3), through `Spawn.Spawn` and `felony_chase.addChaser`.
-   Cooldown 30 to 80 s with 2 or fewer chasers, 45 to 100 s with 3 to 5, 60 to 145 s with 6 or more.
-3. **Roadblocks** (`FelonyRework_felonyRoadblocks`): the same script as the suspect mode, 30 to 60 s cooldown. The pre-roll for
-   the dispatch answer (`FelonyRework_rbWillBuild`) uses "2 in 3 builds" in a cop pursuit.
-4. **The game's own patrol spawning**, left on (`PatrollingVehicleManager`).
+- **The player is a unit.** The scanner's cop-mode lines are the getaway's: in cop mode the player's own reports (unit on scene,
+  suspect description, heading) and dispatch's answers to them would make it the player's chase. Dispatch could give the suspect's car
+  (its maker and model from the garage name tables) and colour.
+- **The suspect's direction.** "Heading north on ..." needs a street name or at least the compass heading (the state line has the
+  heading already).
 
-Which **model** the backup is: `FelonyRework_backupModel()` = a random entry of the spooled police list, plus the Forza regular
-cars from level 1 and the interceptors from level 5, by the pursuit level below. `FelonyRework_unifiedPoolStep` returns at once while
-a `Chase` is active, so none of the pool rules made for the suspect mode apply here (Crown Victoria and ASYM leaving at 3, the Forza
-regular cars from 3, Cross, the fast-car rule, the 175 mph rule).
+## Rewards
 
-## The felony level in a cop pursuit: there is already a counter
-
-`FelonyRework_pursuitLevel()` returns, in a cop pursuit, `min(6, minutes the suspect has been on the run / 4 + 1)` (a level every four minutes: `FelonyRework_copLevelPerMinute` 0.25, wrecks and the route no longer add to it; it was a level a minute) from
-`felonyTimer` (started by `FelonyRework_felonyTime`). It does not use willpower. It feeds the backup model and the Corvette rates. It
-is not shown anywhere: the HUD counter in a cop pursuit shows the number of chasers (`no_of_cops`), not a level.
-
-## What the scanner does not get in a cop pursuit
-
-- No `[Scanner] state`, `unit`, `cutscene` or `stunt` lines: the Lua that prints them runs only for `Getaway`.
-- The game prints no model on `chaserAdded` (only the UIDs); the `Chaser joined: model N` line is `felony_getaway.lua`'s.
-- Music and chatter are keyed to the suspect's events (spotted, intro, partial escape, cooldown); a cop pursuit has none of them.
-
-## Features: port or not
-
-**Port (they make sense from the cop's seat, with the same lines)**
-
-| Feature | What it takes |
-|---|---|
-| A pursuit level | Use the existing time counter, or a counter of events (see decisions). Print `[Scanner] level N` from it. |
-| Pool rules by level (Forza regular cars from 1, sports from 3, Cross from 4, interceptors from 5) | `backupModel()` applies the same filters as `unifiedPoolStep`, with `FelonyRework_pursuitLevel()`. |
-| Units joining and speaking (responding, on scene, aggressive, damaged, wreck, dismissed, per-car voices) | Print `[Scanner] car joined id=.. model=..` from `felony_chase.chaseChasers`, and the wreck line from `chaserRemoved` damage 1. |
-| Dispatch backup and roadblock approvals and denials | The decision exists in Lua already (`roadblock outlook`, the backup cooldown); print it. |
-| The helicopter and Cross | Both are scanner voices on level numbers; Cross needs the Lua spawn in the chase pool (the `Getaway` code). |
-| Idle talk and the radio between pursuits | Unchanged: it already runs outside any pursuit. |
-| Nearest-cop lines | Nearest to the suspect instead of to the player. |
-
-**Do not port (suspect-only)**
-
-- Willpower thresholds, fines and "no fine", the repair-to-escape system, garage entry as an escape, partial escape and cooldown,
-  the cooldown and escaped music, the spotted sequence and intro timing.
-- The 170/175 mph state rule and the 195 mph fast-car rule (they ask what the *player's* car is).
-- Wreck repairs (30 % health when you wreck a cop) and the stunt, spin and jump reports.
-- The federal takeover chatter in its present form (it comments on the suspect being taken over by the feds): a cop pursuit has no
-  takeover; interceptors from level 5 can come as plain backup.
-
-**Needs a decision**
-
-- Whether the cop's own radio addresses the player ("unit N, ...") or the player just listens in.
-- What the cop pursuit's music is (the suspect-side themes are written for the one being chased).
-
-## Decisions I need from you
-
-1. **After the suspect escapes.** Options: a dispatch line ("suspect lost, all units stand down") and nothing else; or a short
-   search phase where the suspect's car keeps driving away for some seconds before it is removed; or keep the pursuit alive as "lost,
-   last seen" until the chasers reach the last position. The game's `escaped` callback already fires `CopFree`.
-2. **The level counter.** The time counter exists (1 per minute). Alternatives that do not use willpower: the suspect's damage or top
-   speed reached, cops wrecked, the number of chasers, or the sum of a few of them with a decay. Time alone is predictable but
-   ignores how the pursuit goes.
-3. **Is the level shown?** The HUD counter shows the number of cops now. A level could be shown beside it, or only used silently
-   for spawning and chatter.
+- Willpower by the suspect's class and the felony level reached, and a bonus for a bust without wrecking the suspect.
