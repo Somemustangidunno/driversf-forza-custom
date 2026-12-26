@@ -27,10 +27,10 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
 
 ## Scanner and chatter
 
-- [look] Cops don't call out the player's car being flipped over: the game's Lua sends the scanner nothing about it, so it needs an event line first.
+- **Done 2026-12-26, to be heard**: rolls are called out before routine talk; a hit that wrecks a unit is told as the wreck.
+
 - The feds-coming-in line was cut off after a moment.
 - Delayed callouts for missed or hit roadblocks.
-- A first hit that wrecks a unit at once plays the "hit" line, not the "wreck" line.
 - The "being spotted" bar freezes on screen.
 - Full chatter-transcript analysis against the 10-codes list the user gave: compare with the said logs (`dsf-scanner/logs/said-*.tsv`,
   every session since 2026-12-26).
