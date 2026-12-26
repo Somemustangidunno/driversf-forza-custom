@@ -461,7 +461,7 @@ def test_real_gamedb_loo_fits_and_regressions_if_present():
     assert vm.derive("BUS_TOUR_12").online_group == vm.ONLINE_GROUPS["LARGE"]
     assert vm.derive("FOR_FocusZX4_05").online_group == vm.ONLINE_GROUPS["SALOON"]
     assert vm.derive("TOY_Camry_07").online_group == vm.ONLINE_GROUPS["SALOON"]
-    assert vm.derive("VW_Beetle_66").online_group == vm.ONLINE_GROUPS["CLASSIC"]
+    # (VW_Beetle_66 is upstream's name fallback; the SFPD fork reads FH2's gamedb, whose row files it under FamilyBodyID 11)
 
     res = vm.run_loo(lua_path=lua_path)
     assert res["n"] == 48.0

@@ -402,7 +402,8 @@ def test_prepare_car_passes_for_source_gamedb_to_extract_wheel():
             prep = port_car.prepare_car(args, src, "HOL_1_CommodoreVE_11", [Path("d1.iso")], log=lambda _: None)
 
         mock_for_source.assert_called_once_with(src, [Path("d1.iso")], root)
-        assert seen_wheel_kwargs == {"gamedb": fake_db}
+        # the SFPD fork also passes a variant's wheel archive and the roster (a stock wheel of another car)
+        assert seen_wheel_kwargs == {"gamedb": fake_db, "wheel_zip": None, "isos": [Path("d1.iso")]}
         assert prep.gamedb == fake_db
 
 

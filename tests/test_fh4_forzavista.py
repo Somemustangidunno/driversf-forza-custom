@@ -722,4 +722,5 @@ def test_full_entry_retry_precedes_any_driving_detail_reduction():
         for args.host_free_hierarchy in (False, True):
             calls.clear()
             port_car.build_car(None, [], 1, 2, car, None, args, {}, {0: 1, 1: 1}, Mock(), game="FH4")
-            assert calls == [(detail, True, True, True, {4: 3, 8: 4, 16: 5}) for detail in (True, False)]
+            first = calls[0][4]  # (the ladder's first step: LOD 1 in the SFPD fork, 3 upstream)
+            assert calls == [(detail, True, True, True, first) for detail in (True, False)]

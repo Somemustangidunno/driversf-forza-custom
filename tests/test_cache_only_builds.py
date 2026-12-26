@@ -500,7 +500,10 @@ def test_port_batch_common_cache_only_fallback_explicit_and_iso_mode():
         assert got_isos == []
         assert args_auto.cache_only is True
         assert set(got_cars) == {"ast_one77_10", "bmw_m3_08", "ah_3000_65"}
-        assert got_dbs == {"FH1": fh1_db, "FM4": fm4_dlc_db}
+        assert {g: db for g, db in got_dbs.items() if g in ("FH1", "FM4")} == {
+            "FH1": fh1_db,
+            "FM4": fm4_dlc_db,
+        }  # (the fork: FH2, FM3 too)
         mock_prepare.assert_called_once()
         assert mock_prepare.call_args.args[1] == []
 
@@ -556,7 +559,7 @@ def test_cli_parsers_and_cmd_build_propagate_cache_only():
         seen_opts: list[list[str]] = []
         pick = port_batch.Pick("AST_One77_10", "FH1", 2010, "FH1", {"game": "FH1"}, spool_id=304)
 
-        def fake_build_jobs(_picks, _dsf, _isos, _cache, port_options, _out):
+        def fake_build_jobs(_picks, _dsf, _isos, _cache, port_options, _out, **_police):
             seen_opts.append(list(port_options))
             return []
 

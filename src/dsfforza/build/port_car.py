@@ -2347,7 +2347,9 @@ def apply_handling(
         base = handling.VO3D.parse(payload(stream, vo3d_entry))
         params, rep = handling_dsf.apply(dict(base.params), host, media, [gamedb], log=log, fh4=mode == "fh4")
         params = _reach_top_speed(params, rep, forza, log)
-        handling.pull_in_chase_camera(params, media)  # (the host's camera corrected: a host-free car has one of its own)
+        handling.pull_in_chase_camera(
+            params, media
+        )  # (the host's camera corrected: a host-free car has one of its own)
         vo3d_entry.payload = handling.VO3D(base.spool_id, params, base.version).build()
         return rep
     host = handling.Host(

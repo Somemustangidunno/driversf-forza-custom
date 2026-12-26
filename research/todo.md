@@ -55,6 +55,7 @@ section. A line goes when it is done (the commit says what changed).
 - SRT-4: its bumper never falls off.
 - Shift invincibility (a probe is installed: `[Scanner] shiftprobe` lines).
 - FG Falcon: test the FM4 #5 on host 162.
+- VW Beetle (1963, FH2): Forza files it as a supercar (FamilyBodyID 11), so its garage/online group is the exotics'.
 - New cars: police cars, the Gumpert Apollo, the Toyota Aygo; interceptor and sports cars with easy livery copying; lower-tier traffic cars.
 
 ## Installer and releases

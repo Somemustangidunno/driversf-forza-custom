@@ -1073,7 +1073,9 @@ class DamagePlan:
         self.place = place
         self.car = car
         # the mirrors stay whole in a crash (the design's: designs.Design.mirror_whole; none given: the car's plain design)
-        self.mirror_whole = designs.resolve(car.name).mirror_whole if mirror_whole is None else mirror_whole
+        self.mirror_whole = (
+            designs.resolve(getattr(car, "name", "")).mirror_whole if mirror_whole is None else mirror_whole
+        )
         # Fallback to self.opts.engine (e.g. FH4 where opts.gamedbs is withheld) drives
         # _patch_markers only; an explicit `engine` argument always wins.
         self.engine = engine or self.opts.engine
