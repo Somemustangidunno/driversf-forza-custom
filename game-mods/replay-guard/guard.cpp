@@ -27,7 +27,8 @@
 //  R 0x749a32 / 0x749a37  the recorder's next-free-key lookup (0x749a10) walking a stale chain: "not found" (crashed 2026-12-18 18:00, felony 4)
 //  S 0x74afb0 / 0x74afb9  the recorder's unlink (0x74af80): a bucket-head node missing from the [this+0x3c10] list: that unlink skipped
 //               (another player's dump, 2026-12-21 07:42)
-//  T 0x414516  a vehicle's null sub-object [vehicle+0x578]: its field +0x78 read as 0 (another player's dump, 2026-12-21 08:42)
+//  T 0x414516  a vehicle's null sub-object [vehicle+0x578]: an empty one in its place (another player's dump, 2026-12-21 08:42)
+//  U 0x428cdd  the same null sub-object, read for 0x4270e0 (its one caller): the empty one, no entries (crashed 2026-12-26 15:54, felony 5)
 //  All three through the vectored handler (no code bytes changed).
 typedef unsigned char U8; typedef unsigned int U32; typedef void* H;
 extern "C" {
@@ -40,8 +41,12 @@ __declspec(dllimport) void __stdcall Sleep(U32);
 __declspec(dllimport) H __stdcall CreateThread(void*, U32, U32 (__stdcall*)(void*), void*, U32, U32*);
 __declspec(dllimport) void* __stdcall AddVectoredExceptionHandler(U32, long (__stdcall*)(void*));
 }
-static volatile U32 hits[20];
+static volatile U32 hits[24];
 static U8 spare[256 * 108];
+// T, U: a vehicle whose sub-object [vehicle+0x578] (0x8ce490) is not there yet (a car just added: the Felony Rework's fake SWAT at
+// felony 5) reads as this empty one: its +0x78 field points at zeros, so the list it heads has no entries (0x4270e0 returns 0)
+static U8 emptyList[256];
+static U32 emptySub[0x100 / 4] = {};
 static U32 spareAt;
 static U32 dLoad, dBail; // site D's load of the free list head ([eax]) and its bail (the spare cell)
 static U8 caves[1024];
@@ -97,8 +102,11 @@ static long __stdcall veh(void* ep) {
         // on at 0x74afc6: the bucket takes the node's next, the node goes to the free list as usual)
         c[0xB0 / 4] = c[0xA0 / 4]; c[0xB8 / 4] = 0x74afc6; hits[18]++; return -1;
     }
-    if (at == 0x414516 && c[0xAC / 4] < 0x10000) { // T: a vehicle's sub-object [vehicle+0x578] (0x8ce490) null: its field +0x78 reads 0
-        c[0xA8 / 4] = 0; c[0xB8 / 4] = 0x414519; hits[19]++; return -1;
+    if (at == 0x414516 && c[0xAC / 4] < 0x10000) { // T: a vehicle's sub-object [vehicle+0x578] (0x8ce490) null (ecx): the empty one
+        emptySub[0x78 / 4] = (U32)emptyList; c[0xAC / 4] = (U32)emptySub; hits[19]++; return -1;  // (the read is done again)
+    }
+    if (at == 0x428cdd && c[0xB0 / 4] < 0x10000) { // U: the same null sub-object (eax), its +0x80 and +0x78 read for 0x4270e0
+        emptySub[0x78 / 4] = (U32)emptyList; c[0xB0 / 4] = (U32)emptySub; hits[20]++; return -1;  // (crashed 2026-12-26 15:54 at felony 5)
     }
     if (at == 0x749874 || at == 0x749879) { // O: eax 0 ("not found"), to the function's own epilogue (pop esi; ret 4)
         c[0xB0 / 4] = 0; c[0xB8 / 4] = 0x74987f; hits[14]++; return -1;
@@ -122,8 +130,8 @@ static long __stdcall veh(void* ep) {
     return -1;
 }
 static U32 __stdcall watcher(void*) {
-    U32 seen[20] = {};
-    for (;;) { Sleep(2000); for (int i = 0; i < 20; i++) if (hits[i] != seen[i]) { seen[i] = hits[i]; log("guard fired (site, total):", i, seen[i]); } }
+    U32 seen[24] = {};
+    for (;;) { Sleep(2000); for (int i = 0; i < 24; i++) if (hits[i] != seen[i]) { seen[i] = hits[i]; log("guard fired (site, total):", i, seen[i]); } }
 }
 extern "C" int __stdcall DllMain(H, U32 reason, void*) {
     if (reason != 1) return 1;
