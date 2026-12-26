@@ -76,6 +76,10 @@ PAINT_TEXEL_UV = (0.8481, 0.7119)  # forza2dsf.PAINT_UV (0.835, 0.703) is inside
 VISIBLE_STEP = 0.005  # metres per sample of orthographic lamp-depth grids
 
 
+# --- the SFPD fork's constants (ported onto upstream v1.0.2) ---
+PLATE_MAT = "paintplate"  # the car's own copy of the paint material over its stripe plate (stripe_plate.py)
+
+
 def fm4_car(car_dir) -> bool:
     """Whether the car comes from FM4 (its folder under out/cache/fm4)."""
     return "fm4" in (p.lower() for p in Path(car_dir).parts)

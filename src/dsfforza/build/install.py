@@ -69,7 +69,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from dsfforza import REPO, _accel
-from dsfforza.build import car_compression, fh4_install, gentle, install_ops
+from dsfforza.build import car_compression, felonypatch, fh4_install, gentle, install_ops, patchlog, speedpatch
 from dsfforza.build.install_display import (
     GIB,
     MIB,
@@ -1978,7 +1978,18 @@ def main(argv: list[str] | None = None) -> int:
     """dsff install: the stages, with a display on the terminal and everything the tools
     print in the log; --status, --uninstall, --migrate and --report run their own tools.
     Returns the exit code."""
-    args = build_parser().parse_args(sys.argv[1:] if argv is None else argv)
+    given = sys.argv[1:] if argv is None else argv
+    parser = build_parser()
+    args = parser.parse_args(given)
+    # the SFPD fork's menu: started without options (install.cmd from a terminal) or with --menu
+    asked = args.menu or (not given and sys.stdin.isatty() and sys.stdout.isatty())
+    if asked:
+        given = choose_options(parser) + (["--plain"] if args.plain else [])
+        args = parser.parse_args(given)
+    if getattr(args, "agencies", False):
+        parser.error("--agencies is disabled for now: every police car is SFPD")
+    if getattr(args, "felony_patches", False) and not getattr(args, "police", False):
+        parser.error("--felony-patches needs --police (the patches deal the police cars it installs)")
     if (args.fh4 or args.fh4_db) and (
         args.install_only or args.status or args.uninstall or args.migrate or args.report or args.build
     ):

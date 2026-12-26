@@ -79,6 +79,18 @@ _CROSSINGS = {
 }
 
 
+# --- the SFPD fork's constants (ported onto upstream v1.0.2) ---
+# ... or when it hides at least CUT_BIG_TEXELS texel centres and CUT_BIG_HIDDEN of it: a large badge plate whose crest
+# leaves under a fifth of its triangle empty (the 911 GT2 RS's hood crest: 15%, 1866 texels) otherwise drew that corner
+# whole, in the atlas's filler colour, as a white wedge beside the badge. Soft emblem edges hide far fewer texels.
+CUT_BIG_TEXELS = 400
+CUT_BIG_HIDDEN = 0.05
+STRIPE_MIN_HIDDEN = 0.02  # a stripe triangle is kept whole only when the mask hides under this share of it (a coarse LOD's triangle is
+# large: the 20% of CUT_MIN_HIDDEN drew lobes of stripe beyond the mask)
+STRIPE_HOLE = 12  # texels: a hole in a stripe's mask this small is filled (pinholes; the lettering stays)
+STRIPE_SPECK = 24  # texels: a piece of a stripe's mask this small is dropped
+
+
 def _loops(mask, alpha=None) -> list[list[tuple[float, float]]]:
     """Closed outlines of a boolean grid (mask[y][x], sampled at texel centres
     x + 0.5, y + 0.5), counter-clockwise around filled areas (y down: as seen in

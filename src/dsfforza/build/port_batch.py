@@ -3765,6 +3765,11 @@ def build_gui(
 
     # Without the merged archive the renders read each car's chunk directly alongside vanilla SSIC.
     shards = None if archive.is_file() else DirectChunks(dsf, merged["plan"])
+    from dsfforza.build.car_manager import car_names
+
+    # the garage names (the SFPD fork's tools/batches/car-names.tsv): the pictures' nameplates read them as the car manager does
+    table = car_names()
+    names = {c["media"]: table[c["media"].lower()] for c in json.loads(Path(manifest).read_text())["cars"] if c["media"].lower() in table}
     cache = (
         pack.picture_cache() if pack is not None else _PictureWriter(out_dir / pack_reuse.FOLDER / pack_reuse.PICTURES)
     )

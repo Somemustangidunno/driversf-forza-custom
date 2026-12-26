@@ -111,6 +111,13 @@ _MOUNT_CHUNK_PAIRS = 65_536
 
 # --- the SFPD fork's (ported onto upstream v1.0.2) ---
 
+# --- the SFPD fork's constants (ported onto upstream v1.0.2) ---
+# Cars (lower case) whose rear wing is bound to the host's hinged spoiler record, which the engine swings with speed. Empty:
+# the hinge only rotates about the host's pivot, while a Forza active wing rises and tilts (car_animations_*.gr2, which cannot be
+# read: Granny compression type 2), so every Forza wing stays fixed. A car goes here to try the swing again.
+ACTIVE_SPOILER_CARS: set[str] = set()
+
+
 def _nearest(points: np.ndarray, others: np.ndarray) -> np.ndarray:
     """Distance from each of `points` to the nearest of `others` (both N x 3)."""
     d = np.full(len(points), np.inf)

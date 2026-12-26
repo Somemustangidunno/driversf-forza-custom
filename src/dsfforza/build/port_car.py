@@ -652,44 +652,23 @@ def extract_animation(source: Source, folder: Path, log=print) -> forza_animatio
         return None
 
 
-def extract_wheel(source: Source, media: str, cache: Path, log=print) -> list[str]:
-    """Put the car's wheel texture (WHEEL_FILES) into its cache folder, beside the
-    car files; its own stamp, so caches made before stay valid. Returns the files
-    written (cached: the stamp's list; none if the car has no wheel archive)."""
-    folder = cache / source.game.lower() / media
-    path, prefix = wheel_source(source, wheel_zip or media)  # (a variant's own wheel archive: media/wheels/<wheel_zip>.zip)
-    wanted = {w.format(name=wheel_zip or media).lower(): WHEEL_RENAME.get(w, w).lower() for w in WHEEL_FILES}
-
-    def open_wheel():
-        if source.package:
-            image, package = open_package(source)
-            try:
-                return image, ForzaZip(package.open(path)), prefix
-            except Exception:
-                image.close()
-                raise
-        image = XIso(source.iso)
-        try:
-            archive = ForzaZip(image.open(image.find(path)))
-        except KeyError:
-            archive = None
-        except Exception:
-            image.close()
-            raise
-        return image, archive, prefix
-
-    def match(rel: str, _written: list[str]):
-        target = wanted.get(rel.lower())
-        return (folder / target, target) if target is not None else None
-
-    expected = {"path": path, "prefix": prefix, "wanted": list(WHEEL_FILES)}
-    if stock:  # the stamp of the car's own (empty) archive stays apart: WHEEL_STAMP's own key
-        expected["stock"] = wheel_zip
-    cached, written = _extract_stamped(folder, WHEEL_STAMP if not stock else WHEEL_STAMP + ".stock", expected, open_wheel, match)
-    if not cached:
-        log(
-            f"{media}: wheel texture {', '.join(written) if written else 'not found'} ({path}{'::' + prefix if prefix else ''})"
-        )
+def extract_wheel(
+    source: Source, media: str, cache: Path, log=print, wheel_zip: str | None = None, isos=None
+) -> list[str]:
+    """The car's own wheel archive (or a variant's); without one, the stock wheel its gamedb row names: looked for in the
+    car's own archive (a pack's media/wheels/<stock>/), then where the car of that name comes from (`isos`: the roster)."""
+    written = _extract_wheel(source, media, cache, log, wheel_zip)
+    if written or wheel_zip:
+        return written
+    stock = stock_wheel(source.game, media)
+    if not stock:
+        return written
+    others = [source] + ([s for s in _roster_sources(isos, stock, source.game) if s != source] if isos else [])
+    for other in others:
+        written = _extract_wheel(other, media, cache, log, stock, stock=True)
+        if written:
+            log(f"{media}: the stock wheel {stock} ({other.where})")
+            return written
     return written
 
 
@@ -1236,6 +1215,13 @@ def build_car(
     blur_materials, glass_materials = _shared_build_materials(stream, entries)
     host_rig = cockpit.vsct_rig(stream, entries, host)
     uid_key = f"{game.lower()}:{car.name}" if game else car.name
+    # the SFPD fork's retries: livery decals and racing stripes (2 both entries, 1 exterior only, 0 none), and the livery's atlas sizes
+    use_decals = 2
+    livery_level = 0  # livery.LIVERY_ATLASES: the sharper atlas of a livery drawn from the body atlas
+    from dsfforza.convert import livery as _livery
+    from dsfforza.convert import stripes as _stripes
+
+    livery_car = _livery.race_livery(gamedb, car.name)
     while True:
         # the first (1024 x 1024) atlas with the largest size known to load: a bigger VEHC than the vanilla ones
         relaxed = livery_car and livery_level == 0
@@ -1289,6 +1275,12 @@ def build_car(
             wheel_blur=not getattr(args, "no_wheel_blur", False),
             brake_rotors=rotor_mode,
             brake_calipers=use_calipers,
+            decals=use_decals,  # the SFPD fork: livery decals, racing stripes, police liveries and variants
+            livery_atlas=_livery.LIVERY_ATLASES[livery_level],
+            police=getattr(args, "police", None),
+            agencies=getattr(args, "agencies", False),
+            variant=getattr(args, "variant", None),
+            plate_sources=dsf_materials.plate_sources(stream, entries) if getattr(args, "stripe_plate", False) else None,
             blur_materials=blur_materials,
             glass_materials=glass_materials,
             full_only=probe,
@@ -1414,6 +1406,26 @@ def build_car(
             use_cockpit = False
             _retry_calipers()
             continue
+        if (
+            use_decals == 2
+            and 0 in over
+            and fi + 1 < len(full_ladder)
+            and car.name.lower() in _stripes.STRIPE_IS_PAINT
+            and report.get("decals")
+        ):
+            # a paint split held as a stripe (stripes.STRIPE_IS_PAINT, the MC12's navy): the full entry steps a LOD first
+            fi += 1
+            log(f"{car.name}: over the limits; the full entry at the next LOD, keeping its two-colour paint (stripes.STRIPE_IS_PAINT)")
+            continue
+        if use_decals and over & {0, 2} and report.get("decals"):
+            # livery decals and racing stripes are the first detail to give way (the SFPD fork): they never cost the body a LOD;
+            # first the full entry's (traffic, other views), then the exterior's, the player's car
+            use_decals -= 1
+            log(
+                f"{car.name}: over the limits; retrying "
+                + ("with the livery decals and racing stripes on the exterior only" if use_decals else "without them")
+            )
+            continue
         if rotor_mode is True and over & {0, 2} and report.get("brake_rotors_simplifiable"):
             # simplify heavy rotors to plain discs (rebuilding the matching blur ramp) before dropping them
             log(f"{car.name}: over the limits; retrying with plain brake rotors")
@@ -1434,7 +1446,7 @@ def build_car(
             if report.get("livery_paint") and livery_level + 1 < len(_livery.LIVERY_ATLASES):
                 # the livery's sharper atlas is the last detail to give way: the next size, from the finest LODs again
                 livery_level += 1
-                use_rotors, use_decals, fi, ei = not getattr(args, "no_brake_rotors", False), 2, 0, 0
+                rotor_mode, use_decals, fi, ei = not getattr(args, "no_brake_rotors", False), 2, 0, 0
                 log(f"{car.name}: over the size limits at the coarsest LODs; retrying with the livery's next atlas size")
                 continue
             raise SystemExit(f"{car.name}: over the size limits at the coarsest LODs; see the log above")
@@ -1953,8 +1965,12 @@ def prepare_car(args, source: Source, media: str, isos, log=print) -> PreparedCa
     with _shared_car_zip(source):
         folder = extract_car(source, media, args.cache, log)
         animation = extract_animation(source, folder, log) if args.damage else None
-        # rim textures (forza_materials.WHEEL), and the wheel for cars whose main carbin has none
-        extract_wheel(source, media, args.cache, log)
+        # rim textures (forza_materials.WHEEL), and the wheel for cars whose main carbin has none; a variant's own wheel
+        # archive (the SFPD fork's Super Snakes), else the stock wheel the gamedb names (stock_wheel)
+        from dsfforza.convert import variants as _variants
+
+        _variant = _variants.get(getattr(args, "variant", None))
+        extract_wheel(source, media, args.cache, log, wheel_zip=_variant.wheel_zip if _variant else None, isos=isos)
         extract_brakes(source, media, args.cache, log)  # brake rotors behind the spokes
         extract_colour_settings(source, media, args.cache, log)  # per-colour paint (paint.colour_settings)
         has_dash = not args.no_cockpit and bool(extract_dash(source, media, args.cache, log))
@@ -1966,7 +1982,7 @@ def prepare_car(args, source: Source, media: str, isos, log=print) -> PreparedCa
     from dsfforza.build import fm4_dlc
 
     gamedb = fm4_dlc.for_source(source, isos, args.cache)
-    car = forza2dsf.load_car(folder, media, gamedb=gamedb)
+    car = forza2dsf.load_car(folder, media, gamedb=gamedb, variant_wheels=bool(_variant and _variant.wheel_zip))
     extract_trim_media(isos, source.game, args.cache)
     # Shared.zip textures.xml gives Badge2Sampler its own race texture.
     # Extract on demand so older caches need no roster-wide invalidation.

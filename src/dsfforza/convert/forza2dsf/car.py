@@ -17,6 +17,13 @@ from dsfforza.formats import carbin
 
 # --- the SFPD fork's (ported onto upstream v1.0.2) ---
 
+# --- the SFPD fork's constants (ported onto upstream v1.0.2) ---
+# Window sections (dsf_materials.WINDOW_SECTIONS) whose glass uses a lamp-lens technique: the Noble M600's engine
+# cover (glassR, `detail_glass_clear`) was baked as a lamp lens over the engine, a flat pale panel (pink in game).
+WINDOW_SECTION_NAMES = ("glassf", "glassr", "glasslf", "glassrf", "glasslm", "glassrm", "glasslr", "glassrr", "glasst")
+WHEEL_LOD_SIZE = 0.25  # a wheel LOD bigger than the finest LOD's by more than this share is broken
+
+
 def sane_wheel_lods(wheel):
     """The wheel sections without the LODs whose meshes are not the wheel: the McLaren P1's (FH2) LODs 2 to 4 have
     a tyre 3 times the size of its LOD 1's (rim and blur disc with it: a giant disc over every wheel at
@@ -127,7 +134,7 @@ def _has_tyre(wheel_sections) -> bool:
     )
 
 
-def load_car(folder: Path, name: str, gamedb: Path | None = None) -> ForzaCar:
+def load_car(folder: Path, name: str, gamedb: Path | None = None, *, variant_wheels: bool = False) -> ForzaCar:
     """The car's main carbin. The wheel is its `wheel` section; without one, the
     vanilla variant of a `wheela`/`wheelb` pair (the Minis), else the `wheel` section
     of the wheel archive's carbin (Ferrari 360 and Dino, Gallardo 05, Esperante,
@@ -135,11 +142,13 @@ def load_car(folder: Path, name: str, gamedb: Path | None = None) -> ForzaCar:
     stands in for a main-carbin wheel with no tyre at any LOD: MER_SLR_05's is one mesh on
     its `4_MER_SLR_05_damage` technique, AST_V12Zagato_12's `body` and `interior` (tyre and
     rim in one), which drew as flat grey discs; their wheel archives hold the real wheel
-    (tire, rim, inner_rim, blur_rim; the same size), #407."""
+    (tire, rim, inner_rim, blur_rim; the same size), #407.
+    The SFPD fork: lens triangles a window section holds become lamp sections (window_lenses), and `variant_wheels`
+    (a variant's own wheel archive, convert/variants.py: the Super Snakes) takes the wheel archive's wheel first."""
     path = find_file(folder, f"{name}.carbin")
     if path is None:
         raise FileNotFoundError(f"{name}.carbin not in {folder}")
-    sections = carbin.parse(path.read_bytes())
+    sections = window_lenses(carbin.parse(path.read_bytes()))
     db = gamedb if gamedb is not None else cached_gamedb(folder)
     vanilla = vanilla_sections(sections, name=name, gamedb=db)
     wheel = [s for s in sections if s.name == "wheel"]
@@ -147,6 +156,11 @@ def load_car(folder: Path, name: str, gamedb: Path | None = None) -> ForzaCar:
         # Minis (`AUS_MiniCooperS_65`, `AUS_ShowCaseMiniCooperS_65`) store `wheela`/`wheelb`.
         wheel = [s for s in sections if s.name.lower() == "wheela"]
     wheel_archive: Path | None = None
+    if variant_wheels:  # a variant's own wheels: the wheel archive's model
+        archive = find_file(folder, WHEEL_CARBIN)
+        own = [s for s in carbin.parse(archive.read_bytes()) if s.name == "wheel"] if archive is not None else []
+        if _has_tyre(own):
+            wheel, wheel_archive = own, archive
     if not _has_tyre(wheel):
         archive = find_file(folder, WHEEL_CARBIN)
         if archive is not None:

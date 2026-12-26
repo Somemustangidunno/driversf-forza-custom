@@ -123,6 +123,7 @@ class ConvertOptions:
     police: str | None = None  # the kind (police.KINDS)
     variant: str | None = None  # a car made from this one's files (convert/variants.py): the Super Snakes
     agencies: bool = False  # regular cars CHP, interceptors FBI (police.agency_of); off: every police car is SFPD
+    plate_sources: dict | None = None  # dsf_materials.plate_sources (the SFPD fork): with it, a neutral racing stripe is baked into a texture (stripe_plate.py)
     atlas_size: tuple[int, int] | None = None
     merge_submodels: bool = False
     uid_seed: bytes | None = None  # 4 bytes; random when None
