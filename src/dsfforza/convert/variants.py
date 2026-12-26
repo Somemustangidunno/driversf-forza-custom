@@ -57,7 +57,7 @@ VARIANTS = {
         "Ford Shelby GT500 Super Snake BAD ASP (Jack Rourke)",
         850 / 550,
         40 * KG_PER_LB,
-        235.0,
+        253.0,  # what it does in the game (the user, 2026-12-27; it was fitted to 235 and crept past): felony level 6
         "jack",
         (59, 59, 64),
         white_body=True,

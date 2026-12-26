@@ -75,6 +75,11 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
 
 ## The v1.0.2 merge
 
+- **Done 2026-12-27**: large older packages (root version 3) load in the new plugin; the body atlas is 1024 but for liveries (a slot's file 4.8 to
+  8.5 MB instead of 9 to 12.5); the governor holds a car at its fitted top speed; topspeeds.lua has what a car reaches, not what it was fitted to;
+  no front plate on the DS3s.
+- [look] The new plugin has not been seen working or failing by itself: a test launch (ask first), then a drive.
+- "Spawn list full" is printed at every deal: once per model would do.
 - **Done 2026-12-26**: README, INSTALL, NOTICE; the Gallardos (`--gallardos`, dsfforza.custom); active wings checked against upstream (five cars,
   the same movement; the Aventador's wing arms were on the bumper, fixed). VERSION v1.1.0, the next free number for both projects: [ask].
 - The branch becomes main with a merge that takes this branch's tree (`git merge -s ours main` here, then main fast-forwards): [ask], after the test.

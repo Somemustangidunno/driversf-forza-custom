@@ -130,6 +130,9 @@ class ConvertOptions:
         None  # dsf_materials.plate_sources (the SFPD fork): with it, a neutral racing stripe is baked into a texture (stripe_plate.py)
     )
     atlas_size: tuple[int, int] | None = None
+    # the body atlas of a car without a livery in it (None: atlas_size). The full entry is loaded for every car around the player (35 slots),
+    # the cockpit's for the driven car alone (2): 2048 x 2048 in the full entry of every car was 5.6 MB of a slot's 9 to 12.
+    plain_atlas_size: tuple[int, int] | None = None
     merge_submodels: bool = False
     uid_seed: bytes | None = None  # 4 bytes; random when None
     # Interior entry (N+1000) from <car>_cockpit.carbin, steering wheel hinge,
@@ -831,7 +834,9 @@ def convert(
             car.body,
             lods,
             # a livery printed in the body atlas needs the sharper atlas (livery.LIVERY_ATLAS)
-            size=opts.atlas_size or (opts.livery_atlas if report.get("livery_paint") else None),
+            size=(opts.atlas_size or opts.livery_atlas)
+            if report.get("livery_paint")
+            else (opts.plain_atlas_size or opts.atlas_size),
             log=log,
             interior_vehc=interior,
             uid_seed=seed,

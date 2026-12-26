@@ -43,9 +43,16 @@ def forza_speeds(build: Path, vanilla: dict[int, float] | None = None) -> dict[s
         except (OSError, ValueError):
             continue
         media = report.get("media")
-        target = (((report.get("entry") or {}).get("handling") or {}).get("top_speed") or {}).get("target")
-        if media and target:
-            out[media] = round(float(target), 1)
+        fitted = ((report.get("entry") or {}).get("handling") or {}).get("top_speed") or {}
+        if media and fitted.get("target"):  # what the car reaches where that is more than it was fitted to
+            out[media] = round(
+                max(
+                    float(fitted[k])
+                    for k in ("target", "before", "after")
+                    if fitted.get(k) and (k != "before" or "after" not in fitted)
+                ),
+                1,
+            )
         elif media and vanilla and report.get("ok") and report.get("host") in vanilla:
             out[media] = vanilla[report["host"]]
     from dsfforza.convert.variants import (

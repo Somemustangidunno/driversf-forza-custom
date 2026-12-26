@@ -488,6 +488,8 @@ bool vehicle_table_ok(const Entry* entries, uint32_t count, uint32_t version, ui
         if (merged && (e.offset % kSector || (uint64_t)e.offset + read > file_size)) return false;
         if (read > largest) largest = read;
     }
+    // A package from before root v4 (the SFPD fork's, up to 0x30A000) says 3 at any size: the size decides, the buffer takes it the same way.
+    if (!merged && version == 3) return largest <= kStockRead || vehicle_buffer_ready();
     return largest > kStockRead ? version == kVehicleRoot && vehicle_buffer_ready() : version == 3;
 }
 
@@ -4284,6 +4286,7 @@ void st_vehicle_buffer(const char* dir)
     e.align_log2 = 4;
     ST_CHECK(vehicle_table_ok(&e, 1, 4, kStockRead + 16, false));
     ST_CHECK(!vehicle_table_ok(&e, 1, 4, kStockRead + 16, true));
+    ST_CHECK(vehicle_table_ok(&e, 1, 3, kStockRead + 16, false));  // an older large package
     e.size = sizeof g_vehicle_buffer - 3;  // name crosses 32 MiB
     ST_CHECK(!vehicle_table_ok(&e, 1, 4, UINT32_MAX, true));
     e.size = UINT32_MAX;

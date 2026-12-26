@@ -2152,6 +2152,8 @@ NO_PLATES = frozenset(
 # front end, the rear plate is placed as for any car.
 NO_FRONT_PLATE = frozenset(
     (
+        "cit_ds3_11",  # both DS3s: the user, 2026-12-27
+        "cit_ds3racing_11",
         "hon_civicsi_86",  # the 3rd gen Civic Si (the user, 2026-12-26)
         "mer_300sel_72",  # the user, 2026-12-25
         "acu_forzansx_05",

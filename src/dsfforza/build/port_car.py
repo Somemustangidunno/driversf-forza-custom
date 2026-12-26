@@ -232,6 +232,7 @@ FULL_LADDER = ("4:1,8:4,16:5", "4:2,8:4,16:5", "4:3,8:4,16:5", "4:4,8:4,16:5", "
 EXTERIOR_LADDER = (1, 2, 3, 4)
 SHADOW_LOD = 5
 STATIC_READ_BUFFER = vehicle_spool.STATIC_READ_BUFFER
+PLAIN_ATLAS_SIZE = (1024, 1024)  # the body atlas of a car without a livery (forza2dsf ConvertOptions.plain_atlas_size)
 # Car files the conversion reads; matched case-insensitively against the car's
 # folder in the zip. The carbin is required, the rest are used when present.
 WANTED = (
@@ -1869,6 +1870,7 @@ def build_car(
             keep_host_materials=True,
             textures=None if args.textures == "none" else args.textures,
             atlas_size=atlas_size,
+            plain_atlas_size=PLAIN_ATLAS_SIZE if atlas_size else None,
             merge_submodels=True,
             uid_seed=uid_prefix("geometry", uid_key),
             cockpit=use_cockpit,

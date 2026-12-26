@@ -240,6 +240,19 @@ def shown_top_speed(params: dict[int, float]) -> float:
     return H.displayed_speed(run[-1].v) * MPH
 
 
+def _hold_at(params: dict[int, float], target_mph: float, top_mph: float) -> None:
+    """The governor (p160) set so that a car that would reach `top_mph` stops at `target_mph`. With TOP_SPEED_GOVERNOR_HEADROOM above the
+    target a car with power to spare crept some 9 % past it (19 cars; the BAD ASP did 253 mph in the game for 235, 256 here)."""
+    low, high = (H.dsf_top_speed(_ForzaTop(mph)) for mph in (target_mph * GOVERNOR[0], top_mph / GOVERNOR[0]))
+    for _ in range(12):
+        params[160] = (low + high) / 2
+        if shown_top_speed(params) > target_mph:
+            high = params[160]
+        else:
+            low = params[160]
+    params[160] = low
+
+
 def fit_top_speed(
     params: dict[int, float], target_mph: float, rolling_floor: float = 1.0
 ) -> tuple[dict[int, float], dict]:
@@ -255,7 +268,7 @@ def fit_top_speed(
     if (
         before > target_mph * TOP_SPEED_OVER
     ):  # faster than Forza's car (the Beetle on a sports car's gearing): the governor holds it there
-        p[160] = min(p.get(160, 1e9), H.dsf_top_speed(_ForzaTop(target_mph * TOP_SPEED_GOVERNOR_HEADROOM)))
+        _hold_at(p, target_mph, before)
         report["governor"] = round(p[160], 1)
         report["after"] = round(shown_top_speed(p), 1)
         return p, report
@@ -299,6 +312,12 @@ def fit_top_speed(
             if now >= target_mph * TOP_SPEED_TOLERANCE:
                 break
         report["torque x"] = round(f, 2)
+    if (
+        now > target_mph * TOP_SPEED_OVER
+    ):  # power to spare (a variant's engine): it crept past through the governor's headroom
+        _hold_at(p, target_mph, now)
+        report["governor"] = round(p[160], 1)
+        now = shown_top_speed(p)
     report["after"] = round(now, 1)
     return p, report
 
