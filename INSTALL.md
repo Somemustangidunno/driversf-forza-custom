@@ -38,6 +38,14 @@ built. Everything the tools print goes to `out\logs\install-<date-time>.log`.
 | `--build-only`, `--install-only` | only build, or only install the last build |
 | `--car-compression deflate` or `off` | lossless `DSFZ` compression of built `car.sp` files (default `deflate`, ~82% smaller; `off` writes plain `CHNK`) |
 | `--no-write-profile` | don't mark the new garage cars owned in the save (below) |
+| `--police` | also builds and installs the SFPD police cars (77) |
+| `--felony-patches` | with `--police`: patches your Felony Rework with the SFPD pursuit system ([game-mods/felony-rework](game-mods/felony-rework/README.md)). It needs the original mod installed first; `--uninstall` puts the files back |
+| `--super-snakes` | also the Shelby GT500 Super Snake and Jack Rourke's Super Snake |
+| `--gallardos` | also the Gallardo LP 560-4 and LP 550-2 Valentino Balboni, made from the game's own Gallardo; needs the Forza Horizon disc. A game that has them keeps them without the option |
+| `--fm3-ultimate` | also the 86 cars only Forza Motorsport 3 has; needs both Ultimate Collection discs in `assets` |
+| `--uncap-speed` | patches `Driver.exe` (a copy is kept): the boost and the AI cars in a pursuit go up to 300 mph |
+| `--no-crash-guard` | leaves out the crash guard (`plugins\dsf_replayguard.asi`) |
+| `--no-unlimiter` | leaves out the Unlimiter, which the game needs to load this many cars |
 | `--status` | what is installed |
 | `--migrate` | move an install from before the rename to dsfcars to the new names ([below](#installs-from-before-the-rename-to-dsfcars)) |
 | `--report` | a zip for a bug report ([below](#reporting-a-bug)) |

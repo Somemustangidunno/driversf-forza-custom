@@ -75,9 +75,9 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
 
 ## The v1.0.2 merge
 
+- **Done 2026-12-26**: README, INSTALL, NOTICE; the Gallardos (`--gallardos`, dsfforza.custom); active wings checked against upstream (five cars,
+  the same movement; the Aventador's wing arms were on the bumper, fixed). VERSION v1.1.0, the next free number for both projects: [ask].
+- The branch becomes main with a merge that takes this branch's tree (`git merge -s ours main` here, then main fast-forwards): [ask], after the test.
+- 17 newer upstream commits (to `c8496dc9`): merge before the big rebuild.
 - [ask] Host-free builds (upstream's default) for the whole roster, once the test cars hold up in the game.
-- README and INSTALL: the fork's parts (police, FM3, the install menu, Felony Rework) onto upstream's texts.
-- Version names (upstream has v1.0.x too) and how the branch becomes master.
-- The two Gallardos are hand-made packages (`forza.dsf.*`): they need a build of their own, or the big rebuild drops them.
-- Check that the static-wing rule doesn't hold back upstream's active wings.
 - After the merge, check hand-set per-car values made against a host (plates are done).

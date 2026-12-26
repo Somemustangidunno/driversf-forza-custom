@@ -11,7 +11,7 @@ CHASSIS, REAR, WING = (0, 0), (9, 9), (21, 23)
 
 
 class BumperStructure(unittest.TestCase):
-    def panel(self, moving: bool):
+    def panel(self, *, moving: bool):
         sub = SimpleNamespace(lod=1, exposed="rear", tri_array=lambda: np.array([[0, 1, 2]]))
         arm = SimpleNamespace(name="winga_arm2", subsections=[sub])
         plan = DamagePlan.__new__(DamagePlan)

@@ -43,6 +43,7 @@
   "src/dsfforza/convert/stripes.py": {"FBT001": 1, "FBT002": 1},
   "src/dsfforza/convert/super_snake.py": {"ARG001": 2, "ARG005": 3, "FBT001": 1, "FBT002": 1},
   "src/dsfforza/convert/trim_art.py": {"C901": 1, "PLR0912": 1, "PLR0915": 1},
+  "src/dsfforza/custom/stripe.py": {"C901": 1, "PLR0912": 1, "PLR0915": 1},
   "src/dsfforza/formats/carbin.py": {"FBT001": 1, "FBT002": 1, "PLR0915": 1},
   "src/dsfforza/formats/forza_audio.py": {"C901": 1, "PLR0912": 1},
   "src/dsfforza/formats/fxobj.py": {"C901": 1, "PLR0912": 1, "PLR0915": 1},

@@ -1139,6 +1139,8 @@ class Run:
             self.build_variants()
         if getattr(args, "fm3_ultimate", False):
             self.build_fm3()
+        if getattr(args, "gallardos", False) or self.had_gallardos():
+            self.build_gallardos()
 
     def build_discs(self, dirs: BuildDirs, exclude: list[str]) -> None:
         from dsfforza.build import port_batch
@@ -1284,6 +1286,34 @@ class Run:
                 f"The cars built so far are kept in {dirs.staging} and reused by the next run.",
             ) from error
         self.police_build = promote(dirs)
+
+    def gallardos_dir(self) -> Path:
+        """The two custom Gallardos' build folder, beside the main build (out/build-gallardos)."""
+        return Path(self.args.out).parent / (Path(self.args.out).name + "-gallardos")
+
+    def had_gallardos(self) -> bool:
+        """The game has them (forza.dsf.*): an install replaces every car, so they are built and put back."""
+        return self.game is not None and any((self.game / "dsfcars" / "cars").glob("forza.dsf.*"))
+
+    def build_gallardos(self) -> None:
+        """--gallardos: the LP 560-4 and the LP 550-2 Valentino Balboni, made from the game's own LP 560-4 (dsfforza.custom.gallardo). A
+        failure leaves them out: the other cars are built."""
+        from dsfforza.custom import gallardo
+        from dsfforza.game import game_paths
+
+        self.reporter.stage("build", "running", "the custom Gallardos")
+        os.environ["DSF_GAME_DIR"] = str(self.game)
+        try:
+            gallardo.build(game_paths.vanilla(self.vanilla_archive, quiet=True), self.gallardos_dir(), log)
+        except (
+            OSError,
+            ValueError,
+            LookupError,
+            sqlite3.Error,
+            SystemExit,
+        ) as error:  # (SystemExit: the car data without its disc)
+            log(f"the custom Gallardos were not built: {error}")
+            self.summary.notes.append(f"the custom Gallardos were not built: {error}")
 
     def fm3_dir(self) -> Path:
         """The FM3 build's folder, beside the main build (out/build-fm3)."""
@@ -1550,6 +1580,7 @@ class Run:
         )
         cars_dir = game / "dsfcars" / "cars"
         had_fm3 = cars_dir.is_dir() and any(cars_dir.glob("forza.fm3.*"))  # (the SFPD fork's FM3 build: put back below)
+        had_gallardos = self.had_gallardos()
         had_variants = (
             [v for v in ("supersnake", "jack") if any((game / "dsfcars" / "cars").glob(f"{v}.*"))]
             if (game / "dsfcars" / "cars").is_dir()
@@ -1625,6 +1656,23 @@ class Run:
                 f"install: the game had FM3 cars, and there is no FM3 build to put them back from: run `{command_name()} --fm3-ultimate`"
             )
             extra += " (the FM3 cars it had are gone: run it with --fm3-ultimate)"
+        gallardos = self.gallardos_dir() / "packages"
+        if (getattr(args, "gallardos", False) or had_gallardos) and gallardos.is_dir():
+            from dsfforza.build import car_manager
+
+            self.reporter.stage("install", "running", "the custom Gallardos, through the car manager")
+            try:
+                car_manager.main(["install", str(gallardos), "--game", str(game)])
+                extra += " and the custom Gallardos"
+            except SystemExit as error:
+                if error.code not in (None, 0):
+                    log(f"install: the custom Gallardos were not installed: {error}")
+                    extra += f" (the custom Gallardos NOT installed: {error})"
+        elif had_gallardos:
+            log(
+                f"install: the game had the custom Gallardos, and there is no build of them: run `{command_name()} --gallardos`"
+            )
+            extra += " (the custom Gallardos it had are gone: run it with --gallardos)"
         # the Super Snakes (--super-snakes), or the ones the game had before this install
         for variant_id in ("supersnake", "jack"):
             folder = (getattr(self, "variant_builds", {}) or {}).get(variant_id) or self.variant_dir(variant_id)
@@ -1980,6 +2028,12 @@ def build_parser() -> argparse.ArgumentParser:
         "their own, made from the GT500's files with their own badges, side stripes, engines and top speeds (convert/variants.py)",
     )
     build.add_argument(
+        "--gallardos",
+        action="store_true",
+        help="also build and install two cars made from the game's own Gallardo LP 560-4: the LP 560-4 without a front plate and the LP 550-2 "
+        "Valentino Balboni with its stripe (dsfforza/custom/gallardo.py; needs the Forza Horizon disc)",
+    )
+    build.add_argument(
         "--agencies",
         action="store_true",
         help=argparse.SUPPRESS,  # disabled for now: the CHP/FBI liveries are not finished (every police car is SFPD)
@@ -2077,6 +2131,10 @@ MENU_MAIN = (
     (
         "--super-snakes",
         "also build and install the Shelby GT500 Super Snake and Jack Rourke's Super Snake as garage cars",
+    ),
+    (
+        "--gallardos",
+        "also build and install the Gallardo LP 560-4 and LP 550-2 Valentino Balboni, made from the game's own Gallardo",
     ),
     (
         "--felony-patches",

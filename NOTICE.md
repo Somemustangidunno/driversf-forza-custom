@@ -2,9 +2,9 @@
 
 ## Upstream
 
-This fork starts from [xob0t/driversf-forza](https://github.com/xob0t/driversf-forza) v0.3.0 (MIT licence,
-`LICENSE`): the converter, the installer, the `dsfcars` plugin (`plugin/dsfcars.asi`, shipped as upstream built it; its
-source is not in this repository) and the research notes are upstream's work. The acknowledgements in the upstream
+This fork starts from [xob0t/driversf-forza](https://github.com/xob0t/driversf-forza) v0.3.0 and has its v1.0.2
+merged (MIT licence, `LICENSE`): the converter, the installer, the `dsfcars` plugin (source in `plugin/`, built here with
+the fork's changes) and the research notes are upstream's work. The acknowledgements in the upstream
 README (DriverNGToolkit, Driver-SF-Traffic-Extension, driver-tools, carbin-garage, ForzaTech-extraction-tools, Ultimate
 ASI Loader, vgmstream, unluac, Ghidra, Capstone) apply to this fork unchanged.
 

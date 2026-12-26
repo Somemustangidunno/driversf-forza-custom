@@ -2,11 +2,22 @@
 
 The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's full notes and the cars it rebuilds).
 
+## v1.1.0 (not released yet)
+
+- **Upstream v1.0.2** and its newer commits merged, with everything of this fork on top. Upstream's cars no longer borrow a base car of the
+  game, they convert faster, and the active rear wings (R8, Veyron, SL65, Aventador and others) rise and tilt as in Forza.
+- **Custom Gallardos**: `--gallardos` builds the LP 560-4 and the LP 550-2 Valentino Balboni; a game that has them keeps them.
+- **Model IDs** run up to 2200 (upstream's limit). Cars an earlier version of this fork put above that are moved by the install.
+- **Police**: calmer acceleration at the same top speeds (patch log 024), at most five police models in the game's spawn list, takeovers by the
+  car's top speed, police sight and the cooldown grow with the felony level.
+- Everything listed under v1.0.7, which was not released.
+
 ## v1.0.6b
 
-- **Crash guard hotfix for v1.0.6a** (`plugins\dsf_replayguard.asi` only, no rebuild): the pursuit crashes. Besides v1.0.7's four sites (O, P, D2, Q) it guards three more: the replay recorder's next-free-key lookup walking a stale chain (0x749a32, a felony-4 crash), its unlink of a record no longer in its list (0x74afb9) and a vehicle whose sub-object at +0x578 is not there yet (0x414516 and 0x428cdd, the second the crash as felony 5 is reached and the Felony Rework adds its cars), read as an empty one; 0x74afb9 and 0x414516 are from another player's crash dumps (2026-12-21). All through the vectored handler. Not guarded: 0xbc1d78 (a render object never created, in a third dump), which skipping would not make safe.
+- **Crash guard hotfix for v1.0.6a** (`plugins\dsf_replayguard.asi`, no rebuild): the pursuit crashes. Besides v1.0.7's four sites (O, P, D2, Q) it guards three more: the replay recorder's next-free-key lookup walking a stale chain (0x749a32, a felony-4 crash), its unlink of a record no longer in its list (0x74afb9) and a vehicle whose sub-object at +0x578 is not there yet (0x414516 and 0x428cdd, the second the crash as felony 5 is reached and the Felony Rework adds its cars), read as an empty one; 0x74afb9 and 0x414516 are from another player's crash dumps (2026-12-21). All through the vectored handler. Not guarded: 0xbc1d78 (a render object never created, in a third dump), which skipping would not make safe.
+- **Police spawn list** (`spawn-list-fix.cmd`): at most five police models at a time. The game's list holds five and does not check it; six (v1.0.4 to v1.0.6a) overwrote its count, 26 (v1.0.7 as packaged) other memory: police spawned as Tanner's car or a Solstice.
 
-## v1.0.7
+## v1.0.7 (not released; part of v1.1.0)
 
 - **Forza Motorsport 3 Ultimate Collection** as a source game, an advanced installer option: `--fm3-ultimate` (or the menu's advanced section) also builds the 86 FM3 cars no other game has, including the Ultimate Collection's race liveries. It needs both Ultimate Collection discs (Play Disc and Content Install Disc) in `assets/`. FM3's models (half-float vertices, their own UV regions), wheels (the stock wheel the gamedb names), engine sounds (FSB3), liveries (`HasLivery`) and digital displays (drawn dark) are read; the FM3 C-Class touring car is left out (a duplicate of FM4's).
 - **Model IDs 3000..9999**: the car manager gives them out once 1..999 are taken (the plugin's `archive.high_ids`; `dsfcars.ini` max_id 10000), so the FM3 cars fit beside the others.

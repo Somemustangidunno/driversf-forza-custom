@@ -61,7 +61,7 @@ def fit_handling(dsf: Path, media: str, spec: dict, year: int) -> tuple[dict, di
     )
     specs = handling_dsf.Specs(spec["mass"], spec["kw"], car.peak_torque[0], spec["drive"], year)
     real_specs = handling_dsf.specs_from_forza
-    handling_dsf.specs_from_forza = lambda *a, **k: specs  # the car is in no gamedb: its own figures
+    handling_dsf.specs_from_forza = lambda *_a, **_k: specs  # the car is in no gamedb: its own figures
     try:
         host = handling.load_host(dsf, SOURCE)
         fleet = handling_dsf.load_fleet()
