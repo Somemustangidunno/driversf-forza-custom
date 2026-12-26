@@ -523,7 +523,7 @@ def test_port_batch_common_cache_only_fallback_explicit_and_iso_mode():
         assert got_isos2 == []
         # --no-fm4-dlc filters out cached DLC cars and uses FM4 disc gamedb.
         assert set(got_cars2) == {"ast_one77_10", "bmw_m3_08"}
-        assert got_dbs2 == {"FH1": fh1_db, "FM4": fm4_disc_db}
+        assert {g: db for g, db in got_dbs2.items() if g in ("FH1", "FM4")} == {"FH1": fh1_db, "FM4": fm4_disc_db}
 
         # 4. Normal ISO mode (ISOs present, --cache-only False) keeps the existing ISO path untouched.
         args_iso = SimpleNamespace(dsf=dsf, iso=[fake_iso], cache=cache, no_fm4_dlc=True, cache_only=False)

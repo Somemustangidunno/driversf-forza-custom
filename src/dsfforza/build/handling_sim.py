@@ -240,12 +240,15 @@ def shown_top_speed(params: dict[int, float]) -> float:
     return H.displayed_speed(run[-1].v) * MPH
 
 
-def fit_top_speed(params: dict[int, float], target_mph: float) -> tuple[dict[int, float], dict]:
+def fit_top_speed(
+    params: dict[int, float], target_mph: float, rolling_floor: float = 1.0
+) -> tuple[dict[int, float], dict]:
     """The car's parameters with its simulated top speed (as the speedometer shows it) brought up to Forza's `target_mph`
     where it falls short, as little as it takes: 1. the governor (p160) at the speed the car should reach; 2. longer
     gearing (p361) when even with torque to spare the redline in top gear is short; 3. less drag (p509); 4. more torque
-    (p18). Each is limited (TOP_SPEED_*); a car that still falls short keeps what the limits reached. Returns
-    (parameters, report)."""
+    (p18). Each is limited (TOP_SPEED_*); a car that still falls short keeps what the limits reached. rolling_floor (the police
+    cars): before any torque, the rolling resistance (p13, far above a real car's) down to this share of its own, so the speed
+    doesn't come from a stronger engine. Returns (parameters, report)."""
     p = dict(params)
     before = shown_top_speed(p)
     report = {"target": round(target_mph, 1), "before": round(before, 1)}
@@ -281,6 +284,14 @@ def fit_top_speed(params: dict[int, float], target_mph: float) -> tuple[dict[int
             if now >= target_mph * TOP_SPEED_TOLERANCE:
                 break
         report["drag x"] = round(f, 2)
+    rolling = accessor(p)(13)
+    if now < target_mph * TOP_SPEED_TOLERANCE and rolling_floor < 1.0 and rolling > 0:
+        f = 1.0
+        while now < target_mph * TOP_SPEED_TOLERANCE and f > rolling_floor:
+            f = max(round(f - 0.1, 2), rolling_floor)
+            p[13] = rolling * f
+            now = shown_top_speed(p)
+        report["rolling x"] = round(f, 2)
     if now < target_mph * TOP_SPEED_TOLERANCE:
         for f in [x / 10 for x in range(11, int(TOP_SPEED_TORQUE_CAP * 10))] + [TOP_SPEED_TORQUE_CAP]:
             p[18] = torque * f
