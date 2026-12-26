@@ -2,7 +2,12 @@
 
 The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's full notes and the cars it rebuilds).
 
-## v1.0.6b
+## v1.0.6c
+
+- **Replaces v1.0.6b**, whose police spawn list fix hung the game on LOADING. The same crash guard and a corrected `spawn-list-fix.cmd`, which also
+  repairs an install v1.0.6b's script changed.
+
+## v1.0.6b (withdrawn: could hang on LOADING)
 
 - **Crash guard hotfix for v1.0.6a** (`plugins\dsf_replayguard.asi`, no rebuild): the pursuit crashes. Besides v1.0.7's four sites (O, P, D2, Q) it guards three more: the replay recorder's next-free-key lookup walking a stale chain (0x749a32, a felony-4 crash), its unlink of a record no longer in its list (0x74afb9) and a vehicle whose sub-object at +0x578 is not there yet (0x414516 and 0x428cdd, the second the crash as felony 5 is reached and the Felony Rework adds its cars), read as an empty one; 0x74afb9 and 0x414516 are from another player's crash dumps (2026-12-21). All through the vectored handler. Not guarded: 0xbc1d78 (a render object never created, in a third dump), which skipping would not make safe.
 - **Police spawn list** (`spawn-list-fix.cmd`): at most five police models at a time. The game's list holds five and does not check it; six (v1.0.4 to v1.0.6a) overwrote its count, 26 (v1.0.7 as packaged) other memory: police spawned as Tanner's car or a Solstice.
