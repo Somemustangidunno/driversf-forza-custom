@@ -915,6 +915,7 @@ def _prepare_fast_items(
     wheel: bool,
     is_chrome: bool,
     exposed: bool,
+    is_paint: bool = False,
 ) -> tuple[list[tuple], dict[tuple, int]]:
     sub_key_counts: dict[tuple, int] = {}
     item_meta: list[tuple] = []
@@ -1025,7 +1026,7 @@ def _try_add_material_fast(
     if wheel and not use_fused_c:
         return None
     item_meta, sub_key_counts = _prepare_fast_items(
-        items, sub_tris, routes, wheel=wheel, is_chrome=is_chrome, exposed=exposed
+        items, sub_tris, routes, wheel=wheel, is_chrome=is_chrome, exposed=exposed, is_paint=is_paint
     )
     chunks: list[list[np.ndarray]] = [[] for _ in range(7)]
     raw_chunks: list[bytes] = []

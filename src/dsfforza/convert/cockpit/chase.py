@@ -52,6 +52,30 @@ CHASE_HEIGHT = 1.71
 CHASE_AZIMUTHS = 12
 
 
+# --- the SFPD fork's (ported onto upstream v1.0.2) ---
+
+def drifted_uvs(t, family: str, uvs):
+    """Atlas UVs for a triangle no planned region holds whose subsection has no flat cell (chase_flats found none of
+    its triangles off the regions): the region that holds the triangle's centre (else the nearest), its corners
+    clamped into that region. The chase ring's and rear half's decimated copies (ChaseCabin.ensure_culled, made after
+    chase_flats) move a corner a little off the region it was in; their flat cell lookup then found nothing (the
+    McLaren P1's seats, the police BMW X5 M: the conversion failed)."""
+    w, h = t.src_sizes[family]
+    cu = min(1.0, max(0.0, sum(u for u, _ in uvs) / len(uvs))) * w
+    cv = min(1.0, max(0.0, sum(v for _, v in uvs) / len(uvs))) * h
+
+    def distance(r):
+        s = r.src
+        return max(s[0] - cu, 0.0, cu - s[2]) + max(s[1] - cv, 0.0, cv - s[3])
+
+    r = min(t.regions.get(family, ()), key=distance)
+    s, scale = r.src, t._scale_of(r)
+    return [
+        r.map(min(s[2], max(s[0], min(1.0, max(0.0, u)) * w)) / w, min(s[3], max(s[1], min(1.0, max(0.0, v)) * h)) / h, (w, h), scale, t.size)
+        for u, v in uvs
+    ], (family, t.regions[family].index(r))
+
+
 def chase_camera(vo3d_data: bytes | None) -> tuple[float, float]:
     """(distance, height) of DSF's rest Normal chase camera in car-origin space from a
     host's VO3D: distance = p302 behind origin, height = p301 + p304 above origin

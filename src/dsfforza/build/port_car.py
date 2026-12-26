@@ -114,6 +114,84 @@ from dsfforza.formats.xiso import XIso
 from dsfforza.game import game_paths
 
 
+# --- the SFPD fork's (ported onto upstream v1.0.2) ---
+
+def _extract_wheel(
+    source: Source, media: str, cache: Path, log=print, wheel_zip: str | None = None, stock: bool = False
+) -> list[str]:
+    """Put the car's wheel texture (WHEEL_FILES) into its cache folder, beside the
+    car files; its own stamp, so caches made before stay valid. Returns the files
+    written (cached: the stamp's list; none if the car has no wheel archive)."""
+    folder = cache / source.game.lower() / media
+    path, prefix = wheel_source(source, wheel_zip or media)  # (a variant's own wheel archive: media/wheels/<wheel_zip>.zip)
+    wanted = {w.format(name=wheel_zip or media).lower(): WHEEL_RENAME.get(w, w).lower() for w in WHEEL_FILES}
+
+    def open_wheel():
+        if source.package:
+            image, package = open_package(source)
+            try:
+                return image, ForzaZip(package.open(path)), prefix
+            except Exception:
+                image.close()
+                raise
+        image = XIso(source.iso)
+        try:
+            archive = ForzaZip(image.open(image.find(path)))
+        except KeyError:
+            archive = None
+        except Exception:
+            image.close()
+            raise
+        return image, archive, prefix
+
+    def match(rel: str, _written: list[str]):
+        target = wanted.get(rel.lower())
+        return (folder / target, target) if target is not None else None
+
+    expected = {"path": path, "prefix": prefix, "wanted": list(WHEEL_FILES)}
+    if stock:  # the stamp of the car's own (empty) archive stays apart: WHEEL_STAMP's own key
+        expected["stock"] = wheel_zip
+    cached, written = _extract_stamped(folder, WHEEL_STAMP if not stock else WHEEL_STAMP + ".stock", expected, open_wheel, match)
+    if not cached:
+        log(
+            f"{media}: wheel texture {', '.join(written) if written else 'not found'} ({path}{'::' + prefix if prefix else ''})"
+        )
+    return written
+
+
+def _roster_sources(isos, name: str, game: str) -> list[Source]:
+    """`name`'s sources in `game` (the roster of the discs and the DLC packs, cached per process)."""
+    from dsfforza.build import fm4_dlc
+
+    cars, _ = roster(list(isos), fm4_dlc.packages())
+    car = cars.get(name.lower())
+    return [s for s in car.sources if s.game == game] if car else []
+
+
+def stock_wheel(game: str, media: str) -> str | None:
+    """The wheel a car's gamedb row names (Data_Car.StockWheelID -> List_Wheels.MediaName) when it is another car's: FM3's
+    #5 Porsche GT1 has the #26's, many race cars a team-mate's or a series' wheel. None when it is the car's own or unknown."""
+    from dsfforza.build import fm4_dlc
+
+    path = fm4_dlc.gamedb_path(game)
+    if not path.exists():
+        return None
+    try:
+        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            row = db.execute(
+                "SELECT w.MediaName FROM Data_Car c JOIN List_Wheels w ON w.ID = c.StockWheelID"
+                " WHERE lower(c.MediaName) = lower(?)",
+                (media,),
+            ).fetchone()
+        finally:
+            db.close()
+    except sqlite3.Error:
+        return None
+    name = row[0] if row else None
+    return name if name and name.upper() != "NULL" and name.lower() != media.lower() else None
+
+
 def write_atomic(path: Path | str, data: bytes | str) -> None:
     """Atomic cache write (keeps the existing copy if another worker holds it open)."""
     _fs.write_atomic(path, data, keep_if_locked=True)

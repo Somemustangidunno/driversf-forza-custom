@@ -128,7 +128,7 @@ class PlanTest(unittest.TestCase):
         for i in range(153, 2201):
             names = {"maker_group": f"Maker{i % 64}", "model": f"Model{i}"}
             cars.append({"id": i, "key": f"forza.fh4.car_{i}", "folder": folder, "manifest": {"names": names}})
-        hud, glyphs, _, pictures = car_gui._plan_entries(cars, self.strings, {300}, set(self.strings), emblem=set())
+        hud, glyphs, _, pictures, _ = car_gui._plan_entries(cars, self.strings, {300}, set(self.strings), emblem=set())
         self.assertEqual(len(hud), 2048)
         self.assertEqual(len(pictures), 2048)
         self.assertEqual(len(glyphs), 2048 + 64)
@@ -143,7 +143,7 @@ class PlanTest(unittest.TestCase):
             self.car(4, "XYZ_Car_10", "XYZ", "CAR", images=False),
         ]
         used_codes = {65, 256, 300}  # the font's: new 16-bit codes go past 300
-        hud, glyphs, strings, pictures = car_gui.plan(
+        hud, glyphs, strings, pictures, _ = car_gui.plan(
             cars, self.strings, used_codes, set(self.strings), emblem={c["id"] for c in cars}
         )
         # A vanilla maker and model: the game's badge and plate, no glyphs or strings.

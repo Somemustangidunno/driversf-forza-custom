@@ -1095,6 +1095,13 @@ def decoded_atlas(folder: Path):
     return current[1] if current is not None and current[0] == folder.resolve() else None
 
 
+# Cars whose two colours are the other way round in DSF (the SFPD fork): Forza's paint is the black part of the Veyron 16.4's
+# two-tone and its stripe mask the red sides (the converter draws the mask in one fixed colour, the rest in the paint the player
+# picks: the car was permanently red and the black bits took the paint). With the mask inverted (stripes.STRIPE_COLOUR_CARS gives it
+# black) the red sides take the paint.
+INVERTED_STRIPE_CARS = frozenset({"bug_veyron_09"})
+
+
 class AtlasCache:
     """Decoded Forza atlases (RGBA, top mip) for one car folder. Each cache has
     its own copy of the texels (callers change them: fill_transparent), unless

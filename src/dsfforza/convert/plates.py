@@ -1545,6 +1545,7 @@ def window_triangles(corners: np.ndarray, end: str, s_range, y_range) -> list[in
     return np.flatnonzero(hit).tolist()
 
 
+DEFAULT_SIZE = (0.26, 0.122)  # vanilla median quad: a plate placed by hand where the host has none (the SFPD fork)
 MOUNT_SECTIONS = ("trunk", "bumperr")  # Forza sections a rear plate is mounted on: their damage rule is the plate's
 MOUNT_REACH = 0.12  # a plate on the plain body this near one of them (m) goes with it
 
@@ -1556,8 +1557,12 @@ def _mount_section(tris, plate: Plate) -> str | None:
     s, y = plate.centre
     c = np.array([-s, y, plate.depth])
     best, name = MOUNT_REACH, None
-    for sec in {t[2] for t in tris if t[2].lower().startswith(MOUNT_SECTIONS)}:
-        pts = np.array([q for t, _, n, _ in tris if n == sec for q in t], float).reshape(-1, 3)
+    corners, _cls, names, _feat = tris  # _body_tris_slice's packed triangles
+    names = np.asarray(names, dtype=object)
+    for sec in {n for n in names.tolist() if n.lower().startswith(MOUNT_SECTIONS)}:
+        pts = np.asarray(corners[names == sec], float).reshape(-1, 3)
+        if not len(pts):
+            continue
         d = float(np.linalg.norm(pts - c, axis=1).min())
         if d < best:
             best, name = d, sec
@@ -1628,7 +1633,7 @@ def plan(
         hp = host.plates.get(end)
         by_hand = (placement or {}).get(end, {}).get("at")
         if hp is None and by_hand is not None:  # a host without a plate here (a pickup): a default one
-            hp = HostPlate(end, (by_hand[0], by_hand[1], 0.0), DEFAULT_SIZE, (0, 0), 0)
+            hp = HostPlate(end, (by_hand[0], by_hand[1], 0.0), DEFAULT_SIZE, (0, 0), 0)  # (the SFPD fork's default plate)
         if end in skip_ends:
             report[end] = {"source": "none", "note": "no plate at this end on this car"}
             continue
@@ -1667,7 +1672,7 @@ def plan(
             log(f"plates: {error}")
             continue
         if end == "rear" and not p.surface.lower().startswith(MOUNT_SECTIONS):
-            p.surface = _mount_section(tris, p) or p.surface
+            p.surface = _mount_section(by_end[end], p) or p.surface
         if chosen.get("panel"):  # by hand: the plate goes with this panel's damage rule (damage/host.py), whatever section it lies on
             p.surface = chosen["panel"]
         lod_depths(p, car_body, sorted(lods), place, by_lod)

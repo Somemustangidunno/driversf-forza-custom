@@ -139,6 +139,20 @@ NONR_LIMITS = (0x6D000, 0x1000, 0x1000)
 VSCT_SIZE = 3 * VSCT_RECORD.size  # three 28-byte records
 
 
+# --- the SFPD fork's (ported onto upstream v1.0.2) ---
+
+def _car_key(car: dict) -> str:
+    return key_of(car["game"], _shown(car), bool(car.get("police")), (car.get("variant") or {}).get("id"))
+
+
+def _shown(car: dict) -> str:
+    """The media a package is known by: a variant's own (convert/variants.py), else the source car's (the picture is the build's own)."""
+    from dsfforza.convert import variants
+
+    variant = variants.VARIANTS.get((car.get("variant") or {}).get("id"))
+    return variant.media_out if variant and variant.media_out else car["media"]
+
+
 def _gui():
     from dsfforza.game import gui_assets
 
@@ -1486,7 +1500,7 @@ def _pack_one_car(
     from dsfforza.build import car_package
 
     comp_mode = car_compression.normalize_mode(compression)
-    key = key_of(car["game"], car["media"])
+    key = _car_key(car)
     out_path = out_dir / f"{key}{SUFFIX}"
     car_builder = builder if builder is not None else (_car_job_builder(build, car["media"]) or fallback_builder)
     picture_path = build / "pack" / "pictures" / f"dsfforza_{car['media'].lower()}.dds"
@@ -1540,7 +1554,9 @@ def _pack_one_car(
     images[EMBLEM] = emblem
     raw_sha_box: list[str] | None = [] if (record_index and fp is None and chunk_digest is None) else None
     model_id, car_sp = car_package.make_bytes(
-        chnk_path, None, car["host"], vanilla, as_bytearray=True, raw_sha256_out=raw_sha_box
+        chnk_path, None, car["host"], vanilla,
+        car_package.POLICE_CATEGORY if car.get("police") else None,  # the SFPD fork's police versions: the game's police category
+        as_bytearray=True, raw_sha256_out=raw_sha_box,
     )
     if record_index and fp is None:
         c_digest = (
@@ -1558,7 +1574,7 @@ def _pack_one_car(
     bars = (car.get("handling") or {}).get("bars") or {}
     requires = list(PIPELINE_REQUIRES)
     requires.extend(shader_requirements(car_sp, summary=summary))
-    source = {"pipeline": "dsfforza", "game": car["game"], "media": car["media"]}
+    source = {"pipeline": "dsfforza", "game": car["game"], "media": _shown(car)}  # a variant's own media (the SFPD fork)
     if car_builder is not None:
         source["builder"] = car_builder
     manifest = {
@@ -1734,7 +1750,7 @@ def _dedupe_pack_tasks(tasks: list[tuple], *, need_hashes: bool):
     badge_shas: dict[bytes, str] = {}
     plate_shas: dict[bytes, str] = {}
     for item in tasks:
-        k = key_of(item[0]["game"], item[0]["media"])
+        k = _car_key(item[0])
         idx = key_to_idx.get(k)
         if idx is None:
             idx = len(unique_tasks)
@@ -1827,7 +1843,7 @@ def pack(
 
         def _run_item(item):
             car = item[0]
-            k = key_of(car["game"], car["media"])
+            k = _car_key(car)
             gname = (car.get("game") or "FM4").upper()
             return _pack_one_car(
                 *item,
@@ -1859,7 +1875,7 @@ def pack(
 
     if reuse_index_path is not None:
         index_entries = {
-            key_of(item[0]["game"], item[0]["media"]): res[3]
+            _car_key(item[0]): res[3]
             for item, res in zip(unique_tasks, unique_results, strict=True)
             if res[3] is not None
         }

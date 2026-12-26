@@ -109,6 +109,16 @@ _MOUNT_SKIP_SECTIONS = frozenset({"interior", "steering_wheel", "cagerace"})
 _MOUNT_CHUNK_PAIRS = 65_536
 
 
+# --- the SFPD fork's (ported onto upstream v1.0.2) ---
+
+def _nearest(points: np.ndarray, others: np.ndarray) -> np.ndarray:
+    """Distance from each of `points` to the nearest of `others` (both N x 3)."""
+    d = np.full(len(points), np.inf)
+    for k in range(0, len(others), 2048):
+        d = np.minimum(d, np.sqrt(((points[:, None, :] - others[None, k : k + 2048, :]) ** 2).sum(-1)).min(1))
+    return d
+
+
 class _AssignMap(Mapping):
     """Compact per-subsection panel assignment map compatible with `dict[(sid, k), pair]`.
 

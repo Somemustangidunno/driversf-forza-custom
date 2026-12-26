@@ -70,6 +70,55 @@ EMBLEM_COMPAT_GLOB = "emblem_compat_*.dds"
 GUI_ROOT_LIMIT = 16384
 
 
+# --- the SFPD fork's (ported onto upstream v1.0.2) ---
+
+def alphabetical_makers(hud: dict, makers_of: dict, strings: dict[int, str], used: set[int]) -> dict:
+    """The makers' string IDs in alphabetical order: {"strings": {id: text}, "vanilla": {old ID string: new},
+    ...}. `hud` entries of the packages' cars are changed in place; `makers_of`: car ID -> its maker text."""
+    g = _gui()
+    text_of = {}  # maker text (upper case) -> the text as the game writes it
+    vanilla_ids = {}  # the vanilla ManufacturerName string -> maker text
+    for fields in g.vanilla_stats().values():
+        try:
+            raw = fields["ManufacturerName"]
+            text = strings[int(raw.split(":")[1])]
+        except (KeyError, ValueError, IndexError):
+            continue
+        vanilla_ids[raw] = text.upper()
+        text_of.setdefault(text.upper(), text)
+    for text in makers_of.values():
+        text_of.setdefault(text, text)
+    ranked = sorted(text_of, key=lambda t: (t.casefold(), t))
+    if MAKER_FIRST + len(ranked) >= 900000 or any(MAKER_FIRST + i in used for i in range(len(ranked))):
+        raise SystemExit("the string IDs for the alphabetical maker list are taken")
+    alias = {text: f"ID:{MAKER_FIRST + i}" for i, text in enumerate(ranked)}
+    for car_id, text in makers_of.items():
+        hud[car_id]["ManufacturerName"] = alias[text]
+    return {
+        "strings": {MAKER_FIRST + i: text_of[text] for i, text in enumerate(ranked)},
+        "vanilla": {raw: alias[text] for raw, text in vanilla_ids.items()},
+    }
+
+
+def picture_name(key: str, media: str) -> str:
+    """The garage picture's name for a car package key (<kind>.<game>.<media>): "dsfforza_<media>", with the kind before the media for a police
+    version or a variant (register.lua's hudEntry makes the same name)."""
+    kind = key.split(".")[0]
+    return f"dsfforza_{'' if kind == 'forza' else kind + '_'}{media.lower()}"
+
+
+def write_makers_lua(path: Path, vanilla: dict[str, str]) -> None:
+    lines = [
+        "-- Written by dsff car_manager (src/dsfforza/build/car_gui.py); do not edit.",
+        "-- vanilla ManufacturerName -> the string ID that puts the garage's makers in alphabetical order.",
+        "return {",
+    ]
+    lines += [f'\t["{raw}"] = "{new}",' for raw, new in sorted(vanilla.items())]
+    lines += ["}", ""]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines), encoding="utf-8", newline="\n")
+
+
 def _gui():
     from dsfforza.game import gui_assets
 
@@ -150,6 +199,18 @@ class Strings:
         return f"ID:{self.by_text[text]}"
 
 
+def _renamed_plate(folder: Path, model: str) -> Path:
+    """A renamed car's nameplate (the SFPD fork's name table): drawn from the new name beside the package's plate.png, which shows
+    Forza's (plate.renamed.png, redrawn when the name changes: its text is in plate.renamed.txt)."""
+    from dsfforza.build import dsfcar
+
+    path, text = folder / "plate.renamed.png", folder / "plate.renamed.txt"
+    if not path.exists() or not text.exists() or text.read_text(encoding="utf-8") != model:
+        path.write_bytes(dsfcar._png_bytes(_gui().nameplate(model)))
+        text.write_text(model, encoding="utf-8")
+    return path
+
+
 def _image(data: bytes, kind: str):
     """A glyph image; `kind` places it in the cell as gui_assets.glyph_y does (a badge on
     the cell's bottom, a plate centred on PLATE_CENTRE_Y)."""
@@ -180,6 +241,7 @@ def _plan_entries(
     glyph_paths: dict[int, tuple[str, Path]] = {}
     picture_paths: dict[str, Path] = {}
     hud: dict[int, dict] = {}
+    makers_of: dict[int, str] = {}  # car ID -> its maker text (alphabetical_makers, the SFPD fork)
     emblem_map = emblem if isinstance(emblem, dict) else dict.fromkeys(emblem, 1)
     for car in sorted(cars, key=lambda c: c["id"]):
         n, folder = car["manifest"]["names"], Path(car["folder"])
@@ -204,14 +266,15 @@ def _plan_entries(
             entry["Model"], entry["ModelName"] = vanilla
         else:
             entry["ModelName"] = names.id_of(model)
-            renamed = bool(n.get("renamed_from"))  # the name table's name: the package's plate.png shows Forza's, so a new plate
+            renamed = bool(n.get("renamed_from"))  # the name table's name (the SFPD fork): the package's plate.png shows Forza's
             if model not in plate_codes and (renamed or (folder / "plate.png").exists()):
                 plate_codes[model], code = code, code + 1
-                glyph_paths[plate_codes[model]] = ("plate", folder / "plate.png")
+                glyph_paths[plate_codes[model]] = ("plate", _renamed_plate(folder, model) if renamed else folder / "plate.png")
             if model in plate_codes:
                 entry["ModelGlyph"] = plate_codes[model]
         if (folder / "picture.dds").exists():
-            name = f"dsfforza_{media.lower()}"
+            # a police version or a variant has a picture of its own (picture_name): the civilian car it is made from keeps its own
+            name = picture_name(car["key"], media)
             picture_paths[name] = folder / "picture.dds"
             entry["Picture1"] = name
         slot = emblem_map.get(car["id"])
@@ -225,7 +288,7 @@ def _plan_entries(
     new_strings = dict(names.new)
     new_strings.update(maker_map.pop("strings"))
     new_strings.update(g.glyph_strings(badge_codes.values()))  # the maker list's badges (mod_hud)
-    return hud, glyph_paths, new_strings, picture_paths
+    return hud, glyph_paths, new_strings, picture_paths, maker_map
 
 
 def plan(
@@ -238,10 +301,10 @@ def plan(
 ):
     """({id: hud.lua entry}, {code: glyph Image}, {string ID: text}, {picture name: DDS}).
     `emblem`: the IDs (or {id: 1-based slot}) whose garage card shows an emblem (GarageEmblem)."""
-    hud, glyph_paths, new_strings, picture_paths = _plan_entries(cars, strings, used_codes, used_strings, emblem=emblem)
+    hud, glyph_paths, new_strings, picture_paths, maker_map = _plan_entries(cars, strings, used_codes, used_strings, emblem=emblem)
     glyphs = {code: _image(path.read_bytes(), kind) for code, (kind, path) in glyph_paths.items()}
     pictures = {name: path.read_bytes() for name, path in picture_paths.items()}
-    return hud, glyphs, new_strings, pictures
+    return hud, glyphs, new_strings, pictures, maker_map
 
 
 def format_hud_lua(header: list[str], hud: dict[int, dict]) -> str:
@@ -595,11 +658,11 @@ def generate(
             stale.unlink(missing_ok=True)
 
     if rt_pictures or rt_fonts:
-        hud, glyph_paths, new_strings, picture_paths = _plan_entries(cars, strings, codes, used_strings, emblem=shown)
+        hud, glyph_paths, new_strings, picture_paths, maker_map = _plan_entries(cars, strings, codes, used_strings, emblem=shown)
         glyphs = {} if rt_fonts else {c: _image(p.read_bytes(), k) for c, (k, p) in glyph_paths.items()}
         pictures = {} if rt_pictures else {n: p.read_bytes() for n, p in picture_paths.items()}
     else:
-        hud, glyphs, new_strings, pictures = plan(cars, strings, codes, used_strings, emblem=shown)
+        hud, glyphs, new_strings, pictures, maker_map = plan(cars, strings, codes, used_strings, emblem=shown)
         glyph_paths, picture_paths = {}, {}
 
     n_pictures = len(picture_paths) if rt_pictures else len(pictures)

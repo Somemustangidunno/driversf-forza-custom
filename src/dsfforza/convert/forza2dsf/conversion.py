@@ -52,6 +52,49 @@ from dsfforza.formats.vehicle_mesh import child, payload
 # --- one conversion -----------------------------------------------------------------
 
 
+# --- the SFPD fork's (ported onto upstream v1.0.2) ---
+
+def stripe_plate_for(car, stripe_rgb, sources, ctx, log) -> bytes | None:
+    """The DDS of the car's stripe plate when its stripe is neutral (a grey of the shared paint atlas), else None
+    (a coloured stripe stays geometry, stripes.add_stripes). The plate is Forza's nodamage layout with the stripe
+    mask in untinted grey and the rest the plain paint texel (stripe_plate.py)."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    from dsfforza.convert import stripe_plate, stripes
+    from dsfforza.convert import forza_materials as fm
+    from dsfforza.convert.forza2dsf.materials import PAINT_UV, stripe_uv
+
+    uv = stripe_uv(stripes.stripe_name(stripe_rgb))
+    if uv is None:
+        return None
+    atlases = fm.AtlasCache(car.folder, ctx=ctx)
+    try:
+        width, height, rgba = atlases.stripe_mask(fm.NODAMAGE)
+    except (FileNotFoundError, OSError):
+        return None
+    if width != height or width not in (512, 1024, 2048):
+        return None
+    alpha = np.frombuffer(rgba, dtype=np.uint8)[3::4].reshape(height, width)  # as it is: the cleaning (cutout.stripe_alpha) spared geometry, a texture has none to spare
+    covered = Image.new("L", (width, height), 0)
+    draw = ImageDraw.Draw(covered)
+    for section in car.body:
+        for sub in section.subsections:
+            if sub.material in fm.ALPHA_TESTED or sub.material.startswith(stripes.TECHNIQUE):
+                continue
+            m = fm.resolve(section, sub)
+            if m.role != fm.PAINT or m.family != fm.NODAMAGE or m.kind != "textured":
+                continue
+            pool = section.vertices_for(sub)
+            for tri in sub.triangles():
+                draw.polygon([((u := m.uv(pool[i].uv0))[0] * width, u[1] * height) for i in tri], fill=1)
+    paint = stripe_plate.at(sources["atlas"], PAINT_UV)
+    stripe = stripe_plate.at(sources["atlas"], uv)
+    mips = {512: 10, 1024: 11, 2048: 12}[width]
+    log(f"stripe plate {width}x{height}: stripe texel {stripe}, paint texel {paint}")
+    return stripe_plate.build(alpha, np.array(covered) > 0, paint, stripe, mips)
+
+
 @dataclass
 class ConvertOptions:
     lods: dict[int, int] = field(default_factory=lambda: parse_lods(DEFAULT_LODS))
