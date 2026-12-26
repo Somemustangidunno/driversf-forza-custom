@@ -1219,7 +1219,6 @@ def build_car(
     use_decals = 2
     livery_level = 0  # livery.LIVERY_ATLASES: the sharper atlas of a livery drawn from the body atlas
     from dsfforza.convert import livery as _livery
-    from dsfforza.convert import stripes as _stripes
 
     livery_car = _livery.race_livery(gamedb, car.name)
     while True:

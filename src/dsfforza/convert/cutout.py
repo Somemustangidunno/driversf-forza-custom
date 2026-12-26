@@ -79,42 +79,44 @@ _CROSSINGS = {
 }
 
 
-# --- the SFPD fork's constants (ported onto upstream v1.0.2) ---
-# ... or when it hides at least CUT_BIG_TEXELS texel centres and CUT_BIG_HIDDEN of it: a large badge plate whose crest
-# leaves under a fifth of its triangle empty (the 911 GT2 RS's hood crest: 15%, 1866 texels) otherwise drew that corner
-# whole, in the atlas's filler colour, as a white wedge beside the badge. Soft emblem edges hide far fewer texels.
-CUT_BIG_TEXELS = 400
-CUT_BIG_HIDDEN = 0.05
-STRIPE_MIN_HIDDEN = 0.02  # a stripe triangle is kept whole only when the mask hides under this share of it (a coarse LOD's triangle is
-# large: the 20% of CUT_MIN_HIDDEN drew lobes of stripe beyond the mask)
-STRIPE_HOLE = 12  # texels: a hole in a stripe's mask this small is filled (pinholes; the lettering stays)
-STRIPE_SPECK = 24  # texels: a piece of a stripe's mask this small is dropped
-
-
-def _loops(mask, alpha=None) -> list[list[tuple[float, float]]]:
+def _loops(mask) -> list[list[tuple[float, float]]]:
     """Closed outlines of a boolean grid (mask[y][x], sampled at texel centres
     x + 0.5, y + 0.5), counter-clockwise around filled areas (y down: as seen in
     the texture), clockwise around holes. Marching squares with the outline
     through the midpoints between samples; saddles join the filled corners. The
-    cell codes come from numpy; the cells on an outline are walked in row order.
-    alpha (the samples' alpha, same shape as mask): the outline crosses each edge where the alpha reaches ALPHA_PASS,
-    interpolated between the two samples, not half-way: the outline of an anti-aliased decal lands on its real edge."""
+    cell codes come from numpy; the cells on an outline are walked in row order."""
     import numpy as np
 
-    h = len(mask)
-    w = len(mask[0]) if h else 0
-    padded = np.zeros((h + 2, w + 2), np.int64)
+    if isinstance(mask, np.ndarray):
+        h, w = mask.shape
+        arr = mask
+    else:
+        h = len(mask)
+        w = len(mask[0]) if h else 0
+        arr = np.asarray(mask, dtype=bool) if (h and w) else None
+    padded = np.zeros((h + 2, w + 2), np.uint8)
     if h and w:
-        padded[1:-1, 1:-1] = np.asarray(mask, dtype=bool)
+        padded[1:-1, 1:-1] = arr
     # cell (x, y), x and y from -1: corners at(x, y), at(x + 1, y), at(x + 1, y + 1), at(x, y + 1)
-    code = padded[:-1, :-1] * 8 + padded[:-1, 1:] * 4 + padded[1:, 1:] * 2 + padded[1:, :-1]
+    code = (padded[:-1, :-1] << 3) | (padded[:-1, 1:] << 2) | (padded[1:, 1:] << 1) | padded[1:, :-1]
     rows, cols = np.nonzero((code != 0) & (code != 15))
-    # Segment keys: doubled coordinates of edge midpoints between sample points.
-    nxt: dict = {}
+    if not len(rows):
+        return []
+    # Segment keys: packed doubled coordinates of edge midpoints (offset +4 keeps both >= 0).
+    nxt: dict[int, int] = {}
+    cross = _CROSSINGS
     for y, x, k in zip((rows - 1).tolist(), (cols - 1).tolist(), code[rows, cols].tolist(), strict=True):
-        edges = ((2 * x + 1, 2 * y), (2 * x + 2, 2 * y + 1), (2 * x + 1, 2 * y + 2), (2 * x, 2 * y + 1))
-        nxt.update((edges[f], edges[t]) for f, t in _CROSSINGS[k])
+        x2 = (x << 1) + 4
+        y2 = (y << 1) + 4
+        e0 = ((x2 + 1) << 20) | y2
+        e1 = ((x2 + 2) << 20) | (y2 + 1)
+        e2 = ((x2 + 1) << 20) | (y2 + 2)
+        e3 = (x2 << 20) | (y2 + 1)
+        edges = (e0, e1, e2, e3)
+        for f, t in cross[k]:
+            nxt[edges[f]] = edges[t]
     loops = []
+    mask20 = (1 << 20) - 1
     while nxt:
         start, cur = next(iter(nxt.items()))
         del nxt[start]
@@ -127,30 +129,8 @@ def _loops(mask, alpha=None) -> list[list[tuple[float, float]]]:
                 break
         if len(loop) >= 3:
             # midpoint keys -> texel-space coordinates (sample (x, y) sits at x + 0.5, y + 0.5)
-            loops.append([_edge_point(k, alpha, h, w) for k in reversed(loop)])
+            loops.append([(((k >> 20) - 4) * 0.5 + 0.5, ((k & mask20) - 4) * 0.5 + 0.5) for k in reversed(loop)])
     return loops
-
-
-def _edge_point(key, alpha, h: int, w: int) -> tuple[float, float]:
-    """Texel-space point where the outline crosses the grid edge whose doubled-coordinate midpoint is `key`: half-way,
-    or where the alpha between its two samples reaches ALPHA_PASS."""
-    kx, ky = key
-    if alpha is None:
-        return kx / 2 + 0.5, ky / 2 + 0.5
-
-    def a(x: int, y: int) -> float:
-        return float(alpha[y][x]) if 0 <= x < w and 0 <= y < h else 0.0
-
-    if kx % 2:  # between samples (x, y) and (x + 1, y)
-        x, y = (kx - 1) // 2, ky // 2
-        a1, a2, dx, dy = a(x, y), a(x + 1, y), 1, 0
-    else:  # between (x, y) and (x, y + 1)
-        x, y = kx // 2, (ky - 1) // 2
-        a1, a2, dx, dy = a(x, y), a(x, y + 1), 0, 1
-    t = 0.5
-    if (a1 - ALPHA_PASS) * (a2 - ALPHA_PASS) < 0:
-        t = min(0.95, max(0.05, (ALPHA_PASS - a1) / (a2 - a1)))
-    return x + 0.5 + dx * t, y + 0.5 + dy * t
 
 
 def _area(poly) -> float:
@@ -236,12 +216,22 @@ def _blocks_ear(poly, idx, i0, i1, i2, a, b, c):
     ax, ay = a
     bx, by = b
     cx, cy = c
+    minx = (ax if ax < bx else bx) if (ax if ax < bx else bx) < cx else cx
+    maxx = (ax if ax > bx else bx) if (ax if ax > bx else bx) > cx else cx
+    miny = (ay if ay < by else by) if (ay if ay < by else by) < cy else cy
+    maxy = (ay if ay > by else by) if (ay if ay > by else by) > cy else cy
+    minx -= 1e-9
+    maxx += 1e-9
+    miny -= 1e-9
+    maxy += 1e-9
     abx, aby, bcx, bcy, cax, cay = bx - ax, by - ay, cx - bx, cy - by, ax - cx, ay - cy
     for j in idx:
         if j in (i0, i1, i2):
             continue
         p = poly[j]
         px, py = p
+        if px < minx or px > maxx or py < miny or py > maxy:
+            continue
         if (
             abx * (py - ay) - aby * (px - ax) >= -1e-12
             and bcx * (py - by) - bcy * (px - bx) >= -1e-12
@@ -310,10 +300,11 @@ def _ear_clip(poly):
 
 def _rectangles(mask, x_off: float, y_off: float):
     """Fallback: the mask's row runs merged downwards, two triangles each (texel squares)."""
-    h = len(mask)
+    rows = mask.tolist() if hasattr(mask, "tolist") else mask
+    h = len(rows)
     tris, open_ = [], {}
     for y in range(h + 1):
-        row = mask[y] if y < h else []
+        row = rows[y] if y < h else []
         runs, x = set(), 0
         while x < len(row):
             if row[x]:
@@ -335,102 +326,23 @@ def _rectangles(mask, x_off: float, y_off: float):
     return tris
 
 
-def clean_stripe_mask(mask, hole: int = STRIPE_HOLE, speck: int = STRIPE_SPECK):
-    """A stripe's mask without what costs geometry and shows little: empty holes of at most
-    `hole` texels with no way out of the mask are filled, and filled specks under `speck`
-    texels (stray texels of the artwork's edge) are dropped. Done on the whole atlas's
-    mask (stripe_alpha), not on the piece under one triangle: a stripe's sliver in a triangle's
-    corner is small there and part of a long stripe, and was dropped (gaps along the stripe)."""
-    import numpy as np
-
-    a = np.array(mask, dtype=bool)
-    height, width = a.shape
-
-    def components(value):
-        seen = np.zeros_like(a)
-        for y0, x0 in zip(*np.nonzero(a == value)):
-            if seen[y0, x0]:
-                continue
-            stack, cells, edge = [(y0, x0)], [], False
-            seen[y0, x0] = True
-            while stack:
-                y, x = stack.pop()
-                cells.append((y, x))
-                edge = edge or y in (0, height - 1) or x in (0, width - 1)
-                for ny, nx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
-                    if 0 <= ny < height and 0 <= nx < width and not seen[ny, nx] and a[ny, nx] == value:
-                        seen[ny, nx] = True
-                        stack.append((ny, nx))
-            yield cells, edge
-
-    for cells, edge in list(components(False)):
-        if not edge and len(cells) <= hole:
-            for y, x in cells:
-                a[y, x] = True
-    for cells, _ in list(components(True)):
-        if len(cells) < speck:
-            for y, x in cells:
-                a[y, x] = False
-    return a
-
-
-def stripe_alpha(alpha):
-    """An atlas's alpha channel with its stripe mask cleaned (clean_stripe_mask): on the mask 255, else 0; where the
-    cleaning left a texel's side of the alpha test as it was, its own alpha (so the outline keeps the mask's anti-aliased
-    edge: _loops places it where the alpha crosses ALPHA_PASS), and just on its side of the test where it changed."""
-    import numpy as np
-
-    cleaned = clean_stripe_mask(alpha >= ALPHA_PASS)
-    kept = np.where(cleaned, np.maximum(alpha, ALPHA_PASS), np.minimum(alpha, ALPHA_PASS - 1))
-    return np.where(cleaned == (alpha >= ALPHA_PASS), kept, np.where(cleaned, 255, 0)).astype(np.uint8)
-
-
-WELD_COS = 0.5  # normals of vertices at one point count as one surface when they are within 60 degrees
-
-
-def welded_normals(pool):
-    """`pool`'s vertices with each normal replaced by the mean of the normals of the vertices at the same point that
-    face about the same way (WELD_COS). A stripe lies STRIPE_LIFT off the paint along the vertex normal; a seam (a UV
-    island's edge, a smoothing split) has two vertices at one point with slightly different normals, so the two sides
-    lifted apart and left a hairline of paint along it. Welded, both sides lift the same way. A real crease (more than
-    60 degrees) keeps its two normals."""
-    import numpy as np
-
-    pos = np.round(np.array([v.position for v in pool], dtype=np.float64), 4)
-    nrm = np.array([v.normal for v in pool], dtype=np.float64)
-    groups: dict = {}
-    for i, key in enumerate(map(tuple, pos)):
-        groups.setdefault(key, []).append(i)
-    out = list(pool)
-    for members in groups.values():
-        if len(members) < 2:
-            continue
-        for i in members:
-            near = [j for j in members if float(nrm[i] @ nrm[j]) >= WELD_COS]
-            mean = nrm[near].sum(axis=0)
-            length = float(np.linalg.norm(mean))
-            if length > 1e-9 and len(near) > 1:
-                out[i] = dataclasses.replace(pool[i], normal=tuple(float(c) for c in mean / length))
-    return out
-
-
-def mask_triangles(mask, x_off: float = 0.0, y_off: float = 0.0, tolerance: float = CUT_TOLERANCE, alpha=None, exact: bool = False):
+def mask_triangles(mask, x_off: float = 0.0, y_off: float = 0.0, tolerance: float = CUT_TOLERANCE):
     """Triangles (texel-space points, offset by (x_off, y_off)) covering a
     boolean mask sampled at texel centres; the outlines run half-way between
     filled and empty samples. Outlines that cross themselves once simplified are
     tried again with less simplification (none last: marching-squares loops are
-    simple), then the mask's rectangles; exact: the triangles must cover the outline to the last sliver (a livery's cells). alpha: the samples' alpha (see _loops). Returns (triangles, used_fallback)."""
+    simple), then the mask's rectangles. Returns (triangles, used_fallback)."""
     # The loops are in texture space (y down); work in y-up (negate y) so that
     # filled outlines are counter-clockwise.
-    flipped = [[(x, -y) for x, y in loop] for loop in _loops(mask, alpha)]
+    flipped = [[(x, -y) for x, y in loop] for loop in _loops(mask)]
     for tol in (tolerance, tolerance / 2, 0.0):
-        tris = _triangulate([_drop_collinear(_simplify(loop, tol) if tol else loop) for loop in flipped], exact)
+        tris = _triangulate([_drop_collinear(_simplify(loop, tol) if tol else loop) for loop in flipped])
         if tris is not None:
             return [tuple((x + x_off, -y + y_off) for x, y in t) for t in tris], False
     return _rectangles(mask, x_off, y_off), True
 
 
-def _triangulate(simple, exact=False):
+def _triangulate(simple):
     """Ear-clipped triangles of outlines (y up: filled counter-clockwise, holes
     clockwise), or None if one doesn't triangulate to its area."""
     outers = [p for p in simple if _area(p) > 0]
@@ -453,7 +365,7 @@ def _triangulate(simple, exact=False):
                 break
         part = _ear_clip(poly) if ok else None
         want = _area(outer) + sum(_area(q) for q in groups[i])
-        if part is None or abs(sum(_cross(*t) for t in part) / 2 - want) > ((1e-6 * abs(want) + 1e-6) if exact else 0.01 * abs(want) + 0.5):
+        if part is None or abs(sum(_cross(*t) for t in part) / 2 - want) > 0.01 * abs(want) + 0.5:
             return None  # self-crossing after simplification
         tris += part
     return tris
@@ -462,27 +374,42 @@ def _triangulate(simple, exact=False):
 # --- carbin sections ------------------------------------------------------------------
 
 
-def _tri_mask(alpha, size, pts):
-    """(mask rows, x0, y0, inside count, passed count, alpha window) for a texel-space
+def _tri_mask(alpha_pass, size, pts):
+    """(mask ndarray, x0, y0, inside count, passed count) for a texel-space
     triangle: the counts over the texel centres inside it; the mask holds the
     passing texels within MASK_MARGIN texels of it (clip_to_triangle trims the
     pieces back to its edges, so the pieces of two neighbouring triangles meet
     on their shared edge), padded by one empty texel on every side."""
     width, height = size
-    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-    m = MASK_MARGIN + 1
-    x0, x1 = max(0, int(math.floor(min(xs) - m))), min(width, int(math.ceil(max(xs) + m)) + 1)
-    y0, y1 = max(0, int(math.floor(min(ys) - m))), min(height, int(math.ceil(max(ys) + m)) + 1)
     (ax, ay), (bx, by), (cx, cy) = pts
+    min_x = ax if ax < bx else bx
+    min_x = min(min_x, cx)
+    max_x = ax if ax > bx else bx
+    max_x = max(max_x, cx)
+    min_y = ay if ay < by else by
+    min_y = min(min_y, cy)
+    max_y = ay if ay > by else by
+    max_y = max(max_y, cy)
+    m = MASK_MARGIN + 1
+    x0 = max(0, int(math.floor(min_x - m)))
+    x1 = min(width, int(math.ceil(max_x + m)) + 1)
+    y0 = max(0, int(math.floor(min_y - m)))
+    y1 = min(height, int(math.ceil(max_y + m)) + 1)
     area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
     if x0 >= x1 or y0 >= y1 or abs(area) < 1e-9:
         return None
+    passing = alpha_pass[y0:y1, x0:x1]
+    # Fast reject: if every texel in the padded bbox passes (inside - passed == 0) or
+    # none passes (passed == 0), cut_alpha_tested always skips this triangle.
+    if not passing.any() or passing.all():
+        return None
     import numpy as np
 
-    gy, gx = np.mgrid[y0:y1, x0:x1] + 0.5
+    gy = (np.arange(y0, y1, dtype=np.float64) + 0.5)[:, None]
+    gx = (np.arange(x0, x1, dtype=np.float64) + 0.5)[None, :]
     w0 = ((bx - gx) * (cy - gy) - (by - gy) * (cx - gx)) / area
     w1 = ((cx - gx) * (ay - gy) - (cy - gy) * (ax - gx)) / area
-    w2 = 1 - w0 - w1
+    w2 = 1.0 - w0 - w1
     inside = (w0 >= 0) & (w1 >= 0) & (w2 >= 0)
     inside_n = int(inside.sum())
     if inside_n < CUT_MIN_TEXELS:
@@ -491,16 +418,18 @@ def _tri_mask(alpha, size, pts):
     if passed_n in (0, inside_n) or inside_n - passed_n < CUT_MIN_HIDDEN * inside_n:
         return None
     # Distance (texels) to each edge line: barycentric weight x the height over that edge.
-    lengths = [math.hypot(bx - cx, by - cy), math.hypot(cx - ax, cy - ay), math.hypot(ax - bx, ay - by)]
-    near = np.ones(w0.shape, bool)
-    for w, length in zip((w0, w1, w2), lengths):
-        near &= w * abs(area) / max(length, 1e-9) >= -MASK_MARGIN
-    passing = alpha[y0:y1, x0:x1] >= ALPHA_PASS
+    abs_area = abs(area)
+    l0 = math.hypot(bx - cx, by - cy)
+    l1 = math.hypot(cx - ax, cy - ay)
+    l2 = math.hypot(ax - bx, ay - by)
+    near = (
+        (w0 * abs_area / max(l0, 1e-9) >= -MASK_MARGIN)
+        & (w1 * abs_area / max(l1, 1e-9) >= -MASK_MARGIN)
+        & (w2 * abs_area / max(l2, 1e-9) >= -MASK_MARGIN)
+    )
     padded = np.zeros((passing.shape[0] + 2, passing.shape[1] + 2), bool)
     padded[1:-1, 1:-1] = passing & near
-    window = np.zeros(padded.shape, np.int16)
-    window[1:-1, 1:-1] = alpha[y0:y1, x0:x1]
-    return padded.tolist(), x0 - 1, y0 - 1, int(inside.sum()), int((inside & passing).sum()), window
+    return padded, x0 - 1, y0 - 1, inside_n, passed_n
 
 
 def clip_to_triangle(piece, tri):
@@ -641,7 +570,7 @@ def cut_alpha_tested(
                 subs.append(sub)
                 continue
             try:
-                width, height, rgba = atlases.stripe_mask(m.family) if stripe else atlases.get(m.family)
+                width, height, rgba = atlases.get(m.family)
             except (FileNotFoundError, OSError):
                 subs.append(sub)
                 continue
@@ -650,20 +579,23 @@ def cut_alpha_tested(
                 continue
             import numpy as np
 
-            alpha = np.frombuffer(rgba, dtype=np.uint8)[3::4].reshape(height, width)
-            if stripe:
-                if (m.family, id(rgba)) not in cleaned:
-                    cleaned[(m.family, id(rgba))] = stripe_alpha(alpha)
-                alpha = cleaned[(m.family, id(rgba))]
+            ap_key = (m.family, id(rgba))
+            alpha_pass = alpha_pass_cache.get(ap_key)
+            if alpha_pass is None:
+                alpha_pass = np.frombuffer(rgba, dtype=np.uint8)[3::4].reshape(height, width) >= ALPHA_PASS
+                alpha_pass_cache[ap_key] = alpha_pass
             lod0 = sub.lod == 0
-            if lod0 not in pools:
-                pools[lod0] = list(section.vertices_for(sub))
-            pool = pools[lod0]
             source = section.vertices_for(sub)
-            if stripe:  # welded: both sides of a seam lift along one direction (welded_normals)
-                if id(source) not in welded:
-                    welded[id(source)] = (source, welded_normals(source))
-                source = welded[id(source)][1]
+            uv0_arr = carbin.pool_arrays(source)[2]
+            t_arr = sub.tri_array()
+            if not len(t_arr):
+                subs.append(sub)
+                continue
+            # Vectorize m.uv(uv0) * (width, height) for all triangles of sub at once.
+            x_off, x_scale, y_off, y_scale = m.uv_transform
+            u_l = ((uv0_arr[:, 0] * x_scale + x_off) * width).tolist()
+            v_l = ((uv0_arr[:, 1] * y_scale + y_off) * height).tolist()
+            pool = pools.get(lod0)
             indices, cut = [], 0
             stats = report.setdefault(
                 f"{section.name}/{sub.material}", {"cut": 0, "made": 0, "fallback": 0, "area": 0.0}
@@ -718,6 +650,359 @@ def cut_alpha_tested(
                         continue
                 found = _tri_mask(alpha_pass, (width, height), pts)
                 if found is None:
+                    indices.extend((t0, t1, t2))
+                    continue
+                mask, x0, y0, inside, passed = found
+                if pool is None:
+                    pool = list(source)
+                    pools[lod0] = pool
+                corners = [source[t0], source[t1], source[t2]]
+                pieces, fallback = mask_triangles(mask, x0, y0, tol)
+                cut += 1
+                stats["cut"] += 1
+                stats["made"] += len(pieces)
+                stats["fallback"] += int(fallback)
+                p = [c.position for c in corners]
+                e1 = [p[1][k] - p[0][k] for k in range(3)]
+                e2 = [p[2][k] - p[0][k] for k in range(3)]
+                n = (e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0])
+                stats["area"] += 0.5 * math.sqrt(sum(c * c for c in n)) * (inside - passed) / inside
+                # Keep the source triangle's winding: texture-space orientation of the
+                # source against that of each piece.
+                (ax, ay), (bx, by), (qx, qy) = pts
+                flip_src = (bx - ax) * (qy - ay) - (by - ay) * (qx - ax) < 0
+                made = {}
+                clipped = []
+                for piece in pieces:
+                    poly = clip_to_triangle(piece, pts)
+                    clipped += [(poly[0], poly[k], poly[k + 1]) for k in range(1, len(poly) - 1)]
+                stats["made"] += len(clipped) - len(pieces)
+                for piece in clipped:
+                    (px, py), (rx, ry), (sx, sy) = piece
+                    if abs((rx - px) * (sy - py) - (ry - py) * (sx - px)) < 1e-9:
+                        stats["made"] -= 1
+                        continue  # a sliver along an edge
+                    flip = (rx - px) * (sy - py) - (ry - py) * (sx - px) < 0
+                    order = piece if flip == flip_src else (piece[0], piece[2], piece[1])
+                    for point in order:
+                        key = (round(point[0], 4), round(point[1], 4))
+                        if key not in made:
+                            made[key] = len(pool)
+                            pool.append(_blend(corners, pts, point))
+                        indices.append(made[key])
+            if cut:
+                changed = True
+                subs.append(dataclasses.replace(sub, index_type=4, indices=indices))
+            else:
+                report.pop(f"{section.name}/{sub.material}", None)
+                subs.append(sub)
+        if not changed:
+            out.append(section)
+            continue
+        out.append(
+            dataclasses.replace(
+                section,
+                subsections=subs,
+                lod_vertices=pools.get(False, section.lod_vertices),
+                lod0_vertices=pools.get(True, section.lod0_vertices),
+            )
+        )
+    return out, report
+
+
+# --- the SFPD fork: racing stripes (stripes.py) cut to their mask, lifted off the paint, with a welded under-layer ---
+
+# ... or when it hides at least CUT_BIG_TEXELS texel centres and CUT_BIG_HIDDEN of it: a large badge plate whose crest
+# leaves under a fifth of its triangle empty (the 911 GT2 RS's hood crest: 15%, 1866 texels) otherwise drew that corner
+# whole, in the atlas's filler colour, as a white wedge beside the badge. Soft emblem edges hide far fewer texels.
+CUT_BIG_TEXELS = 400
+
+
+CUT_BIG_HIDDEN = 0.05
+
+
+# Race-livery decals (livery.py) are many and large; their outlines are simplified this much coarser,
+# which is most of what keeps a sponsor-covered car's full entry at its LOD (research/forza-materials.md).
+LIVERY_TOLERANCE = 2.5
+
+
+STRIPE_LIFT = 0.004  # m: a racing stripe (stripes.py) lies this far off the paint at LOD 1, more at coarser LODs
+
+
+BACKING_LIFT = 0.75  # the under-layer lies this share of STRIPE_LIFT off the paint
+
+
+STRIPE_MIN_HIDDEN = 0.02  # a stripe triangle is kept whole only when the mask hides under this share of it (a coarse LOD's triangle is
+
+
+# large: the 20% of CUT_MIN_HIDDEN drew lobes of stripe beyond the mask)
+STRIPE_HOLE = 12  # texels: a hole in a stripe's mask this small is filled (pinholes; the lettering stays)
+
+
+STRIPE_SPECK = 24  # texels: a piece of a stripe's mask this small is dropped
+
+
+WELD_COS = 0.5  # normals of vertices at one point count as one surface when they are within 60 degrees
+
+
+FORK_CUT_TOLERANCE = 0.75  # the fork's stripe outline simplification (texels) at LOD 0 to 2, x (LOD - 1) beyond
+
+
+FORK_CUT_MIN_HIDDEN = 0.2  # the fork's alpha-tested cut share (the stripe cutter below falls back to it for non-stripes)
+
+
+def _edge_point(key, alpha, h: int, w: int) -> tuple[float, float]:
+    """Texel-space point where the outline crosses the grid edge whose doubled-coordinate midpoint is `key`: half-way,
+    or where the alpha between its two samples reaches ALPHA_PASS."""
+    kx, ky = key
+    if alpha is None:
+        return kx / 2 + 0.5, ky / 2 + 0.5
+
+    def a(x: int, y: int) -> float:
+        return float(alpha[y][x]) if 0 <= x < w and 0 <= y < h else 0.0
+
+    if kx % 2:  # between samples (x, y) and (x + 1, y)
+        x, y = (kx - 1) // 2, ky // 2
+        a1, a2, dx, dy = a(x, y), a(x + 1, y), 1, 0
+    else:  # between (x, y) and (x, y + 1)
+        x, y = kx // 2, (ky - 1) // 2
+        a1, a2, dx, dy = a(x, y), a(x, y + 1), 0, 1
+    t = 0.5
+    if (a1 - ALPHA_PASS) * (a2 - ALPHA_PASS) < 0:
+        t = min(0.95, max(0.05, (ALPHA_PASS - a1) / (a2 - a1)))
+    return x + 0.5 + dx * t, y + 0.5 + dy * t
+
+
+def clean_stripe_mask(mask, hole: int = STRIPE_HOLE, speck: int = STRIPE_SPECK):
+    """A stripe's mask without what costs geometry and shows little: empty holes of at most
+    `hole` texels with no way out of the mask are filled, and filled specks under `speck`
+    texels (stray texels of the artwork's edge) are dropped. Done on the whole atlas's
+    mask (stripe_alpha), not on the piece under one triangle: a stripe's sliver in a triangle's
+    corner is small there and part of a long stripe, and was dropped (gaps along the stripe)."""
+    import numpy as np
+
+    a = np.array(mask, dtype=bool)
+    height, width = a.shape
+
+    def components(value):
+        seen = np.zeros_like(a)
+        for y0, x0 in zip(*np.nonzero(a == value)):
+            if seen[y0, x0]:
+                continue
+            stack, cells, edge = [(y0, x0)], [], False
+            seen[y0, x0] = True
+            while stack:
+                y, x = stack.pop()
+                cells.append((y, x))
+                edge = edge or y in (0, height - 1) or x in (0, width - 1)
+                for ny, nx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
+                    if 0 <= ny < height and 0 <= nx < width and not seen[ny, nx] and a[ny, nx] == value:
+                        seen[ny, nx] = True
+                        stack.append((ny, nx))
+            yield cells, edge
+
+    for cells, edge in list(components(False)):
+        if not edge and len(cells) <= hole:
+            for y, x in cells:
+                a[y, x] = True
+    for cells, _ in list(components(True)):
+        if len(cells) < speck:
+            for y, x in cells:
+                a[y, x] = False
+    return a
+
+
+def stripe_alpha(alpha):
+    """An atlas's alpha channel with its stripe mask cleaned (clean_stripe_mask): on the mask 255, else 0; where the
+    cleaning left a texel's side of the alpha test as it was, its own alpha (so the outline keeps the mask's anti-aliased
+    edge: _loops places it where the alpha crosses ALPHA_PASS), and just on its side of the test where it changed."""
+    import numpy as np
+
+    cleaned = clean_stripe_mask(alpha >= ALPHA_PASS)
+    kept = np.where(cleaned, np.maximum(alpha, ALPHA_PASS), np.minimum(alpha, ALPHA_PASS - 1))
+    return np.where(cleaned == (alpha >= ALPHA_PASS), kept, np.where(cleaned, 255, 0)).astype(np.uint8)
+
+
+def welded_normals(pool):
+    """`pool`'s vertices with each normal replaced by the mean of the normals of the vertices at the same point that
+    face about the same way (WELD_COS). A stripe lies STRIPE_LIFT off the paint along the vertex normal; a seam (a UV
+    island's edge, a smoothing split) has two vertices at one point with slightly different normals, so the two sides
+    lifted apart and left a hairline of paint along it. Welded, both sides lift the same way. A real crease (more than
+    60 degrees) keeps its two normals."""
+    import numpy as np
+
+    pos = np.round(np.array([v.position for v in pool], dtype=np.float64), 4)
+    nrm = np.array([v.normal for v in pool], dtype=np.float64)
+    groups: dict = {}
+    for i, key in enumerate(map(tuple, pos)):
+        groups.setdefault(key, []).append(i)
+    out = list(pool)
+    for members in groups.values():
+        if len(members) < 2:
+            continue
+        for i in members:
+            near = [j for j in members if float(nrm[i] @ nrm[j]) >= WELD_COS]
+            mean = nrm[near].sum(axis=0)
+            length = float(np.linalg.norm(mean))
+            if length > 1e-9 and len(near) > 1:
+                out[i] = dataclasses.replace(pool[i], normal=tuple(float(c) for c in mean / length))
+    return out
+
+
+# the fork's own mask cutter (raw alpha, exact edges at the alpha window): the stripe cutter's
+def _fork_tri_mask(alpha, size, pts):
+    """(mask rows, x0, y0, inside count, passed count, alpha window) for a texel-space
+    triangle: the counts over the texel centres inside it; the mask holds the
+    passing texels within MASK_MARGIN texels of it (clip_to_triangle trims the
+    pieces back to its edges, so the pieces of two neighbouring triangles meet
+    on their shared edge), padded by one empty texel on every side."""
+    width, height = size
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    m = MASK_MARGIN + 1
+    x0, x1 = max(0, int(math.floor(min(xs) - m))), min(width, int(math.ceil(max(xs) + m)) + 1)
+    y0, y1 = max(0, int(math.floor(min(ys) - m))), min(height, int(math.ceil(max(ys) + m)) + 1)
+    (ax, ay), (bx, by), (cx, cy) = pts
+    area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+    if x0 >= x1 or y0 >= y1 or abs(area) < 1e-9:
+        return None
+    import numpy as np
+
+    gy, gx = np.mgrid[y0:y1, x0:x1] + 0.5
+    w0 = ((bx - gx) * (cy - gy) - (by - gy) * (cx - gx)) / area
+    w1 = ((cx - gx) * (ay - gy) - (cy - gy) * (ax - gx)) / area
+    w2 = 1 - w0 - w1
+    inside = (w0 >= 0) & (w1 >= 0) & (w2 >= 0)
+    # Distance (texels) to each edge line: barycentric weight x the height over that edge.
+    lengths = [math.hypot(bx - cx, by - cy), math.hypot(cx - ax, cy - ay), math.hypot(ax - bx, ay - by)]
+    near = np.ones(w0.shape, bool)
+    for w, length in zip((w0, w1, w2), lengths):
+        near &= w * abs(area) / max(length, 1e-9) >= -MASK_MARGIN
+    passing = alpha[y0:y1, x0:x1] >= ALPHA_PASS
+    padded = np.zeros((passing.shape[0] + 2, passing.shape[1] + 2), bool)
+    padded[1:-1, 1:-1] = passing & near
+    window = np.zeros(padded.shape, np.int16)
+    window[1:-1, 1:-1] = alpha[y0:y1, x0:x1]
+    return padded.tolist(), x0 - 1, y0 - 1, int(inside.sum()), int((inside & passing).sum()), window
+
+
+def _fork_mask_triangles(mask, x_off: float = 0.0, y_off: float = 0.0, tolerance: float = CUT_TOLERANCE, alpha=None, exact: bool = False):
+    """Triangles (texel-space points, offset by (x_off, y_off)) covering a
+    boolean mask sampled at texel centres; the outlines run half-way between
+    filled and empty samples. Outlines that cross themselves once simplified are
+    tried again with less simplification (none last: marching-squares loops are
+    simple), then the mask's rectangles; exact: the triangles must cover the outline to the last sliver (a livery's cells). alpha: the samples' alpha (see _loops). Returns (triangles, used_fallback)."""
+    # The loops are in texture space (y down); work in y-up (negate y) so that
+    # filled outlines are counter-clockwise.
+    flipped = [[(x, -y) for x, y in loop] for loop in _loops(mask, alpha)]
+    for tol in (tolerance, tolerance / 2, 0.0):
+        tris = _fork_triangulate([_drop_collinear(_simplify(loop, tol) if tol else loop) for loop in flipped], exact)
+        if tris is not None:
+            return [tuple((x + x_off, -y + y_off) for x, y in t) for t in tris], False
+    return _rectangles(mask, x_off, y_off), True
+
+
+def _fork_triangulate(simple, exact=False):
+    """Ear-clipped triangles of outlines (y up: filled counter-clockwise, holes
+    clockwise), or None if one doesn't triangulate to its area."""
+    outers = [p for p in simple if _area(p) > 0]
+    holes = [p for p in simple if _area(p) < 0]
+    groups = {i: [] for i in range(len(outers))}
+    for hole in holes:
+        probe = hole[0]
+        owners = [i for i, o in enumerate(outers) if _inside((probe[0] + 1e-4, probe[1] + 1e-4), o)]
+        if owners:
+            groups[min(owners, key=lambda i: abs(_area(outers[i])))].append(hole)
+    tris = []
+    for i, outer in enumerate(outers):
+        poly = outer
+        ok = True
+        pending = sorted(groups[i], key=lambda q: -max(p[0] for p in q))
+        for n, hole in enumerate(pending):
+            poly = _bridge(poly, hole, pending[n + 1 :])
+            if poly is None:
+                ok = False
+                break
+        part = _ear_clip(poly) if ok else None
+        want = _area(outer) + sum(_area(q) for q in groups[i])
+        if part is None or abs(sum(_cross(*t) for t in part) / 2 - want) > ((1e-6 * abs(want) + 1e-6) if exact else 0.01 * abs(want) + 0.5):
+            return None  # self-crossing after simplification
+        tris += part
+    return tris
+
+
+def cut_stripes(sections, atlases: fm.AtlasCache, lods=None, classifier=fm.classify):
+    """Sections with every kept alpha-tested triangle whose texels the alpha test
+    hides in part (FORK_CUT_MIN_HIDDEN) replaced by triangles over the texels that pass.
+    Unchanged sections are returned as they are. lods: only subsections at these
+    LODs (None: all). Report: per section/technique, triangles cut, triangles
+    made, fallbacks, and the source area removed (m2)."""
+    out, report = [], {}
+    cleaned: dict = {}  # (family, atlas) -> its alpha with the stripe mask cleaned (stripe_alpha)
+    welded: dict = {}  # id(vertex pool) -> (the pool, its vertices with welded normals)
+    for section in sections:
+        subs, pools, changed = [], {}, False
+        for sub in section.subsections:
+            stripe = sub.material.startswith("dsf_stripe")  # stripes.py: a mask over the paint
+            if not stripe or (lods is not None and sub.lod not in lods):  # stripes only: cut_alpha_tested (upstream) does the decals
+                subs.append(sub)
+                continue
+            m = fm.resolve(section, sub, classifier)
+            if m.kind != "textured" or m.family is None or m.role == fm.SKIP:
+                subs.append(sub)
+                continue
+            try:
+                width, height, rgba = atlases.stripe_mask(m.family) if stripe else atlases.get(m.family)
+            except (FileNotFoundError, OSError):
+                subs.append(sub)
+                continue
+            import numpy as np
+
+            alpha = np.frombuffer(rgba, dtype=np.uint8)[3::4].reshape(height, width)
+            if stripe:
+                if (m.family, id(rgba)) not in cleaned:
+                    cleaned[(m.family, id(rgba))] = stripe_alpha(alpha)
+                alpha = cleaned[(m.family, id(rgba))]
+            lod0 = sub.lod == 0
+            if lod0 not in pools:
+                pools[lod0] = list(section.vertices_for(sub))
+            pool = pools[lod0]
+            source = section.vertices_for(sub)
+            if stripe:  # welded: both sides of a seam lift along one direction (welded_normals)
+                if id(source) not in welded:
+                    welded[id(source)] = (source, welded_normals(source))
+                source = welded[id(source)][1]
+            indices, cut = [], 0
+            stats = report.setdefault(
+                f"{section.name}/{sub.material}", {"cut": 0, "made": 0, "fallback": 0, "area": 0.0}
+            )
+            lift_by = STRIPE_LIFT * (1 + 0.5 * max(0, sub.lod - 1))
+            if getattr(sub, "backing", False):  # the stripe's under-layer (stripes.add_stripes)
+                lift_by *= BACKING_LIFT
+            lifted = {}  # source vertex index -> its lifted copy, for the stripe triangles kept whole
+
+            def emit(tri):
+                """A stripe triangle on the mask whole, on lifted copies of its corners: lifted like the cut pieces, so the two
+                meet on their shared edge, and over the paint, which stays whole under the stripe (a whole triangle that left
+                the paint and sat unlifted beside lifted pieces left a slit to the inside, the hairlines of the garage shots)."""
+                out = []
+                for i in tri:
+                    if i not in lifted:
+                        lifted[i] = len(pool)
+                        pool.append(lift(source[i]))
+                    out.append(lifted[i])
+                return out
+
+            def lift(vertex, amount=lift_by):
+                """A stripe vertex off the paint it lies on (stripes.py), further at coarser LODs."""
+                return dataclasses.replace(
+                    vertex, position=tuple(vertex.position[k] + vertex.normal[k] * amount for k in range(3))
+                )
+
+            for tri in sub.triangles():
+                corners = [source[i] for i in tri]
+                pts = [((u := m.uv(v.uv0))[0] * width, u[1] * height) for v in corners]
+                found = _fork_tri_mask(alpha, (width, height), pts)
+                if found is None:
                     if not stripe:
                         indices += list(tri)
                         continue
@@ -732,7 +1017,7 @@ def cut_alpha_tested(
                         indices += emit(tri)
                     continue
                 mask, x0, y0, inside, passed, window = found
-                whole_below = STRIPE_MIN_HIDDEN if stripe else CUT_MIN_HIDDEN
+                whole_below = STRIPE_MIN_HIDDEN if stripe else FORK_CUT_MIN_HIDDEN
                 big = not stripe and inside - passed >= CUT_BIG_TEXELS and inside - passed >= CUT_BIG_HIDDEN * inside
                 if inside < CUT_MIN_TEXELS or passed == 0 or (inside - passed < whole_below * inside and not big):
                     if stripe:  # off the mask: gone; on it (the larger part, if tiny): stripe whole
@@ -752,12 +1037,10 @@ def cut_alpha_tested(
                         continue
                     indices += list(tri)  # all passes (or too small to judge), or Texturing drops it
                     continue
-                mask, x0, y0, inside, passed = found
-                if pool is None:
-                    pool = list(source)
-                    pools[lod0] = pool
-                corners = [source[t0], source[t1], source[t2]]
-                pieces, fallback = mask_triangles(mask, x0, y0, tol)
+                tolerance = FORK_CUT_TOLERANCE * max(1, sub.lod - 1)
+                if sub.material == "liveryBadge_art":  # many and large: coarser outlines (livery.py)
+                    tolerance *= LIVERY_TOLERANCE
+                pieces, fallback = _fork_mask_triangles(mask, x0, y0, tolerance, window)
                 cut += 1
                 stats["cut"] += 1
                 stats["made"] += len(pieces)

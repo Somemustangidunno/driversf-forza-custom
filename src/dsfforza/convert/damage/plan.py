@@ -2132,6 +2132,12 @@ class DamagePlan:
         door_groups = set()  # majority groups of side windows
         keys_of = {}  # "nearest" section -> per triangle (vertex keys, position keys)
         cabin = []  # the `interior` section: (name, tris, normals), door cards
+        trunk_z = None  # z range of the Forza car's trunk lid (a lid the rear window may sit in), None without one (the SFPD fork)
+        for s in sections:
+            if s.name.lower().startswith("trunk"):
+                zs = [self.place.point(v.position)[2] for sub in s.subsections if sub.lod == lod for v in s.vertices_for(sub)]
+                if zs:
+                    trunk_z = (min(zs), max(zs))
         dy, dz = self.place.dy, self.place.dz
         mixed_lamps = self._mixed_lamps()
         pool_cache: dict[int, list] = {}

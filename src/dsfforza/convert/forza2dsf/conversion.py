@@ -646,8 +646,8 @@ def convert(
         fork_state = (opts.decals, opts.livery_atlas, opts.police, plate is not None)
         cut_trim_hit = None
         if rcache is not None:
-            for prev_lods, prev_up, val in rcache.get("_cut_trim_sets", ()):
-                if lods <= prev_lods and prev_up == swap_up_set:
+            for prev_lods, prev_up, prev_state, val in rcache.get("_cut_trim_sets", ()):
+                if lods == prev_lods and prev_up == swap_up_set and prev_state == fork_state:
                     cut_trim_hit = val
                     break
         if cut_trim_hit is not None:
@@ -658,7 +658,7 @@ def convert(
             if cut or art:
                 car = dataclasses.replace(car, body=body)
             if rcache is not None:
-                rcache.setdefault("_cut_trim_sets", []).append((frozenset(lods), swap_up_set, (car.body, cut, art)))
+                rcache.setdefault("_cut_trim_sets", []).append((frozenset(lods), swap_up_set, fork_state, (car.body, cut, art)))
         if cut:
             report["cutout"] = {k: {**v, "area": round(v["area"], 5)} for k, v in cut.items()}
             log(
