@@ -1974,49 +1974,58 @@ in `convert/cockpit/displays.py` (with new `convert/cockpit/arms.py`):
    eye_point(anchor, ov.eye_offset)`) to `digital_displays` -> `wheel_display_pod`,
    matching VO3D `p430..p435`. Dead `POD_SIZES` (left over from removed virtual
    dials, #633) is removed.
-2. **Camera projection, frustum, speed-FOV sweep, vanilla 4:3, and active cockpit
-   near clip (`DSF_HFOV_DEG`, `DSF_SPEED_HFOV_DEG`, `DSF_ASPECT`, `DSF_NEAR_CLIP`,
-   `project_uv`):**
-   - `Driver.exe` `0x005b7a57..0x005b89eb` interpolates cockpit hFOV from VO3D
-     `p436` (`70.0°` on 150/150 vanilla cars) to `p540` (`100.0°` on 149/150)
-     with speed; widening contracts `(u - 0.5, v - 0.5)` linearly toward
-     `(0.5, 0.5)` by `tan(35°) / tan(hFOV / 2) ∈ [0.587547, 1.0]`. Because a
-     right-dash pod sits outboard/above the bounded interior
-     `vehicle_brand_driving` badge at `70°`, widening previously pulled 7/31
-     pods (`AST_009_AMROne_11`, `MAZ_Furai_08`, `HON_33_Lola_11`, and the four
-     `NIS_*_GTR` racers) straight through the badge at `72–76°`.
-     `in_hud_swept` / `_quad_hits_hud_swept` (`_convex_hull_2d` + exact 2D SAT)
-     tests the exact swept trajectory of every candidate pixel and 4-corner
-     bezel quad over `s ∈ [tan(35°) / tan(50°), 1.0]`, cutting dynamic
-     speed-FOV (`70..100°`) HUD bezel crossings from `7/31 -> 0/31`.
-   - `0x005aba3e..0x005abab3` sets `P[0][0] = 1 / tan(hFOV / 2)` and
-     `P[1][1] = aspect / tan(hFOV / 2)` with 16:9 `0x00de50b0 = 16/9`
-     (`0x005ac2a0`); vanilla 4:3 (`0x00de408c = 4/3`) keeps the identical
-     `70.0..100.0°` hFOV and widens vFOV (`42.99..67.54° -> 55.41..81.20°`).
-     Omegame Menus Master (`0x008105cb..0x0081064a` & `0x0081259c..0x00812638`)
-     normalises the `1280×720` HUD by `1/1280` (`[0x00e1a8fc] = 0.00078125`)
-     and `1/720` (`[0x00dd6560] = 0.0013888889`) onto `[0, 1] × [0, 1]`.
-     Because `u_4:3 = u_16:9` and `v_4:3 = 0.5 + 0.75 * (v_16:9 - 0.5)` strictly
-     moves lower-half points (`v >= 0.5`) upward onto the same swept segment
-     `0.75 ∈ [0.587547, 1.0]`, any pod clearing `HUD_RECTS` across `70..100°`
-     at 16:9 mathematically clears both viewport and `HUD_RECTS` at vanilla 4:3
-     across `70..100°` (`0/31` crossings; verified across all 31 cars). Under
-     DSF Enhanced `[Ultrawide] FOVScaling=1` at 4:3 (`52.5°` / `60°` hFOV),
-     `19/31` and `13/31` faces still cross the narrowed viewport (down from
-     `21/31` and `17/31`; remains open under #505).
-   - Active cockpit near clip (`0x005b8b0c..0x005b8b38` + `0x005aba02..0x005aba31`):
-     calls `0x0049a2d0(1)` -> `0.0035` (`[0x00dda8c8]`), blends toward `0.0026`
-     (`[0x00dda8c4]`) by `0.5 * xmm7`, and writes camera `+0x1d8` via `0x005ab680`;
-     when `+0x205` is enabled (set by constructor `0x005abf31`), projection scales
-     `+0x1d8` by `56.0 / hFOV_radians` (`[0x00dda920]`). At rest (`70.0°`, zero
-     blend), `DSF_NEAR_CLIP = 0.0035 * (56.0 / radians(70)) = 0.160428 m`
-     (strictly furthest/worst-case; positive blend and higher-speed hFOV pull the
-     near plane closer, down to `~0.098 m`).
-   - Checking all 4 bezel corners in `[0, 1] × [0, 1]` and `-z >= 0.160428 m`
-     replaces `POD_SIDE_DEG` (`35°`), `POD_MAX_DEG` (`40°`), `POD_RANGE[0]`
-     (`0.3 m`), and `pz <= 0.05` (eliminating all 9 face / 9 bezel 16:9 viewport
-     crossings, including off-screen `PAN_11_LMP_03`, while recovering full
-     `1.00×` planar ratio on both `MAZ_16_B09_09` and `MAZ_16_B09_10`).
+2. **Straight-ahead camera and finite speed sweep (#505, confirmed-static).**
+   - In `Driver.exe` 1.04, `0x005b6660..0x005b6792` computes the clamped speed
+     fraction using `p541 × [0x00de37a0]` (0.44701925). `0x005b8927..0x005b895f`
+     smooths it into camera `+0x4c8` using `+0x4d0/+0x4d4`. `0x005b89bc` loads that same value `s`
+     into `xmm5` for both the FOV interpolation (`0x005b89d4..0x005b89eb`) and
+     the eye displacement (`0x005b8a3e..0x005b8b06`). The latter subtracts the
+     camera back axis (`+0x128`) times `[esi+0x34e8]` (`p542`), `xmm5` and
+     `1 − |look|` from the eye at `+0x138`. At zero look this advances the
+     eye along Forza −Z. The sign also agrees with the parked probes in the
+     speed-forward culling section above. This sweep covers straight-ahead
+     steady driving, excluding look, collision sway and transient camera effects.
+   - For rest-eye coordinates `(x,y,z)`, `0 ≤ s ≤ 1`, set `a = p542`,
+     `D = −z − a s`, `H = radians(p436) + s Δ`, `Δ = radians(p540 − p436)`,
+     `F = D tan(H/2)`. Projection (`0x005aba3e..0x005abab3`) gives
+     `u = 0.5 + x/(2F)`, `v = 0.5 − A y/(2F)`. All 150 vanilla VO3Ds have
+     `p436 = 70°`. Only Ford GT 189 has `p540 = 90°`, the other 149 have
+     `100°`. Travel is 125, 150, 175, 190, 200, 225, 250 or 275 mm
+     (4, 26, 40, 1, 67, 2, 9, 1 cars). Omitted fields take the executable
+     defaults 70°, 100°, 200 mm. Host-free handling replaces the template
+     after fitting. For wheel-only pods we run the same `synthesize_vo3d`
+     selection early (`cockpit_look` includes `p542`). Hub re-anchoring and
+     later Forza camera overlays do not change these three fields. Legacy
+     ports use the host VO3D.
+   - **Near and viewport.** Straight ahead, `0x005b8b0c..0x005b8b38` calls
+     `0x0049a2d0(1)` for `0.0035` (`0x00dda8c8`), with zero blend toward
+     `0.0026` (`0x00dda8c4`). `0x005ab680` writes camera `+0x1d8`.
+     With `+0x205` enabled (`0x005abf31`), `0x005aba02..0x005aba31` scales
+     by `56/H` (`0x00dda920`). Thus `D H ≥ 0.0035 × 56` (near 160.428 mm
+     at 70°, 112.300 mm at 100°). This product has second derivative
+     `−2aΔ ≤ 0`. For the viewport require `max(|x|, A|y|) ≤ F`.
+     `2 cos²(H/2) F′ = ΔD − a sin H`, whose right side has derivative
+     `−aΔ(1 + cos H) ≤ 0`. Both minima are at endpoints, even if a corner
+     reverses direction. Checking 16:9 bounds also contains 4:3.
+   - **HUD.** Vanilla `A = 16/9` (`0x00de50b0`) or `4/3` (`0x00de408c`) has
+     identical horizontal FOV. For 70° to 100°, vertical FOV widens from
+     42.995661° to 67.672748° or 55.412927° to 83.581657°. Menus Master
+     (`0x008105cb..0x0081064a`, `0x0081259c..0x00812638`) scales the canvas
+     by `1/1280` and `1/720` (`0x00e1a8fc`, `0x00dd6560`). At 4:3, u stays
+     fixed while `v = 0.5 + 0.75(v₁₆:₉ − 0.5)`. A clear (977, 600) at 16:9
+     becomes (977, 540) inside the badge. This differs from a fixed-eye FOV
+     change, which scales **both** offsets by as little as
+     `tan(35°)/tan(50°) = 0.587543887`.
+   - Each corner stays on a radial segment with its own depth. Its innermost
+     projection can occur **between** two clear endpoints. For a sign change
+     of `ΔD − a sin H`, bisect to adjacent floats and bound the maximum F
+     from above by `D(lo) tan(H(hi)/2)`. Otherwise the maximum is at an endpoint.
+     The convex hull of the four finite segments contains every instantaneous
+     projected quad, since all depths are positive. This is conservative on
+     tilted faces where neighbouring corners can reach extrema at different
+     speeds. `_camera_clear` tests this hull against the HUD at **each** aspect.
+     The search raster can reject a centre at rest, but a unit ray alone has
+     no placement depth and cannot veto a moving pod.
 3. **Exact driving HUD keep-out (`HUD_RECTS`, `in_hud`, `_quad_hits_hud`):**
    Decoded from `media/GUI_SinglePlayer.fchunk` `SDFF[0]` `SDF4` payload at `+0x20`
    (pointer base `SDFF[0]+0x34 = SDF4+0x14`, `1280×720` Omegame Menus Master
@@ -2042,12 +2051,8 @@ in `convert/cockpit/displays.py` (with new `convert/cockpit/arms.py`):
      extended to right/bottom edges: `u ∈ [977.5/1280, 1]`, `v ∈ [576/720, 1]`.
    - Top-centre minimap (`2d_MiniMap_front` `@SDF4+0x380928`, `v < 0.27`) never
      intersects the lower dashboard (`v > 0.5`).
-   - `_quad_hits_hud` / `_quad_hits_hud_swept` run an exact 2D SAT intersection
-     test between the 4-corner bezel quad (and its swept `70..100°` convex hull
-     `_convex_hull_2d`) and every box in `HUD_RECTS` (eliminating sub-pixel
-     raster-centre misses), cutting rest-FOV HUD intersections (`18/19 -> 0/0`),
-     dynamic speed-FOV `70..100°` bezel intersections (`7 -> 0`), and vanilla
-     4:3 `70..100°` bezel intersections (`7 -> 0`).
+   - `_poly_hits_hud` uses the separating axis theorem on the finite
+     projected hull and each closed rectangle. Contact counts as overlap.
 4. **3D posed cockpit-arms keep-out & fist overhang (`cockpit/arms.py`,
    `POD_WHEEL_CLEAR = 0.0506 m`):** Measured from `skel_ica` (`UPCB+0x7e10`, 46
    joints, inverse-bind quaternion at `0x7e40 + j * 0x70 + 0x50` and translation
@@ -2127,7 +2132,57 @@ in `convert/cockpit/displays.py` (with new `convert/cockpit/arms.py`):
      and marked `TODO(fit, #505)`: `POD_BEZEL` (`0.006`), `POD_DEPTH` (`0.15`),
      `POD_COWL_SUPPORT` (`0.5`), and `POD_COWL_BASE_FRAC` (`0.25`).
 
-**703-car non-stub cockpit roster survey (production merged FM4/DLC DB; 44 with
+**Translated camera survey (#505, `a2281db8`, offline).** Scanned the 719
+cached cockpit carbins (552 FM4 including DLC and 167 FH1) with the merged
+FM4 database. Of 44 steering-wheel displays, 13 also have dash displays.
+All 31 wheel-only cars placed without the under-HUD fallback before and
+after. Across the 719, default host-free handling gives 125/150/175/190/200/225
+mm of travel on 5/111/344/4/254/1 cars respectively (including the host
+fallback for Leaf and Roadster S without a stock combustion engine).
+The 31 pods use 150/175/200 mm on 13/16/2 cars. All 31 have 70° to 100° FOV.
+
+Reprojecting all four solver bezel corners at the parked and full-speed
+eyes gives the following signed minimum viewport margins on the 1280×720
+canvas. These five cars are limited horizontally at both aspects.
+
+| FM4 car | Travel mm | Rest px, before → after | Speed px, before → after |
+| --- | ---: | ---: | ---: |
+| `AST_007_AMRLola_09` | 150 | 4.55 → 42.12 | −37.07 → 34.71 |
+| `AST_6_AMRLola_11` | 150 | 0.20 → 40.28 | −45.72 → 31.56 |
+| `HON_33_Lola_11` | 150 | 18.92 → 68.15 | −143.34 → 4.36 |
+| `MAZ_16_B09_09` | 175 | 45.51 → 139.03 | −200.43 → 22.36 |
+| `MAZ_16_B09_10` | 175 | 97.08 → 163.10 | −87.99 → 28.39 |
+
+All five screens shrink. The other 26 placements including `PAN_11_LMP_03`
+are identical. At both vanilla aspects, viewport crossings drop from 5 to
+0 at speed and stay at 0 at rest. Minimum near clearance across the 31
+rises from 12.16 to 35.66 mm. At 16:9 both old Mazda bezels hit the HUD
+(2009 at `s = 1`, 2010 at `s = 0.9` despite two clear endpoints).
+Both aspect sweeps now clear every HUD rectangle, with no 4:3 hit before.
+The separate Enhanced 4:3 mod scales horizontal FOV to 52.5° through 75°
+(213.904 mm near at rest). In both sets of placements it clips 19 screen
+faces at rest and 15 at full speed. Re-solving with that extra projection
+reduced the angular size on 23 cars and forced `AUD_2_R10_08` into the
+under-HUD fallback, overlapping the vanilla 16:9 HUD at **both** endpoints.
+The shipped solver therefore checks only the two vanilla projections.
+
+**Cache-only build check.** `port_batch.common` calls `fm4_dlc.disable()`
+in this mode. The merged database still supplies DLC car data, but
+`handling_dsf.ranked_hosts` sees the disc-only default database. Travel
+changes for 56/719 cars, including two pods. `AUD_2_R15_11` (200 → 175 mm)
+keeps its placement. `HON_33_Lola_11` (150 → 175 mm) now needs a 20.2 × 19.8 mm
+screen. At speed the solver bezel clears by 0.14 px (was −328.40 px),
+the packed inset rim by 1.61 px and the live display by 28 px. The near
+margin goes from −6.48 to +58.23 mm. The same five placements change and
+all 31 clear both vanilla HUDs with either donor ranking.
+
+**Confirmed-runtime, 16:9.** `AST_6_AMRLola_11` in DriverEye with HUD,
+Ocean runs `ocean-20261226-222746` and `ocean-20261226-223507`, held at
+0, 85 and 165 mph by the probe. At the highest setting the right edge of
+the original readout runs off screen. The revised readout and both banks
+of shift lights fit. At rest the smaller screen is visible in the same view.
+
+**Earlier fixed-eye projection survey, 703 non-stub cockpits (production merged FM4/DLC DB; 44 with
 `digital_gauge` on `steering_wheel`, 31 wheel-only requiring pods — including DLC
 `AUD_2_R15_11` with its 5,500 rpm redline and speed+tach):**
 
@@ -2139,7 +2194,7 @@ in `convert/cockpit/displays.py` (with new `convert/cockpit/arms.py`):
 | Active near-plane crossings (`-z < 0.1604 m`) | 0 | **0** | **0** |
 | Rest `70°` HUD intersections vs `HUD_RECTS` (face / bezel) | 18 / 19 | **0 / 0** | **0 / 0** |
 | Dynamic speed-FOV (`70–100°`) HUD bezel crossings | 18 | 7 | **0** |
-| Vanilla 4:3 (`70–100°` hFOV, `55.41–81.20°` vFOV) viewport / HUD crossings | 9 | 0 / 7 | **0 / 0** |
+| Vanilla 4:3 (`70–100°` hFOV, `55.41–83.58°` vFOV) viewport / HUD crossings | 9 | 0 / 7 | **0 / 0** |
 | Upper bezel above level eye horizon (`y > 0`) | 2 | 2 | **0** |
 | Dash/cowl triangles clipping in front of bezel (`clear < 0`) | — | 11 (max `17.7 mm`) | **0** (`+0.95..+1.39 mm`) |
 | DSF Enhanced 4:3 face crossings (`52.5°` / `60°` hFOV; open under #505) | 20 / 13 | 21 / 17 | **19 / 13** |
@@ -2736,7 +2791,7 @@ fitting"; 570 cockpit reports from 2026-11-01 build).
 | `POD_BEZEL` (6 mm), `POD_DEPTH` (15 cm), `POD_COWL_SUPPORT` (0.5), `POD_COWL_BASE_FRAC` (0.25), Enhanced 4:3 (`52.5°`/`60°` hFOV) | | design (TODO) | 4 pure housing/support design parameters not determined by DSF/Forza data, plus Enhanced 4:3 narrowed-FOV viewport crossings; projection (`DSF_HFOV_DEG` 70°, `DSF_SPEED_HFOV_DEG` 100°, `DSF_ASPECT` 16:9, active `DSF_NEAR_CLIP` 0.1604 m, vanilla 4:3 HUD normalisation `1/1280` & `1/720`), swept speed-FOV `HUD_RECTS` (`SDFF[0]` `SDF4`, incl. `~ HINT`), level `y <= 0` eye horizon (`p434 = eye.y`), cabin tub forward bulkhead `_cabin_front_z`, exact frustum-clipped dash depth + `4/4096` DSF int16 quantisation guards (`DSF_POS_STEP`), 3D IK arms (`cockpit/arms.py`, `POD_WHEEL_CLEAR` 0.0506 m), planar size-to-distance scaling, and open-cockpit detection derived (#505) | #505 |
 | `VIRTUAL_MIN_AREA`, `VIRTUAL_MAX_TILT_DEG`, `VIRTUAL_MIN_SIGHT`, `FACE_FRONT_DEPTH`, `_touching_groups` 1 cm, `VIRTUAL_INSET`, dial proportions/colours | | removed 2026-11-19 | virtual dials removed | #505, #507 |
 | Dash-scene clock & standalone race counters (`dash_scene.apply_state`): `TEXT_CLOCK` `"12:00"`, lap/place/lap-time defaults (blanked in DSF via `BLANK_TEXT`) | | fitted (TODO) | `g_fDigiData` holds rpm/speed/gear only (`FUN_00891670`); fuel, water/oil/oil-pressure bars & texts, external temp (°F/°C), odometer/trip (mi/km), G-accel and boost are now derived from FM4/FH1 XEX (`Undriven digital-dash readouts` above) | #506 |
-| `LIT_DIFFERENCE`, `SEGMENT_*`, `STATIC_DETAIL`, `STATIC_SHARE`, `CELL_BLUR`, `CELL_SHOWN`, `EDGE_SHOWN`, `PIECE_SIZE`, `MAX_BAR_COLUMNS`, `PALETTE`, morphology radii on unsupported mixed tracks | | fitted (TODO) | 102 `METER_TACH` + 3 `METER_SHIFT_LIGHTS` scenes use transforms, masks or nested flashing sub-components not yet covered by `dash_tracks`; `_shown_box` now serves legacy `edge_pieces()` only (digit/gear cells clip via exact triangle partition); sRGB flag, `SHIFT_LIGHTS_REDLINE_FRAC = 0.9` + `frac > 1.0` `FLASH` trigger, `Dash.number()`, vfont curves/metrics, `BAR_LIT_FROM`/`BAR_MAX`, `NEEDLE_ASPECT`, undriven readouts, and Anark Xenos EDRAM blend/resolve (#813) derived | #506 |
+| `LIT_DIFFERENCE`, `SEGMENT_*`, `STATIC_DETAIL`, `STATIC_SHARE`, `CELL_BLUR`, `CELL_SHOWN`, `EDGE_SHOWN`, `PIECE_SIZE`, `MAX_BAR_COLUMNS`, `PALETTE`, morphology radii on unsupported mixed tracks | | fitted (TODO) | 43 hand-keyframed MFD L-bars (`Tach_Dial` non-monotonic `position.x/y` jitter), 2 non-monotonic rotating `METER_TACH` (`fh1/KOE_Agera_11`, `fh1/VIP_Viper_13`), 2 2D `GEARED_RPM_PROGRESS_BAR` (`LAM_Reventon_08`, `LAM_ReventonRoadster_09`), and 2 FM4 `opacity+RGB` `METER_SHIFT_LIGHTS` (`WIE_GTMF5_10`/`11`) still use the sampled fallback (down from 102 `METER_TACH` + 3 `METER_SHIFT_LIGHTS`); strictly monotonic continuous-wipe tachometers (`#506` PR B, +45 `METER_TACH` scenes -> 60/115 native via `FORZA_DashboardWipe*` v3, plus 2 needle-only scenes skipping fallback), `_shown_box` legacy-only clipping, sRGB flag, `SHIFT_LIGHTS_REDLINE_FRAC = 0.9` + `frac > 1.0` `FLASH` trigger, `Dash.number()`, vfont curves/metrics, `BAR_LIT_FROM`/`BAR_MAX`, `NEEDLE_ASPECT`, undriven readouts, and Anark Xenos EDRAM blend/resolve (#813) are derived | #506 |
 | `cutout_colour` `(34, 34, 36)` | | fitted (TODO) | mirror glass (`GLOBAL_Chassis_Chrome` 147/147 vanilla interiors), tiling chrome (`GLOBAL_LOD_Chrome` 99/147), Forza procedural/shared trims (`Normal.xml` + `ShaderSettings.xml` + `Shared.zip`), car-atlas flat trims (`mottled`, `stitching`, `bump_stitching`, tiling `metal`/`plastic`/`leather` via `interior_LOD0`/`nodamage_LOD0`), on-demand `wood.xds` extraction + Xenos PWL linear decode (`port_car.extract_wood`, `interior._load_wood_linear`), outside `wood` -> `missing` (`MISSING_BLACK_LINEAR`), unbound cabin `CockpitWoodSampler` -> `(0, 0, 0, 255)`, `DISPLAY_COLOUR = (0, 0, 0, 255)` (`cockpit_digital_gauge` PS `FH1 0x9f250` / `FM4 0x25cdc`), and `FLAT_DEFAULT = MISSING_BLACK_RGBA` `(3, 3, 3, 255)` derived (#507); `dsf_dial_bezel` re-tagged to #505 alongside `POD_BEZEL`; `cutout_colour` needs per-region backing in `dsf_materials` | #507 |
 | `visibility.visible_triangles` `near_keep` 0.25 m, `tiny_slack` 3%, chase cull `tiny_slack` 0.5%, `CHASE_AZIMUTHS` 12 | | fitted (TODO) | rasteriser visibility guards. `CULL_OFFSETS` / `HEAD_OFFSETS` retain the sway and rearward samples (#507). Host-aware `cull_offsets` also samples parked right look (`0x005b8252..0x005b82a7`, #937) and steady-state speed advance `p542` (`0x005b6660..0x005b6792`, `0x005b8a3e..0x005b8b06`, #937). Per-host chase camera `chase_camera` (`p302`, `p301 + p304`) derived from `Driver.exe` `0x005b2c2f` / `0x005af51b` (#507) | #507 |
 | DXT1 atlas, interior weight 4, `COCKPIT_GLOSS_MATERIALS` 6, `headlights` off | | budget (TODO) | MDXN/resolution budgets toward `INTERIOR_MDXN_LIMIT` (`0x12D000`); `shell_lod` moved to visibility-culled LOD 1 (#1035); 147/147 vanilla `_Interior` textures are 512² DXT5 and GPCH 169 masks specular (`0.03`, power 24) by diffuse alpha (9 kind-1 DXT1s are small digital-dial textures); 0/703 cars exceed 6 outside cockpit gloss materials; 147 FH1 cars carry `headlight*` in `cockpit.carbin` (28 with non-glass tris visible from the eye) and stay skipped by default (#507) | #507 |
@@ -3199,6 +3254,147 @@ shader ABI change to `FORZA_Dashboard` / `FORZA_Dashboard2K`):
      shutters (parent-RPM-gated shader ABI), FM4 squared-alpha `opacity + RGB`
      ramps (`WIE_GTMF5_10`/`11`), continuous-wipe transform/mask tachometers,
      2D `GEARED_RPM_PROGRESS_BAR`, and `TEXT_CLOCK`.
+
+## Continuous-wipe digital tachometers (#506 PR B)
+
+Confirmed-static across all **416/416** cached FM4 + FH1 `.bgf` scenes and
+confirmed-runtime across 4 newly converted v3 wipe archetypes + 1 untouched v2
+control in headless VM 1 runs (`vm1-20261226-162817` before vs
+`vm1-20261226-222151` after-v3):
+
+1. **Distinct `FORZA_DashboardWipe` / `FORZA_DashboardWipe2K` shaders &
+   capability `archive.dash_shaders_v3` (`dash_shader.py`, `patch.h`, `dsfcar.py`):**
+   - Existing `FORZA_Dashboard` (`0xF024A060`, `archive.dash_shaders_v1`) and
+     `FORZA_Dashboard2K` (`0xF024A061`, `archive.dash_shaders_v2`) remain
+     byte-for-byte unchanged for all non-wipe FM4/FH1/FH4 dashboards.
+   - Cars with a `Track.wipe` layer bind distinct wipe shader variants
+     `FORZA_DashboardWipe` (`0xF024A062`, 7,992 B) or `FORZA_DashboardWipe2K`
+     (`0xF024A063`, 9,488 B), gated by capability `archive.dash_shaders_v3`
+     so older ASIs (`v1`/`v2` only) reject wipe packages and SSIC injection
+     cleanly appends the 2 new UIDs into pre-v3 archives (`20 -> 22` GPCHs).
+   - Control-row byte 61 (`field(a, 61)`) selects the blend mode on wipe
+     shaders: `< 0.25` (`0`) -> linear opacity, `0.25..0.75` (`128`) ->
+     monotonic reveal-threshold wipe, `> 0.75` (`255`) -> FM4 squared opacity.
+   - In wipe mode (`128`), `on.rgb` stores `sRGB(E_full^2)` (identical encoding
+     to `base`, matching static pixels and reducing bright-end BC3 error), and
+     `on.a` stores the 8-bit reveal threshold `t_act` in `[1..253] / 255`
+     (`255 / 255` = static/never-lit, leaving a 2-step float32 safety margin so
+     `w == 0` at `frac == 1.0`):
+     `p = saturate(rpm / max(1, tach_max)) * (253.0 / 255.0)`,
+     `w = saturate((p - on.a) * 255.0 + 1.0)`,
+     `rgb += (sqrt(max(on.rgb, 0)) - rgb) * w`.
+   - `digital_dash._live_rgb()` mirrors the byte-61 wipe math for offline
+     previews, and `dash_tracks._guard_boxes()` disables guard expansion
+     (`byte 60 = 0`) on wipe layers.
+2. **`O(log N)` spatial-bisection extractor & strict `EDRAM_LSB` quantized
+   threshold validation (`dash_tracks._wipe_layers`, `_validate_wipe_thresholds`):**
+   - Evaluates unextracted `METER_TACH` elements (keeping static foreground and
+     text matching `base_img`, excluding already-extracted DSF needles and
+     opacity/colour layers) across `16` coarse intervals (tracking the last
+     `< 0.5 -> >= 0.5` crossing per pixel) followed by `4` bisection levels
+     (`256` bins quantized to 8-bit `q in [1..253]`, ~`32 RPM` step on an
+     `8,000 RPM` tach).
+   - **Post-refinement quantized shader validation (`_validate_wipe_thresholds`):**
+     evaluates the actual quantized shader step
+     `w = saturate((p - q/255) * 255 + 1)` across all 16 coarse frames and all
+     ever-changing shown pixels (including returning pixels), using only the
+     single hardware constant `EDRAM_LSB = 1.0` (1 quantization unit of Xbox
+     360 `COLOR_FORMAT_8_8_8_8` `0x18280186`, #813):
+     (a) overall mean quantized EDRAM error across all `(ever pixel, frame)`
+     `< EDRAM_LSB` — rejects uniform gradual fades (`56.03125` on 0..255
+     16-frame fade); (b) on every frame `k`, every off-edge pixel (strictly
+     outside its own coarse transition step `k == bin_idx + 1` and the shader's
+     centered ramp + quantization window `|p - (q - 0.5/255)| <= 1.5/255`,
+     including all returning pixels in `ever & ~changed`) must satisfy
+     `off_vals.max() <= EDRAM_LSB` and `off_vals.mean() < EDRAM_LSB` (with the
+     off-edge pixel count as denominator) — rejects any single-frame transient
+     or non-monotonic bounce regardless of pixel count.
+   - **Pre-BC3 quantized threshold reconstruction across all 44 accepted wipe
+     scenes:** overall mean error **`0.1818`** (median `0.1497`, max `0.7097`
+     on `HON_S2000_03`); max single-pixel error at the 1-LSB transition ramp
+     **`127.5`** (median `82.5`); off-edge mean **`0.000002`** (max
+     `0.000057`), off-edge max **`1.0`** (`42/44` scenes `0.0`, `2/44` `1.0`).
+   - **BC3 alpha-block encoding (`_filtered_wipe_tile`):** resizes `E_full` via
+     Lanczos in `edram_to_srgb_u8` space, extends `t_act` smoothly across the
+     tile via Jump Flooding Voronoi fill (`_voronoi_fill`) + bilinear resize,
+     activates whole 4×4 BC3 blocks containing at least one unprotected
+     1-texel-dilated changed texel (`dil & ~prot`), and clamps protected live
+     digit/gear rects (`digs`) and sibling layer boxes to `255` (`w == 0`).
+     Across all **44/44** accepted wipe scenes, **0** mixed 4×4 BC3 alpha
+     blocks occur at either 512 or 2K (if a future scene shares a 4×4 block
+     between a protected rect and adjacent wipe texels, protected texels remain
+     `255` with zero bleed while adjacent wipe texels in that shared block
+     incur 8-level BC3 alpha quantization against `255`).
+3. **Scene-needle exclusion & `METER_TACH_MEMORY` cleanup (`dash_tracks.py`,
+   `digital_dash.py`):**
+   - Passing extracted DSF scene-needle element indices (`exclude`) into
+     `extract_layers` skips turning needles already converted to `_Dials`
+     geometry (`fh1/LEX_LFA_10` `Pivot`, `fh1/LR_RangeRover_12`,
+     `fm4/DOD_ShelbyOmniGLHS_86`), unlocking `fh1/LEX_LFA_10`'s 3 nested
+     static-child `e == 7` colour rings (`Green`/`Red`/`Red2`) as native
+     opacity layers and letting pure-needle scenes skip the sampled fallback
+     with 0 layers.
+   - Removed `"METER_TACH_MEMORY"` from `digital_dash.RPM_METERS`: only 2
+     scenes bind it (`fh1/LEX_LFA_10`, `fh1/VIP_Viper_13`), both peak-hold
+     ghost needles with no DSF input channel in `FUN_00891670`. Removing it
+     clears the last 3 `bar_layer_overlaps` on `fh1/LEX_LFA_10` (`3 -> 0`).
+4. **416-scene FM4/FH1 offline survey (`e65e0f6c` before vs after):**
+   - Full-native `METER_TACH`: **15/115 -> 60/115 (+45 scenes moved: 44 wipes
+     + `LEX_LFA_10` opacity)**, plus **2** pure-needle scenes
+     (`LR_RangeRover_12`, `DOD_ShelbyOmniGLHS_86`) cleanly skipping fallback:
+     - Cluster 3 (`position.x` linear slide): **28/28** moved
+     - Cluster 4 (`scale.x` / `scale.y` bars): **8/8** moved
+     - Cluster 6 (radial wipes + UV scrolls): **7/9** moved (**5** radial +
+       **2** UV-scroll)
+     - Colour-ramp with looping flash (`fm4/MER_35_SLSAMG_11`): **1/1** moved
+     - Opacity after needle exclusion (`fh1/LEX_LFA_10`): **1/1** moved
+     - Cluster 5 (hand-keyframed MFD L-bars): **0/43** moved — in Forza's
+       shared MFD L-bar `.bgf`, `Tach_Dial`'s hand-keyframed `position.x/y`
+       oscillates backward (`-6 -> -3 -> 14 -> 10 -> 19 -> 14 -> 21`) behind
+       `LCD_Mask`/`Mask1`, causing 20–88 EDRAM-level backward grazes and 4–88
+       level returning corner flashes; all 43 stay cleanly on fallback under
+       strict `EDRAM_LSB` monotonicity.
+   - **0** BC3 control-block errors, **0** `bar_layer_overlaps`, **0** mixed
+     4×4 BC3 alpha blocks at 512 & 2K across all 44 wipe scenes, **0** layout
+     failures, and **0** regressions on existing FM4/FH1 and FH4
+     (`test_fh4_gauge_layers`) `FORZA_Dashboard` cars.
+   - Dense 8-point post-BC3 2K EDRAM mean error on changed tach pixels vs
+     `dash_scene` reference: `PAG_ZondaR_10` `2.39`, `FER_62_F458_11` `2.91`,
+     `LEX_LFA_10` `3.10`, `BMW_79_M3GT2_10` `3.61`, `AST_V12Zagato_12` `3.61`,
+     `MAS_GranTurismoS_10` `4.04`, `ACU_66_ARX01b_08` `4.28`, `HON_S2000_03`
+     `4.40`, `AST_Cygnet_11` `4.51`, `MER_35_SLSAMG_11` `7.71`.
+5. **Paired 6-car v3 build, `render_compare diff`, and confirmed-runtime VM check:**
+   - Built `out/after-v3/dngvehicles.sp` (6/6 lint clean) across
+     `FER_F50GT_96@fh1` (ID 1, honest-fallback MFD L-bar), `HON_S2000_03@fh1`
+     (ID 2, radial wipe), `ACU_66_ARX01b_08@fm4` (ID 3, linear slide),
+     `BMW_79_M3GT2_10@fm4` (ID 4, scale + shift LEDs), `AST_V12Zagato_12@fh1`
+     (ID 5, UV-scroll + live RPM text), and `POR_26_GT1_98@fm4` (ID 6,
+     untouched native v2 control). Verified directly inside the built archive:
+     SSIC carries all **22/22** custom GPCHs (`A060`–`A063`), IDs 2–5 bind
+     `FORZA_DashboardWipe2K` (`0xF024A063`, `archive.dash_shaders_v3`), and
+     IDs 1 & 6 remain on `FORZA_Dashboard2K` (`0xF024A061`,
+     `archive.dash_shaders_v2`, with `FER_F50GT_96` byte-identical to
+     `out/before-6` in `out/rc/dash-wipe-506-v3`).
+   - **Confirmed-runtime (VM 1, 1600×900, `-DriveSeconds 8 -ShotSeconds 2`,
+     `vm1-20261226-162817` before vs `vm1-20261226-222151` after-v3 with
+     freshly built `out/asi/dsfcars.asi` advertising `archive.dash_shaders_v3`,
+     `stage=finished`, `crashed=False`, 60 speed samples, top 153.3 mph):**
+     All 4 v3 wipe cars sweep smoothly in DriverEye with crisp individual tick
+     gaps, intact live speed/gear/RPM digits, and live shift lights
+     (`HON_S2000_03` `observe-04`/`05` 79 -> 93 mph replacing the fused red
+     smear with crisp separated radial ticks; `ACU_66_ARX01b_08`
+     `observe-09`/`10`/`11` 176 -> 194 -> 131 mph with all 15 top shift-light
+     LEDs lit; `BMW_79_M3GT2_10` `observe-16`/`17`/`18` with live top shift
+     LEDs; `AST_V12Zagato_12` `observe-23`/`24` 6182 -> 5483 RPM), and
+     untouched v2 control `POR_26_GT1_98` (`observe-28`/`29` 129 -> 159 mph)
+     renders identically with zero regressions.
+   - **Remaining under `#506`:** 43 hand-keyframed non-monotonic MFD L-bars
+     (`Tach_Dial` `position.x/y` jitter), 2 non-monotonic rotating
+     `METER_TACH` scenes (`fh1/KOE_Agera_11`, `fh1/VIP_Viper_13`), 2 2D
+     `GEARED_RPM_PROGRESS_BAR` scenes (`LAM_Reventon_08`,
+     `LAM_ReventonRoadster_09`), 2 FM4 squared-alpha `opacity + RGB` shift
+     lights (`WIE_GTMF5_10`/`11`), looping `mode == 0` nested `e.type == 7`
+     flash shutters (parent-RPM-gated shader ABI), and `TEXT_CLOCK` (`"12:00"`).
 
 ## Derived cockpit flat colours: `wood.xds` PWL decode, `DISPLAY_COLOUR`, and `FLAT_DEFAULT` (#507 PR B)
 

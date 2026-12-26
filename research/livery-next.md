@@ -4,7 +4,7 @@ Upstream draws a car's own artwork with a shader of its own (`FORZA_Decal`, deca
 texture over the live garage paint, `lerp(paint, texture, alpha)`. The old rule "DSF samples a shared texture, so it cannot draw a mask"
 (stripes.py) no longer holds.
 
-## A stripe colour per paint (feasible, not built)
+## A stripe colour per paint (built 2026-12-27, see the last section)
 - The game sends every value of the chosen paint (SPSP) to every shader of the car that names it (forza-decal-re.md, 1.1 to 1.3, confirmed-static).
 - `g_vec4TintColour1_Alpha` is one of them, stored per paint, and no compiled shader of `dngvehicles.sp` reads it (CTAB scan of 198 shaders: 12
   declare it, 0 read it; the control, TintColour2, is read by 12). `menusmaster.sp` has a shader that does read it: check the garage.

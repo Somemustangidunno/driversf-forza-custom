@@ -929,10 +929,7 @@ def forza_engine(
             s.close()
 
 
-# Electric cars have no engine recording in Forza's data (their ET names the bank NA.fsb), and an engine has no place in them:
-# their engine sound is silence, built into the template bank in the shape forza_engine returns (the synthetic electric whine
-# of an earlier version is in the git history, commit f9d43ca).
-ELECTRIC_MEDIA = frozenset({"NIS_Leaf_11", "TES_RoadsterS_11"})  # (the police Tesla Roadster has the same media name)
+# A silent engine for `convert --electric` (previews). The builds play Forza's own ElectricEngine recordings (electric_sound.py).
 EV_IDLE, EV_REDLINE = 800.0, 9000.0
 EV_LOOPS = 10
 
