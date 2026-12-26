@@ -197,9 +197,6 @@ def write_atomic(path: Path | str, data: bytes | str) -> None:
 
 
 GAME_PREFERENCE = ("FH1", "FM4", "FH2", "FM3")  # FM3 last: the cars FM4 carried over come from FM4
-# FH1's traffic cars (the PT Cruiser, Taurus SHO, Leaf, Prius, Beetle ...) are low-detail versions, a third to a half of the size of the
-# FM4 car that is meant to be driven: where FH1's version of a car is smaller than this share of FM4's, FM4's is built.
-TRAFFIC_SIZE_SHARE = 0.5
 # The full entry (the damageable model the player drives) at the finest Forza LOD that fits: LOD 1 and 2 first since VEHC reads
 # up to 0x30A000 (STATIC_READ_BUFFER); before, it was LOD 3 at best while the clean exterior had LOD 1 (FM3's #16 CTS-V: LOD 2
 # fits at 0x2F4000, 2026-12-16).
@@ -321,6 +318,16 @@ def make_model(media: str, make: str | None = None) -> tuple[str, str]:
     return resolved, model
 
 
+def _police_name(media: str, report: dict) -> str | None:
+    """A police version's garage name (the SFPD fork: designs.cop), None for other cars."""
+    if "police_boost" not in report:
+        return None
+    from dsfforza.convert import designs
+
+    cop = designs.cop(media)
+    return cop.garage_name if cop else None
+
+
 def display_name(media: str, year: int | None, make: str | None = None) -> str:
     """ "NIS_SkylineGTR_93", 1993 -> "Nissan SkylineGTR (1993)"."""
     resolved, model = make_model(media, make=make)
@@ -368,7 +375,8 @@ def car_entry(
         make = fm4_dlc.source_make(source, media, cache=cache, isos=isos)
     return {
         "media": media,
-        "name": display_name(media, year, make=make),
+        # the SFPD fork: a variant's own name, a police car's garage name (designs.cop), else the car's
+        "name": (report.get("variant") or {}).get("name") or _police_name(media, report) or display_name(media, year, make=make),
         "year": year,
         "game": source.game,
         "games_available": games,
@@ -1187,8 +1195,10 @@ def build_car(
     read_limit = read_capacity(args)
     atlas_size = primary_atlas_size(read_limit, mdxn_max)
 
+    limits = mdxn_max  # the attempt's MDXN limits: a race livery's first atlas may go past the vanilla ones (the loop sets them)
+
     def check(vehc, kind):
-        return check_entry(vehc, kind, nonr_limit, mdxn_max, read_limit)
+        return check_entry(vehc, kind, nonr_limit, limits, read_limit)
 
     available = {sub.lod for s in car.body for sub in s.subsections if sub.lod > 0}
     probes = max(0, (getattr(args, "probe_attempts", None) or 1) - 1)
@@ -1267,7 +1277,7 @@ def build_car(
                 # FH4 has a complete cockpit draw group including its own outer panels.
                 shell=game != "FH4",
                 headlights=game == "FH4",
-                mdxn_limit=mdxn_max[1],
+                mdxn_limit=limits[1],
                 read_limit=read_limit,
                 atlas_size=atlas_size,
             )
@@ -1347,6 +1357,8 @@ def build_car(
                 "exterior_lod": exterior_lod,
                 "brake_rotors": bool(report.get("brake_rotors")),
                 "brake_calipers": sorted(report.get("brake_calipers", {})),
+                "decals": report.get("decals", 0),  # the SFPD fork's decal and livery steps
+                "livery_atlas": list(_livery.LIVERY_ATLASES[livery_level] or ()) if report.get("livery_paint") else None,
                 "problems": {k: p for k, (_, p) in checks.items() if p},
             }
         )
@@ -1617,6 +1629,12 @@ def apply_handling(
 
         base = handling.VO3D.parse(payload(stream, vo3d_entry))
         params, report = handling_dsf.apply(dict(base.params), host, media, [gamedb], log=log, fh4=mode == "fh4")
+        if forza.top_speed_mph:  # the SFPD fork: a car that reaches the Forza car's top speed (handling_sim.fit_top_speed)
+            from dsfforza.build import handling_sim
+
+            params, report["top_speed"] = handling_sim.fit_top_speed(params, forza.top_speed_mph)
+            log(f"  handling: top speed {report['top_speed']}")
+        handling.pull_in_chase_camera(params, media)
         vo3d_entry.payload = handling.VO3D(base.spool_id, params, base.version).build()
         return report
     host = handling.Host(

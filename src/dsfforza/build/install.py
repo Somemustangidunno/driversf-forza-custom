@@ -1064,6 +1064,7 @@ class Run:
         note = start_staging(dirs, args.no_reuse)
         if note:
             self.reporter.note(note)
+        sources = reuse_sources(dirs, args.reuse or [], no_reuse=args.no_reuse)  # (before this build is promoted)
         os.environ["DSF_GAME_DIR"] = str(self.game)
         selection = self.fh4_selection
         if selection is None or not selection.names:
@@ -1079,9 +1080,19 @@ class Run:
             except (OSError, ValueError, InstallError, sqlite3.Error) as exc:
                 raise StageError(f"FH4 build failed: {exc}", f"See {dirs.staging / 'fh4'}") from exc
         self.build_dir = promote(dirs)
+        # the SFPD fork: the build's patch level (patchlog.py, from the builds it reused), then the police cars and the
+        # variants, builds of their own
+        if args.patch_log:  # exactly those logs: the level rises as far as they run on from the build's own
+            patchlog.write_level(self.build_dir, patchlog.level_after(self.build_level(sources), args.patch_log))
+        elif args.update_cars is None or not [n for item in args.update_cars for n in item.split(",") if n.strip()]:
+            patchlog.write_level(self.build_dir, patchlog.latest())  # every patch log so far is in this build
         if self.build_dir != dirs.out:
             self.summary.notes.append(f"{dirs.out} could not be replaced (in use?); this build is in {self.build_dir}")
         self.read_report(self.build_dir)
+        if args.police:
+            self.build_police()
+        if getattr(args, "super_snakes", False):
+            self.build_variants()
 
     def build_discs(self, dirs: BuildDirs, exclude: list[str]) -> None:
         from dsfforza.build import port_batch
@@ -2000,8 +2011,21 @@ def main(argv: list[str] | None = None) -> int:
         from dsfforza.build import report
 
         return report.main(["--game", str(args.game)] if args.game else [])
-    gentle.set_idle()
+    if args.check_cars:  # the SFPD fork's check of a build's cars against the patch logs
+        return check_cars(Path(args.build or args.out), args.since_patch, args.patch_log)
+    if not asked and not (args.dry_run or args.update_cars is not None or args.install_only or args.build_only):
+        print_install_order_notice()  # (the menu showed it; an update of cars is not an install of mods)
+    if args.full_speed:  # the build is the only thing the PC is doing: workers at Normal priority (port_batch.FULL_SPEED)
+        os.environ["DSFFORZA_FULL_SPEED"] = "1"
+        if args.jobs is None:
+            args.jobs = FULL_SPEED_JOBS
+    else:
+        gentle.set_idle()
     gentle.apply()
+    if args.patch_log and args.update_cars is None:
+        args.update_cars = []
+    if args.update_cars is not None:  # an update of cars: the hook and plugin stay as they are
+        args.skip_hook = True
     if args.jobs is None:
         args.jobs = default_jobs(os.cpu_count(), gentle_on=gentle.enabled() and not args.full_speed)
     args.out = Path(args.out).resolve()

@@ -199,9 +199,24 @@ def _memory_status(name: str) -> int | None:
     return _win32.memory_status(name)
 
 
+# dsff install --full-speed (the SFPD fork): the build is the only thing the PC is doing (workers at Normal priority, no gentle mode)
+FULL_SPEED = os.environ.get("DSFFORZA_FULL_SPEED") == "1"
+NORMAL = 0x00000020  # NORMAL_PRIORITY_CLASS (the SFPD fork runs builds at Below Normal, not Idle)
+
+
+def worker_priority() -> int:
+    """The priority class the conversion workers start at (the SFPD fork): Below Normal, Normal with --full-speed."""
+    return NORMAL if FULL_SPEED else gentle.BELOW_NORMAL if os.name == "nt" else 0
+
+
 def lower_priority() -> None:
-    """This process at Idle priority (workers are started that way too)."""
-    gentle.set_idle()
+    """This process at Below Normal (workers are started that way too); at Normal with --full-speed."""
+    if FULL_SPEED:
+        return
+    if os.name == "nt":
+        gentle.set_priority(gentle.BELOW_NORMAL)
+    else:
+        os.nice(5)
     gentle.apply()  # out/gentle: Idle job object for children + 2-worker cap (src/dsfforza/build/gentle.py)
 
 
@@ -1347,7 +1362,7 @@ def run_workers(jobs: list[dict], work: Path, parallel: int, log=print, progress
     idle: list[_PoolWorker] = []
     slots: dict[str, jobpool.Slot] = {}
     results: dict[str, dict] = {}
-    flags = gentle.creation_flags(gentle.IDLE if os.name == "nt" else 0)
+    flags = gentle.creation_flags(worker_priority())
     wake = threading.Event() if persistent else None
     said: dict = {}
     try:
@@ -2480,7 +2495,7 @@ def lint_all(
     if len(cars) <= LINT_IN_PROCESS_MAX or parallel <= 1:
         with jobpool.acquire("lint", LINT_RAM, log=log):
             return _lint_in_process(out, dsf, cars, log, facts=facts, defined=defined)
-    flags = gentle.creation_flags(gentle.IDLE if os.name == "nt" else 0)
+    flags = gentle.creation_flags(worker_priority())
     # Build the cross-vehicle UID/sound tables once inside a single `upvh lint-many --jobs N`
     # process instead of repeating that scan per worker process; keep small batches at 1 worker
     # to avoid subprocess-pool spawn overhead.
