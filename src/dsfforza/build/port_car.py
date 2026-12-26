@@ -1542,23 +1542,26 @@ def build_car(
 # VO3D parameters (handling.PARAMS) x factor: 0 mass (sturdier in a crash), 18 engine torque (acceleration), 160 top speed
 # limit, 368/369 tyre grip and stiffness (kept with the heavier car). Patch 6: torque 1.08 -> 1.18, top speed 1.04 -> 1.15,
 # mass 1.08 -> 1.16 (a little sturdier: there is no durability setting but the mass), grip 1.05 -> 1.12.
-POLICE_BOOST = {0: 1.16, 18: 1.18, 160: 1.15, 368: 1.12, 369: 1.12}
+# Patch 24: no torque boost (18: 1.18 -> 1.0) and the classes' extra torque halved: the units crashed and rammed like wrecking balls.
+# The boosts were made to keep up while the AI could not drive past 207 mph, which it now can; the top speed each car is fitted to
+# stays, so handling_sim.fit_top_speed reaches it with longer gearing and less drag instead (the same top speed, less acceleration).
+POLICE_BOOST = {0: 1.16, 18: 1.0, 160: 1.15, 368: 1.12, 369: 1.12}
 # Patch 12: on top of that, by class (the kind in tools/batches/police.txt; the open-top cars are sports cars), so the units keep up with the cars of
 # their class (a Super Snake at 235 mph left every regular car and half the interceptors behind). Per class: (extra torque factor, flat mph added to the
 # boosted top speed, a floor mph, the share of the gap below the floor that is closed). A car under its class's floor gets a bigger lift (and torque in
 # proportion), but never reaches the floor, so the order inside a class stays as Forza had it (an M3 GTS stays behind an F430).
 POLICE_CLASS = {
-    "regular": (1.06, 10, 205, 0.5),
-    "suv": (1.10, 15, 200, 0.7),
-    "interceptor-suv": (1.15, 25, 225, 0.8),  # the Raptor and the Cayenne
-    "noroof": (1.15, 20, 235, 0.6),
-    "interceptor": (1.15, 15, 245, 0.7),
+    "regular": (1.03, 10, 205, 0.5),  # (patch 24: the extra torque halved, 1.06 -> 1.03, and so on)
+    "suv": (1.05, 15, 200, 0.7),
+    "interceptor-suv": (1.075, 25, 225, 0.8),  # the Raptor and the Cayenne
+    "noroof": (1.075, 20, 235, 0.6),
+    "interceptor": (1.075, 15, 245, 0.7),
 }
 POLICE_CAR = {  # a car that needs its own: the Explorer is the slowest; the X5 M is a sports SUV
-    "for_explorer_10": (1.20, 20, 185, 0.8),
-    "bmw_x5m_11": (1.15, 20, 225, 0.7),
+    "for_explorer_10": (1.10, 20, 185, 0.8),
+    "bmw_x5m_11": (1.075, 20, 225, 0.7),
 }
-LIFT_TORQUE = 0.6  # a lifted car's extra torque: its lift (as a ratio) x this
+LIFT_TORQUE = 0.3  # a lifted car's extra torque: its lift (as a ratio) x this (patch 24: 0.6 -> 0.3, with the classes')
 
 
 def police_class_tune(media: str, kind: str, top_speed_mph: float) -> tuple[float, float]:
