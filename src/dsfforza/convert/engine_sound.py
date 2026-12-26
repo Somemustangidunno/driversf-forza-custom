@@ -559,11 +559,12 @@ def vanilla_index(
     return data
 
 
-def car_namespace(game: str, media: str) -> int:
+def car_namespace(game: str, media: str, kind: str = "") -> int:
     """Deterministic 23-bit Wwise ID namespace (1..ID_NAMESPACE_MAX) from the car's
     Wwise bank name (`dsfforza_<game>_<media>`, hashed with Wwise's own 32-bit FNV-1).
-    Independent of build-time spool ID so converted chunks stay ID-neutral (#635)."""
-    return 1 + (fnv1(f"dsfforza_{game.lower()}_{media}") % ID_NAMESPACE_MAX)
+    Independent of build-time spool ID so converted chunks stay ID-neutral (#635).
+    kind (the SFPD fork: "police" or a variant's id): a slice of its own beside the civilian car's, which is installed too."""
+    return 1 + (fnv1(f"dsfforza_{game.lower()}_{media}" + (f"+{kind}" if kind else "")) % ID_NAMESPACE_MAX)
 
 
 def fresh_ids(namespace: int, tag: str, olds, reserved: set[int]) -> dict[int, int]:
@@ -2142,7 +2143,7 @@ class Plan:
         self.kind = kind  # "police" or a variant's id: salts the Wwise IDs, so that cars built from one media and spool ID (the two Super Snakes: ID 1 each) don't share a bank
         self.stream, self.entries = stream, entries
         self.media, self.game = media, game.lower()
-        self.namespace = car_namespace(self.game, self.media) if namespace is None else namespace
+        self.namespace = car_namespace(self.game, self.media, kind) if namespace is None else namespace
         self.forza, self.templates, self.reserved = forza, templates, reserved
         self.engine, self.engine_text, self.log = engine, engine_text, log
         self.engine_rpm: tuple[float, float, float] | None = None  # (p40, p42, p364), see build_sound

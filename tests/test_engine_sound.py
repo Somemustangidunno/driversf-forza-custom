@@ -542,6 +542,8 @@ def test_car_namespace_and_fresh_ids_are_id_neutral_and_disjoint():
     ns_other = es.car_namespace("FH1", "MAZ_RX7_97")
     assert 1 <= ns_fh1 <= es.ID_NAMESPACE_MAX
     assert ns_fh1 == es.car_namespace("fh1", "NIS_370Z_10")
+    # the SFPD fork's police versions and variants are installed beside the civilian car: a slice of their own
+    assert len({es.car_namespace("FM4", "CHR_300C_08", k) for k in ("", "police", "supersnake", "jack")}) == 4
     assert len({ns_fh1, ns_fm4, ns_other}) == 3
 
     olds = [0x1000 + i for i in range(250)]
