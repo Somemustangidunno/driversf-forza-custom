@@ -1,7 +1,7 @@
 diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 --- a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 +++ b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-@@ -4,8 +4,1034 @@ function FelonyRework_initFelonyBackupManager()
+@@ -4,8 +4,1066 @@ function FelonyRework_initFelonyBackupManager()
    addUserUpdateFunction("FelonyRework_managingFelonyBackup", FelonyRework_felonyBackupManagerChecks, 120)
  end
  
@@ -867,6 +867,37 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +-- A wrecked unit is reported within a tenth of a second (it was looked for once in this file's slow step, and among the chasers only): the
 +-- scanner decides by it whether a unit that was hit says so or is down.
 +wreckWatchOn = false
++-- "[Scanner] roadblock_passed" the moment the suspect is past a roadblock (the state line, every 1.5 s, told it late): he was within 50 m of
++-- it and is now 12 m further from it than he was at the closest. Once per roadblock, as its cars are.
++rbNear, rbPassed, rbCar = nil, false, nil
++function FelonyRework_roadblockWatch()
++  local cars = FelonyRework_roadblockCars()
++  if cars[1] ~= rbCar then
++    if not cars[1] and rbNear and rbNear < 50 and not rbPassed then
++      print("[Scanner] roadblock_passed")  -- cleared away as he got past
++    end
++    rbNear, rbPassed, rbCar = nil, false, cars[1]
++  end
++  if rbPassed or not rbCar then
++    return
++  end
++  local gv, nearest = localPlayer.primaryFelony.getawayGameVehicle, nil
++  for _, car in ipairs(cars) do
++    local ok, d = pcall(FelonyRework_getDistanceBetweenGameVehicles, car, gv)
++    if ok and d and (nearest == nil or d < nearest) then
++      nearest = d
++    end
++  end
++  if not nearest then
++    return
++  end
++  rbNear = math.min(rbNear or nearest, nearest)
++  if rbNear < 50 and nearest > rbNear + 12 then
++    rbPassed = true
++    print("[Scanner] roadblock_passed")
++  end
++end
++
 +function FelonyRework_wreckWatch()
 +  if not scannerPursuitOn() then
 +    if next(wreckedCops) or next(scannerHitCops) then
@@ -897,6 +928,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +      scannerHitCops[vehicle] = nil
 +    end
 +  end
++  pcall(FelonyRework_roadblockWatch)
 +end
 +
 +-- A probe of the panel state (the plugin dsf_panelstate.asi, tools/panelstate): while a pursuit runs, every 2 s the suspect's car and up to
