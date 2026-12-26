@@ -868,10 +868,9 @@ class Run:
     def lists(self) -> list[Path]:
         """The car lists the build gets: --list, else the default list unless --car names
         the cars."""
-        fm3 = [FM3_LIST] if getattr(self.args, "fm3_ultimate", False) else []
         if self.args.list:
-            return list(self.args.list) + fm3
-        return ([] if self.args.car else [DEFAULT_LIST]) + fm3
+            return list(self.args.list)
+        return [] if self.args.car else [DEFAULT_LIST]  # (--fm3-ultimate's cars: a build of their own, build_fm3)
 
     def dlc_use(self) -> str:
         """How the FM4 DLC packs found are used: "off" (--no-fm4-dlc), "named" (--list/--car
@@ -1095,6 +1094,8 @@ class Run:
             self.build_police()
         if getattr(args, "super_snakes", False):
             self.build_variants()
+        if getattr(args, "fm3_ultimate", False):
+            self.build_fm3()
 
     def build_discs(self, dirs: BuildDirs, exclude: list[str]) -> None:
         from dsfforza.build import port_batch
@@ -1240,6 +1241,52 @@ class Run:
                 f"The cars built so far are kept in {dirs.staging} and reused by the next run.",
             ) from error
         self.police_build = promote(dirs)
+
+    def fm3_dir(self) -> Path:
+        """The FM3 build's folder, beside the main build (out/build-fm3)."""
+        return Path(self.args.out).parent / (Path(self.args.out).name + "-fm3")
+
+    def build_fm3(self) -> None:
+        """--fm3-ultimate: the Forza Motorsport 3 Ultimate Collection's cars (FM3_LIST) in a build of their own (forza.fm3.<media>
+        packages), as the police cars are: each build gives its cars spool IDs below 1000 (port_batch.assign_ids), and the main
+        roster with FH2's cars leaves too few for FM3's; the car manager gives every package its own installed ID."""
+        from dsfforza.build import port_batch
+        from dsfforza.game import game_paths
+
+        args = self.args
+        dirs = BuildDirs.of(self.fm3_dir())
+        start_staging(dirs, args.no_reuse)
+        sources = reuse_sources(dirs, [], no_reuse=args.no_reuse)
+        self.reporter.stage("build", "running", "FM3 cars" + (" (reusing the earlier build)" if sources else ""))
+        argv = ["build", "--out", str(dirs.staging), "--dsf", str(self.vanilla_archive), "--gui", "--packages"]
+        argv += ["--id-policy", "asi", "--root-limit", str(ASI_ROOT_LIMIT), "--wide-glyphs", "--list", str(FM3_LIST)]
+        for iso in self.isos:
+            argv += ["--iso", str(iso)]
+        for source in sources:
+            argv += ["--reuse", str(source)]
+        if args.no_reuse:
+            argv += ["--no-store"]
+        argv += ["--jobs", str(args.jobs), "--verify-reuse", "0", "--verify-mismatch", "rebuild"]
+        if args.update_cars is not None and sources:  # an update: the cars named, as the main build picks them
+            names = sorted({n.strip().lower() for item in args.update_cars for n in item.split(",") if n.strip()})
+            if args.patch_log:
+                names = sorted({*names, *patchlog.cars_of(args.patch_log)})
+            elif not names:
+                names = patchlog.cars_since(self.build_level(sources))
+            argv += ["--trust-code", "--rebuild-where", f"media.lower() in {names!r}" if names else "False"]
+        build_args = port_batch.build_parser().parse_args(argv)
+        build_args.dsf = game_paths.vanilla(build_args.dsf, quiet=True)
+        build_args.progress = self.reporter.event
+        os.environ["DSF_GAME_DIR"] = str(self.game)
+        log("port_batch " + " ".join(argv))
+        try:
+            port_batch.cmd_build(build_args)
+        except SystemExit as error:
+            raise StageError(
+                f"The FM3 build stopped: {error.code}",
+                f"The cars built so far are kept in {dirs.staging} and reused by the next run.",
+            ) from error
+        self.fm3_build = promote(dirs)
 
     def variant_dir(self, variant: str) -> Path:
         """A variant's build folder, beside the main build (out/build-supersnake, out/build-jack)."""
@@ -1458,6 +1505,8 @@ class Run:
         had_police = (
             any((game / "dsfcars" / "cars").glob("police.*")) if (game / "dsfcars" / "cars").is_dir() else False
         )
+        cars_dir = game / "dsfcars" / "cars"
+        had_fm3 = cars_dir.is_dir() and any(cars_dir.glob("forza.fm3.*"))  # (the SFPD fork's FM3 build: put back below)
         had_variants = (
             [v for v in ("supersnake", "jack") if any((game / "dsfcars" / "cars").glob(f"{v}.*"))]
             if (game / "dsfcars" / "cars").is_dir()
@@ -1498,7 +1547,7 @@ class Run:
         try:  # the top speeds of the cars, for the felony rework's fast-car rule (a car that reaches 190 mph)
             from dsfforza.build import topspeeds
 
-            builds = [build] + [b for b in (getattr(self, "police_build", None),) if b]
+            builds = [build] + [b for b in (getattr(self, "police_build", None), getattr(self, "fm3_build", None)) if b]
             log(f"install: top speeds written to {topspeeds.write(game, builds, self.vanilla_archive)}")
         except Exception as error:  # the rule falls back to the speed stat
             log(f"install: no top speed table ({error})")
@@ -1516,10 +1565,25 @@ class Run:
             self.reporter.stage("install", "running", "the police cars, through the car manager")
             car_manager.main(["install", str(police / "packages"), "--game", str(game)])
             extra = f" and {len(list((police / 'packages').glob('*.dsfcar')))} police cars"
-        for variant_id in (
-            "supersnake",
-            "jack",
-        ):  # the Super Snakes (--super-snakes), or the ones the game had before this install
+        fm3 = getattr(self, "fm3_build", None) or self.fm3_dir()
+        if (getattr(args, "fm3_ultimate", False) or had_fm3) and (fm3 / "packages").is_dir():
+            from dsfforza.build import car_manager
+
+            self.reporter.stage("install", "running", "the FM3 cars, through the car manager")
+            try:  # a failure here must not skip the Felony Rework patches and the speed uncap below
+                car_manager.main(["install", str(fm3 / "packages"), "--game", str(game)])
+                extra += f" and {len(list((fm3 / 'packages').glob('*.dsfcar')))} FM3 cars"
+            except SystemExit as error:
+                if error.code not in (None, 0):
+                    log(f"install: the FM3 cars were not installed: {error}")
+                    extra += f" (the FM3 cars NOT installed: {error})"
+        elif had_fm3:
+            log(
+                f"install: the game had FM3 cars, and there is no FM3 build to put them back from: run `{command_name()} --fm3-ultimate`"
+            )
+            extra += " (the FM3 cars it had are gone: run it with --fm3-ultimate)"
+        # the Super Snakes (--super-snakes), or the ones the game had before this install
+        for variant_id in ("supersnake", "jack"):
             folder = (getattr(self, "variant_builds", {}) or {}).get(variant_id) or self.variant_dir(variant_id)
             if (getattr(args, "super_snakes", False) or variant_id in had_variants) and (folder / "packages").is_dir():
                 from dsfforza.build import car_manager
