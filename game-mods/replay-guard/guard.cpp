@@ -24,6 +24,11 @@
 //               esi null and the store [esi+0x60] crashed (2026-12-18 05:42, a totalled #11 Saleen): the vectored handler leaves through
 //               the function's own exit (0x7a5f1d: pop edi; pop esi; ret 0xc). Not a code patch: 0x7a5e78 is the found path's jump target
 //               (the first version patched 0x7a5e76..7b and the game crashed on startup, 2026-12-18 09:38)
+//  R 0x749a32 / 0x749a37  the recorder's next-free-key lookup (0x749a10) walking a stale chain: "not found" (crashed 2026-12-18 18:00, felony 4)
+//  S 0x74afb0 / 0x74afb9  the recorder's unlink (0x74af80): a bucket-head node missing from the [this+0x3c10] list: that unlink skipped
+//               (another player's dump, 2026-12-21 07:42)
+//  T 0x414516  a vehicle's null sub-object [vehicle+0x578]: its field +0x78 read as 0 (another player's dump, 2026-12-21 08:42)
+//  All three through the vectored handler (no code bytes changed).
 typedef unsigned char U8; typedef unsigned int U32; typedef void* H;
 extern "C" {
 __declspec(dllimport) int __stdcall VirtualProtect(void*, U32, U32, U32*);
@@ -82,6 +87,18 @@ static long __stdcall veh(void* ep) {
     }
     if (dLoad && at == dLoad) { // D: the free list head is garbage: a spare cell, as for a null head
         c[0xB8 / 4] = dBail; return -1;
+    }
+    if (at == 0x749a32 || at == 0x749a37) { // R: the key lookup at 0x749a10 (next free key; ecx = this, esi = the key tried)
+        // walked a stale chain: "not found", as its own null end does (0x749a3d: the key is taken, the counter moves on)
+        c[0xB8 / 4] = 0x749a3d; hits[17]++; return -1;
+    }
+    if ((at == 0x74afb0 || at == 0x74afb9) && c[0xA0 / 4] > 0xFFFF) { // S: the unlink at 0x74af80 (esi = the node, the head of its
+        // bucket) walks the list at [this+0x3c10] past its end: the node isn't in it, so only that unlink is left out (eax = the node,
+        // on at 0x74afc6: the bucket takes the node's next, the node goes to the free list as usual)
+        c[0xB0 / 4] = c[0xA0 / 4]; c[0xB8 / 4] = 0x74afc6; hits[18]++; return -1;
+    }
+    if (at == 0x414516 && c[0xAC / 4] < 0x10000) { // T: a vehicle's sub-object [vehicle+0x578] (0x8ce490) null: its field +0x78 reads 0
+        c[0xA8 / 4] = 0; c[0xB8 / 4] = 0x414519; hits[19]++; return -1;
     }
     if (at == 0x749874 || at == 0x749879) { // O: eax 0 ("not found"), to the function's own epilogue (pop esi; ret 4)
         c[0xB0 / 4] = 0; c[0xB8 / 4] = 0x74987f; hits[14]++; return -1;
