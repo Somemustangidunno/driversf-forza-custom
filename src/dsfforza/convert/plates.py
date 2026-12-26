@@ -2149,6 +2149,7 @@ NO_PLATES = frozenset(
 NO_FRONT_PLATE = frozenset(
     (
         "hon_civicsi_86",  # the 3rd gen Civic Si (the user, 2026-12-26)
+        "mer_300sel_72",  # the user, 2026-12-25
         "acu_forzansx_05",
         "acu_nsx_05",
         "acu_nsx_97",
