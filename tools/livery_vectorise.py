@@ -28,7 +28,7 @@ def white_mask(name: str, tweaks: dict | None = None):
     """(mask, i0, j1): the driver's side white at the finest LOD as a picture, one cell a pixel, row 0 the highest."""
     car, _ = L.car_of(name)
     kind = dict(L.police_list()).get(name.lower(), "regular")
-    body, rep = police.apply(car.body, kind=kind, tweaks=tweaks if tweaks is not None else police.tweaks_for(name))
+    body, _rep = police.apply(car.body, kind=kind, tweaks=tweaks if tweaks is not None else police.tweaks_for(name))
     tris = []
     for s in body:
         for sub in s.subsections:

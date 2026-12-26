@@ -402,7 +402,7 @@ def _centre_stripes(alpha: np.ndarray, sections) -> None:
             value = np.where((ax < BAND) | ((ax > BAND + PIN_GAP) & (ax < BAND + PIN_GAP + PIN)), 255, 0).astype(np.uint8)
             if n.startswith("hood"):
                 z = p[:, 2]
-                inner, side = ax < BAND, (ax > BAND + PIN_GAP) & (ax < BAND + PIN_GAP + PIN)
+                _inner, _side = ax < BAND, (ax > BAND + PIN_GAP) & (ax < BAND + PIN_GAP + PIN)
                 # the band runs unbroken over the vent (its dark plate lies on top) to the nose, and ends in a pinstripe cap
                 cap = (ax < BAND + PIN_GAP + PIN) & (z <= HOOD_RECT_END) & (z > HOOD_RECT_END - PIN_GAP - PIN)
                 value = np.where(z > HOOD_RECT_END, value, np.where(cap, 255, 0)).astype(np.uint8)
@@ -562,7 +562,7 @@ def _shelby_nation() -> Image.Image:
     """The Shelby Nation decal as coverage: the Shelby American logo (assets/stripe_text/shelby_logo_source.png: the "CS" mark with its flag,
     the double-line frame, SHELBY in oblique extended capitals, the rules under it) with the frame stretched to take NATION after SHELBY
     and the "AMERICAN, INC." line left out, as on Jack's car (photographs)."""
-    global _NATION
+    global _NATION  # noqa: PLW0603
     if _NATION is not None:
         return _NATION
     src = np.asarray(Image.open(ASSETS / "shelby_logo_source.png").convert("L"), np.float32)
@@ -605,7 +605,7 @@ _AMERICAN = None
 def _shelby_american() -> Image.Image:
     """The Shelby American, Inc. logo as it is (assets/stripe_text/shelby_logo_source.png), as coverage: what Jack's car carries on its rear
     bumper band. `_shelby_nation` is the SHELBY NATION variant of it, kept but not used."""
-    global _AMERICAN
+    global _AMERICAN  # noqa: PLW0603
     if _AMERICAN is None:
         src = np.asarray(Image.open(ASSETS / "shelby_logo_source.png").convert("L"), np.float32)
         cov = (255 - src).clip(0, 255)[249:350, 26:574]

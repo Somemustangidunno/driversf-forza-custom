@@ -1024,12 +1024,13 @@ def cut_stripes(sections, atlases: fm.AtlasCache, lods=None, classifier=fm.class
                 """A stripe triangle on the mask whole, on lifted copies of its corners: lifted like the cut pieces, so the two
                 meet on their shared edge, and over the paint, which stays whole under the stripe (a whole triangle that left
                 the paint and sat unlifted beside lifted pieces left a slit to the inside, the hairlines of the garage shots)."""
+                # (called in the same iteration, after `pool` is made: late binding on purpose)
                 out = []
                 for i in tri:
-                    if i not in lifted:
-                        lifted[i] = len(pool)
-                        pool.append(lift(source[i]))
-                    out.append(lifted[i])
+                    if i not in lifted:  # noqa: B023
+                        lifted[i] = len(pool)  # noqa: B023
+                        pool.append(lift(source[i]))  # noqa: B023
+                    out.append(lifted[i])  # noqa: B023
                 return out
 
             def lift(vertex, amount=lift_by):

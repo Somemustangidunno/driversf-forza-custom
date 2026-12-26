@@ -65,7 +65,7 @@ def _parents(h) -> list:
 
 def audit(path: Path) -> list[dict]:
     """The mirrors of one converted car's full entry."""
-    vehc, mesh = VM.load(path, 0)
+    _vehc, mesh = VM.load(path, 0)
     with path.open("rb") as s:
         full = read_chunk(s, 0).entries[0]
         h = U.parse(VM.payload(s, VM.child(VM.child(full, "NONR"), "UPVH")))

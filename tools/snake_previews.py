@@ -20,11 +20,11 @@ MEDIA = "FOR_ShelbyGT500_10"
 DROP = ("undercarriagea", "cagerace")
 
 CARS = {
-    "gt500": dict(paint="#2b62b8", stripe="#f0f0f0", variant=None, add=(), drop=DROP, rim=(70, 70, 76)),
-    "supersnake": dict(paint="#2b62b8", stripe="#f0f0f0", variant="supersnake", add=(), drop=DROP, rim=(70, 70, 76), badges=True),
+    "gt500": {"paint": "#2b62b8", "stripe": "#f0f0f0", "variant": None, "add": (), "drop": DROP, "rim": (70, 70, 76)},
+    "supersnake": {"paint": "#2b62b8", "stripe": "#f0f0f0", "variant": "supersnake", "add": (), "drop": DROP, "rim": (70, 70, 76), "badges": True},
     # Jack Rourke's (always white): dark-grey stripes, Ford street hood, the default spoiler, the thin skirts, black wheels, black front panel
-    "jack": dict(paint="#f1f1ee", stripe="#3b3b40", variant="jack", add=("hoodd", "skirtLb", "skirtRb"),
-                 drop=DROP + ("hooda",), rim=(28, 28, 30), front_black=True, badges=True),
+    "jack": {"paint": "#f1f1ee", "stripe": "#3b3b40", "variant": "jack", "add": ("hoodd", "skirtLb", "skirtRb"),
+                 "drop": DROP + ("hooda",), "rim": (28, 28, 30), "front_black": True, "badges": True},
 }
 
 
@@ -33,7 +33,7 @@ _FRONT_TEXT = None
 
 def _front_text():
     """Coverage of "NEED FOR SPEED" with the NFS mark after it: the photographed lettering is wide and airy (letters spaced, set a little wide)."""
-    global _FRONT_TEXT
+    global _FRONT_TEXT  # noqa: PLW0603
     if _FRONT_TEXT is None:
         from PIL import Image, ImageDraw, ImageFont
 
@@ -95,7 +95,7 @@ def badge_skip(name, tech, c):
 def _badges():
     """(art, centre, right, normal, width, height) of the Super Snake badges: the cobra with its plates on the grille and each fender, the
     round badge on the boot lid (photographs)."""
-    global _BADGES
+    global _BADGES  # noqa: PLW0603
     if _BADGES is None:
         bars = np.asarray(Image.open(ART / "badge_bars.png").convert("RGBA"), np.float32)
         rear = np.asarray(Image.open(ART / "badge_rear.png").convert("RGBA"), np.float32)

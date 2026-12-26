@@ -788,7 +788,7 @@ def door_island(frame, seed_z, sign, data, tris, normals):
     door upward to the belt line (a crease across the door is a sliver strip too, and cut the top off), and fill
     what the flood left inside (the handle). Returns the triangle set, or None where the mesh has no such line
     (a coarse LOD: the flood runs past the door box or finds next to nothing)."""
-    z0, z1, y0, y1 = frame["door"]
+    _z0, _z1, y0, y1 = frame["door"]
     pos, centres, height, near = data
     on_side = centres[:, 0] * sign > 0.4
     belt = belt_y(frame, centres[:, 2])  # the door's top at each triangle's z
@@ -842,7 +842,7 @@ def door_island(frame, seed_z, sign, data, tris, normals):
             continue  # the shut line does not close round it: this mesh has no door outline here
         key = (round(walled, 1), reaches, -round(gap, 2), len(col))
         if _DEBUG:
-            print("  column", len(col), "z[%.2f,%.2f] y[%.2f,%.2f]" % (cc[:, 2].min(), cc[:, 2].max(), cc[:, 1].min(), cc[:, 1].max()), "gap %.2f reaches %s walled %.2f" % (gap, reaches, walled))
+            print("  column", len(col), f"z[{cc[:, 2].min():.2f},{cc[:, 2].max():.2f}] y[{cc[:, 1].min():.2f},{cc[:, 1].max():.2f}]", f"gap {gap:.2f} reaches {reaches} walled {walled:.2f}")
         if best_key is None or key > best_key:
             best, best_key = col, key
     if best is None:
@@ -1845,7 +1845,7 @@ def door_surface(sections, frame, paint_x, lods=(1,), region=None):
 
 def door_surface_x(sections, frame):
     """The body's outermost x on each side at the door's middle."""
-    z0, z1, y0, y1 = frame["door"]
+    _z0, _z1, y0, y1 = frame["door"]
     zc, yc = frame["door_seeds"][0], (y0 + y1) / 2
     best = {1: 0.0, -1: 0.0}
     for s in sections:
@@ -2003,7 +2003,7 @@ def apply(sections, archive=None, kind="regular", tweaks=None, agency=None):
     from dsfforza.convert import police_agency
 
     agency = agency or "sfpd"
-    global _wall_facing
+    global _wall_facing  # noqa: PLW0603
     _wall_facing = (tweaks or {}).get("wall_facing")
     frame = car_frame(sections)
     if frame is None:

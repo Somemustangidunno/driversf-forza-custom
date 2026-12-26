@@ -242,7 +242,7 @@ def fbi_livery(sections, lods, frame, paint_x):
     for sign in (1, -1):
         stripe = surface_strip(sections, zf, zr, lambda z: yc - half * taper(z), lambda z: yc + half * taper(z), sign)
         y_line = lambda z: yc - half * taper(z) - LINE_GAP  # noqa: E731
-        line = surface_strip(sections, zf + 0.05, zr, lambda z: y_line(z) - LINE_HEIGHT, y_line, sign)
+        line = surface_strip(sections, zf + 0.05, zr, lambda z, y_line=y_line: y_line(z) - LINE_HEIGHT, y_line, sign)
         groups.setdefault(FBI_BLUE, []).extend(stripe)
         groups.setdefault(FBI_LINE, []).extend(line)
     extra = []

@@ -73,7 +73,7 @@ def main() -> int:
     started_all = time.time()
 
     def finish(item, timed_out=False):
-        key, jobh, proc, log, reserve, began = item
+        key, jobh, _proc, log, _reserve, began = item
         job_peak, proc_peak = peaks(jobh)
         log.close()
         report_path = Path(by_key[key]["report"])

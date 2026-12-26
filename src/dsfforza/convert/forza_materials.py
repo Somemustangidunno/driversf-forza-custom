@@ -1067,7 +1067,9 @@ def base_family(family: str | None) -> str | None:
         return family
     if family in (LIGHTS_RAW, LIGHTS_FH4):
         return LIGHTS
-    from dsfforza.convert import grilles  # the SFPD fork: a grille pattern's block (grilles.grille_family) belongs to its base family
+    from dsfforza.convert import (
+        grilles,  # the SFPD fork: a grille pattern's block (grilles.grille_family) belongs to its base family
+    )
 
     return family.split(SCALED_SEP, 1)[0].split(grilles.SEP, 1)[0]
 

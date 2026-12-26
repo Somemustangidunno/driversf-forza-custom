@@ -155,7 +155,7 @@ def split_section(section) -> int:
             continue
         xo, xs, yo, ys = sub.uv_transform[:4]
 
-        def tuv(v):
+        def tuv(v, xs=xs, xo=xo, ys=ys, yo=yo):
             return ((v.uv0[0] * xs + xo) / BLOCK, (v.uv0[1] * ys + yo) / BLOCK)
 
         indices = []

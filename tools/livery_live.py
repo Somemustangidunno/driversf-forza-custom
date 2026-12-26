@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import io
 import json
 import math
@@ -150,7 +151,7 @@ def mirror_box(body):
 CLASS_PAINT, CLASS_WHITE, CLASS_STAR = 60, 120, 240  # the class picture's grey: the car's own paint / the paint made white / the star (anything else is 0)
 
 
-def _visible(tris, W: int, H: int, z0: float, y1: float):
+def _visible(tris, W: int, H: int, z0: float, y1: float):  # noqa: N803
     """Index of the nearest triangle on every pixel of the supersampled picture (-1: none). Nearer = further out along -x."""
     if not tris:
         return None
@@ -634,10 +635,8 @@ def main() -> int:
     args = ap.parse_args()
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     print(f"http://127.0.0.1:{args.port}  (Ctrl+C to stop)")
-    try:
+    with contextlib.suppress(KeyboardInterrupt):
         server.serve_forever()
-    except KeyboardInterrupt:
-        pass
     return 0
 
 

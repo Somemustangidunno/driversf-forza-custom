@@ -23,5 +23,5 @@ subprocess.run([str(llvm / "llvm-ar.exe"), "rcs", str(lib), *objs], check=True)
 subprocess.run([str(llvm / "clang-cl.exe"), "--target=i686-pc-windows-msvc", "/nologo", "/c", "/O1", "/Oi-", "/GS-", "/Zl", "/EHs-", "/GR-", "/W3",
                 "/std:c++17", f"/Fo{work / 'p.obj'}", str(root / "panelstate.cpp")], check=True)
 r = subprocess.run([str(llvm / "lld-link.exe"), "/nologo", "/dll", "/machine:x86", "/entry:DllMain@12", "/nodefaultlib", "/subsystem:windows",
-                    f"/out:{root / 'dsf_panelstate.asi'}", str(work / "p.obj"), str(lib)], capture_output=True, text=True)
+                    f"/out:{root / 'dsf_panelstate.asi'}", str(work / "p.obj"), str(lib)], capture_output=True, text=True, check=False)
 print(r.stdout, r.stderr)

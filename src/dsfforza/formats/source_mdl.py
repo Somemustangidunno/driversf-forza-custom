@@ -76,7 +76,7 @@ def load(mdl) -> SourceModel:
         raise ValueError("not a .mdl file")
     name = data[12:76].split(b"\x00")[0].decode("latin-1")
     n_tex, tex_at, n_cd, cd_at = struct.unpack_from("<4i", data, 204)
-    n_skinref, _n_skinfam, skin_at, n_bodyparts, bodypart_at = struct.unpack_from("<5i", data, 220)
+    n_skinref, _n_skinfam, skin_at, _n_bodyparts, bodypart_at = struct.unpack_from("<5i", data, 220)
     textures = []
     for i in range(n_tex):
         o = tex_at + 64 * i
@@ -113,7 +113,7 @@ def load(mdl) -> SourceModel:
                 part = parts.setdefault(material, Part(tex))
                 for g in range(n_sg):
                     go = mo2 + sg_at + 25 * g
-                    n_v, v_at, n_i, i_at, n_s, s_at = struct.unpack_from("<6i", vtx, go)
+                    n_v, v_at, _n_i, i_at, n_s, s_at = struct.unpack_from("<6i", vtx, go)
                     local = []
                     for v in range(n_v):
                         orig = struct.unpack_from("<H", vtx, go + v_at + 9 * v + 4)[0]

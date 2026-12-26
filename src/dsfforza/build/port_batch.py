@@ -115,7 +115,7 @@ _PEAKS: dict | None = None
 def worker_ram(job: dict) -> int:
     """What a car's job pool slot reserves: its measured peak (CAR_PEAKS) with PEAK_MARGIN, else WORKER_RAM_UNMEASURED.
     One car always gets a slot whatever it needs (jobpool.try_acquire), so a car over the whole budget still builds, alone."""
-    global _PEAKS
+    global _PEAKS  # noqa: PLW0603
     if _PEAKS is None:
         try:
             _PEAKS = json.loads(CAR_PEAKS.read_text(encoding="utf-8"))

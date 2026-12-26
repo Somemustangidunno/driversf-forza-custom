@@ -156,7 +156,7 @@ def patch_atlas(design, family: str, width: int, height: int, rgba):
         if key in done:
             continue
         done.add(key)
-        x, y, w, h = POCKET[key]
+        x, y, _w, _h = POCKET[key]
         art = _filled(_art(file, key, scale))
         px[round(y * scale) : round(y * scale) + art.shape[0], round(x * scale) : round(x * scale) + art.shape[1]] = art
     return bytearray(px.tobytes())

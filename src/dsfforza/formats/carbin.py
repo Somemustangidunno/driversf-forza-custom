@@ -963,7 +963,7 @@ def _fm3_uv_regions(section: Section) -> None:
         # each row normalised by the box of the subsection that owns it (a copy: the one it was made for)
         row_t = np.zeros((len(pos), 8))
         row_t[:, 1] = row_t[:, 3] = row_t[:, 5] = row_t[:, 7] = 1.0
-        for k, sub in enumerate(users):
+        for k, _sub in enumerate(users):
             if owner.size and (owner == k).any():
                 row_t[np.flatnonzero(owner == k)] = transforms[k][:8]
         for k, sub in enumerate(users):  # the copies: rows past n that this subsection's indices name

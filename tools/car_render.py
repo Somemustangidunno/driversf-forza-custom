@@ -254,7 +254,7 @@ def shade(scene: Scene, ids, ba, bb, cam, paint, stripe, extra=None):
     code, fid = scene.meta[tid, 0], scene.meta[tid, 1]
     col = scene.rgb[tid].copy()
     paint, stripe = np.array(paint, np.float32), np.array(stripe, np.float32)
-    gloss = np.zeros(len(tid), np.float32)
+    np.zeros(len(tid), np.float32)
     P = code == Scene.PAINT
     base = np.where(P[:, None], paint, col)
     for f, tex in enumerate(scene.tex):

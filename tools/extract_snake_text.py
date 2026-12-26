@@ -9,6 +9,7 @@ white (about 225) on the dark-grey band (about 75).
 
 from __future__ import annotations
 
+import itertools
 import math
 import sys
 from pathlib import Path
@@ -30,7 +31,7 @@ def main(photo: str) -> None:
     dark = np.nonzero(col < 120)[0] + 440
     # the longest run of dark rows is the band
     runs, start = [], dark[0]
-    for a, b in zip(dark, dark[1:]):
+    for a, b in itertools.pairwise(dark):
         if b != a + 1:
             runs.append((start, a))
             start = b
@@ -41,7 +42,7 @@ def main(photo: str) -> None:
     cover = np.clip((zone - 125) / (190 - 125), 0, 1)
     cols = np.nonzero(cover.max(0) > 0.3)[0]
     # split the two words at the widest gap
-    gaps = [(b - a, a, b) for a, b in zip(cols, cols[1:]) if b - a > 2]
+    gaps = [(b - a, a, b) for a, b in itertools.pairwise(cols) if b - a > 2]
     width, a, b = max(gaps)
     print("gap", width, "at", a + TEXT_X[0], b + TEXT_X[0])
     OUT.mkdir(parents=True, exist_ok=True)

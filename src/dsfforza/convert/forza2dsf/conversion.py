@@ -596,10 +596,10 @@ def convert(
                     car.body, fm.AtlasCache(car.folder, ctx=ctx), stripe_rgb, lods=decal_lods, only_mirrors=plate is not None
                 )
                 if plate is not None:
-                    report["stripe_plate"] = {"colour": "%02X%02X%02X" % stripe_rgb}
+                    report["stripe_plate"] = {"colour": "{:02X}{:02X}{:02X}".format(*stripe_rgb)}
                 if found:
                     car = dataclasses.replace(car, body=body)
-                    report["stripes"] = {"colour": "%02X%02X%02X" % stripe_rgb, "subsections": found}
+                    report["stripes"] = {"colour": "{:02X}{:02X}{:02X}".format(*stripe_rgb), "subsections": found}
                     report["decals"] = opts.decals
                     log("racing stripes: " + ", ".join(f"{k} {v}" for k, v in sorted(found.items())))
                     if plate is None and not (variant and variant.stripe_variant == "jack"):  # badges and lettering stand out of a stripe laid across them (Jack's car lifted them already)
