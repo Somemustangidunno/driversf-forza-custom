@@ -740,7 +740,7 @@ def _engine_tuning(car: str, game: str, isos: list[Path], package: Path | None =
     from dsfforza.build.forza_roster import identify
     from dsfforza.formats import forza_audio as fa
 
-    order = [game] + [g for g in ("fh1", "fm4") if g != game]
+    order = [game] + [g for g in ("fh1", "fm4", "fh2", "fm3") if g != game]
     loaded = {}
 
     def load(g):
@@ -921,6 +921,52 @@ def forza_engine(
             s.close()
 
 
+# Electric cars have no engine recording in Forza's data (their ET names the bank NA.fsb), and an engine has no place in them:
+# their engine sound is silence, built into the template bank in the shape forza_engine returns (the synthetic electric whine
+# of an earlier version is in the git history, commit f9d43ca).
+ELECTRIC_MEDIA = frozenset({"NIS_Leaf_11", "TES_RoadsterS_11"})  # (the police Tesla Roadster has the same media name)
+EV_IDLE, EV_REDLINE = 800.0, 9000.0
+EV_LOOPS = 10
+
+
+def electric_engine() -> dict:
+    """forza_engine's dict for a car with no engine: EV_LOOPS silent loops per set, from idle to 10% over the redline. The bank
+    keeps the template's structure (events, switches, layers, curves), so the game treats it as any engine sound; it plays
+    nothing."""
+    loops = [
+        ForzaLoop(f"silence_{rpm}", rpm, rpm, rpm, 1.0, RATE, np.zeros(RATE // 2))
+        for rpm in (int(round(r)) for r in np.geomspace(EV_IDLE, EV_REDLINE * 1.1, EV_LOOPS))
+    ]
+    return {
+        "idle": EV_IDLE,
+        "redline": EV_REDLINE,
+        "et": "silent electric motor",
+        "emissions": {
+            "EngineAmbient": {"ht": "silence", "bank": "silence", "loops": loops},
+            "EngineIntake": {"ht": "silence", "bank": "silence", "loops": loops},
+        },
+        "missing": {},
+    }
+
+
+# Transmission whine of the race cars: NOT in the builds (research/ideas.md); only `convert --whine` uses it, for a preview.
+# (a Forza race car's straight-cut gearbox whines; the Forza banks carry it apart from the engine's,
+# in the shared Transmissions bank, and the Driver engine bank has no place for it): a tone that follows the rpm, mixed into the loops
+# of the set A (the engine's emitter): the mesh frequency of a gear of about 18 teeth (rpm / 60 * 18 = 0.3 Hz per rpm), with its octave.
+# Cars whose engine came out too quiet against the others: the loops are matched to the template bank's loudness, then scaled by this.
+ENGINE_LEVEL = {"HEN_VenomGT_12": 1.8}
+
+WHINE = {"sets": ("A",), "hz_per_rpm": 0.3, "octave": 0.4, "level": 0.25}  # level: the tone's rms against the loop's
+
+
+def whine_tone(n: int, rpm: float, whine: dict, rate: int = RATE) -> np.ndarray:
+    """The whine for a loop of n samples recorded at rpm: a whole number of cycles in the loop, so it repeats without a seam."""
+    k = max(1, round(whine["hz_per_rpm"] * rpm * n / rate))
+    t = np.arange(n) / n
+    tone = np.sin(2 * np.pi * k * t) + whine["octave"] * np.sin(2 * np.pi * 2 * k * t + 1.3)
+    return tone / (rms(tone) or 1.0)
+
+
 def pick_emissions(forza: dict, wanted: dict[str, str] | None = None) -> dict[str, str]:
     """Set -> emission: the wanted one, else the first of SET_EMISSIONS the car has;
     the two sets get different emissions when the car has two."""
@@ -939,6 +985,10 @@ def pick_emissions(forza: dict, wanted: dict[str, str] | None = None) -> dict[st
     return out
 
 
+SILENT_RMS = 1e-4  # a loop whose rms (of a full-scale 1.0) is below this is silent
+SILENT_FROM = 0.4  # of the redline: silent loops at and above this rpm are dropped
+
+
 def pick_loops(loops: list[ForzaLoop], n: int, redline: float) -> list[ForzaLoop]:
     """n audible (volume > 0) loops from the lowest to the highest at or below the
     redline (+10%), chosen to minimise the largest rpm ratio between neighbours (then
@@ -950,6 +1000,11 @@ def pick_loops(loops: list[ForzaLoop], n: int, redline: float) -> list[ForzaLoop
     loop plays faster, as the game would pitch it)."""
     from itertools import combinations
 
+    # a loop that plays as silence in the body of the rev range (volume 0, as the Corvette Stingray's EngineAmbient 5333
+    # rpm has: the level the bank gets is the loop's samples times its volume, so the engine went quiet around there, at
+    # the top of the revs) is no loop: its neighbours are pitched across the gap instead. Below SILENT_FROM of the
+    # redline a volume-0 loop is left as it is (low loops many cars have, never heard on their own).
+    loops = [l for l in loops if not (l.rpm >= SILENT_FROM * redline and (l.volume <= 0 or rms(l.pcm) <= SILENT_RMS))] or loops
     active = [l for l in loops if l.volume > 0] or loops
     usable = [l for l in active if l.rpm <= redline * 1.1] or active
     if len(usable) < n:
@@ -2077,6 +2132,7 @@ class Plan:
         *,
         namespace: int | None = None,
     ):
+        self.kind = kind  # "police" or a variant's id: salts the Wwise IDs, so that cars built from one media and spool ID (the two Super Snakes: ID 1 each) don't share a bank
         self.stream, self.entries = stream, entries
         self.media, self.game = media, game.lower()
         self.namespace = car_namespace(self.game, self.media) if namespace is None else namespace
@@ -2114,7 +2170,7 @@ class Plan:
                     self.forza,
                     namespace=self.namespace,
                     reserved=self.reserved,
-                    tag=f"dsfforza:{template}",
+                    tag=f"dsfforza:{template}" + (f":{self.kind}" if self.kind else ""),
                     max_seconds=seconds,
                     engine=self.engine,
                     bank_name=f"dsfforza_{self.game}_{self.media}",
@@ -2511,6 +2567,8 @@ def main(argv: list[str] | None = None) -> None:
         choices=sorted(EMISSION_GROUP),
         help="emission for set B (VSVH+0C, emitter B at the exhaust marker; default Exhaust)",
     )
+    c.add_argument("--whine", action="store_true", help="a race car: transmission whine mixed into the loops (WHINE)")
+    c.add_argument("--electric", action="store_true", help="the synthetic electric motor instead of the car's Forza recording")
     c.add_argument("--max-seconds", type=float, default=MAX_SECONDS[0], help="longest loop kept (NONR budget)")
     c.add_argument("--engine-type", type=int, help="VSVH+4C value (default: the template's)")
     a = sub.add_parser("apply")
@@ -2534,7 +2592,9 @@ def main(argv: list[str] | None = None) -> None:
 
         sbak, vsvh = vanilla_sound(args.dsf, args.host)
         isos = args.iso or default_images()
-        forza = forza_engine(args.car, args.game, isos, args.cache, package=args.package)
+        forza = electric_engine() if args.electric else forza_engine(args.car, args.game, isos, args.cache, package=args.package)
+        if args.whine:
+            forza["whine"] = WHINE
         reserved = vanilla_index(args.dsf)["reserved"]
         sound = build_sound(
             sbak,

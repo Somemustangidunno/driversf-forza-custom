@@ -614,6 +614,9 @@ class ChaseBinding:
                         rmap(c1, d1, size, sc, dst_size),
                         rmap(c2, d2, size, sc, dst_size),
                     ], tag
+            if flat_suv is None and reg_info:
+                self.atlas_triangles += 1
+                return drifted_uvs(t, family, uvs)
             self.flat_triangles += 1
             return [flat_suv, flat_suv, flat_suv], flat_key
 

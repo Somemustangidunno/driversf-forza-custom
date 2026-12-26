@@ -1,0 +1,21 @@
+diff --git a/Common/LuaScripts/gamelogic/felony/data/felonygetawaydata.lua b/Common/LuaScripts/gamelogic/felony/data/felonygetawaydata.lua
+--- a/Common/LuaScripts/gamelogic/felony/data/felonygetawaydata.lua
++++ b/Common/LuaScripts/gamelogic/felony/data/felonygetawaydata.lua
+@@ -4,7 +4,7 @@
+   maximumNumberOfChasers = 10,
+   radius = 110,
+   chaserCountHudDisplayRadius = 110,
+-  outsideRadiusTime = 30,
++  outsideRadiusTime = 20,
+   cantEscapeTime = 10,
+   patrollerRadius = 350,
+   felErngRadius = 110,
+@@ -96,7 +96,7 @@
+   maximumNumberOfChasers = 10,
+   radius = 110,
+   chaserCountHudDisplayRadius = 110,
+-  outsideRadiusTime = 30,
++  outsideRadiusTime = 20,
+   cantEscapeTime = 10,
+   patrollerRadius = 350,
+   felErngRadius = 110,

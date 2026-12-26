@@ -10,6 +10,9 @@ from dsfforza.convert.forza2dsf.materials import (
     GLASS,
     PAINT,
     PAINT_UV,
+    PANEL_UV,
+    PANEL_TECHNIQUE,
+    stripe_uv,
     PLATE_TECHNIQUE,
     POSITION_SCALE,
     TRIM,
@@ -329,6 +332,7 @@ def _compute_uv0_uv1(
     is_chrome: bool,
     paint_uv_val,
     grey_uv,
+    panel: bool = False,
 ):
     import numpy as np
 
@@ -337,8 +341,10 @@ def _compute_uv0_uv1(
     const_uv = (
         shown
         if shown is not None
+        else PANEL_UV  # the vanilla cop's door grey on the shared paint (as add_geometry's loop)
+        if panel
         else (
-            paint_uv_val
+            (grey_uv or paint_uv_val)  # grey_uv: a neutral racing stripe on the shared paint
             if is_paint
             else (TRIM_UV if is_trim else (grey_uv if is_chrome else (uv0_out if isinstance(uv0_out, tuple) else None)))
         )
@@ -349,7 +355,7 @@ def _compute_uv0_uv1(
         uv0_arr = np.empty((n_new, 2), dtype=np.float64)
         uv0_arr[:, 0] = const_uv[0]
         uv0_arr[:, 1] = const_uv[1]
-        if shown is None and not (is_paint or is_trim or is_chrome):
+        if shown is None and not (panel or is_paint or is_trim or is_chrome):
             if isinstance(tag_not_none, bool):
                 if tag_not_none:
                     uv1_arr = uv0_arr
@@ -484,6 +490,7 @@ def _append_sub_attrs(
         y_scale,
         shown=shown,
         is_plate=sub.material == PLATE_TECHNIQUE,
+        panel=sub.material == PANEL_TECHNIQUE,
         is_paint=is_paint,
         is_trim=is_trim,
         is_chrome=is_chrome,
@@ -1553,11 +1560,13 @@ def add_geometry(
                                 uv0 = uv1  # the shared SpokeDisc texture, mapped like vanilla discs
                             elif wheel and tag is None:
                                 uv0 = tyre_uv[n] if tyre_uv else WHEEL_UV[role]
+                            elif sub.material == PANEL_TECHNIQUE:
+                                uv0 = PANEL_UV  # the vanilla cop's door grey on the shared paint
                             elif is_plate:
                                 uv0 = u0_raw  # the plate in the shared paint atlas (src/dsfforza/convert/plates.py)
                             elif is_paint:
                                 # The paint shader overlays the chassis texture: a plain texel.
-                                uv0 = paint_uv_val
+                                uv0 = grey_uv or paint_uv_val  # grey_uv: a neutral racing stripe on the shared paint
                             elif is_glass and pane is not None:
                                 uv0 = slots.uv(pane, pos)  # the window's own slot (src/dsfforza/convert/glass.py)
                             elif is_trim:

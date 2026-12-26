@@ -1,0 +1,2247 @@
+diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
+--- a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
++++ b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
+@@ -4,8 +4,993 @@ function FelonyRework_initFelonyBackupManager()
+   addUserUpdateFunction("FelonyRework_managingFelonyBackup", FelonyRework_felonyBackupManagerChecks, 120)
+ end
+ 
++-- While a pursuit runs the game's traffic is thinned (dsfcars' register.lua, setPursuitTraffic: each region keeps the
++-- first FelonyRework_pursuitTrafficKeep models of the game's own list and none of the added cars), so the vehicle slots
++-- they would take are free for the police cars; the lists are put back when it is over.
++FelonyRework_pursuitTrafficKeep = 6
++pursuitTrafficOn = false
++function FelonyRework_pursuitTraffic()
++  local register = rawget(_G, "dsfcarsRegister")
++  if not register or type(register.setPursuitTraffic) ~= "function" then
++    return
++  end
++  local active = (Getaway.IsAGetawayActive() or Chase.IsAChaseActive()) and not isMissionActive()
++  if active ~= pursuitTrafficOn then
++    local ok, done = pcall(register.setPursuitTraffic, active, FelonyRework_pursuitTrafficKeep)
++    if ok and done then
++      pursuitTrafficOn = active
++      print("Pursuit traffic " .. (active and "thinned" or "back to normal"))
++    end
++  end
++end
++
++-- A line in Driver.log while a pursuit runs (every FelonyRework_censusSeconds, and when it ends): how many vehicles the game
++-- has, how many of them are cop cars, how many models of each are loaded, to see what the thinned traffic and the police
++-- pools really leave in the vehicle slots.
++FelonyRework_censusSeconds = 20
++censusAt = nil
++censusWasActive = false
++
++local function censusLine(label)
++  local world, models, cops, copModels, others, otherModels = 0, {}, 0, {}, 0, {}
++  local known = vehicleManager and vehicleManager.vehiclesByGameVehicle
++  if type(known) == "table" then
++    for key, value in pairs(known) do
++      local gameVehicle = (type(key) == "userdata" or (type(key) == "table" and key.model_id)) and key or value
++      local model = gameVehicle and gameVehicle.model_id
++      if model then
++        world = world + 1
++        models[model] = true
++        local emergency = 0
++        pcall(function() emergency = GameVehicleResource.getEmergencyType(gameVehicle) or 0 end)
++        if emergency == 2 then
++          cops = cops + 1
++          copModels[model] = true
++        else
++          others = others + 1
++          otherModels[model] = true
++        end
++      end
++    end
++  end
++  local function count(t)
++    local n = 0
++    for _ in pairs(t) do n = n + 1 end
++    return n
++  end
++  local pool = rawget(_G, "dsfcarsPolice") or { regular = {}, sports = {}, interceptor = {} }
++  local regular, interceptor = 0, 0
++  for _, kind in ipairs({ "regular", "sports" }) do
++    for _, id in ipairs(pool[kind] or {}) do
++      if FelonyRework_policeIsLoaded(id) then regular = regular + 1 end
++    end
++  end
++  for _, id in ipairs(pool.interceptor or {}) do
++    if FelonyRework_policeIsLoaded(id) then interceptor = interceptor + 1 end
++  end
++  local vanilla = 0
++  for _, id in ipairs(FelonyRework_vanillaPatrol) do
++    if TrafficSpooler.IsMissionVehicleLoaded(id) then vanilla = vanilla + 1 end
++  end
++  local chasers = FelonyRework_chaseCurrentAmountOfChasers and FelonyRework_chaseCurrentAmountOfChasers() or -1
++  local level = FelonyRework_pursuitLevel and FelonyRework_pursuitLevel() or 0
++  print(string.format(
++    "Pursuit census (%s): felony level %s, chasers %s; vehicles in the world %d of %d models: cop cars %d of %d models, other %d of %d models; " ..
++    "loaded police models: game's patrol %d of %d, Forza regular %d, Forza interceptor %d, Corvette %s, SWAT truck %s; traffic %s",
++    label, tostring(level), tostring(chasers), world, count(models), cops, count(copModels), others, count(otherModels),
++    vanilla, #FelonyRework_vanillaPatrol, regular, interceptor,
++    TrafficSpooler.IsMissionVehicleLoaded(265) and "yes" or "no", TrafficSpooler.IsMissionVehicleLoaded(118) and "yes" or "no",
++    pursuitTrafficOn and "thinned" or "normal"))
++end
++
++function FelonyRework_pursuitCensus()
++  local active = (Getaway.IsAGetawayActive() or Chase.IsAChaseActive()) and not isMissionActive()
++  if active then
++    if censusAt == nil or g_NetworkTime - censusAt >= FelonyRework_censusSeconds then
++      censusAt = g_NetworkTime
++      pcall(censusLine, "running")
++    end
++  elseif censusWasActive then
++    pcall(censusLine, "over")
++    censusAt = nil
++  end
++  censusWasActive = active
++end
++
++-- From the Corvette's level (5) the regular cars (the game's own patrol cars and the Forza regular ones) that are still in the
++-- chase stop chasing and drive off as ordinary traffic, so the chase has room for the interceptor class: the recipe is the
++-- game's own for cops that lost the suspect (felony_getaway.lua, searching cops): the car is handed to the script, its
++-- AI is stopped and made a civilian's, and it leaves the chaser table. A car that is far enough from the player is then
++-- removed from the world. Switches: FelonyRework_dismissRegulars (all of it), FelonyRework_dismissDespawn (the removal).
++FelonyRework_dismissRegulars = true
++FelonyRework_dismissDespawn = false  -- true crashed the game (Driver.exe 0x47b1d6) right after "Cop removed from the world": destroying a cop the game still tracks
++FelonyRework_dismissMinDistance = 40       -- metres: nearer cars keep chasing until they are this far
++FelonyRework_dismissDespawnDistance = 250  -- metres from the player (the game removes its own searching cops at 250)
++FelonyRework_dismissSeconds = 2
++-- The regular cars leave only once the interceptor class has reached the chase: while no interceptor (or Corvette, SWAT truck) is
++-- within FelonyRework_dismissNearInterceptor metres of the player a regular car stays unless it is FelonyRework_dismissFarDistance or
++-- more away (too far to matter, and its slot is needed for the interceptors to spawn). Else the player gets away in the gap.
++FelonyRework_dismissNeedInterceptor = true
++FelonyRework_dismissNearInterceptor = 150
++FelonyRework_dismissFarDistance = 200
++FelonyRework_dismissGraceSeconds = 25  -- then they leave anyway: the slots may be what keeps the interceptors from spawning
++-- They do not all leave at once: at most FelonyRework_dismissPerStep a step (about one a second), and while fewer than
++-- FelonyRework_dismissInterceptorsFor interceptor-class cars (Cross's Corvette counts) are in the chase, FelonyRework_dismissKeep regular cars stay.
++-- (At felony 5 every regular car was dismissed in one step, with the interceptors still to spawn: the suspect was alone.)
++FelonyRework_dismissPerStep = 2
++FelonyRework_dismissKeep = 3
++FelonyRework_dismissInterceptorsFor = 2
++interceptorSince = nil
++dismissedCops = {}
++dismissAt = nil
++
++local function dismissDistance(vehicle)
++  local ok, distance = pcall(function()
++    return FelonyRework_getDistanceBetweenGameVehicles(vehicle, localPlayer.primaryFelony.getawayGameVehicle)
++  end)
++  return ok and distance or nil
++end
++
++local function isRegularCop(id)
++  local pool = rawget(_G, "dsfcarsPolice")
++  return FelonyRework_tableContainsValue(FelonyRework_vanillaPatrol, id) or
++    (pool ~= nil and (FelonyRework_tableContainsValue(pool.regular or {}, id) or FelonyRework_tableContainsValue(pool.sports or {}, id)))
++end
++
++function FelonyRework_dismissRegularsStep()
++  if not FelonyRework_dismissRegulars then
++    return
++  end
++  if not Getaway.IsAGetawayActive() or Chase.IsAChaseActive() or isMissionActive() then
++    dismissedCops = {}
++    interceptorSince = nil
++    return
++  end
++  if dismissAt ~= nil and g_NetworkTime - dismissAt < FelonyRework_dismissSeconds then
++    return
++  end
++  dismissAt = g_NetworkTime
++  local heat = FelonyRework_pursuitLevel()
++  if heat == nil or not localPlayer.primaryFelony.getawayGameVehicle then
++    return
++  end
++  if heat < FelonyRework_interceptorLevel() then
++    interceptorSince = nil
++  end
++  if heat >= FelonyRework_interceptorLevel() then
++    interceptorSince = interceptorSince or g_NetworkTime
++    local chasers = felony_getaway.getawayChasers or {}
++    local interceptorNear = g_NetworkTime - interceptorSince >= FelonyRework_dismissGraceSeconds
++    local interceptorHere = false  -- an interceptor is really in the chase (near), not just the grace time over
++    local interceptorCount, dismissedNow = 0, 0
++    for _, vehicle in ipairs(chasers) do
++      local okNear, near = pcall(function()
++        if vehicle.damage < 1 and not isRegularCop(vehicle.model_id) then
++          local d = dismissDistance(vehicle)
++          return d ~= nil and d <= FelonyRework_dismissNearInterceptor
++        end
++        return false
++      end)
++      if okNear and near then
++        interceptorNear = true
++        interceptorHere = true
++        interceptorCount = interceptorCount + 1
++      end
++    end
++    for i = #chasers, 1, -1 do
++      local vehicle = chasers[i]
++      local ok, err = pcall(function()
++        if vehicle.damage < 1 and isRegularCop(vehicle.model_id) and not dismissedCops[vehicle] then
++          local distance = dismissDistance(vehicle)
++          local released = interceptorNear or not FelonyRework_dismissNeedInterceptor or
++            (distance ~= nil and distance >= FelonyRework_dismissFarDistance)
++          -- the last chaser stays until an interceptor is there: with no one left the suspect is "lost" and the chase falls apart
++          local leavesNone = (not interceptorHere) and #chasers <= 1
++          local leavesFew = interceptorCount < FelonyRework_dismissInterceptorsFor and #chasers <= FelonyRework_dismissKeep
++          if distance ~= nil and distance >= FelonyRework_dismissMinDistance and released and not leavesNone and not leavesFew
++             and dismissedNow < FelonyRework_dismissPerStep then
++            dismissedNow = dismissedNow + 1
++            vehicle.owner = "Script"
++            ActiveLifeAI.stopActiveLife(vehicle)
++            ActiveLifeAI.createActiveLife(vehicle, "civ")
++            GameVehicleResource.setLights({ gameVehicle = vehicle, LightType = "Siren", State = false })
++            GameVehicleResource.setSiren(vehicle, false)
++            table.remove(chasers, i)
++            dismissedCops[vehicle] = g_NetworkTime
++            print("Cop dismissed: model " .. tostring(vehicle.model_id) .. " id=" .. scannerCarId(vehicle) .. " at " .. string.format("%.0f", distance) ..
++              " m, still a chaser of the game: " .. tostring(Getaway.IsAChaser(vehicle)))
++          end
++        end
++      end)
++      if not ok then
++        print("Cop dismissal failed: " .. tostring(err))
++      end
++    end
++  end
++  if FelonyRework_dismissDespawn then
++    for vehicle, since in pairs(dismissedCops) do
++      local ok, err = pcall(function()
++        local distance = dismissDistance(vehicle)
++        if distance ~= nil and distance >= FelonyRework_dismissDespawnDistance then
++          dismissedCops[vehicle] = nil
++          GameVehicleResource.destroy(vehicle)
++          print("Cop removed from the world at " .. string.format("%.0f", distance) .. " m")
++        end
++      end)
++      if not ok then
++        dismissedCops[vehicle] = nil
++        print("Cop removal failed: " .. tostring(err))
++      end
++    end
++  end
++end
++
++-- Lines for the external scanner/music player (dsf-scanner): one "[Scanner] cop_wrecked" per cop car that is wrecked.
++wreckedCops = {}
++scannerAliveAt = nil
++scannerStateAt = nil
++-- The pursuit the scanner follows is the one where you are the suspect (Getaway) or the one where you are the cop (Chase, felony_chase.lua):
++-- in the second the suspect is the AI car (primaryFelony.getawayGameVehicle), and every line below that reads "the player" reads it.
++function scannerCopMode()
++  local ok, cop = pcall(function()
++    return Chase.IsAChaseActive() and not isMissionActive() and localPlayer.primaryFelony.settings.chaseMode == "Cop"
++  end)
++  return ok and cop == true
++end
++
++function scannerPursuitOn()
++  return Getaway.IsAGetawayActive() or scannerCopMode()
++end
++
++function scannerChasers()
++  if Getaway.IsAGetawayActive() then
++    return felony_getaway.getawayChasers or {}
++  end
++  return felony_chase.chaseChasers or {}
++end
++
++-- felony_chase.lua calls these when a cop pursuit starts and ends: "[Scanner] cop start" and "[Scanner] cop end how=busted|wrecked|escaped"
++-- (the suspect got away: all the chasers wrecked, the chase area left, the escape timer out). Nothing follows an escape: it is over.
++copLevelMax = 1
++copWrecks = 0
++copLastLevel = nil
++function FelonyRework_copStart()
++  if not scannerCopMode() then
++    return
++  end
++  copLevelMax, copWrecks, copLastLevel = 1, 0, nil
++  scannerUnitsSeen, scannerCarsSeen, wreckedCops = {}, {}, {}
++  print("[Scanner] cop start")
++end
++
++function FelonyRework_copEnd(how)
++  if not scannerCopMode() then
++    return
++  end
++  print("[Scanner] cop end how=" .. tostring(how))
++  copLevelMax, copWrecks, copLastLevel = 1, 0, nil
++end
++
++-- "[Scanner] state ..." every 1.5 s of a pursuit: the player's speed (m/s), damage, how many cops chase and how far the
++-- nearest is (m), and the player's heading (radians): the scanner derives impacts, stops, close and far cops from it.
++local function scannerState()
++  local gv = localPlayer.primaryFelony.getawayGameVehicle
++  if not gv then
++    return
++  end
++  local chasers = scannerChasers()
++  local nearest, nearCar, fastestChaser = -1, nil, 0
++  for i = 1, #chasers do
++    local ok, d = pcall(FelonyRework_getDistanceBetweenGameVehicles, chasers[i], gv)
++    if ok and d ~= nil and (nearest < 0 or d < nearest) then
++      nearest, nearCar = d, chasers[i]
++    end
++    local okSpeed, chaserSpeed = pcall(function() return chasers[i].speed end)
++    if okSpeed and type(chaserSpeed) == "number" and chaserSpeed > fastestChaser then
++      fastestChaser = chaserSpeed  -- (m/s: to see whether the units stop at some speed)
++    end
++  end
++  -- the distance to the closest roadblock car (-1 when none) and whether a cutscene is running
++  local rb = -1
++  for _, car in ipairs(FelonyRework_roadblockCars()) do
++    local ok, d = pcall(FelonyRework_getDistanceBetweenGameVehicles, car, gv)
++    if ok and d ~= nil and (rb < 0 or d < rb) then
++      rb = d
++    end
++  end
++  print(string.format("[Scanner] state heat=%s speed=%.1f damage=%.2f chasers=%d nearest=%.0f heading=%.2f rb=%.0f cut=%d near=%s nearmodel=%s chaserspeed=%.1f",
++    tostring(FelonyRework_pursuitLevel()), gv.speed or 0, gv.damage or 0, #chasers, nearest, gv.heading or 0, rb,
++    localPlayer.inCutsceneOrIcam and 1 or 0, nearCar and scannerCarId(nearCar) or "0", nearCar and tostring(nearCar.model_id) or "0", fastestChaser))
++end
++
++-- "[Scanner] unit model=N kind=..." once per car model that chases (kind: corvette, swat, interceptor, regular, base), and
++-- "[Scanner] stunt kind=jump|spin" when the player's car leaves the ground at speed or spins fast.
++scannerUnitsSeen = {}
++scannerCarsSeen = {}
++-- the id of a car: the address the game prints in front of "MODEL ID: n TAKING DOWN!" (tostring of the vehicle), so the scanner
++-- knows which car each line is about
++function scannerCarId(vehicle)
++  return (tostring(vehicle):match("(%S+)$")) or "?"
++end
++scannerHeading = nil
++scannerHeadingAt = nil
++scannerStuntAt = -100
++scannerAir = false
++scannerVy, scannerVyAt, scannerFall = 0, nil, 0
++scannerRollAt = -100
++scannerTakeoverRaised = false
++scannerChaseStartAt = nil          -- when the chase was first seen running
++scannerFedDue = nil                -- when the feds take effect (the felony score goes up to level 4)
++FelonyRework_takeoverLevel = 4     -- the felony level the feds take over at (the interceptor class joins from it against a car that outruns the regular cars)
++FelonyRework_takeoverDelay = {11, 18}  -- s (from, to) after the chase starts until the level rises to 4 and the federal units are sent: sooner than the state units (FelonyRework_stateDelay), not at once
++scannerStateRuleDone = false
++scannerStateDue = nil              -- when the state units take effect (the felony score goes up to level 3)
++FelonyRework_stateDelay = {15, 22}  -- s (from, to) after the chase starts until the level rises to 3 and the state units are sent
++FelonyRework_stateMph = 190       -- a car that can reach this much (mph) draws the state units: the level rises to 3 after FelonyRework_stateDelay
++FelonyRework_stateScore = 6500    -- (felony_getaway.heat3Score, read when used) the felony score level 3 starts at (felony_getaway.lua)
++FelonyRework_takeoverScore = 10000  -- (felony_getaway.heat4Score, read when used) the felony score level 4 starts at
++-- A takeover caused by the player's speed raises the felony score past the start of its level, this share of the way to the next level's start
++-- (state units: 6500 -> 10000 gives 8250; feds: 10000 -> 30000 gives 20000), so the chase pays above the level it was sent for, below the next.
++FelonyRework_takeoverFraction = 0.5
++-- Willpower: the end of a chase pays (felony score x level multiplier) x pursuitPayMultiplier; a bust takes it x bustedPayMultiplier; a traffic stop
++-- fine is willpower / fineDivisor, at most 10000 (felony_getaway.lua maxTicketCost: reached at 10 million willpower).
++FelonyRework_pursuitPayMultiplier = 5
++FelonyRework_bustedPayMultiplier = 2
++FelonyRework_fineDivisor = 1000
++-- An escape pays in two parts: the moment of the escape pays partialEscapeShare of the chase's payout (felony score x level multiplier x pursuitPayMultiplier),
++-- and repairing the car (or a garage visit: "fully escaped") pays fullEscapeBonus times that payout on top. (Spotted again before the repair: the escape
++-- is undone and the first part is taken back.) Together 0.5 + 1.5 = twice what the escape alone used to pay.
++FelonyRework_partialEscapeShare = 0.5
++FelonyRework_fullEscapeBonus = 1.5
++scannerRolled = false
++scannerTurns = {}
++scannerTurnPrintAt = nil
++scannerSpinAt = -100
++local function scannerKind(id)
++  if id == 265 then return "corvette" end
++  if id == 118 then return "swat" end
++  local pool = rawget(_G, "dsfcarsPolice")
++  if type(pool) == "table" then
++    -- (the sports cars are the state units, which the scanner calls "regular"; the everyday Forza cars are patrol cars like the game's own: "base")
++    for _, k in ipairs({"interceptor", "sports"}) do
++      for _, m in ipairs(pool[k] or {}) do
++        if m == id then return k == "sports" and "regular" or k end
++      end
++    end
++  end
++  return "base"
++end
++
++scannerTiltAt = nil
++-- the state units are sent: the felony score goes up to where level 3 starts (the pool then deals them)
++local function scannerRaiseToState()
++  scannerStateDue = nil
++  scannerStateRuleDone = true
++  unifiedPoolAt = nil  -- the cop pool is picked again (all kinds, no longer only regular cars)
++  pcall(function()
++    local score = felony_feedback.felonyHUDTable.value or 0
++    local lo, hi = felony_getaway.heat3Score or FelonyRework_stateScore, felony_getaway.heat4Score or FelonyRework_takeoverScore
++    local target = lo + (hi - lo) * FelonyRework_takeoverFraction
++    if score < target then
++      felony_feedback.felonyHUDTable.value = target
++      print(string.format("[Scanner] state rule raises the felony score %.0f -> %.0f (level 3)", score, target))
++    end
++  end)
++end
++
++-- the feds are sent: the felony score goes up to where level 4 starts (the pool then deals the interceptors)
++local function scannerRaiseToFeds()
++  scannerTakeoverRaised = true
++  scannerStateRuleDone = true  -- (the state level is passed)
++  scannerStateDue = nil
++  unifiedPoolAt = nil
++  pcall(function()
++    local score = felony_feedback.felonyHUDTable.value or 0
++    local lo, hi = felony_getaway.heat4Score or FelonyRework_takeoverScore, felony_getaway.heat5Score or (FelonyRework_takeoverScore * 3)
++    local target = lo + (hi - lo) * FelonyRework_takeoverFraction
++    if score < target then
++      felony_feedback.felonyHUDTable.value = target
++      print(string.format("[Scanner] takeover raises the felony score %.0f -> %.0f (level 4)", score, target))
++    end
++  end)
++end
++
++-- the state rule is triggered: the level rises after a wait, not at once
++local function scannerArmState()
++  if not scannerStateDue and not scannerStateRuleDone then
++    scannerStateDue = g_NetworkTime + FelonyRework_stateDelay[1] + math.random() * (FelonyRework_stateDelay[2] - FelonyRework_stateDelay[1])
++  end
++end
++
++-- the Forza regular cars that are loaded (the ones that can be the state units)
++function FelonyRework_loadedRegulars()
++  local list = {}
++  for _, id in ipairs(policeActive and policeActive.sports or {}) do
++    if FelonyRework_policeIsLoaded(id) then table.insert(list, id) end
++  end
++  return list
++end
++
++function FelonyRework_scannerStunts(gv)
++  -- the units are sent a while after the chase starts, and the level rises first (the radio's lines are about units being sent, not units
++  -- already there): the state units at level 3 against a car that can reach FelonyRework_stateMph, the feds at level 4 against one that
++  -- outruns the regular police cars; the pool then deals them
++  if Getaway.IsAGetawayActive() then
++    -- the clock of the takeover delays starts when the felony does (level 1), not when the getaway does: the warning phase before it (the
++    -- traffic stop, the speeding timer) can last longer than the delays, and the takeover came the second the felony began
++    if scannerChaseStartAt == nil and (felony_getaway.getCurrentHeatLevel() or 0) >= 1 then
++      scannerChaseStartAt = g_NetworkTime
++    end
++    if scannerChaseStartAt ~= nil and not scannerStateRuleDone and not scannerTakeoverRaised then
++      if FelonyRework_playerIsFast() then
++        scannerFedDue = scannerFedDue or (scannerChaseStartAt + FelonyRework_takeoverDelay[1]
++          + math.random() * (FelonyRework_takeoverDelay[2] - FelonyRework_takeoverDelay[1]))
++        if g_NetworkTime >= scannerFedDue then
++          scannerRaiseToFeds()
++        end
++      elseif FelonyRework_playerIsStateFast() then
++        scannerArmState()
++      end
++    end
++    if scannerStateDue and not scannerStateRuleDone and g_NetworkTime >= scannerStateDue then
++      scannerRaiseToState()
++    end
++  end
++  for _, c in ipairs(scannerChasers()) do
++    local id = c.model_id
++    if id and not scannerCarsSeen[c] then
++      scannerCarsSeen[c] = true
++      print(string.format("[Scanner] car joined id=%s model=%s", scannerCarId(c), tostring(id)))
++    end
++    if id and not scannerUnitsSeen[id] then
++      scannerUnitsSeen[id] = true
++      print(string.format("[Scanner] unit model=%s kind=%s", tostring(id), scannerKind(id)))
++    end
++  end
++  local t = g_NetworkTime
++  local speed = gv.speed or 0
++  -- a jump: the car is in free fall. Its vertical speed (velocity.y) then drops by gravity, about 9.8 m/s per second, for as long
++  -- as it is in the air; on a hill or a bumpy slope the vertical speed is high or changes but does not keep dropping like that
++  local vy = gv.velocity and gv.velocity.y or 0
++  if scannerVyAt and t > scannerVyAt then
++    local dt = t - scannerVyAt
++    if dt >= 0.1 then
++      local fall = (scannerVy - vy) / dt
++      scannerVy, scannerVyAt = vy, t
++      if fall > 7 and speed > 8 then
++        scannerFall = scannerFall + dt
++      else
++        scannerFall = math.max(0, scannerFall - 2 * dt)
++      end
++      if scannerFall >= 0.3 and not scannerAir and t - scannerStuntAt > 6 then
++        scannerAir = true
++        scannerStuntAt = t
++        print(string.format("[Scanner] stunt kind=jump vy=%.1f", vy))
++      elseif scannerFall == 0 then
++        scannerAir = false
++      end
++    end
++  else
++    scannerVy, scannerVyAt = vy, t
++  end
++  -- a roll: the car's up axis (matrix[1], as matrix[2] is its forward axis elsewhere in the game's scripts) points sideways or down.
++  -- "[Scanner] tilt up_y=" says what it reads while the car is tilted (once a second), for checking the axis.
++  local cv = localPlayer.currentVehicle
++  if cv and cv.gameVehicle == gv and cv.matrix and cv.matrix[1] and cv.matrix[1].y then
++    local upY = cv.matrix[1].y
++    if upY < 0.6 and (scannerTiltAt == nil or t - scannerTiltAt >= 1 or t < scannerTiltAt) then
++      scannerTiltAt = t
++      print(string.format("[Scanner] tilt up_y=%.2f", upY))
++    end
++    -- its own cooldown: a roll right after a jump is a roll (the car lands on its roof), and once per flip
++    if upY < 0.25 and not scannerRolled and t - scannerRollAt > 6 then
++      scannerRolled = true
++      scannerRollAt = t
++      print("[Scanner] stunt kind=roll")
++    elseif upY > 0.6 then
++      scannerRolled = false
++    end
++  end
++  -- a spin: the heading turns fast. Either the rate over a moment is high or the car has turned a good part of a circle within a
++  -- second (a slide that comes round); "[Scanner] turn" says what it reads while the car turns (once a second), for tuning.
++  local h = gv.heading or 0
++  if scannerHeading and t > scannerHeadingAt then
++    local dt = t - scannerHeadingAt
++    if dt >= 0.1 then
++      local d = math.abs(h - scannerHeading)
++      if d > math.pi then d = 2 * math.pi - d end
++      table.insert(scannerTurns, { t, d })
++      scannerHeading, scannerHeadingAt = h, t
++      local total, first = 0, 1
++      while scannerTurns[first] and t - scannerTurns[first][1] > 1.0 do first = first + 1 end
++      for i = first, #scannerTurns do total = total + scannerTurns[i][2] end
++      if first > 1 then
++        local kept = {}
++        for i = first, #scannerTurns do kept[#kept + 1] = scannerTurns[i] end
++        scannerTurns = kept
++      end
++      if total > 1.0 and (scannerTurnPrintAt == nil or t - scannerTurnPrintAt >= 1 or t < scannerTurnPrintAt) then
++        scannerTurnPrintAt = t
++        print(string.format("[Scanner] turn rad_per_s=%.1f speed=%.0f", total, speed))
++      end
++      if (total >= 2.0 or d / dt >= 2.5) and speed > 7 and t - scannerSpinAt > 5 then
++        scannerSpinAt = t
++        print("[Scanner] stunt kind=spin")
++      end
++    end
++  else
++    scannerHeading, scannerHeadingAt = h, t
++  end
++end
++
++-- the game vehicles of the roadblock that is up
++-- every car the roadblock built (roadblockCarRight1 and the others keep only the last car of their call)
++function FelonyRework_roadblockCars()
++  local cars = {}
++  for _, car in ipairs(FelonyRework_felonyRoadBlockVehicles or {}) do
++    if car and car.gameVehicle then
++      cars[#cars + 1] = car.gameVehicle
++    end
++  end
++  return cars
++end
++
++-- "[Scanner] collision with=cop|traffic|roadblock|world resp=player|other force=N": one line per collision of the player's
++-- car in a pursuit (at most one every 0.4 s), called from the game's collision callback of the getaway.
++scannerCollisionAt = nil
++-- Where a car faces: its heading, read as one of eight ways (which axis, which sign) that is voted for by the cars that are moving
++-- (the direction of travel of a car moving fast is the way it faces, and the way that agrees most often with it is the heading's).
++-- The velocity of a cop at the moment of a collision is no good for this: the hit has changed it.
++scannerFwdModes = {
++  function(h) return math.sin(h), math.cos(h) end,
++  function(h) return -math.sin(h), math.cos(h) end,
++  function(h) return math.cos(h), math.sin(h) end,
++  function(h) return math.cos(h), -math.sin(h) end,
++  function(h) return -math.sin(h), -math.cos(h) end,
++  function(h) return math.sin(h), -math.cos(h) end,
++  function(h) return -math.cos(h), -math.sin(h) end,
++  function(h) return -math.cos(h), math.sin(h) end,
++}
++scannerFwdVotes = {}
++function scannerFwdVote(car)
++  local h, v = car.heading, car.velocity
++  if h == nil or v == nil then
++    return
++  end
++  local sp = math.sqrt(v.x * v.x + v.z * v.z)
++  if sp < 8 then
++    return
++  end
++  local best, at = -2, nil
++  for i, f in ipairs(scannerFwdModes) do
++    local fx, fz = f(h)
++    local d = (fx * v.x + fz * v.z) / sp
++    if d > best then
++      best, at = d, i
++    end
++  end
++  if best > 0.95 then
++    scannerFwdVotes[at] = (scannerFwdVotes[at] or 0) + 1
++  end
++end
++
++function scannerFwdVector(car)
++  local most, mode = 0, nil
++  for i, n in pairs(scannerFwdVotes) do
++    if n > most then
++      most, mode = n, i
++    end
++  end
++  if not mode or most < 5 or car.heading == nil then
++    return nil
++  end
++  return scannerFwdModes[mode](car.heading)
++end
++
++function FelonyRework_scannerCollision(collisionData)
++  if not collisionData or not collisionData.GameVehicle then
++    return
++  end
++  if scannerCollisionAt and g_NetworkTime - scannerCollisionAt < 0.4 and g_NetworkTime >= scannerCollisionAt then
++    return
++  end
++  scannerCollisionAt = g_NetworkTime
++  local other = collisionData.CollidedGameVehicle
++  local with = "world"
++  if other then
++    with = "traffic"
++    -- (the roadblock's cars are chasers too once they are at him: they are asked first, or a roadblock hit reads as a cop's)
++    for _, car in ipairs(FelonyRework_roadblockCars()) do
++      if car == other then
++        with = "roadblock"
++      end
++    end
++    if with ~= "roadblock" and (Getaway.IsAChaser(other) or Chase.IsAChaser(other)) then
++      with = "cop"
++    end
++  end
++  local resp = (collisionData.GameVehicleResponsibleForCollision == collisionData.GameVehicle) and "player" or "other"
++  -- where the cop was hit when the player's car ran into it: front, rear or side of the cop (from the cop's travel
++  -- direction and where the player's car is; "" when the cop stands still)
++  local dir = ""
++  if with == "cop" and resp == "player" then
++    pcall(function()
++      local cv, pv = other.velocity, collisionData.GameVehicle.position
++      local cp = other.position
++      local rx, rz = pv.x - cp.x, pv.z - cp.z
++      local dist = math.sqrt(rx * rx + rz * rz)
++      -- the way the cop faces (its heading), else its direction of travel; the player's car is in front of it, behind it or beside it
++      local fx, fz = scannerFwdVector(other)
++      if not fx then
++        local sp = math.sqrt(cv.x * cv.x + cv.z * cv.z)
++        if sp > 3 then
++          fx, fz = cv.x / sp, cv.z / sp
++        end
++      end
++      if fx and dist > 0.1 then
++        local c = (fx * rx + fz * rz) / dist
++        dir = c > 0.6 and "front" or (c < -0.6 and "rear" or "side")
++      end
++    end)
++  end
++  print(string.format("[Scanner] collision with=%s resp=%s force=%.0f model=%s dir=%s id=%s", with, resp, collisionData.Force or 0,
++    other and tostring(other.model_id) or "0", dir, other and scannerCarId(other) or "0"))
++end
++
++-- "[Scanner] cutscene on|off" the moment a cutscene (the spotted sequence of a patrol cop, a camera scene) starts or ends: the
++-- scanner holds its talk meanwhile (the state line only tells every 1.5 s)
++scannerCutscene = false
++local function scannerCutsceneStep()
++  local cut = (localPlayer.inCutsceneOrIcam and true) or false
++  if cut ~= scannerCutscene then
++    scannerCutscene = cut
++    print("[Scanner] cutscene " .. (cut and "on" or "off"))
++  end
++end
++
++-- A cop car wrecked by the suspect repairs 10% of the suspect's car (its damage drops by 0.1): the garages are off during the
++-- pursuit, so this is the way back from heavy damage. The damage is reset and the rest applied again, as there is no setter.
++FelonyRework_wreckRepairAmount = 0 -- the damage a unit going down repairs (0: none, for now)
++function FelonyRework_wreckRepairs()
++  if FelonyRework_wreckRepairAmount <= 0 then
++    return
++  end
++  local car = localPlayer.primaryFelony and localPlayer.primaryFelony.getawayGameVehicle
++  if not car or (car.damage or 0) <= 0 or car.damage >= 1 then
++    return
++  end
++  local before = car.damage
++  local left = math.max(0, before - FelonyRework_wreckRepairAmount)
++  GameVehicleResource.resetDamage({ gameVehicle = car })
++  if left > 0 then
++    GameVehicleResource.applyDamage({ gameVehicle = car, damage = left, overridePlayerOnlyDamage = true })
++  end
++  print(string.format("[Scanner] wreck repairs damage %.2f -> %.2f (now %.2f)", before, left, car.damage or -1))
++  -- the HUD's damage bar only follows the collisions: tell it the new value (the engine's own updateDamageBar)
++  pcall(function() localPlayer:setBlockDamageBarUpdate(false) end)
++  local ok, err = pcall(feedbackSystem.menusMaster.updateDamageBar, car.damage or left)
++  print("[Scanner] damage bar refresh: ok=" .. tostring(ok) .. " " .. tostring(err))
++end
++
++-- Cross: one Corvette ZR1 (the cop Corvette, model 265) joins the chase once at every felony level from 4 up, with a target marker over
++-- his car. He is a normal chaser (no buffs, no traits): the spawn tables hold only his car until it has joined (the game spawns the
++-- next chaser from them), so the game does the rest. "[Scanner] cross model=265" (about to come: the scanner gives that model his voice),
++-- "[Scanner] cross here" (he has joined) and "[Scanner] cross gone" (wrecked, or the chase is over); the 265 is kept out of the pool
++-- while he is in the chase, so there is one Cross.
++FelonyRework_crossModel = 265
++FelonyRework_crossFromLevel = 4
++FelonyRework_crossGiveUpSeconds = 90   -- no one has joined in this time (the chase is full): try again after FelonyRework_crossRetrySeconds
++FelonyRework_crossRetrySeconds = 30
++FelonyRework_crossWaitSeconds = 60     -- Cross is not sent until this long after the felony reached the level he comes at (the feds' takeover first, he after)
++crossEligibleAt = {}                   -- level -> when the felony first reached it (the wait counts from there)
++crossUsed = {}
++crossArmed = false
++crossArmedLevel = nil
++crossArmedAt = nil
++crossRetryAt = nil
++crossWaitAt = nil
++crossVehicle = nil
++crossMarkers = {}
++
++local function crossRemoveMarkers()
++  for _, marker in ipairs(crossMarkers) do
++    pcall(function() Marker:delete(marker) end)
++  end
++  crossMarkers = {}
++end
++
++local function crossAddMarkers(vehicle)
++  crossRemoveMarkers()
++  pcall(function()
++    table.insert(crossMarkers, Marker:create({
++      type = "Target", gadgetID = 5, colour = vec.vector(255, 0, 0, 255), radius = 50, visible = true, twoDMarker = false,
++      twoDMarkerRadius = 0, flashes = false, showDistance = false, proximityFlash = true, targetType = "Standard",
++      zapBackPrompt = false, zapBackPromptAboveCar = false, gameVehicle = vehicle
++    }))
++  end)
++  pcall(function()
++    table.insert(crossMarkers, Marker:create({
++      type = "Minimap", gadgetID = 3, colour = vec.vector(255, 0, 0, 255), radius = 30, visible = true, nofade = true,
++      gameVehicle = vehicle
++    }))
++  end)
++end
++
++local function crossFind()
++  for _, c in ipairs(scannerChasers()) do
++    if c.model_id == FelonyRework_crossModel and (c.damage or 0) < 1 then
++      return c
++    end
++  end
++  return nil
++end
++
++function FelonyRework_crossStep()
++  if not scannerPursuitOn() or isMissionActive() then
++    if crossVehicle or crossArmed then
++      print("[Scanner] cross gone")
++      unifiedPoolAt = nil
++    end
++    if crossVehicle or crossArmed or next(crossUsed) ~= nil or #crossMarkers > 0 then
++      crossRemoveMarkers()
++      crossVehicle, crossArmed, crossArmedLevel, crossRetryAt = nil, false, nil, nil
++      crossUsed = {}
++    end
++    crossEligibleAt = {}
++    return
++  end
++  local heat = FelonyRework_pursuitLevel()
++  if heat == nil then
++    return
++  end
++  if crossVehicle then
++    local alive = false
++    for _, c in ipairs(scannerChasers()) do
++      if c == crossVehicle and (c.damage or 0) < 1 then
++        alive = true
++        break
++      end
++    end
++    if not alive then
++      crossRemoveMarkers()
++      crossVehicle = nil
++      unifiedPoolAt = nil
++      print("[Scanner] cross gone")
++    end
++    return
++  end
++  if crossArmed then
++    local vehicle = crossFind()
++    if vehicle then
++      crossVehicle, crossArmed = vehicle, false
++      crossUsed[crossArmedLevel] = true
++      crossAddMarkers(vehicle)
++      unifiedPoolAt = nil
++      print("[Scanner] cross here id=" .. scannerCarId(vehicle))
++    elseif g_NetworkTime - crossArmedAt > FelonyRework_crossGiveUpSeconds then
++      crossArmed = false
++      crossRetryAt = g_NetworkTime + FelonyRework_crossRetrySeconds
++      unifiedPoolAt = nil
++      print("[Scanner] cross gone")
++    end
++    return
++  end
++  -- the feds having taken over (scannerTakeoverRaised: an interceptor or SWAT truck near the suspect, and the felony score taken up to level 4)
++  -- count as level 4 whatever the level reads at that moment, or Cross stayed away from a pursuit the feds took over
++  local crossHeat = scannerTakeoverRaised and math.max(heat, FelonyRework_crossFromLevel) or heat
++  if crossHeat >= FelonyRework_crossFromLevel then
++    crossEligibleAt[crossHeat] = crossEligibleAt[crossHeat] or g_NetworkTime
++  end
++  local crossWaited = crossEligibleAt[crossHeat] ~= nil and g_NetworkTime - crossEligibleAt[crossHeat] >= FelonyRework_crossWaitSeconds
++  if crossWaited and crossHeat >= FelonyRework_crossFromLevel and not crossUsed[crossHeat] and (crossRetryAt == nil or g_NetworkTime >= crossRetryAt)
++     and not FelonyRework_isGetawaySearchingActive() then
++    pcall(FelonyRework_requestSpecial, FelonyRework_crossModel)
++    if TrafficSpooler.IsMissionVehicleLoaded(FelonyRework_crossModel) then
++      crossArmed, crossArmedLevel, crossArmedAt = true, crossHeat, g_NetworkTime
++      unifiedPoolAt = nil
++      print("[Scanner] cross model=" .. tostring(FelonyRework_crossModel))
++    elseif crossWaitAt == nil or g_NetworkTime - crossWaitAt >= 15 then
++      crossWaitAt = g_NetworkTime
++      print(string.format("[Scanner] cross waiting: level %s, the model is not loaded yet", tostring(crossHeat)))
++    end
++  elseif crossWaited and crossHeat >= FelonyRework_crossFromLevel and not crossUsed[crossHeat] and (crossWaitAt == nil or g_NetworkTime - crossWaitAt >= 15) then
++    crossWaitAt = g_NetworkTime
++    print(string.format("[Scanner] cross waiting: level %s, retry in %.0f s, searching %s", tostring(crossHeat),
++      math.max(0, (crossRetryAt or 0) - g_NetworkTime), tostring(FelonyRework_isGetawaySearchingActive())))
++  end
++end
++
++function FelonyRework_scannerStep()
++  pcall(FelonyRework_crossStep)
++  pcall(scannerCutsceneStep)
++  if scannerPursuitOn() and (scannerStateAt == nil or g_NetworkTime - scannerStateAt >= 1.5 or g_NetworkTime < scannerStateAt) then
++    scannerStateAt = g_NetworkTime
++    pcall(scannerState)
++    pcall(function()
++      for _, c in ipairs(scannerChasers()) do
++        scannerFwdVote(c)
++      end
++    end)
++    if scannerCopMode() then
++      pcall(function()  -- a level of its own is announced as the game announces the suspect's: the scanner reads the same line
++        local level = FelonyRework_pursuitLevel()
++        if level and level ~= copLastLevel then
++          copLastLevel = level
++          print("getawaysettings changed to Heat" .. tostring(level))
++        end
++      end)
++    end
++  end
++  if scannerPursuitOn() and localPlayer.primaryFelony.getawayGameVehicle then
++    pcall(FelonyRework_scannerStunts, localPlayer.primaryFelony.getawayGameVehicle)
++  else
++    scannerUnitsSeen, scannerCarsSeen, scannerHeading, scannerAir = {}, {}, nil, false
++    scannerTakeoverRaised = false
++    scannerChaseStartAt, scannerFedDue = nil, nil
++    scannerStateRuleDone = false
++    scannerStateDue = nil
++  end
++  -- "[Scanner] alive" every 5 s while the player is driving in the world (not in a menu or paused): free-roam talk needs it
++  if localPlayer.inZap or localPlayer.currentVehicle then
++    if scannerAliveAt == nil or g_NetworkTime - scannerAliveAt >= 5 or g_NetworkTime < scannerAliveAt then
++      scannerAliveAt = g_NetworkTime
++      print("[Scanner] alive")
++    end
++  end
++  if not scannerPursuitOn() then
++    wreckedCops = {}
++    return
++  end
++  local chasers = scannerChasers()
++  for i = 1, #chasers do
++    local vehicle = chasers[i]
++    pcall(function()
++      if vehicle.damage >= 1 and not wreckedCops[vehicle] then
++        wreckedCops[vehicle] = true
++        print("[Scanner] cop_wrecked model=" .. tostring(vehicle.model_id) .. " id=" .. scannerCarId(vehicle))
++        if Getaway.IsAGetawayActive() then
++          pcall(FelonyRework_wreckRepairs)
++        else
++          copWrecks = copWrecks + 1
++        end
++      end
++    end)
++  end
++end
++
++-- A probe of the panel state (the plugin dsf_panelstate.asi, tools/panelstate): while a pursuit runs, every 2 s the suspect's car and up to
++-- three chasers are read, and a line is printed when what they report changed:
++--   [Scanner] panels id=<car> model=<id> who=<S suspect|C chaser> damage=<0..1> pv=<13 numbers> sv=<13 numbers> w=<9 numbers>
++-- pv: getPanelState (1, then the three masks as 16-bit chunks), sv: getPanelStateSim (the same from the simulation object), w: getWheelState.
++-- Without the plugin the functions do not exist and nothing is printed. Set FelonyRework_panelProbe = false to stop it.
++FelonyRework_panelProbe = true
++panelProbeAt = nil
++panelProbeLast = {}
++local function panelProbeText(fn, vehicle)
++  local ok, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13 = pcall(fn, vehicle)
++  if not ok then
++    return "err"
++  end
++  local t = { a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13 }
++  for i = 1, 13 do
++    t[i] = t[i] == nil and "" or tostring(t[i])
++  end
++  return table.concat(t, ",")
++end
++
++function FelonyRework_panelProbeStep()
++  if not FelonyRework_panelProbe or not scannerPursuitOn() then
++    panelProbeLast = {}
++    return
++  end
++  if panelProbeAt ~= nil and g_NetworkTime - panelProbeAt < 2 and g_NetworkTime >= panelProbeAt then
++    return
++  end
++  panelProbeAt = g_NetworkTime
++  local get, sim, wheels = GameVehicleResource.getPanelState, GameVehicleResource.getPanelStateSim, GameVehicleResource.getWheelState
++  if not get then
++    return
++  end
++  local cars = {}
++  local suspect = localPlayer.primaryFelony.getawayGameVehicle
++  if suspect then
++    table.insert(cars, suspect)
++  end
++  for i, c in ipairs(scannerChasers()) do
++    if i > 3 then break end
++    table.insert(cars, c)
++  end
++  -- once per car model: the panel records (what each panel is: its place on the car), "[Scanner] panelrec model=<id> <n> <count> <18 numbers>"
++  local rec = GameVehicleResource.getPanelRecord
++  if rec then
++    panelRecordsDone = panelRecordsDone or {}
++    for _, car in ipairs(cars) do
++      pcall(function()
++        if not panelRecordsDone[car.model_id] and car.model_id then
++          local first = { rec(car) }
++          if first[1] ~= nil and first[1] >= 0 and first[2] and first[2] > 0 then
++            panelRecordsDone[car.model_id] = true
++            local count = first[2]
++            local function show(t)
++              local parts = {}
++              for i = 1, #t do parts[i] = tostring(t[i]) end
++              print(string.format("[Scanner] panelrec model=%s %s", tostring(car.model_id), table.concat(parts, ",")))
++            end
++            show(first)
++            for _ = 2, count do show({ rec(car) }) end
++          end
++        end
++      end)
++    end
++  end
++  for _, car in ipairs(cars) do
++    pcall(function()
++      local line = string.format("pv=%s sv=%s w=%s", panelProbeText(get, car), sim and panelProbeText(sim, car) or "-", wheels and panelProbeText(wheels, car) or "-")
++      if panelProbeLast[car] ~= line then
++        panelProbeLast[car] = line
++        print(string.format("[Scanner] panels id=%s model=%s who=%s damage=%.2f %s", scannerCarId(car), tostring(car.model_id), car == suspect and "S" or "C", car.damage or 0, line))
++      end
++    end)
++  end
++end
++
++-- Shift probe (the shift invincibility bug, 2026-12-18: shift out of a car, hit it, shift back: full health and no more damage):
++-- the last three cars the player drove, every second, a line when one changed:
++--   [Scanner] shiftprobe id=<car> model=<id> drive=<Y now driven|N> damage=<0..1> pv=<13 numbers> sv=<13 numbers>
++-- and "[Scanner] shiftprobe into id=<car> model=<id> damage=<0..1>" each time the player's car changes. Set FelonyRework_shiftProbe = false to stop it.
++FelonyRework_shiftProbe = true
++shiftProbeAt = nil
++shiftProbeCars = {}
++shiftProbeLast = {}
++shiftProbeDriven = nil
++function FelonyRework_shiftProbeStep()
++  if not FelonyRework_shiftProbe then
++    return
++  end
++  local driven = localPlayer.currentVehicle and localPlayer.currentVehicle.gameVehicle
++  if driven ~= shiftProbeDriven then
++    shiftProbeDriven = driven
++    if driven then
++      print(string.format("[Scanner] shiftprobe into id=%s model=%s damage=%.2f", scannerCarId(driven), tostring(driven.model_id), driven.damage or -1))
++      local kept = { driven }
++      for _, car in ipairs(shiftProbeCars) do
++        if car ~= driven and #kept < 3 then table.insert(kept, car) end
++      end
++      shiftProbeCars = kept
++    else
++      print("[Scanner] shiftprobe out (zap)")
++    end
++  end
++  if shiftProbeAt ~= nil and g_NetworkTime - shiftProbeAt < 1 and g_NetworkTime >= shiftProbeAt then
++    return
++  end
++  shiftProbeAt = g_NetworkTime
++  local get, sim = GameVehicleResource.getPanelState, GameVehicleResource.getPanelStateSim
++  for _, car in ipairs(shiftProbeCars) do
++    pcall(function()
++      local line = string.format("damage=%.2f pv=%s sv=%s", car.damage or -1, get and panelProbeText(get, car) or "-", sim and panelProbeText(sim, car) or "-")
++      if shiftProbeLast[car] ~= line then
++        shiftProbeLast[car] = line
++        print(string.format("[Scanner] shiftprobe id=%s model=%s drive=%s %s", scannerCarId(car), tostring(car.model_id), car == driven and "Y" or "N", line))
++      end
++    end)
++  end
++end
++
+ function FelonyRework_felonyBackupManagerChecks()
++  pcall(FelonyRework_shiftProbeStep)
++  FelonyRework_pursuitTraffic()
++  FelonyRework_pursuitCensus()
++  FelonyRework_dismissRegularsStep()
++  pcall(FelonyRework_scannerStep)
++  pcall(FelonyRework_panelProbeStep)
+   if localPlayer.inZap or localPlayer.currentVehicle then
++    FelonyRework_forzaPoliceWatch()
++    if localPlayer.primaryFelony.getawayGameVehicle then
++      FelonyRework_updateGetawayFlags()
++    end
++    FelonyRework_policePatrols()
++    FelonyRework_policeDrivers()
+     if localPlayer.primaryFelony.getawayGameVehicle then
+ 	  if localPlayer.primaryFelony.settings.getawayMode == "Cop" or localPlayer.primaryFelony.settings.chaseMode == "Cop" then
+ 	    FelonyRework_felonyBackupManager()
+@@ -21,6 +1006,21 @@ function FelonyRework_felonyBackupManagerChecks()
+ 	  felonyChaseBackupEnable = false
+ 	  felonyChaseCurrentVehicleOrEvader = nil
+ 	  forceUpdateSpooledPoliceVehicles = false
++	  corvetteHeatTierApplied = 0
++	  corvetteRateKey = nil
++	  corvetteBaseList = nil
++	  corvetteChasersSeen = 0
++	  corvetteRolledAt = nil
++	  corvettePoolTouched = false
++	  corvetteSpoolRequested = false
++	  specialRequested = {}
++	  corvetteListTouched = false
++	  FelonyRework_policeRevert()
++	  corvetteDebt = 0
++	  corvetteOweAt = 0.5 + 0.5 * math.random()
++	  corvetteSeen = {}
++	  corvetteSwapAt = nil
++	  corvetteOwedApplied = nil
+ 	  getawayFastVehicle = false
+ 	  getawayHeavyVehicle = false
+ 	  InterceptorBackup = false
+@@ -61,6 +1061,7 @@ function FelonyRework_felonyBackupManager()
+ 	  SWATBackupCheckComplete = true
+ 	end
+   end
++  FelonyRework_felonyCorvetteHeatBackup()
+   if Chase.IsAChaseActive() then
+     if task then
+ 	  if not felonyChaseBackupMissionCheck then
+@@ -106,102 +1107,89 @@ end
+ 
+ getawayFastVehicle = false
+ interceptorBackupInvalid = false
++-- The speed the HUD shows for a world speed in mph: up to 22 m/s as it is, above that
++-- x (1 + ((v - 22) * 0.00995) ^ 1.7), at most x 1.3 (FUN_008994F0, as dsfcars' handling).
++function FelonyRework_hudMph(worldMph)
++  local v = worldMph / 2.23694
++  if v > 22 then
++    v = v * math.min(1 + ((v - 22) * 0.00995) ^ 1.7, 1.3)
++  end
++  return v * 2.23694
++end
++
++-- Which police cars spawn is decided by the pursuit's felony level, not by the car the player drives: level 5 and 6 bring
++-- the Corvette, the SWAT truck and the interceptors whatever the player is in, levels 1 to 4 the patrol cars (the pool
++-- code below). The older checks of the player's model (a list of fast cars for the Corvette, of heavy ones for the SWAT
++-- truck, a Forza car by its top speed) are gone. getawayHeavyVehicle is still set, for the chasers' behaviour only
++-- (felony_getaway.lua): no spawn asks about it.
++FelonyRework_heavyVehicles = { 246, 197, 167, 201, 152, 290, 284, 298, 291, 285, 286, 301 }
++
++function FelonyRework_updateGetawayFlags()
++  local vehicle = localPlayer.primaryFelony and localPlayer.primaryFelony.getawayGameVehicle
++  local heavy = false
++  if vehicle then
++    for _, id in ipairs(FelonyRework_heavyVehicles) do
++      if vehicle.model_id == id then
++        heavy = true
++        break
++      end
++    end
++  end
++  getawayHeavyVehicle = heavy
++end
++
++-- true / false: a mission is on and does / does not list `names`; nil: no mission (free roam)
++local function missionAllows(names)
++  local task = localPlayer.getTaskObject()
++  if not task then
++    return nil
++  end
++  for _, name in pairs(names) do
++    if task.coreData.instance.challenge.name == name then
++      return true
++    end
++  end
++  return false
++end
++
++-- The Corvette and the SWAT truck are requested once (from felony level 3, so they are in when level 5 begins).
++specialRequested = {}
++function FelonyRework_requestSpecial(id)
++  if not specialRequested[id] and not TrafficSpooler.IsMissionVehicleLoaded(id) then
++    specialRequested[id] = true
++    TrafficSpooler.SetAsPlayerVehicle(id)
++    print("Requested model " .. tostring(id) .. " for the pursuit")
++  end
++end
++
+ function FelonyRework_felonyInterceptorBackup()
+-  local interceptorVehicles = {
+-	134,
+-	135,
+-	162,
+-	163,
+-	182,
+-	189,
+-	207,
+-	210,
+-	211,
+-	212,
+-	214,
+-	216,
+-	221,
+-	224,
+-	225,
+-	226,
+-	232,
+-	240,
+-	241,
+-	242,
+-	243,
+-	244,
+-	125,
+-	126,
+-	133,
+-	255,
+-	119,
+-	139,
+-	143,
+-	142,
+-	142,
+-	300,
+-	279,
+-	151,
+-	181,
+-	189,
+-	193,
+-	194,
+-	195,
+-	206,
+-	213,
+-	227,
+-	299,
+-	228,
+-	229,
+-	278,
+-	275
+-  }
+-  local MissionTable = {
++  local allowed = missionAllows({
+     "Tanner & Jones Mission 1",
+-	"Tanner and Jones 6",
+-	"Breaking news",
++    "Tanner and Jones 6",
++    "Breaking news",
+     "Breaking news 2",
+     "Felony lure",
+     "Mass Chase",
+     "Race away"
+-  }
+-  local modelIDs = interceptorVehicles
+-  for i = 1, #modelIDs do
+-    local modelID = modelIDs[i] 
+-    if localPlayer.primaryFelony.getawayGameVehicle.model_id == (modelIDs[i]) then
+-	  getawayFastVehicle = true
+-      local task = localPlayer.getTaskObject()
+-      if task then
+-	    for index, missionName in pairs(MissionTable) do
+-	      if (task.coreData.instance.challenge.name) == missionName then
+-            interceptorBackupValid = true
+-			break
+-		  else
+-		    interceptorBackupValid = false
+-          end
+-	    end
+-	  else
+-	   if Chase.IsAChaseActive() then
+-		  interceptorBackupValid = true
+-		  break
+-        end
+-	  end
+-	end
++  })
++  if allowed == nil then
++    allowed = Chase.IsAChaseActive() or Getaway.IsAGetawayActive()
+   end
+-  if interceptorBackupValid and not InterceptorBackup then
++  interceptorBackupValid = allowed
++  -- the Corvette (the interceptor) is in the pursuit from felony level 5 on
++  local interceptorHeat = FelonyRework_pursuitLevel and FelonyRework_pursuitLevel() or 0
++  if interceptorBackupValid and not InterceptorBackup and interceptorHeat >= FelonyRework_interceptorLevel() then
+     if not TrafficSpooler.IsMissionVehicleLoaded(265) then
+-	  TrafficSpooler.SetAsPlayerVehicle(265)
+-	  FelonyVehicleSpawnManager.AddModelType(265, 1, nil)
+-	  InterceptorBackup = true
+-	  print("Interceptor was not spooled has been added")
++      -- a model in the spawn tables that is not loaded makes the game spawn Tanner's car: request it, add it once it is in
++      FelonyRework_requestSpecial(265)
+     elseif TrafficSpooler.IsMissionVehicleLoaded(265) then
+-      FelonyVehicleSpawnManager.AddModelType(265, 1, nil)
+-	  InterceptorBackup = true
+-	  print("Interceptor was added")
++      FelonyRework_addInterceptorModel()
++      InterceptorBackup = true
++      print("Interceptor was added")
+     else
+-	  InterceptorBackup = false
+-	  print("Interceptor backup was valid but couldn't add; something may have failed")
+-	end
++      InterceptorBackup = false
++      print("Interceptor backup was valid but couldn't add; something may have failed")
++    end
+   end
+ end
+ 
+@@ -209,82 +1197,972 @@ getawayHeavyVehicle = false
+ SWATBackup = false
+ SWATBackupInvalid = false
+ function FelonyRework_felonySWATBackup()
+-  local heavyVehicles = {
+-	246,
+-	197,
+-	167,
+-	201,
+-	152,
+-	290,
+-	284,
+-	298,
+-	291,
+-	285,
+-	286,
+-	301
+-  }
+-  local MissionTable = {
++  local allowed = missionAllows({
+     "Breaking news",
+     "Breaking news 2",
+     "Felony lure",
+     "Smash tv"
+-  }
+-  local modelIDs = heavyVehicles
+-  for i = 1, #modelIDs do
+-    local modelID = modelIDs[i]
+-    if localPlayer.primaryFelony.getawayGameVehicle.model_id == (modelIDs[i]) then
+-	  getawayHeavyVehicle = true
+-      local task = localPlayer.getTaskObject()
+-      if task then
+-	    for index, missionName in pairs(MissionTable) do
+-	      if (task.coreData.instance.challenge.name) == missionName then
+-			SWATBackupValid = true
+-			break
+-		  else
+-			SWATBackupValid = false
+-          end
+-	    end
+-	  else
+-	    if Getaway.IsAGetawayActive() and not felony_getaway.getCurrentHeatLevel() == nil then
+-		  if felony_getaway.getCurrentHeatLevel >= 4 then
+-		    SWATBackupValid = true
+-		  end
+-		end  
+-		if Chase.IsAChaseActive() then
+-		  SWATBackupValid = true
+-		end
+-	  end
+-	end
++  })
++  if allowed == nil then
++    -- free roam: the SWAT truck comes with felony level 5, with the Corvette
++    local heat = FelonyRework_pursuitLevel and FelonyRework_pursuitLevel() or 0
++    allowed = (Chase.IsAChaseActive() or Getaway.IsAGetawayActive()) and heat >= FelonyRework_corvetteFromLevel
+   end
++  SWATBackupValid = allowed
+   if SWATBackupValid and not SWATBackup then
+-    if not TrafficSpooler.IsMissionVehicleLoaded(118) then 
+-	  TrafficSpooler.SetAsPlayerVehicle(118)
+-	  FelonyVehicleSpawnManager.AddModelType(118, 1, nil)
+-	  SWATBackup = true
+-	  print("Fake SWAT were not spooled but have been added")
+-	elseif TrafficSpooler.IsMissionVehicleLoaded(118) then
++    if not TrafficSpooler.IsMissionVehicleLoaded(118) then
++      FelonyRework_requestSpecial(118)
++    elseif TrafficSpooler.IsMissionVehicleLoaded(118) then
+       FelonyVehicleSpawnManager.AddModelType(118, 1, nil)
+-	  SWATBackup = true
+-	  print("Fake SWAT have been added")
++      SWATBackup = true
++      print("Fake SWAT have been added")
+     else
+-	  SWATBackup = false
+-	  print("We didn't add fake SWAT; something has likely failed")
+-	end
++      SWATBackup = false
++      print("We didn't add fake SWAT; something has likely failed")
++    end
++  end
++end
++
++-- Corvettes at felony level 5 and 6: every police car that spawns is a Corvette except the SWAT truck (118),
++-- both in a getaway's spawn pool and in the list that backup and roadblocks draw from; below level 5 the cops
++-- are the ordinary ones (a Corvette from a higher level is taken out again). The Corvette is requested
++-- (spooled) from level 4 on, so it is loaded when level 5 begins. As the cop, the level is one per minute the
++-- suspect has been on the run (FelonyRework_pursuitLevel).
++FelonyRework_corvetteFromLevel = 5
++
++-- A fast player car outruns the regular police cars: against one the feds take over a while into the chase (FelonyRework_takeoverDelay):
++-- the level rises to 4 and the interceptor class (the Forza interceptors and the Corvette) is sent, the regular cars leave as they do
++-- at level 5 (the SWAT truck still comes with level 5). "Fast" is a car that can reach FelonyRework_fastMph (195) or more (topspeeds.lua); a car with no top speed on
++-- record falls back to its speed stat (vehicleStats[model].speed, 0 to 1) above the fastest regular police car's plus
++-- FelonyRework_fastMargin.
++FelonyRework_fastCarInterceptors = true
++FelonyRework_fastMargin = 0.02
++local regularSpeedMax = nil
++local fastCarReported = nil
++
++function FelonyRework_regularSpeedMax()
++  if regularSpeedMax == nil then
++    local best = 0
++    pcall(function()
++      local ids = {}
++      for _, id in ipairs(FelonyRework_vanillaPatrol) do table.insert(ids, id) end
++      local pool = rawget(_G, "dsfcarsPolice")
++      for _, id in ipairs(pool and pool.regular or {}) do table.insert(ids, id) end
++      for _, id in ipairs(pool and pool.sports or {}) do table.insert(ids, id) end
++      for _, id in ipairs(ids) do
++        local stats = vehicleStats[id]
++        if stats and stats.speed and stats.speed > best then
++          best = stats.speed
++        end
++      end
++    end)
++    regularSpeedMax = best
++    print(string.format("Fastest regular police car: speed stat %.2f (a car above %.2f is too fast for them)", best, best + FelonyRework_fastMargin))
++  end
++  return regularSpeedMax
++end
++
++-- The top speed (mph) the car with this model ID can reach: a base-game car's from FelonyRework_topSpeedByModel, a ported
++-- car's from FelonyRework_topSpeedByMedia by the media name the car registry keeps. nil when the car is in neither.
++function FelonyRework_topSpeedMph(modelId)
++  local mph = FelonyRework_topSpeedByModel and FelonyRework_topSpeedByModel[modelId]
++  if mph == nil then
++    local registry = rawget(_G, "dsfcarsRegister")
++    local car = registry and registry.cars and registry.cars[modelId]
++    mph = car and FelonyRework_topSpeedByMedia and FelonyRework_topSpeedByMedia[car.media]
++  end
++  return mph
++end
++
++function FelonyRework_playerIsFast()
++  if not FelonyRework_fastCarInterceptors then
++    return false
++  end
++  local ok, fast = pcall(function()
++    local vehicle = localPlayer.primaryFelony.getawayGameVehicle
++    local mph = vehicle and FelonyRework_topSpeedMph(vehicle.model_id)
++    local isFast, how
++    if mph ~= nil then
++      isFast = mph >= (FelonyRework_fastMph or 195)
++      how = string.format("top speed %.0f mph", mph)
++    else
++      -- no top speed on record: the speed stat against the fastest regular police car's, as before
++      local stats = vehicle and vehicleStats[vehicle.model_id]
++      if stats == nil or stats.speed == nil then
++        return false
++      end
++      isFast = stats.speed > FelonyRework_regularSpeedMax() + FelonyRework_fastMargin
++      how = "speed stat " .. string.format("%.2f", stats.speed)
++    end
++    if fastCarReported ~= vehicle.model_id then
++      fastCarReported = vehicle.model_id
++      print("Player car " .. tostring(vehicle.model_id) .. ": " .. how ..
++        (isFast and ", too fast for the regular police cars: interceptors from felony level 1" or ", the regular cars can chase it"))
++    end
++    return isFast
++  end)
++  return ok and fast == true
++end
++
++-- A car that can reach FelonyRework_stateMph (175 mph) but is not fast enough for the interceptors: a while into the chase the level rises
++-- to 3 and the state units (the Forza regular cars) are sent (FelonyRework_stateDelay).
++function FelonyRework_playerIsStateFast()
++  if FelonyRework_playerIsFast() then
++    return false
++  end
++  local ok, fast = pcall(function()
++    local vehicle = localPlayer.primaryFelony.getawayGameVehicle
++    local mph = vehicle and FelonyRework_topSpeedMph(vehicle.model_id)
++    return mph ~= nil and mph >= FelonyRework_stateMph
++  end)
++  return ok and fast == true
++end
++
++-- the felony level the Forza regular cars (the state units) join from: 3, reached by the state rule after a wait against a fast car
++function FelonyRework_regularLevel()
++  return FelonyRework_regularFromLevel
++end
++
++-- the felony level the interceptor class (the Corvette and the Forza interceptors) joins from
++function FelonyRework_interceptorLevel()
++  if FelonyRework_playerIsFast() then
++    return FelonyRework_takeoverLevel
++  end
++  return FelonyRework_corvetteFromLevel
++end
++FelonyRework_corvettePoolSeconds = 10
++corvetteHeatTierApplied = 0
++corvetteBaseList = nil
++corvettePoolTouched = false
++corvettePoolAt = nil
++corvetteSpoolRequested = false
++corvetteListTouched = false
++corvetteListAt = nil
++
++local function setCorvettePool(corvette)
++  if Chase.IsAChaseActive() then
++    return
++  end
++  if corvette then
++    -- only models that are loaded: one that is not makes the game spawn Tanner's car in its place
++    FelonyVehicleSpawnManager.ClearModelTypes()
++    local added = 0
++    if TrafficSpooler.IsMissionVehicleLoaded(265) then
++      FelonyVehicleSpawnManager.AddModelType(265, 1, nil)
++      added = added + 1
++    end
++    if TrafficSpooler.IsMissionVehicleLoaded(118) then
++      FelonyVehicleSpawnManager.AddModelType(118, 1, nil)
++      added = added + 1
++    end
++    -- the Corvette is one of the interceptors: the police interceptors stay in the pool beside it
++    for _, id in ipairs(policeActive.interceptor) do
++      if FelonyRework_policeIsLoaded(id) then
++        FelonyVehicleSpawnManager.AddModelType(id, 1, nil)
++        added = added + 1
++      end
++    end
++    if added == 0 then
++      felony_patrollingVehicleManager.setSpawningModels()
++    end
++  else
++    felony_patrollingVehicleManager.setSpawningModels()
++    if SWATBackup then
++      FelonyVehicleSpawnManager.AddModelType(118, 1, nil)
++    end
++  end
++  corvettePoolTouched = true
++  corvettePoolAt = g_NetworkTime
++end
++
++local function requestCorvette()
++  if not TrafficSpooler.IsMissionVehicleLoaded(265) and not corvetteSpoolRequested then
++    FelonyRework_requestSpecial(265)
++    corvetteSpoolRequested = true
++    print("Corvettes: the Corvette was not spooled, has been added")
++  end
++end
++
++-- Felony level 5 and 6: the Corvette joins the interceptors and the ordinary patrol cars drop out.
++function FelonyRework_corvetteReplace(heat)
++  if not validCopModelSet then
++    FelonyRework_getSpooledPoliceVehicles()
++  end
++  requestCorvette()
++  FelonyRework_policeRotate(heat)
++  if corvetteBaseList == nil and validCopModelSet then
++    corvetteBaseList = {}
++    for i, modelID in ipairs(FelonyRework_spooledPoliceVehicles) do
++      if modelID ~= 265 then
++        table.insert(corvetteBaseList, modelID)
++      end
++    end
++  end
++  -- the pool again every few seconds: the getaway sets its own when it changes level
++  if corvettePoolAt == nil or g_NetworkTime - corvettePoolAt >= FelonyRework_corvettePoolSeconds then
++    setCorvettePool(true)
+   end
+-  if not getawayHeavyVehicle == true then
+-	SWATBackupCheckComplete = true
++  if corvetteHeatTierApplied == 0 or corvetteListAt == nil or g_NetworkTime - corvetteListAt >= FelonyRework_corvettePoolSeconds then
++    -- the list backup and roadblocks draw from: the Corvette, the SWAT truck if the cops had one, and the
++    -- police interceptors loaded now (they change every few minutes)
++    local replaced = { 265 }
++    for _, modelID in ipairs(corvetteBaseList or {}) do
++      if modelID == 118 then
++        table.insert(replaced, 118)
++      end
++    end
++    for _, id in ipairs(policeActive.interceptor) do
++      if FelonyRework_policeIsLoaded(id) then
++        table.insert(replaced, id)
++      end
++    end
++    FelonyRework_spooledPoliceVehicles = replaced
++    corvetteListTouched = true
++    corvetteListAt = g_NetworkTime
++    if corvetteHeatTierApplied == 0 then
++      print("Corvettes: felony level " .. tostring(heat) .. ", the Corvette and the interceptors replace the patrol cars")
++    end
++  end
++  corvetteHeatTierApplied = heat
++end
++
++-- Below level 5: the ordinary cops again.
++function FelonyRework_corvetteRevert()
++  if corvettePoolTouched then
++    setCorvettePool(false)
++    corvettePoolTouched = false
++    corvettePoolAt = nil
++  end
++  if corvetteListTouched and corvetteBaseList then
++    FelonyRework_spooledPoliceVehicles = corvetteBaseList
++    corvetteListTouched = false
++  end
++  corvetteListAt = nil
++  corvetteHeatTierApplied = 0
++end
++
++-- The model of the next backup car you call in as the cop: from the list, which holds the Corvette and the police interceptors
++-- (and the SWAT truck) from level 5.
++function FelonyRework_backupModel()
++  local heat = FelonyRework_pursuitLevel and FelonyRework_pursuitLevel() or 0
++  if crossArmed then
++    return FelonyRework_crossModel  -- the next car is Cross's
++  end
++  local list = FelonyRework_poolCandidates(heat)  -- the same cars as the pursuit where you are the suspect has at this level
++  if #list == 0 then
++    for _, id in ipairs(FelonyRework_spooledPoliceVehicles) do table.insert(list, id) end
++  end
++  return list[math.random(#list)]
++end
++
++function FelonyRework_corvetteRateActive()
++  return not isMissionActive() and (Getaway.IsAGetawayActive() or Chase.IsAChaseActive())
++end
++
++-- The pursuit's felony level (the Corvette rates use it): the
++-- getaway's own, or, in a pursuit where you are the cop, one per minute the suspect has been on
++-- the run (1 to 6).
++-- In a pursuit where you are the cop there is no willpower to give a level, so it is counted: a point a minute the suspect has been on the run,
++-- half a point per chaser wrecked, half a point for a suspect who drives a normal route and a point for a hard one (felony_chase's
++-- routeDifficulty). A level is a point (1 to 6) and never goes down while the pursuit lasts. Not shown on the HUD.
++FelonyRework_copLevelPerMinute = 0.25  -- a level every 4 minutes the suspect has been on the run (was 1 a minute)
++FelonyRework_copLevelPerWreck = 0  -- (was 0.5: wrecks and the route no longer move the level, only the 4 minutes do)
++FelonyRework_copRouteBonus = { NORMAL = 0, HARD = 0 }
++function FelonyRework_copLevelPoints()
++  local seconds = FelonyRework_getFelonyTime(false) or 0
++  local points = math.max(seconds, 0) / 60 * FelonyRework_copLevelPerMinute + copWrecks * FelonyRework_copLevelPerWreck
++  local ok, route = pcall(function() return felony_chase.routeDifficulty end)
++  if ok and route and FelonyRework_copRouteBonus[route] then
++    points = points + FelonyRework_copRouteBonus[route]
++  end
++  return points
++end
++
++function FelonyRework_pursuitLevel()
++  if Chase.IsAChaseActive() then
++    if not felonyTimerActive then
++      return nil
++    end
++    copLevelMax = math.max(copLevelMax, math.min(6, math.floor(FelonyRework_copLevelPoints()) + 1))
++    return copLevelMax
++  end
++  return felony_getaway.getCurrentHeatLevel()
++end
++
++-- The interceptor check adds the Corvette to the spawn pool itself in missions; in a free
++-- drive getaway or pursuit the rates above do.
++function FelonyRework_addInterceptorModel()
++  if not FelonyRework_corvetteRateActive() then
++    FelonyVehicleSpawnManager.AddModelType(265, 1, nil)
++  end
++end
++
++-- The police versions of Forza cars (dsfcars register.lua publishes their IDs as dsfcarsPolice.regular (everyday cars, felony 1 to 4),
++-- .sports (the other standard cars, from felony 3) and .interceptor): the game holds only so many models at once, so a few of them are loaded at a time
++-- (FelonyRework_policeRegularCount / FelonyRework_policeInterceptorCount) and replaced by others every
++-- FelonyRework_policeRotateSeconds. Regular cars are in the pursuit pool at felony level 1 to 4; the interceptors are loaded
++-- the same way from level 4 and join the pool only from level 5, with the Corvette (the regular cars drop out then).
++-- Levels 1 to 4 mix FelonyRework_policeVanillaCount of the game's own patrol cars with FelonyRework_policeRegularCount of ours.
++-- A model is requested like the Corvette is (spooled), and joins the pool once loaded.
++FelonyRework_policeRotateSeconds = 3
++-- The game's spawn manager holds only a few model types: with nine (the game's four cop cars and five Forza ones)
++-- it crashed twice, a few seconds after the pool was made (ReplayVehicleManager, a vehicle that was not registered);
++-- the base game and the Corvette pool never have more than five or six. So at most FelonyRework_policeTypeCap types
++-- are in the tables at a time; the rotation changes which ones, every FelonyRework_policeRotateSeconds.
++FelonyRework_policeTypeCap = 26  -- (was 6) every resident cop car type at once: 20 Forza + the game's 4 + SWAT + Corvette (2026-12-17, the user's call; back to 6 if pursuits crash)
++FelonyRework_policeRegularCount = 99  -- every loaded one is a candidate: all are resident
++FelonyRework_policeSportsCount = 99
++FelonyRework_policeInterceptorCount = 99
++FelonyRework_policePoolSeconds = 3  -- the spawn tables are dealt again this often (was 8)
++-- Loading the Forza police cars (dsfcars): through the game's own spooling system, as the mod menu spawns a car (the
++-- spooler calls back when the model is in), else as a mission vehicle. policeLoaded holds what has come in.
++policeLoaded = {}
++
++function FelonyRework_policeRequest(id)
++  if TrafficSpooler.IsMissionVehicleLoaded(id) then
++    policeLoaded[id] = true
++    return
++  end
++  local ok, handled = pcall(function()
++    local pool = rawget(_G, "spooling")
++    return pool and pool.requestToSpoolVehicle and pool.requestToSpoolVehicle(id, function() policeLoaded[id] = true end)
++  end)
++  if not (ok and handled) then
++    TrafficSpooler.RequestMissionVehicle(id)
++  end
++end
++
++function FelonyRework_policeRelease(id)
++  -- unused: releasing a model crashed the game (see FelonyRework_policeRotate); kept for tests
++  if true then
++    return
++  end
++  policeLoaded[id] = nil
++  local ok, released = pcall(function()
++    local pool = rawget(_G, "spooling")
++    if pool and pool.releaseSpooledVehicle then
++      pool.releaseSpooledVehicle(id)
++      return true
++    end
++  end)
++  if not (ok and released) then
++    TrafficSpooler.ReleaseMissionVehicle(id)
++  end
++end
++
++function FelonyRework_policeIsLoaded(id)
++  return policeLoaded[id] == true or TrafficSpooler.IsMissionVehicleLoaded(id)
++end
++
++-- True for a Forza police car (dsfcars register.lua publishes their IDs in dsfcarsPolice).
++function FelonyRework_isForzaPoliceModel(modelID)
++  local pool = rawget(_G, "dsfcarsPolice")
++  if not pool or not modelID then
++    return false
++  end
++  return FelonyRework_tableContainsValue(pool.regular or {}, modelID) or FelonyRework_tableContainsValue(pool.sports or {}, modelID)
++    or FelonyRework_tableContainsValue(pool.interceptor or {}, modelID)
++end
++
++-- The suspects the cop cars are ideal chasers for (the Corvette's table in felonyrework.lua).
++-- The Forza everyday cars of the interesting-vehicle lists (the ones dsfcars register.lua adds to the chapter's regions) as suspects, on a
++-- chance of their own: a second suspect entry for the player's cop car, weighted FelonyRework_forzaSuspectWeight against the 1 of the game's
++-- list. They are the lists' own cars, so it asks the game for them as it does for its own suspects (the game loads them then): at most
++-- FelonyRework_forzaSuspectSample of them at a time, picked at random each time the cop car changes. Loading Forza cars in free roam crashed the
++-- game's replay recorder before (felonyPolicePatrols, above), so FelonyRework_forzaSuspectLoadedOnly = true keeps it to cars that are
++-- already loaded (a model that is not loaded and not requested makes the game spawn Tanner's car in its place).
++FelonyRework_forzaSuspectWeight = 0.3
++FelonyRework_forzaSuspectSample = 0
++FelonyRework_forzaSuspectLoadedOnly = true
++function FelonyRework_forzaSuspectCars()
++  local list = {}
++  local ok = pcall(function()
++    local registry = rawget(_G, "dsfcarsRegister")
++    local police = rawget(_G, "dsfcarsPolice") or {}
++    local skip = { [265] = true, [118] = true }
++    for _, kind in pairs(police) do
++      for _, id in ipairs(kind) do skip[id] = true end
++    end
++    for id in pairs(registry and registry.cars or {}) do
++      if not skip[id] and (not FelonyRework_forzaSuspectLoadedOnly or TrafficSpooler.IsMissionVehicleLoaded(id)) then
++        table.insert(list, id)
++      end
++    end
++  end)
++  if not ok then
++    return {}
++  end
++  table.sort(list)
++  for i = #list, 2, -1 do  -- shuffled, then the first few
++    local j = math.random(i)
++    list[i], list[j] = list[j], list[i]
++  end
++  while #list > FelonyRework_forzaSuspectSample do
++    table.remove(list)
++  end
++  return list
++end
++
++function FelonyRework_forzaPoliceSuspects()
++  return {
++      {
++        246,
++        167,
++        201,
++        152,
++        290,
++        284,
++        298,
++        291,
++        285,
++        286,
++        301,
++        170,
++        125,
++        133,
++        134,
++        135,
++        162,
++        163,
++        182,
++        189,
++        207,
++        210,
++        211,
++        212,
++        214,
++        216,
++        221,
++        224,
++        225,
++        226,
++        232,
++        240,
++        241,
++        243,
++        244,
++        125,
++        126,
++        133,
++        255,
++        119,
++        139,
++        143,
++        142,
++        139,
++        142,
++        300,
++        279,
++        158,
++        147,
++        151,
++        173,
++        175,
++        176,
++        303,
++        181,
++        189,
++        193,
++        194,
++        195,
++        206,
++        213,
++        227,
++        299,
++        228,
++        229,
++        278,
++        275,
++        62
++      }
++    }
++end
++
++-- The player is in a Forza police car: the game's own cop cars get their suspects and backup from the tables in
++-- felonyrework.lua; a car it doesn't know is a cop (emergency type) but nothing watches for suspects with it and no
++-- backup of its model spawns. This does what the Tanner and Jones car gets (SuspiciousVehicleManager watching the car,
++-- its model as the cop model) and sets the backup tables for the car's model. Once per car; undone when the player
++-- leaves it.
++forzaCopModel = nil
++
++
++-- Cop drivers for the Forza police cars: the engine picks a car's driver itself, and for a custom car it is sometimes
++-- a civilian. The felony rework's SWAT truck is given its crew the same way (setCharacterSpoolingEntityIndex), so
++-- every AI-driven Forza police car (patrol, chaser, backup) gets a cop in the driver seat, once.
++copDrivenCars = {}
++FelonyRework_copCharacters = { "1626880721", "900396692", "-197606133", "1397250177", "549897793", "-1748422665" }
++
++function FelonyRework_copDriver(gameVehicle)
++  local ok, err = pcall(function()
++    if not gameVehicle or not FelonyRework_isForzaPoliceModel(gameVehicle.model_id) then
++      return
++    end
++    if localPlayer.currentVehicle and localPlayer.currentVehicle.gameVehicle == gameVehicle then
++      return  -- the player's own car keeps the player
++    end
++    local key = tostring(gameVehicle.uid or gameVehicle)
++    if copDrivenCars[key] then
++      return
++    end
++    copDrivenCars[key] = true
++    local before = GameVehicleResource.getCharacterSpoolingEntityIndex(gameVehicle, 0)
++    local cop = FelonyRework_copCharacters[math.random(1, #FelonyRework_copCharacters)]
++    GameVehicleResource.setCharacterSpoolingEntityIndex(gameVehicle, 0, cop)
++    print("Forza cop driver: model " .. tostring(gameVehicle.model_id) .. ", driver was " .. tostring(before) .. ", now " .. cop)
++  end)
++  if not ok then
++    print("Forza cop driver failed: " .. tostring(err))
++  end
++end
++
++-- Street patrols: the Forza regular cars (the everyday ones, pool.regular; the sports and interceptor cars are for pursuits) are in the
++-- spawn tables outside pursuits too (they were only dealt in a felony, heat 1 or more), and every Forza police car that vehicleManager
++-- knows gets its cop driver.
++FelonyRework_patrolDelaySeconds = 90
++patrolsFrom = nil
++-- Loading Forza police cars while free roaming (no pursuit) crashed the game three times (0x34af09, 0x349aa8 twice: the
++-- engine's replay recorder, a few seconds after a package was read). The cars are resident now (dsfcars register.lua puts them in
++-- the "All chapters" pot and FelonyRework_policeLoadCap is 0, so nothing is requested here): the patrols only pick from what is loaded.
++-- If the crash comes back in free roam, set this to false.
++FelonyRework_patrolLoading = true
++
++function FelonyRework_policePatrols()
++  if not FelonyRework_patrolLoading then
++    return
++  end
++  if Getaway.IsAGetawayActive() or Chase.IsAChaseActive() or isMissionActive() or forzaCopModel ~= nil then
++    return
++  end
++  -- not while the game is still loading the world: loading the cars then crashed it (0x74af09, twice); wait a while first
++  patrolsFrom = patrolsFrom or (g_NetworkTime + FelonyRework_patrolDelaySeconds)
++  if g_NetworkTime < patrolsFrom then
++    return
++  end
++  FelonyRework_policeRotate(0)
++  FelonyRework_policePool(1)
++end
++
++-- "[Patrol] cops in the world": the police cars the game has out in the world (not in a pursuit), the game's own patrol cars and ours, when the
++-- set changes and at most every 60 s: to see whether the Forza patrols are ever out there.
++patrolSeenLast, patrolSeenAt = nil, nil
++function FelonyRework_policeDrivers()
++  local ok, known = pcall(function() return vehicleManager and vehicleManager.vehiclesByGameVehicle end)
++  if ok and type(known) == "table" then
++    local vanilla, forza = {}, {}
++    for gameVehicle in pairs(known) do
++      FelonyRework_copDriver(gameVehicle)
++      local model = gameVehicle.model_id
++      if model and FelonyRework_tableContainsValue(FelonyRework_vanillaPatrol, model) then
++        table.insert(vanilla, model)
++      elseif model and FelonyRework_isForzaPoliceModel(model) then
++        table.insert(forza, model)
++      end
++    end
++    if not Getaway.IsAGetawayActive() and not Chase.IsAChaseActive() then
++      table.sort(vanilla)
++      table.sort(forza)
++      local summary = string.format("game's own %d (%s), Forza %d (%s)", #vanilla, table.concat(vanilla, ","), #forza, table.concat(forza, ","))
++      if summary ~= patrolSeenLast and (patrolSeenAt == nil or g_NetworkTime - patrolSeenAt >= 60) then
++        patrolSeenLast, patrolSeenAt = summary, g_NetworkTime
++        print("[Patrol] cops in the world: " .. summary)
++      end
++    end
++  end
++end
++
++forzaCopFelony = false
++
++function FelonyRework_forzaPoliceWatch()
++  -- a pursuit's end clears the spawn tables: set them again for the car after it
++  if Getaway.IsAGetawayActive() or Chase.IsAChaseActive() then
++    forzaCopFelony = true
++  elseif forzaCopFelony then
++    forzaCopFelony = false
++    forzaCopModel = nil
++  end
++  local car = localPlayer.currentVehicle
++  local model = car and car.model_id
++  if model and FelonyRework_isForzaPoliceModel(model) and not localPlayer.inZap and not localPlayer.inCutsceneOrIcam then
++    if forzaCopModel ~= model and not Getaway.IsAGetawayActive() and not Chase.IsAChaseActive() and not isMissionActive() then
++      forzaCopModel = model
++      FelonyVehicleSpawnManager.ClearModelTypes()
++      felony_patrollingVehicleManager.setSpawningModels()
++      local suspects = FelonyRework_forzaPoliceSuspects()
++      for i = 1, #suspects do
++        FelonyVehicleSpawnManager.AddModelType(model, 1, suspects[i])
++      end
++      local forza = FelonyRework_forzaSuspectCars()
++      if #forza > 0 then
++        FelonyVehicleSpawnManager.AddModelType(model, FelonyRework_forzaSuspectWeight, forza)
++        print("Forza police car " .. tostring(model) .. ": " .. #forza .. " Forza civilian car(s) are suspects too (" .. table.concat(forza, ",") .. "; weight " .. tostring(FelonyRework_forzaSuspectWeight) .. ")")
++      end
++      SuspiciousVehicleManager.SetVehicleToWatch(car.gameVehicle)
++      SuspiciousVehicleManager.SetCopModelUID(model)
++      felony_suspiciousVehicleManager.enableSuspiciousVehicles(true)
++      print("Forza police car " .. tostring(model) .. ": suspects watched, backup tables set")
++    end
++  elseif forzaCopModel ~= nil then
++    forzaCopModel = nil
++    if not Getaway.IsAGetawayActive() and not Chase.IsAChaseActive() then
++      FelonyVehicleSpawnManager.ClearModelTypes()
++      felony_patrollingVehicleManager.setSpawningModels()
++      SuspiciousVehicleManager.SetVehicleToWatch(nil)
++    end
++  end
++end
++
++policeActive = { regular = {}, sports = {}, interceptor = {}, vanilla = {} }
++policeRequested = {}
++-- The game's own patrol cars rotate too: FelonyRework_policeVanillaCount of them (the list the cops were spooled with,
++-- minus the SWAT truck, the Corvette and our police cars) are in the pool at a time, dealt again with the others.
++FelonyRework_policeVanillaCount = 4  -- (was 1) all of the game's own patrol types in the tables at once (2026-12-17)
++policeVanillaList = nil
++
++-- the game's own patrol cars of felony level 1 to 4: the Crown Victoria 271, the ASYM 267, the Charger 269 and the Escalade 280
++FelonyRework_vanillaPatrol = { 267, 269, 271, 280 }
++-- the Crown Victoria and the ASYM stop coming from this felony level; the Charger and the Escalade stay to level 4 (cars already
++-- in the chase stay too)
++FelonyRework_patrolLeaveLevel = 3
++FelonyRework_patrolLeaves = {}  -- (the Crown Victoria 271 and the ASYM 267 stay to level 4 like the Charger and the Escalade)
++
++local function policeVanillaModels()
++  if policeVanillaList == nil and validCopModelSet and not corvetteListTouched then
++    local ours = {}
++    for _, kind in pairs(rawget(_G, "dsfcarsPolice") or {}) do
++      for _, id in ipairs(kind) do ours[id] = true end
++    end
++    policeVanillaList = {}
++    for _, id in ipairs(FelonyRework_spooledPoliceVehicles) do
++      if FelonyRework_tableContainsValue(FelonyRework_vanillaPatrol, id) and not ours[id] and not FelonyRework_tableContainsValue(policeVanillaList, id) then
++        table.insert(policeVanillaList, id)
++      end
++    end
++  end
++  return policeVanillaList or {}
++end
++policeRotatedAt = nil
++policePoolAt = nil
++
++-- heat: the pursuit's level. The interceptors are loaded from level 4 on (the Corvette's preload level), not before,
++-- so the regular pool can hold more models at once.
++-- The Forza police cars are loaded and never let go: releasing a model through the spooler crashed the game (a hash
++-- table in the engine looked a removed object up in a list it was not in; the base game's own releases of the Corvette
++-- and the SWAT truck are commented out). So the loaded set grows to a cap (FelonyRework_policeLoadCap per kind, a few
++-- new models per rotation) and what rotates every FelonyRework_policeRotateSeconds is which of the loaded cars are in
++-- the spawn tables.
++-- Loaded models stay loaded; 16 regular + 16 interceptors on top of the traffic crashed the game in a pursuit (EIP 0x3ca,
++-- 48 requested). Pursuits with 14 + 4 never crashed. The game's vehicle tables hold about 45 models.
++-- the cars are resident (dsfcars register.lua puts them in the "All chapters" pot): nothing is requested in the game
++FelonyRework_policeLoadCap = { regular = 0, sports = 0, interceptor = 0 }
++FelonyRework_policeLoadPerRotation = 5
++
++function FelonyRework_policeRotate(heat)
++  local pool = rawget(_G, "dsfcarsPolice")
++  local interceptorsWanted = heat ~= nil and (heat >= FelonyRework_corvetteFromLevel - 2 or FelonyRework_unifiedPool == true)
++  local needInterceptors = interceptorsWanted and #policeActive.interceptor == 0
++    and pool ~= nil and #(pool.interceptor or {}) > 0
++  if not pool or (policeRotatedAt ~= nil and g_NetworkTime - policeRotatedAt < FelonyRework_policeRotateSeconds and not needInterceptors) then
++    return
++  end
++  policeRotatedAt = g_NetworkTime
++  do
++    local left, chosen = {}, {}
++    for i, id in ipairs(policeVanillaModels()) do left[i] = id end
++    for _ = 1, math.min(FelonyRework_policeVanillaCount, #left) do
++      table.insert(chosen, table.remove(left, math.random(#left)))
++    end
++    policeActive.vanilla = chosen
++  end
++  -- (the game's own cars are in the cops' spool pots already: they are never requested here)
++  local counts = { regular = FelonyRework_policeRegularCount, sports = FelonyRework_policeSportsCount, interceptor = FelonyRework_policeInterceptorCount }
++  for kind, count in pairs(counts) do
++    local ids = pool[kind] or {}
++    if kind ~= "interceptor" or interceptorsWanted then
++      -- load a few more of this kind, up to the cap
++      local asked = 0
++      for _, id in ipairs(ids) do
++        if policeRequested[id] then asked = asked + 1 end
++      end
++      local fresh = {}
++      for _, id in ipairs(ids) do
++        if not policeRequested[id] then table.insert(fresh, id) end
++      end
++      local more = math.min((heat or 0) < 1 and 2 or FelonyRework_policeLoadPerRotation, (FelonyRework_policeLoadCap[kind] or 0) - asked, #fresh)
++      for _ = 1, more do
++        local id = table.remove(fresh, math.random(#fresh))
++        FelonyRework_policeRequest(id)
++        policeRequested[id] = true
++      end
++    end
++    -- the cars in the pool: some of the loaded ones (what was in it stays until some have loaded)
++    local ready = {}
++    for _, id in ipairs(ids) do
++      if FelonyRework_policeIsLoaded(id) then table.insert(ready, id) end
++    end
++    if #ready > 0 and (kind ~= "interceptor" or interceptorsWanted) then
++      local chosen = {}
++      for _ = 1, math.min(count, #ready) do
++        table.insert(chosen, table.remove(ready, math.random(#ready)))
++      end
++      policeActive[kind] = chosen
++    end
++  end
++  local loaded = {}
++  for kind, ids in pairs(policeActive) do
++    for _, id in ipairs(ids) do
++      if kind ~= "vanilla" then
++        table.insert(loaded, kind .. " " .. id .. (FelonyRework_policeIsLoaded(id) and " loaded" or " requested"))
++      end
++    end
++  end
++  local asked = 0
++  for _ in pairs(policeRequested) do asked = asked + 1 end
++  policePoolAt = nil  -- the pool is made again at the next check, with what has loaded
++  print("Forza police: pool dealt, regular " .. #policeActive.regular .. ", sports " .. #policeActive.sports .. ", interceptor " .. #policeActive.interceptor ..
++    ", game's own " .. #policeActive.vanilla .. " (" .. table.concat(loaded, ", ") .. "); " .. asked .. " Forza police cars requested")
++end
++
++-- Felony level 3 and 4: the cops are the game's own patrol cars and the Forza regular cars, as the Corvette is at 5. The
++-- spawn tables are made again every FelonyRework_policeReplaceSeconds, and the list backup and roadblocks draw from
++-- (FelonyRework_spooledPoliceVehicles) holds the same cars: the game's own, the Forza regular cars in the pool, the SWAT
++-- truck if the cops have one.
++FelonyRework_policeReplaceFrom = 1
++FelonyRework_policeReplaceTo = 4
++FelonyRework_policeReplaceSeconds = 8
++policeBaseList = nil
++policeListTouched = false
++policeReplacedAt = nil
++
++function FelonyRework_policeReplace(heat)
++  if not validCopModelSet then
++    FelonyRework_getSpooledPoliceVehicles()
++  end
++  if policeBaseList == nil and validCopModelSet then
++    policeBaseList = {}
++    for _, id in ipairs(FelonyRework_spooledPoliceVehicles) do
++      table.insert(policeBaseList, id)
++    end
++  end
++  if policeBaseList == nil or (policeReplacedAt ~= nil and g_NetworkTime - policeReplacedAt < FelonyRework_policeReplaceSeconds) then
++    return
++  end
++  policeReplacedAt = g_NetworkTime
++  local list = {}
++  for _, id in ipairs(policeBaseList) do
++    -- the game's own cop cars: only the ones in the pool now (FelonyRework_policeVanillaCount of them)
++    if id ~= 265 and FelonyRework_tableContainsValue(policeActive.vanilla, id) then
++      table.insert(list, id)
++    end
++  end
++  if #list == 0 and policeBaseList[1] ~= nil then
++    table.insert(list, policeBaseList[1])  -- never an empty list
++  end
++  for _, kind in ipairs({ "regular", "sports" }) do
++    for _, id in ipairs(policeActive[kind]) do
++      if FelonyRework_policeIsLoaded(id) and not FelonyRework_tableContainsValue(list, id) then
++        table.insert(list, id)
++      end
++    end
++  end
++  FelonyRework_spooledPoliceVehicles = list
++  policeListTouched = true
++  print("Forza police replace at felony level " .. tostring(heat) .. ": " .. #list .. " cop cars in the list")
++end
++
++function FelonyRework_policeRevert()
++  if policeListTouched and policeBaseList then
++    FelonyRework_spooledPoliceVehicles = policeBaseList
++    policeListTouched = false
++  end
++  policeReplacedAt = nil
++end
++
++function FelonyRework_policePool(heat)
++  if Chase.IsAChaseActive() or not rawget(_G, "dsfcarsPolice") then
++    return
++  end
++  if policePoolAt ~= nil and g_NetworkTime - policePoolAt < FelonyRework_policePoolSeconds then
++    return
++  end
++  policePoolAt = g_NetworkTime
++  if #policeActive.vanilla > 0 then
++    FelonyVehicleSpawnManager.ClearModelTypes()
++    for _, id in ipairs(policeActive.vanilla) do
++      FelonyVehicleSpawnManager.AddModelType(id, 1, nil)
++    end
++  else
++    felony_patrollingVehicleManager.setSpawningModels()
++  end
++  if SWATBackup then
++    FelonyVehicleSpawnManager.AddModelType(118, 1, nil)
++  end
++  -- the interceptors are the Corvette's class: they join the pool at the Corvette's level (corvetteReplace), not before
++  local added, waiting = {}, {}
++  -- the types already in the tables: the game's own cars chosen, the SWAT truck
++  local room = FelonyRework_policeTypeCap - #policeActive.vanilla - (SWATBackup and 1 or 0)
++  for kind, from in pairs({ regular = 1, sports = FelonyRework_regularLevel() }) do
++    if heat >= from then
++      for _, id in ipairs(policeActive[kind]) do
++        if FelonyRework_policeIsLoaded(id) then
++          if #added < room then
++            FelonyVehicleSpawnManager.AddModelType(id, 1, nil)
++            table.insert(added, id)
++          end
++        else
++          table.insert(waiting, id)
++        end
++      end
++    end
++  end
++  -- what the pool holds, in the log when it changes (and every minute)
++  local summary = "game's own " .. table.concat(policeActive.vanilla, ",") .. "; Forza regular added " ..
++    table.concat(added, ",") .. "; not loaded yet " .. table.concat(waiting, ",") .. "; heat " .. tostring(heat)
++  if summary ~= policePoolLast or policePoolLogAt == nil or g_NetworkTime - policePoolLogAt >= 60 then
++    policePoolLast = summary
++    policePoolLogAt = g_NetworkTime
++    print("Forza police pool: " .. summary)
++  end
++end
++
++-- One pool for every cop car, whatever its kind: the game's own patrol cars and the Forza regular cars, from the
++-- Corvette's level (5) only the interceptor class (Forza interceptors, the Corvette, the SWAT truck), all equal. Every FelonyRework_policePoolSeconds the spawn tables
++-- (and the list the backup and the roadblocks draw from) hold FelonyRework_policeTypeCap models picked at random from
++-- whatever is loaded, so as many different cars as the tables allow come in a pursuit. false: the level-based pools.
++FelonyRework_unifiedPool = true
++-- the Forza regular cars join from this felony level (with the state units); levels 1 and 2 are the game's own patrol cars only
++FelonyRework_regularFromLevel = 3
++-- how likely one of the Forza everyday cars is to be dealt into the spawn tables at a level, against any other car (1 = as likely)
++FelonyRework_regularWeight = { [3] = 0.4, [4] = 0.15 }
++unifiedPoolAt = nil
++unifiedPoolLast = nil
++
++-- The police cars the pursuit can bring at a felony level (the loaded ones): from level 5 (or from 1 against a car the regular ones
++-- cannot keep up with) the interceptor class only (the Forza interceptors, the Corvette, from level 5 the SWAT truck), each as likely
++-- as any other; level 1 to 4 the game's own patrol cars (the Crown Victoria and the ASYM stop at 3) and the Forza regular cars from 3.
++-- Used by the pursuit where you are the suspect (the spawn tables) and by the cop pursuit's backup (FelonyRework_backupModel).
++function FelonyRework_poolCandidates(heat)
++  local candidates = {}
++  local function consider(id)
++    if not FelonyRework_tableContainsValue(candidates, id) and FelonyRework_policeIsLoaded(id) then
++      table.insert(candidates, id)
++    end
++  end
++  if heat >= FelonyRework_interceptorLevel() then
++    for _, id in ipairs(policeActive.interceptor) do consider(id) end
++    consider(265)  -- other Corvettes may join while Cross is in the chase (level 5 and up)
++    if heat >= FelonyRework_corvetteFromLevel then
++      consider(118)
++    end
++  else
++    for _, id in ipairs(FelonyRework_vanillaPatrol) do
++      if not (heat >= FelonyRework_patrolLeaveLevel and FelonyRework_patrolLeaves[id]) then
++        consider(id)
++      end
++    end
++    for _, id in ipairs(policeActive.regular) do consider(id) end  -- (the everyday cars patrol with the game's own, from level 1)
++    if heat >= FelonyRework_regularLevel() then
++      for _, id in ipairs(policeActive.sports) do consider(id) end
++    end
++  end
++  return candidates
++end
++
++function FelonyRework_unifiedPoolStep(heat)
++  if Chase.IsAChaseActive() then
++    return
++  end
++  if unifiedPoolAt ~= nil and g_NetworkTime - unifiedPoolAt < FelonyRework_policePoolSeconds then
++    return
++  end
++  unifiedPoolAt = g_NetworkTime
++  if not validCopModelSet then
++    FelonyRework_getSpooledPoliceVehicles()
++  end
++  if policeBaseList == nil and validCopModelSet then
++    policeBaseList = {}
++    for _, id in ipairs(FelonyRework_spooledPoliceVehicles) do
++      table.insert(policeBaseList, id)
++    end
++  end
++  local candidates = FelonyRework_poolCandidates(heat)
++  local chosen = {}
++  if crossArmed then
++    candidates = { FelonyRework_crossModel }  -- the next chaser the game spawns is Cross
++  end
++  -- the everyday cars get rarer as the level rises (FelonyRework_regularWeight): a weighted draw, so they stay possible
++  local regularWeight = FelonyRework_regularWeight[heat] or 1
++  while #chosen < FelonyRework_policeTypeCap and #candidates > 0 do
++    local total = 0
++    for _, id in ipairs(candidates) do
++      total = total + (FelonyRework_tableContainsValue(policeActive.regular, id) and regularWeight or 1)
++    end
++    local pick = math.random() * total
++    local at = #candidates
++    for i, id in ipairs(candidates) do
++      pick = pick - (FelonyRework_tableContainsValue(policeActive.regular, id) and regularWeight or 1)
++      if pick <= 0 then at = i break end
++    end
++    table.insert(chosen, table.remove(candidates, at))
++  end
++  if #chosen == 0 then
++    felony_patrollingVehicleManager.setSpawningModels()
++    return
++  end
++  FelonyVehicleSpawnManager.ClearModelTypes()
++  for _, id in ipairs(chosen) do
++    FelonyVehicleSpawnManager.AddModelType(id, 1, nil)
++  end
++  FelonyRework_spooledPoliceVehicles = chosen
++  policeListTouched = true
++  local summary = table.concat(chosen, ",")
++  if summary ~= unifiedPoolLast then
++    unifiedPoolLast = summary
++    print("Cop pool at felony level " .. tostring(heat) .. ": " .. summary)
++  end
++end
++
++function FelonyRework_felonyCorvetteHeatBackup()
++  if not FelonyRework_corvetteRateActive() then
++    return
++  end
++  local heat = FelonyRework_pursuitLevel()
++  if heat == nil or heat < 1 then
++    return
++  end
++  if FelonyRework_unifiedPool then
++    FelonyRework_policeRotate(heat)
++    FelonyRework_unifiedPoolStep(heat)
++    return
++  end
++  if heat >= FelonyRework_corvetteFromLevel then
++    FelonyRework_policeRevert()
++    FelonyRework_corvetteReplace(heat)
++  else
++    if heat >= FelonyRework_policeReplaceFrom and heat <= FelonyRework_policeReplaceTo then
++      FelonyRework_policeReplace(heat)
++    else
++      FelonyRework_policeRevert()
++    end
++    if corvetteHeatTierApplied ~= 0 or corvettePoolTouched or corvetteListTouched then
++      FelonyRework_corvetteRevert()
++    end
++    if heat >= FelonyRework_corvetteFromLevel - 2 then
++      FelonyRework_requestSpecial(265)
++      FelonyRework_requestSpecial(118)
++    end
++    FelonyRework_policeRotate(heat)
++    FelonyRework_policePool(heat)
+   end
+ end
+ 
+ function FelonyRework_forceUpdateSpecialVehicles()
+   if Getaway.IsAGetawayActive() and felony_getaway.getCurrentHeatLevel() ~= nil then
+-    if felony_getaway.getCurrentHeatLevel() >= 3 and getawayFastVehicle then
+-	  interceptorBackupValid = true
+-	end  
+-    if felony_getaway.getCurrentHeatLevel() >= 4 and not getawayFastVehicle then
+-	  SWATBackupValid = true
+-	end
+-  end	
++    -- felony level 5 and 6: the Corvette and the SWAT truck, whatever the player drives
++    if felony_getaway.getCurrentHeatLevel() >= FelonyRework_corvetteFromLevel then
++      interceptorBackupValid = true
++      SWATBackupValid = true
++    end
++  end
+   if SWATBackupCheckComplete then
+     SWATBackupCheckComplete = false
+   end
+@@ -394,7 +2272,7 @@ function FelonyRework_felonyChaseBackupManager()
+     felonyChaseBackupValid = false
+   end
+   if validCopModelSet and felonyChaseBackupValid and validCopModelsChecked then
+-    spawnFelonyChaseBackupVehicle(1, FelonyRework_spooledPoliceVehicles[math.random(#FelonyRework_spooledPoliceVehicles)])
++    spawnFelonyChaseBackupVehicle(1, FelonyRework_backupModel())
+ 	felonyChaseBackupSpawned = true
+ 	print("SPAWN CHASER AND ADD TO FELONY CHASE")
+   end

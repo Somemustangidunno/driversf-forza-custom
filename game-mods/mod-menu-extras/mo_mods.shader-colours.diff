@@ -1,0 +1,13 @@
+--- a/Common/UserLuaScripts/mo_mods.lua
++++ b/Common/UserLuaScripts/mo_mods.lua
+@@ -3567,8 +3567,8 @@
+           }, 
+           { actualName = "Set Shader/Color",
+             description = "Sets shader (aka color) for the spawned vehicle",
+-            currentValue = 0, valueMin = 0, valueMax = 8, valueStep = 1, 
+-            shaderTable = {[0] = "Random", [1] = "Color 1", [2] = "Color 2", [3] = "Color 3", [4] = "Color 4", [5] = "Color 5", [6] = "Color 6", [7] = "Color 7", [8] = "Color 8"},
++            currentValue = 0, valueMin = 0, valueMax = 40, valueStep = 1, 
++            shaderTable = setmetatable({[0] = "Random"}, {__index = function(_, k) return "Color " .. tostring(k) end}), -- the converted Forza cars carry up to 33 paints
+             horizontalNav = function(self, direction)
+               mods.snoopiiMenu.utilNavigation(self, direction or 1)
+               mods.shaderSet = self.currentValue

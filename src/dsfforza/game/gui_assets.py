@@ -792,27 +792,107 @@ def _plate_coverage(segs, width: int, height: int, ss: int, stroke: float, outli
 
 _TEXT_PLATES: dict = {}
 
+# Nameplate looks by maker: a typeface (src/dsfforza/game/fonts, free OFL fonts), its slant, the chrome's dark band and the outline. Every plate was
+# one generic hand-drawn chrome italic; vanilla's plates are each car's own logotype (no data to copy), so a maker gets a typeface of its own.
+FONT_DIR = Path(__file__).parent / "fonts"
+PLATE_STYLES = {
+    "": {"font": "RussoOne-Regular.ttf", "italic": 0.12, "band": 150, "outline": 0.5},  # a maker without a look
+    "muscle": {"font": "Bungee-Regular.ttf", "italic": 0.16, "band": 150, "outline": 0.5},  # blocky American
+    "euro": {"font": "SairaCondensed-Bold.ttf", "italic": 0.0, "band": 120, "outline": 0.45},  # clean and upright
+    "ferrari": {"font": "RacingSansOne-Regular.ttf", "italic": 0.0, "band": 150, "outline": 0.5},  # racing italic of its own
+    "lambo": {"font": "Orbitron-VF.ttf", "variation": "Bold", "italic": 0.0, "band": 110, "outline": 0.45},  # angular, wide
+    "porsche": {"font": "BarlowCondensed-Bold.ttf", "italic": 0.08, "band": 130, "outline": 0.45},
+    "japan": {"font": "ChakraPetch-BoldItalic.ttf", "italic": 0.0, "band": 140, "outline": 0.45},
+    "british": {"font": "Cinzel-VF.ttf", "variation": "Bold", "italic": 0.0, "band": 100, "outline": 0.4},  # classical capitals
+    "hyper": {"font": "Audiowide-Regular.ttf", "italic": 0.0, "band": 120, "outline": 0.45},
+}
+PLATE_STYLE_OF = {  # maker name (upper case, as car_texts gives it) -> PLATE_STYLES key
+    **dict.fromkeys(("DODGE", "CHEVROLET", "FORD", "PONTIAC", "PLYMOUTH", "BUICK", "AMC", "SHELBY", "SALEEN", "OLDSMOBILE", "MERCURY", "CHRYSLER", "CADILLAC", "DEVON", "GMC", "VIPER", "HUMMER"), "muscle"),
+    **dict.fromkeys(("BMW", "AUDI", "MERCEDES-BENZ", "MERCEDES", "VOLKSWAGEN", "VW", "OPEL", "VOLVO", "SAAB", "SMART", "MINI", "CITROEN", "PEUGEOT", "RENAULT", "VAUXHALL", "ALFA ROMEO", "FIAT", "ABARTH", "SEAT", "SKODA", "HOLDEN", "TESLA"), "euro"),
+    "FERRARI": "ferrari",
+    "LAMBORGHINI": "lambo",
+    "PORSCHE": "porsche",
+    **dict.fromkeys(("NISSAN", "TOYOTA", "HONDA", "ACURA", "MAZDA", "MITSUBISHI", "SUBARU", "LEXUS", "SUZUKI", "HYUNDAI", "INFINITI", "SCION", "DATSUN"), "japan"),
+    **dict.fromkeys(("ASTON MARTIN", "JAGUAR", "BENTLEY", "MASERATI", "LOTUS", "ROLLS-ROYCE", "MORGAN", "TVR", "AC"), "british"),
+    **dict.fromkeys(("MCLAREN", "PAGANI", "KOENIGSEGG", "BUGATTI", "SSC", "HENNESSEY", "ZENVO", "SPYKER", "NOBLE", "RADICAL", "PANOZ"), "hyper"),
+}
+_PLATE_STYLE_OF_TEXT: dict = {}  # plate text (as text_plate keys it) -> style name: set by car_texts, read by text_plate
 
-def text_plate(text: str, height: int = 40, italic: float = 0.22) -> Image:
+
+def register_plate_style(make: str, model: str) -> None:
+    """The look of the plate of `model`: its maker's PLATE_STYLE_OF (a text two makers share keeps the first's)."""
+    style = PLATE_STYLE_OF.get(make.upper().strip())
+    if style:
+        _PLATE_STYLE_OF_TEXT.setdefault(model.upper().translate(TEXT_FOLD), style)
+
+
+def plate_key(text: str, height: int) -> tuple:
+    """text_plate's cache key for `text`: (text, height, italic, style)."""
+    text = text.upper().translate(TEXT_FOLD)
+    style = _PLATE_STYLE_OF_TEXT.get(text, "")
+    return (text, height, PLATE_STYLES[style]["italic"], style)
+
+
+def text_plate(text: str, height: int = 40) -> Image:
     """A chrome nameplate in the style of DSF's vehicles_font model badges:
     bold strokes, light-to-dark vertical gradient, dark outline, transparent
     background. Characters without strokes are skipped. Cached (a few seconds
     of pure Python per name; the garage picture and the HUD plate of a car
     share one render): treat the result as read-only."""
-    key = (text.upper().translate(TEXT_FOLD), height, italic)
+    key = plate_key(text, height)
     if key not in _TEXT_PLATES:
         _TEXT_PLATES[key] = _text_plate(*key)
     return _TEXT_PLATES[key]
 
 
-def _text_plate(text: str, height: int, italic: float) -> Image:
+def _font_coverage(text: str, height: int, look: dict, cell: float):
+    """(core, edge, width, height) of `text` set in the look's typeface for _text_plate: coverage counts 0..9 (3 x 3 samples per pixel) of the letters and
+    of their outline alone, the letters' capitals 6 grid cells high with their top at 1.5 cells, as the stroke font's; None if the font can't be read."""
+    from PIL import Image as PILImage
+    from PIL import ImageDraw, ImageFont
+
+    ss = 3
+    try:
+        probe = ImageFont.truetype(str(FONT_DIR / look["font"]), 200)
+        if look.get("variation"):
+            probe.set_variation_by_name(look["variation"])
+        cap = 6 * cell
+        h200 = probe.getbbox("H", anchor="ls")
+        size = max(8, round(200 * cap * ss / (h200[3] - h200[1])))
+        font = ImageFont.truetype(str(FONT_DIR / look["font"]), size)
+        if look.get("variation"):
+            font.set_variation_by_name(look["variation"])
+    except (OSError, ValueError):
+        return None
+    out = max(1, round(look["outline"] * cell * ss))
+    pad = out + 2 * ss
+    shear = look["italic"]
+    base = round((1.5 * cell + cap) * ss)  # baseline row
+    length = ImageDraw.Draw(PILImage.new("L", (1, 1))).textlength(text, font=font)
+    width_s = int(length + shear * cap * ss + 2 * pad + 2 * ss)
+    height_s = int(height * ss)
+    layers = []
+    for stroke_w in (0, out):
+        im = PILImage.new("L", (width_s, height_s), 0)
+        ImageDraw.Draw(im).text((pad, base), text, font=font, fill=255, anchor="ls", stroke_width=stroke_w, stroke_fill=255)
+        if shear:
+            im = im.transform(im.size, PILImage.AFFINE, (1, shear, -shear * base, 0, 1, 0), PILImage.BICUBIC)
+        layers.append(im.resize((width_s // ss, height_s // ss), PILImage.BOX))
+    core = np.asarray(layers[0], dtype=np.float64) * 9 / 255
+    ring = np.asarray(layers[1], dtype=np.float64) * 9 / 255
+    return core.round().astype(np.int64), np.clip(ring - core, 0, 9).round().astype(np.int64), width_s // ss, height_s // ss
+
+
+def _text_plate(text: str, height: int, italic: float, style: str = "") -> Image:
     """`height` is the plate's height for letters without marks (the grid's 6
     units plus the outline); a text with marks above or below the letters
     (glyph_strokes) gets that much more room above or below."""
     # TODO(fit, #139): stroke, outline, advance, italic and the chrome gradient below are by eye.
+    look = PLATE_STYLES.get(style, PLATE_STYLES[""])
     cell = height / 9.0  # grid unit in pixels
     stroke = cell * 0.95  # half-width of a stroke
     outline = cell * 0.55
+    wide = 1.0
     advance = 5.4 * cell
     widths = [advance * (0.6 if ch == " " else NARROW.get(CHAR_FOLD.get(ch, ch), 1)) for ch in text]
     glyphs = [glyph_strokes(ch) or [] for ch in text]
@@ -827,20 +907,27 @@ def _text_plate(text: str, height: int, italic: float) -> Image:
     x = stroke + outline + 1
     for lines, w in zip(glyphs, widths):
         for line in lines:
-            pts = [(x + gx * cell + italic * (6 - gy) * cell, origin_y + gy * cell) for gx, gy in line]
+            pts = [(x + gx * cell * wide + italic * (6 - gy) * cell, origin_y + gy * cell) for gx, gy in line]
             segs += list(itertools.pairwise(pts))
         x += w
     if above or below:  # a mark on the last letter (sheared right) may need more width
         width = max(width, math.ceil(max(p[0] for seg in segs for p in seg) + stroke + outline + 1))
-    img = Image(width, height)
     ss = 3
-    reach = stroke + outline + 1
-    core, edge = _plate_coverage(segs, width, height, ss, stroke, outline, reach)
+    font = _font_coverage(text, height, look, cell) if look.get("font") else None
+    if font is not None:  # the maker's typeface: its own width, the letters' top and height from the grid's (origin_y, 6 cells)
+        core, edge, width, height = font
+        img = Image(width, height)
+    else:
+        img = Image(width, height)
+        reach = stroke + outline + 1
+        core, edge = _plate_coverage(segs, width, height, ss, stroke, outline, reach)
     shades = []
     for py in range(height):
         t = (py - origin_y) / (6 * cell)  # 0 top .. 1 bottom of the letters
         # chrome: bright top, a dark band just under the middle, bright again below
-        shades.append(235 - 150 * math.exp(-(((t - 0.55) / 0.18) ** 2)) - 40 * max(0.0, t))
+        shades.append(235 - look["band"] * math.exp(-(((t - 0.55) / 0.18) ** 2)) - 40 * max(0.0, t))
+    if font is not None:  # the typefaces' plates are flat white letters on their dark outline (the stroke font's are chrome)
+        shades = [255] * height
     # Per covered pixel, as numpy over the image (the same float operations per pixel):
     # alpha = min(1, c + e), lum = max(0, (shade * c + 20 * e) / max(alpha, 1e-6)), int().
     drawn = (core != 0) | (edge != 0)
@@ -3711,6 +3798,10 @@ def add_glyphs(
         drsp.children = [c for c in drsp.children if c.tag != "MDID"] + extra + [mdid]
         mdid.payload = bytes(mdid_uids) + b"".join(textures)
 
+    for code in OFF_CENTRE_BADGES:  # the vanilla record puts it off the cell's centre (the garage's Lamborghini badge)
+        if code in records and code not in glyphs:
+            records[code][5] = (CELL - records[code][3]) // 2
+            records[code][6] = CELL - records[code][4]
     header = bytearray(fntd[:0x20])
     struct.pack_into("<II", header, 0, len(page_uids), len(records))
     table = b"".join(uid + struct.pack("<II", width, new_height) for uid in page_uids)
@@ -4412,6 +4503,9 @@ MAKE_ALIASES = {
     "GMC TRUCK": "GMC",
     "GMCTRUCK": "GMC",
 }
+# Forza maker names one game spells otherwise: FM3's string for BMW (List_CarMake 6, the M5's and the X5's maker too) is
+# "BMW Motorsport", which made the X5 a maker group of its own.
+FORZA_MAKE_NAMES = {"BMW MOTORSPORT": "BMW"}
 
 
 def dsf_make(make: str, model: str = "") -> str:
@@ -4447,7 +4541,7 @@ def car_texts(cars: list[dict], isos: list[Path] | None = None) -> dict[str, dic
         from dsfforza.formats import forza_strings
 
         for game, media in by_game.items():
-            for other in [game] + [g for g in ("fh1", "fm4") if g != game]:
+            for other in [game] + [g for g in ("fh1", "fm4", "fh2", "fm3") if g != game]:
                 missing = [m for m in media if m not in found]
                 if not missing:
                     break
@@ -4476,11 +4570,12 @@ def car_texts(cars: list[dict], isos: list[Path] | None = None) -> dict[str, dic
         name = (info.get("display") or pretty_model(model)).upper().strip()
         family = (info.get("family") or "").upper().strip()
         out[media] = {
-            "make": (info.get("make") or make).upper(),
+            "make": FORZA_MAKE_NAMES.get((info.get("make") or make).upper(), (info.get("make") or make).upper()),
             "model": name,
             "family": family if family and family != "NONE" else None,
             "year": info.get("year"),
         }
+        register_plate_style(out[media]["make"], name)
     return out
 
 
@@ -4734,7 +4829,7 @@ def picture_plate_keys(text: str) -> list[tuple]:
     if len(words) > 1:
         best = min(range(1, len(words)), key=lambda k: abs(len(" ".join(words[:k])) - len(" ".join(words[k:]))))
         lines += [" ".join(words[:best]), " ".join(words[best:])]
-    return [(line.upper().translate(TEXT_FOLD), render_h, 0.22) for line in lines]
+    return [plate_key(line, render_h) for line in lines]
 
 
 def _picture_task(archive: Path, spool_id: int, logo, plate, png: Path):
@@ -4953,6 +5048,10 @@ def _build(
     for media, text in names.items():
         if media in texts:
             texts[media]["model"] = text.upper()
+    from dsfforza.convert import variants
+
+    for car in data["cars"]:  # a variant's (the Super Snakes') nameplate and picture read its own name
+        texts[car["media"]]["model"] = variants.plate_model(car, texts[car["media"]]["model"])
     logo_cache: dict = {}
     if cache is not None:  # nameplates and logos an earlier build made (pack_reuse.PictureCache.images)
         for key, image in cache.images().items():

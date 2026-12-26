@@ -155,7 +155,7 @@ _add(
 )
 # Synthetic plate sections (src/dsfforza/convert/plates.py): paint material, UVs on the
 # shared atlas's plate (not a Forza technique).
-_add(PAINT, None, "dsf_plate dsf_inner")  # dsf_inner: damage.split_exposed (panel undersides)
+_add(PAINT, None, "dsf_plate dsf_inner dsf_paintpanel")  # dsf_paintpanel: police.py (a door/roof panel on the shared paint)  # dsf_inner: damage.split_exposed (panel undersides)
 # Trim triangles on light artwork (trim_art.split_trim_art: the Alfa GTA's quadrifoglio
 # badges are `misc` triangles on white and green texels): drawn through the atlas.
 _add(TEXTURED, NODAMAGE, "dsf_trim_art")
@@ -273,6 +273,15 @@ _add(
 # the atlas they showed as bright yellow/blue streaks on the dashboard and blue patches
 # behind the windscreen. No livery: nothing to draw.
 _add(SKIP, None, "liveryBadge")
+# Racing-stripe geometry (stripes.py): "dsf_stripe~RRGGBB", drawn as a flat colour cell.
+_add(TEXTURED, NODAMAGE, "dsf_stripe")
+# A police car's white doors and lightbar (police.py): "dsf_panel~RRGGBB", a flat colour cell.
+_add(TEXTURED, NODAMAGE, "dsf_panel")
+# A police lightbar's lens (police.py): "dsf_siren~RRGGBB", a flat colour cell of the Lights atlas, so it glows when its siren is lit.
+_add(TEXTURED, LIGHTS, "dsf_siren")
+# A factory race livery printed in the body atlas (livery.bake_paint): "dsf_livery~<technique>", the
+# paint subsection drawn from the car's own atlas texels instead of the shared paint.
+_add(TEXTURED, NODAMAGE, "dsf_livery")
 _add(
     TYRE,
     None,
@@ -289,6 +298,7 @@ ALPHA_TESTED = {
     "badge2",
     "stripe_badge",
     "liveryBadge",
+    "liveryBadge_art",
     "cockpit_badge",
     "brake_badge",
     "wheel_emblem",
@@ -1135,6 +1145,28 @@ class AtlasCache:
                     width, height, rgba = _decoded(texture_path(self.car_dir, family, self.lod0))
                     self._cache[family] = (width, height, rgba if self.read_only else bytearray(rgba))
         return self._cache[family]
+
+    def stripe_mask(self, family: str) -> tuple[int, int, bytearray]:
+        """The atlas the stripe masks are read from (stripes.py, cutout.py): a variant's side lettering is finer than the atlas (stripe_text.hires_mask)."""
+        key = ("stripe", family)
+        if key not in self._cache:
+            from dsfforza.convert import stripe_text
+
+            if stripe_text.fine_mask(self.ctx.design, family):  # the lettering is drawn in the 2048 lod0 atlas's texels (its badges are blank: get() has them)
+                width, height, rgba = _decoded(texture_path(self.car_dir, family, True))
+                rgba = stripe_text.patched(self.ctx, family, width, height, bytearray(rgba), self.car_dir)
+            else:
+                width, height, rgba = self.get(family)
+            import numpy as np
+
+            mask = stripe_text.hires_mask(self.ctx, family, width, height, rgba) or (width, height, rgba)
+            if self.car_dir.name.lower() in INVERTED_STRIPE_CARS:  # the mask is the other region: see INVERTED_STRIPE_CARS
+                w, h, px = mask
+                alpha = np.frombuffer(bytes(px), dtype=np.uint8).copy()
+                alpha[3::4] = 255 - alpha[3::4]
+                mask = (w, h, bytearray(alpha.tobytes()))
+            self._cache[key] = mask
+        return self._cache[key]
 
 
 _DECODED: dict = {}  # (path, size, mtime[, scale]) -> (width, height, RGBA bytes), most recent last

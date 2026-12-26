@@ -252,19 +252,27 @@ def _check_vehc_entries(chnk: Path, entries: list[Entry]) -> None:
             )
 
 
+POLICE_CATEGORY = 2  # a VSCT record's last byte (host_select): the game's police cars
+
+
 def make_bytes(
     chnk: Path,
     new_id: int | None,
     host: int,
     archive: Path,
+    category: int | None = None,
     *,
     as_bytearray: bool = False,
     raw_sha256_out: list[str] | None = None,
 ) -> tuple[int, bytes | bytearray]:
-    """Build the package .sp bytes in memory; returns (old_id, sp_bytes)."""
+    """Build the package .sp bytes in memory; returns (old_id, sp_bytes). category: the VSCT category byte
+    (POLICE_CATEGORY for a police version), None keeps the host's."""
     if new_id is not None and not 1 <= new_id <= 999:
         raise ValueError("a base model ID is 1..999 (the LOD request adds 1000 and 2000)")
     vsct = host_vsct(archive, host)
+    if category is not None:  # a police version (the SFPD fork): the police category, whatever its host's was
+        size = VSCT_RECORD.size
+        vsct = b"".join(vsct[i : i + size - 1] + bytes([category]) for i in range(0, len(vsct), size))
     if new_id is None:
         fast = _make_bytes_fast(chnk, vsct, as_bytearray=as_bytearray, raw_sha256_out=raw_sha256_out)
         if fast is not None:
@@ -300,10 +308,12 @@ def make_bytes(
         return old_id, (bytearray(data) if as_bytearray else data)
 
 
-def make(chnk: Path, new_id: int | None, host: int, archive: Path, out: Path, *, compression: str = "off") -> int:
+def make(
+    chnk: Path, new_id: int | None, host: int, archive: Path, out: Path, category: int | None = None, *, compression: str = "off"
+) -> int:
     """Write the package; returns the ID the car had in chnk. new_id None keeps that ID
     (a distributed package: dsfcars.asi writes the listed ID in memory)."""
-    old_id, data = make_bytes(chnk, new_id, host, archive)
+    old_id, data = make_bytes(chnk, new_id, host, archive, category)
     if car_compression.normalize_mode(compression) != "off":
         data = car_compression.compress_car_sp(data, compression)
     _fs.write_atomic(out, data)

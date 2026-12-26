@@ -113,7 +113,7 @@ def load_car(folder: Path, name: str, gamedb: Path | None = None) -> ForzaCar:
         Path(folder),
         sections,
         [s for s in vanilla if s.name != "wheel" and id(s) not in taken],
-        wheel,
+        sane_wheel_lods(wheel),
         load_rotors(folder),
     )
     try:

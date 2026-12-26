@@ -1,0 +1,213 @@
+diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felonyrework.lua
+--- a/Common/UserLuaScripts/felonyrework.lua
++++ b/Common/UserLuaScripts/felonyrework.lua
+@@ -14,6 +14,9 @@
+ resetCamera = false
+ function FelonyRework_initializeChecks()
+   --print("felony rework ENABLED")
++  if not userUpdateFunctions.FelonyRework_airSupportWatch then
++    addUserUpdateFunction("FelonyRework_airSupportWatch", FelonyRework_airSupportWatch, 60)
++  end
+   if FelonyReworkConfigLoaded ~= true then
+     local File = dofile("Common\\UserLuaScripts\\felonyrework\\felonyreworkconfig.txt")
+ 	if FelonyReworkConfig_CrimeTracking == true then
+@@ -21,6 +24,9 @@
+ 	end
+ 	if FelonyReworkConfig_FelonyMusic == true then
+       user_open("felonyrework\\felonymusic.lua")
++	end
++	if FelonyReworkConfig_DynamicChatter == true then
++      user_open("felonyrework\\felonychatter.lua")
+ 	end
+ 	if FelonyReworkConfig_FelonyNightmares == true then
+       user_open("felonyrework\\felonynightmares.lua")
+@@ -34,6 +40,7 @@
+ 	if FelonyReworkConfig_ParkedVehicles == true then
+ 	  user_open("felonyrework\\parkedvehicles.lua")
+ 	end
++	pcall(user_open, "felonyrework\\topspeeds.lua")  -- the top speeds of the cars (dsff topspeeds): the fast-car rule
+ 	user_open("felonyrework\\felonybackupmanager.lua")
+ 	user_open("felonyrework\\felonychasertannerandjones.lua")
+   end
+@@ -130,7 +137,7 @@
+ 	-- end
+   end
+   if localPlayer.currentVehicle then 
+-    if (localPlayer.currentVehicle.model_id == 62 or localPlayer.currentVehicle.model_id == 188 or localPlayer.currentVehicle.model_id == 265 or localPlayer.currentVehicle.model_id == 302) then
++    if (localPlayer.currentVehicle.model_id == 62 or localPlayer.currentVehicle.model_id == 188 or localPlayer.currentVehicle.model_id == 265 or localPlayer.currentVehicle.model_id == 302 or FelonyRework_isForzaPoliceModel(localPlayer.currentVehicle.model_id)) then
+       if not isMissionActive() and not gameStatus.onlineSession then
+         addUserUpdateFunction("FelonyRework_AddCopTables", FelonyRework_checkPlayerCopCar, 120)
+ 	  end
+@@ -305,6 +312,48 @@
+     print(count .. " CHASERS WERE ACIVE WITHIN FELONY RADIUS!")
+   end
+   return count
++end
++
++-- Air support: while the helicopter (a voice of dsf-scanner, which writes the flag file) is on station, the cops see further:
++-- the felony's radius is raised by FelonyRework_airSupportScale (settings sent to the engine with Chase/Getaway.SetSettings).
++FelonyRework_airSupportFile = "Common\\UserLuaScripts\\felonyrework\\airsupport.txt"
++FelonyRework_airSupportScale = 1.5
++FelonyRework_airSupportApplied = false
++function FelonyRework_airSupportSettings(defaults, on)
++  local settings = {}
++  for key, value in pairs(defaults) do
++    settings[key] = value
++  end
++  if on then
++    for _, key in ipairs({"radius", "chaserCountHudDisplayRadius", "felErngRadius"}) do
++      if type(settings[key]) == "number" then
++        settings[key] = settings[key] * FelonyRework_airSupportScale
++      end
++    end
++  end
++  return settings
++end
++
++function FelonyRework_airSupportWatch()
++  local getaway = Getaway.IsAGetawayActive()
++  local chase = Chase.IsAChaseActive()
++  local target = localPlayer.primaryFelony and localPlayer.primaryFelony.getawayGameVehicle
++  if (not getaway and not chase) or target == nil then
++    FelonyRework_airSupportApplied = false  -- (the next felony starts with the default radius)
++    return
++  end
++  local ok, flag = pcall(dofile, FelonyRework_airSupportFile)
++  local on = ok and flag == true
++  if on == FelonyRework_airSupportApplied then
++    return
++  end
++  FelonyRework_airSupportApplied = on
++  if getaway then
++    Getaway.SetSettings(target, FelonyRework_airSupportSettings(felony_getaway.defaultGetawaySettings, on))
++  else
++    Chase.SetSettings(target, FelonyRework_airSupportSettings(felony_chase.defaultChaseSettings, on))
++  end
++  print("[AirSupport] helicopter " .. (on and "on station: felony radius x" .. FelonyRework_airSupportScale or "gone: felony radius back to normal"))
+ end
+ 
+ function FelonyRework_getDistanceBetweenGameVehicles(vehicle1, vehicle2, debugMsg)
+@@ -603,7 +652,7 @@
+ 	    felony_getaway.heatTable["Heat4"] = false
+ 	    felony_getaway.heatTable["Heat5"] = false
+ 	    felony_getaway.heatTable["Heat6"] = false
+-	    felony_feedback.felonyHUDTable.value = 1000
++	    felony_feedback.felonyHUDTable.value = 1500
+       elseif heatArg == 3 then
+         felony_getaway.heatTable["Heat0"] = false
+ 	    felony_getaway.heatTable["Heat1"] = false
+@@ -611,7 +660,7 @@
+ 	    felony_getaway.heatTable["Heat4"] = false
+ 	    felony_getaway.heatTable["Heat5"] = false
+ 	    felony_getaway.heatTable["Heat6"] = false
+-	    felony_feedback.felonyHUDTable.value = 3000
++	    felony_feedback.felonyHUDTable.value = felony_getaway.heat3Score
+       elseif heatArg == 4 then
+         felony_getaway.heatTable["Heat0"] = false
+ 	    felony_getaway.heatTable["Heat1"] = false
+@@ -619,7 +668,7 @@
+ 	    felony_getaway.heatTable["Heat3"] = false
+ 	    felony_getaway.heatTable["Heat5"] = false
+ 	    felony_getaway.heatTable["Heat6"] = false
+-	    felony_feedback.felonyHUDTable.value = 5000
++	    felony_feedback.felonyHUDTable.value = felony_getaway.heat4Score
+       elseif heatArg == 5 then
+         felony_getaway.heatTable["Heat0"] = false
+ 	    felony_getaway.heatTable["Heat1"] = false
+@@ -627,7 +676,7 @@
+ 	    felony_getaway.heatTable["Heat3"] = false
+ 	    felony_getaway.heatTable["Heat4"] = false
+ 	    felony_getaway.heatTable["Heat6"] = false 
+-	    felony_feedback.felonyHUDTable.value = 7500
++	    felony_feedback.felonyHUDTable.value = felony_getaway.heat5Score
+       elseif heatArg == 6 then
+         felony_getaway.heatTable["Heat0"] = false
+ 	    felony_getaway.heatTable["Heat1"] = false
+@@ -635,7 +684,7 @@
+ 	    felony_getaway.heatTable["Heat3"] = false
+ 	    felony_getaway.heatTable["Heat4"] = false
+ 	    felony_getaway.heatTable["Heat5"] = false
+-	    felony_feedback.felonyHUDTable.value = 10000
++	    felony_feedback.felonyHUDTable.value = felony_getaway.heat6Score
+ 	  end
+ 	elseif heatArg == felony_getaway.getCurrentHeatLevel() then
+       print("FELONY LEVEL WAS ALREADY " ..tostring(heatArg))
+@@ -1209,7 +1258,7 @@
+ end
+ 
+ function FelonyRework_checkPlayerCopCar()
+-   if localPlayer.currentVehicle and localPlayer.currentVehicle.model_id == 62 or localPlayer.currentVehicle and localPlayer.currentVehicle.model_id == 188 and FelonyRework_getEmergencyVehicle(localPlayer.currentVehicle.gameVehicle, false) == 2 or localPlayer.currentVehicle and localPlayer.currentVehicle.model_id == 265 or localPlayer.currentVehicle and localPlayer.currentVehicle.model_id == 302 then
++   if localPlayer.currentVehicle and localPlayer.currentVehicle.model_id == 62 or localPlayer.currentVehicle and localPlayer.currentVehicle.model_id == 188 and FelonyRework_getEmergencyVehicle(localPlayer.currentVehicle.gameVehicle, false) == 2 or localPlayer.currentVehicle and localPlayer.currentVehicle.model_id == 265 or localPlayer.currentVehicle and localPlayer.currentVehicle.model_id == 302 or localPlayer.currentVehicle and FelonyRework_isForzaPoliceModel(localPlayer.currentVehicle.model_id) then
+ 	 addUserUpdateFunction("FelonyRework_CopControlChecking", FelonyRework_controlCheck, 1200)
+    elseif localPlayer.inZap or localPlayer.inCutsceneOrIcam or localPlayer.currentVehicle.model_id ~= 62 or localPlayer.currentVehicle.model_id ~= 188 or localPlayer.currentVehicle.model_id ~= 265 or localPlayer.currentVehicle.model_id ~= 302 then
+       FelonyVehicleSpawnManager.ClearModelTypes()
+@@ -1236,6 +1285,8 @@
+ 	  FelonyRework_enableInterceptorTable()
+ 	elseif localPlayer.currentVehicle.controlled and localPlayer.currentVehicle and localPlayer.currentVehicle.model_id == 302 and not localPlayer.inCutsceneOrIcam then
+ 	  FelonyRework_enableMonacoTable()
++	elseif localPlayer.currentVehicle.controlled and localPlayer.currentVehicle and FelonyRework_isForzaPoliceModel(localPlayer.currentVehicle.model_id) and not localPlayer.inCutsceneOrIcam then
++	  FelonyRework_enableForzaPoliceTable(localPlayer.currentVehicle.model_id)
+   end
+   removeUserUpdateFunction("FelonyRework_CopControlChecking")
+   addUserUpdateFunction("FelonyRework_AddCopTables", FelonyRework_checkPlayerCopCar, 1200)
+@@ -1397,10 +1448,9 @@
+   end
+ end
+ 
+-function FelonyRework_enableInterceptorTable()
+-  FelonyVehicleSpawnManager.ClearModelTypes()
+-  felony_patrollingVehicleManager.setSpawningModels()
+-  local copChaseIdealMapping = {
++-- The suspects the Corvette's chase backup is ideal for (also the Forza police cars').
++function FelonyRework_interceptorIdealMapping()
++  return {
+     {
+       246,
+       167,
+@@ -1472,11 +1522,46 @@
+       62
+     }
+   }
++end
++
++function FelonyRework_enableInterceptorTable()
++  FelonyVehicleSpawnManager.ClearModelTypes()
++  felony_patrollingVehicleManager.setSpawningModels()
++  local copChaseIdealMapping = FelonyRework_interceptorIdealMapping()
+   for i = 1, #copChaseIdealMapping do
+     if TrafficSpooler.IsMissionVehicleLoaded(265) then
+       FelonyVehicleSpawnManager.AddModelType(265, 1, copChaseIdealMapping[i])
+ 	end
+   end
++end
++
++-- A Forza police car as the player's car (dsfcars register.lua publishes them in dsfcarsPolice): the base game's own
++-- cop cars (62, 188, 265, 302) get their suspects and their backup from the tables above; a car it doesn't know is
++-- a cop (emergency type) but nothing watches for suspects with it and no backup of its model is spawned, so this does
++-- what the Tanner and Jones car (62) gets: the suspicious vehicle manager watches the car with its model as the cop
++-- model, and the backup tables hold the car's model.
++function FelonyRework_isForzaPoliceModel(modelID)
++  local pool = rawget(_G, "dsfcarsPolice")
++  if not pool or not modelID then
++    return false
++  end
++  return FelonyRework_tableContainsValue(pool.regular or {}, modelID) or FelonyRework_tableContainsValue(pool.sports or {}, modelID)
++    or FelonyRework_tableContainsValue(pool.interceptor or {}, modelID)
++end
++
++function FelonyRework_enableForzaPoliceTable(modelID)
++  FelonyVehicleSpawnManager.ClearModelTypes()
++  felony_patrollingVehicleManager.setSpawningModels()
++  local copChaseIdealMapping = FelonyRework_interceptorIdealMapping()
++  for i = 1, #copChaseIdealMapping do
++    FelonyVehicleSpawnManager.AddModelType(modelID, 1, copChaseIdealMapping[i])
++  end
++  if not Getaway.IsAGetawayActive() and not Chase.IsAChaseActive() and localPlayer.currentVehicle then
++    SuspiciousVehicleManager.SetVehicleToWatch(localPlayer.currentVehicle.gameVehicle)
++    SuspiciousVehicleManager.SetCopModelUID(modelID)
++    SuspiciousVehicleManager.Enable(true)
++  end
++  print("Forza police car " .. tostring(modelID) .. ": suspects watched, backup tables set")
+ end
+ 
+ function FelonyRework_enableMonacoTable()

@@ -1,0 +1,266 @@
+"""Racing stripes: the stripe mask in the body paint's atlas texels, drawn as geometry.
+
+Forza paints a stripe (the Ford GT's racing stripes and "FORD GT" lettering, the Boss 429's
+bonnet stripe, ...) in the body shader: `lerp(PaintColor, StripeColor, mask)` with the mask
+in the alpha channel of the `nodamage` atlas under the paint triangles' UV0, and the colour
+per paint from `Combo_Colors_Exceptions.ColorStripe` (research/paint-re.md). DSF's paint
+material samples a shared texture instead of the car's own, so it cannot draw a mask.
+
+Here the mask becomes geometry, as alpha-tested decals do (cutout.py): for a car the game
+database marks as striped, each body-paint subsection whose triangles reach the mask gets a
+sibling subsection `dsf_stripe~RRGGBB`. The cut-out step trims the sibling to the mask and
+lifts it cutout.STRIPE_LIFT off the paint; Texturing draws it as one flat colour cell.
+
+DSF has one palette per car and no stripe channel, so one stripe colour serves every paint:
+the colour most of the car's factory paints use for their stripe (`stripe_colour`; see STRIPE_COLOUR_CARS for the cars that have one whatever they say).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import sqlite3
+
+import numpy as np
+
+from dsfforza.convert import forza_materials as fm
+from dsfforza.convert import livery
+
+TECHNIQUE = "dsf_stripe"
+MIN_TEXELS = 16  # stripe texels a subsection needs under its triangles to get a sibling
+
+
+def stripe_name(rgb: tuple[int, int, int]) -> str:
+    return f"{TECHNIQUE}{fm.SOURCE_SUFFIX}{rgb[0]:02X}{rgb[1]:02X}{rgb[2]:02X}"
+
+
+def colour_of(name: str) -> tuple[int, int, int, int]:
+    """(r, g, b, 255) of a `dsf_stripe~RRGGBB` technique."""
+    hexed = fm.technique_source(name)
+    return int(hexed[0:2], 16), int(hexed[2:4], 16), int(hexed[4:6], 16), 255
+
+
+# Cars whose stripe has one colour whatever the game database lists for most of their paints: the Corvette Grand Sport is known by its white
+# stripes and hash marks (grey on six paints, white on five, red, silver); the Audi R8's side blades are black like the other Audis' (the
+# database says silver, and the blade and the wing came out white)
+STRIPE_COLOUR_CARS = {
+    "bug_veyron_09": (14, 14, 15),  # (forza_materials.INVERTED_STRIPE_CARS: the black part is the fixed one)
+    "che_corvettegs_10": (255, 255, 255),
+    "che_corvettegsc_10": (255, 255, 255),
+    "aud_r8_08": (14, 14, 15),
+    "for_shelbygt500_13": (220, 220, 220),  # silver (0xDCDCDC, one of its paints' stripes; the most common, near-black, hid on dark paints)
+    "for_shelbygt500lce_13": (220, 220, 220),  # (the database lists none for the Launch Edition)
+    "she_gt500_07": (240, 240, 240),  # its stripes are white in the car's texture and in the game's pictures (the database lists grey, #646464)
+    "mas_mc12_04": (29, 64, 112),  # the navy of the lower body, sides and tail in its texture (alpha mask, no HasStripe in the database, so the lower body took the white paint: the car is white over navy)
+}
+
+
+# Cars whose stripe mask is a paint split, not a stripe: without it the car is another car (the MC12's navy lower body, sides and tail). When a
+# build is over the size limits, the full entry (traffic, other views, the garage) takes a coarser LOD before it gives up their stripes
+# (port_car; other cars' decals and stripes give way first).
+STRIPE_IS_PAINT = frozenset({"mas_mc12_04"})
+
+
+# Parts of a car's stripe mask that are not its stripe: {media: (colour, rule(section name, the triangle's unit normal))}. The 2013 GT500's
+# mask holds its black tail panel (between the tail lamps, the trunk's rear face: the database's near-black stripe colour); laid in the
+# stripe's silver, it was a silver panel.
+STRIPE_PANELS = {
+    "for_shelbygt500_13": ((14, 14, 15), lambda section, normal: section.lower().startswith("trunk") and normal[2] > 0.5),
+    "for_shelbygt500lce_13": ((14, 14, 15), lambda section, normal: section.lower().startswith("trunk") and normal[2] > 0.5),
+}
+
+
+def _panel_split(section, sub, rule):
+    """(the subsection's triangles that are its panel, the others) by STRIPE_PANELS' rule on each triangle's face normal."""
+    pool = section.vertices_for(sub)
+    panel, rest = [], []
+    for tri in sub.triangles():
+        a, b, c = (np.asarray(pool[i].position, float) for i in tri)
+        n = np.cross(b - a, c - a)
+        length = np.linalg.norm(n)
+        (panel if length > 1e-12 and rule(section.name, n / length) else rest).append(tri)
+    return panel, rest
+
+
+def stripe_colour(gamedb, media: str) -> tuple[int, int, int] | None:
+    """The stripe colour most of the car's factory paints use, or None when the game
+    database gives the car no stripe. `ColorStripe` is an integer 0xRRGGBB (16777215 = white),
+    read as `Combo_Colors.RGB` is (paint.forza_colours); ties go to the first paint."""
+    if media.lower() in STRIPE_COLOUR_CARS:
+        return STRIPE_COLOUR_CARS[media.lower()]
+    try:
+        db = sqlite3.connect(f"file:{gamedb}?mode=ro", uri=True)
+        try:
+            row = db.execute("SELECT Id FROM Data_Car WHERE lower(MediaName) = lower(?)", (media,)).fetchone()
+            rows = (
+                db.execute(
+                    "SELECT HasStripe, ColorStripe FROM Combo_Colors_Exceptions WHERE Ordinal = ? ORDER BY Sequence",
+                    (row[0],),
+                ).fetchall()
+                if row
+                else []
+            )
+        finally:
+            db.close()
+    except sqlite3.Error:
+        return None
+    votes: dict[int, int] = {}
+    for has, raw in rows:
+        if not has:
+            continue
+        try:
+            value = int(raw) & 0xFFFFFF
+        except (ValueError, TypeError):
+            continue
+        votes[value] = votes.get(value, 0) + 1
+    if not votes:
+        return None
+    best = max(votes.items(), key=lambda kv: kv[1])[0]  # max keeps the first of equal counts
+    return (best >> 16) & 255, (best >> 8) & 255, best & 255
+
+
+def _texture_colour(section, sub, m: fm.SubMaterial, rgba: bytes, width: int, height: int):
+    """The mean colour of the masked texels in the box of the paint triangles' UV0 (None where there are none): what a part whose UV lies on
+    fixed-colour texels, not on a stripe, really is."""
+    pool = section.vertices_for(sub)
+    uvs = np.array([m.uv(pool[i].uv0) for tri in sub.triangles() for i in tri], dtype=float)
+    if not len(uvs):
+        return None
+    x0, y0 = (max(0, int(np.floor(v))) for v in (uvs[:, 0].min() * width, uvs[:, 1].min() * height))
+    x1, y1 = (min(n, int(np.ceil(v)) + 1) for v, n in ((uvs[:, 0].max() * width, width), (uvs[:, 1].max() * height, height)))
+    crop = np.frombuffer(rgba, dtype=np.uint8).reshape(height, width, 4)[y0:y1, x0:x1]
+    on = crop[..., 3] >= 128
+    return tuple(int(v) for v in crop[on][:, :3].mean(0)) if on.any() else None
+
+
+def _reaches_mask(section, sub, m: fm.SubMaterial, alpha: np.ndarray) -> bool:
+    """Whether the paint triangles' UV0 lands on at least MIN_TEXELS of stripe mask."""
+    height, width = alpha.shape
+    pool = section.vertices_for(sub)
+    total = 0
+    for tri in sub.triangles():
+        share, texels = livery._triangle_opaque(
+            alpha, [((u := m.uv(pool[i].uv0))[0] * width, u[1] * height) for i in tri]
+        )
+        total += round(share * texels)
+        if total >= MIN_TEXELS:
+            return True
+    return False
+
+
+def add_stripes(sections, atlases: fm.AtlasCache, rgb: tuple[int, int, int], lods=None, only_mirrors: bool = False):
+    """`sections` with a `dsf_stripe~RRGGBB` sibling beside every body-paint subsection that
+    reaches the stripe mask (at `lods`, None: all). only_mirrors: just the mirrors (a baked stripe, stripe_plate.py,
+    leaves them their own geometry). Returns (sections, report)."""
+    try:
+        width, height, rgba = atlases.stripe_mask(fm.NODAMAGE)
+    except (FileNotFoundError, OSError):
+        return sections, {}
+    alpha = np.frombuffer(rgba, dtype=np.uint8)[3::4].reshape(height, width)
+    name = stripe_name(rgb)
+    car_dir = getattr(atlases, "car_dir", None)
+    panel = STRIPE_PANELS.get(car_dir.name.lower()) if car_dir is not None else None
+    out, report = [], {}
+    for section in sections:
+        extra = []
+        if only_mirrors and not section.name.lower().startswith("mirror"):
+            out.append(section)
+            continue
+        for sub in section.subsections:
+            if sub.material.startswith(TECHNIQUE) or (lods is not None and sub.lod not in lods):
+                continue
+            m = fm.resolve(section, sub)
+            if m.role != fm.PAINT or m.family != fm.NODAMAGE or m.kind != "textured":
+                continue
+            if _reaches_mask(section, sub, m, alpha):
+                # a mirror's UV is a cap, not a stripe: it takes the colour of the texture under it (the GT500's mirrors are black, in the stripe's grey they were not)
+                own = _texture_colour(section, sub, m, rgba, width, height) if section.name.lower().startswith("mirror") else None
+                parts = [(sub, stripe_name(own) if own else name)]
+                if panel is not None and own is None:
+                    on_panel, rest = _panel_split(section, sub, panel[1])
+                    if on_panel:
+                        parts = [(dataclasses.replace(sub, index_type=4, indices=[i for t in rest for i in t]), name)] if rest else []
+                        parts.append((dataclasses.replace(sub, index_type=4, indices=[i for t in on_panel for i in t]), stripe_name(panel[0])))
+                for part, material in parts:
+                    top = dataclasses.replace(part, material=material)
+                    # a second copy of the pieces just under it (cutout.BACKING_LIFT): where the top layer has a pinhole at a T-junction
+                    # of its pieces (a pixel of paint in the black), the ray lands on this one instead
+                    under = dataclasses.replace(top)
+                    under.backing = True
+                    extra += [under, top]
+                report[section.name] = report.get(section.name, 0) + 1
+        out.append(dataclasses.replace(section, subsections=[*section.subsections, *extra]) if extra else section)
+    return out, report
+
+
+# --- badges and lettering over a stripe ---------------------------------------------------------------------------------------------------
+
+MARK_MATERIALS = ("emblem", "badge")  # the car's own badges and lettering: geometry standing a few mm off the paint
+MARK_LIFT = 0.008  # m: a mark under a stripe stands this far out of the paint (the stripe lies cutout.STRIPE_LIFT, 4 mm, off it)
+MARK_REACH = 0.06  # m: a mark triangle this close to a paint triangle under the mask is under the stripe
+
+
+def _covered(sections, atlases: fm.AtlasCache, lods) -> dict[int, np.ndarray]:
+    """{lod: centroids (n, 3) of the body-paint triangles whose centre is under the stripe mask}."""
+    width, height, rgba = atlases.stripe_mask(fm.NODAMAGE)
+    alpha = np.frombuffer(rgba, dtype=np.uint8)[3::4].reshape(height, width)
+    out: dict[int, list] = {}
+    for section in sections:
+        for sub in section.subsections:
+            if sub.material.startswith(TECHNIQUE) or (lods is not None and sub.lod not in lods):
+                continue
+            m = fm.resolve(section, sub)
+            if m.role != fm.PAINT or m.family != fm.NODAMAGE or m.kind != "textured":
+                continue
+            pool = section.vertices_for(sub)
+            for t in sub.triangles():
+                uv = np.mean([m.uv(pool[i].uv0) for i in t], axis=0)
+                x, y = int(np.clip(uv[0] * width, 0, width - 1)), int(np.clip(uv[1] * height, 0, height - 1))
+                if alpha[y, x] >= 128:
+                    out.setdefault(sub.lod, []).append(np.mean([pool[i].position for i in t], axis=0))
+    return {lod: np.array(c, dtype=float) for lod, c in out.items()}
+
+
+def lift_marks(sections, atlases: fm.AtlasCache, lods=None):
+    """`sections` with the badges and lettering (MARK_MATERIALS) that lie under a racing stripe lifted MARK_LIFT off the paint, so that the stripe laid
+    across them does not hide them (the Mustangs' SHELBY on the boot lid, the Ford GT's front lettering; in Forza they are geometry over the painted
+    stripe). The lifted triangles go in a section of their own (a section's vertices are shared by all its subsections), named after the section
+    and `Marks`; the rest of the mark stays as it is."""
+    try:
+        covered = _covered(sections, atlases, lods)
+    except (FileNotFoundError, OSError):
+        return sections
+    if not covered:
+        return sections
+    out, extra = [], []
+    for section in sections:
+        kept, verts, subs, changed = [], [], [], False
+        for sub in section.subsections:
+            under = covered.get(sub.lod)
+            if sub.material not in MARK_MATERIALS or under is None or not sub.triangles():
+                kept.append(sub)
+                continue
+            pool = section.vertices_for(sub)
+            rest, lifted = [], []
+            for t in sub.triangles():
+                c = np.mean([pool[i].position for i in t], axis=0)
+                (lifted if np.linalg.norm(under - c, axis=1).min() < MARK_REACH else rest).append(t)
+            if not lifted:
+                kept.append(sub)
+                continue
+            changed = True
+            if rest:
+                kept.append(dataclasses.replace(sub, index_type=4, indices=[i for t in rest for i in t]))
+            index, idx = {}, []
+            for t in lifted:
+                for i in t:
+                    if i not in index:
+                        index[i] = len(verts)
+                        v = pool[i]
+                        verts.append(dataclasses.replace(v, position=tuple(float(p + MARK_LIFT * n) for p, n in zip(v.position, v.normal, strict=True))))
+                    idx.append(index[i])
+            subs.append(dataclasses.replace(sub, index_type=4, indices=idx))
+        out.append(dataclasses.replace(section, subsections=kept) if changed else section)
+        if subs:
+            extra.append(dataclasses.replace(section, name=section.name + "Marks", lod_vertices=verts, lod0_vertices=verts, subsections=subs))
+    return [*out, *extra]
+

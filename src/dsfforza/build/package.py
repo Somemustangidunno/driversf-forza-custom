@@ -34,6 +34,8 @@ FILES = (
     "cars.cmd",
     "README.md",
     "INSTALL.md",
+    "CHANGELOG.md",
+    "NOTICE.md",
     "LICENSE",
     "pyproject.toml",
     "uv.lock",
@@ -45,7 +47,10 @@ FILES = (
     "research/forza-roster.tsv",
     "research/vehicles.tsv",
 )
-FOLDERS = ("src/dsfforza/", "tools/batches/", "tools/release/")
+# game-mods/: the Felony Rework patches (install --felony-patches reads them from here), the mod menu and RealismMod notes, the crash guard's source
+FOLDERS = ("src/dsfforza/", "tools/batches/", "tools/release/", "game-mods/")
+# assets/stripe_text: the lettering and badge art the Super Snake, Jack's car and the GT500 stripes are drawn from (our own art, read by convert/stripe_text.py and super_snake.py)
+OWN_ART = "assets/stripe_text/"
 # Never in a release, whatever is tracked: game and Forza data, captures, binaries.
 REFUSED = (".iso", ".sp", ".fchunk", ".slt", ".xex", ".dat", ".exe", ".dll", ".7z", ".chnk", ".png", ".jpg")
 ASSETS_NOTE = """Put your Forza disc images (Xbox 360 .iso files) in this folder:
@@ -65,8 +70,8 @@ def tracked(repo: Path = REPO) -> list[str]:
 
 def select(files: list[str]) -> list[str]:
     """The tracked files that go in the zip."""
-    keep = [f for f in files if f in FILES or f.startswith(FOLDERS)]
-    bad = [f for f in keep if f.lower().endswith(REFUSED)]
+    keep = [f for f in files if f in FILES or f.startswith(FOLDERS + (OWN_ART,))]
+    bad = [f for f in keep if f.lower().endswith(REFUSED) and not f.startswith(OWN_ART)]
     if bad:
         raise SystemExit(f"refusing to package {', '.join(bad)}")
     missing = [f for f in FILES if f not in files]
@@ -153,7 +158,7 @@ def build_zip(
         "sha256": sha256(asi),
         "sources": install.asi_sources_digest(repo / "tools" / "asi"),
     }
-    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_STORED) as z:  # not compressed: the zip is small (text and one plugin) and opens fastest as it is
         for f in files:
             z.write(repo / f, f"{name}/{f}")
         z.write(asi, f"{name}/plugin/dsfcars.asi")

@@ -2802,3 +2802,116 @@ def main(argv: list[str] | None = None) -> None:
 
 if __name__ == "__main__":
     main()
+
+
+BANNER_SECTION = "bannerF"  # a body part, not glass, to the damage plan
+BANNER_COLOUR = "dsf_panel~0E0E10"  # a flat, opaque dark cell (the police black): the sun banner is a solid colour
+BANNER_SHARES = {"f430gt": 0.38, "f1gtr": 0.3, "dod_1_vipergtsr": 0.3, "pan_81_esperantegtlm": 0.3}  # the #1 Zakspeed Viper, #81 Panoz: the user, 2026-12-18  # car folder (lower case) contains -> the top share of the windscreen that is the banner
+
+
+def banner_strip(sections):
+    """The cars' own sun banner: the cabin's `interior` paint strip at the windscreen's top carries the sponsor's artwork
+    ("Farnbacher racing.com", "Team BMW Motorsport") in the body atlas. As paint the converter drew it in the body colour,
+    artwork lost; as the textured `interior_banner` (a material other cars' banners already use) it keeps its artwork and
+    is seen through the clear glass, as in Forza. Only on the cars in BANNER_SHARES."""
+    import dataclasses
+
+    out = []
+    for section in sections:
+        if section.name.lower() == "interior":
+            section = dataclasses.replace(
+                section,
+                subsections=[dataclasses.replace(sub, material="interior_banner") if sub.material == "body" else sub for sub in section.subsections],
+            )
+        out.append(section)
+    return out
+
+
+def banner_share(folder_name: str) -> float:
+    """The share of the windscreen's height that is the opaque sun banner on this car, 0 when it has none."""
+    n = folder_name.lower()
+    return next((share for key, share in BANNER_SHARES.items() if key in n), 0.0)
+
+
+def windscreen_banner(sections, share: float = 0.3, colour: str = BANNER_COLOUR):
+    """The race cars' windscreen: Forza draws a black sun banner over its top and clear glass below (lexanF's `window` is
+    all of it; the trim layers don't draw as a banner here: classed as shared trim they came out missing or pale). The
+    `window` above one height becomes a solid swatch (`colour`: BANNER_COLOUR, opaque like the police cars' black, unless the car's banner is another colour: banner_colour); the rest
+    stays glass. The height is the top `share` of the finest LOD's window, the same on every LOD, and the triangles are
+    cut at it (the coarse LODs' few, windscreen-tall triangles, whole, drew a jagged edge)."""
+    import dataclasses
+
+    from dsfforza.convert import police
+
+    out = []
+    for section in sections:
+        if section.name.lower() != "lexanf":
+            out.append(section)
+            continue
+        windows = [sub for sub in section.subsections if sub.material == "window" and sub.triangles()]
+        if not windows:
+            out.append(section)
+            continue
+        finest = min(windows, key=lambda sub: sub.lod if sub.lod > 0 else 99)
+        fine_pool = section.vertices_for(finest)
+        ys = [fine_pool[i].position[1] for tri in finest.triangles() for i in tri]
+        cut = min(ys) + (1 - share) * (max(ys) - min(ys))
+        pools = {False: list(section.lod_vertices), True: list(section.lod0_vertices)}
+        subs, banner = [], []
+        for sub in section.subsections:
+            if sub.material != "window" or not sub.triangles():
+                subs.append(sub)
+                continue
+            pool = pools[sub.lod == 0]
+            low, top = [], []
+            for tri in sub.triangles():
+                above, below = police._split([pool[i] for i in tri], 1, cut, True)
+                for poly, target in ((below, low), (above, top)):
+                    if not poly:
+                        continue
+                    base = []
+                    for v in poly:
+                        pool.append(v)
+                        base.append(len(pool) - 1)
+                    target.extend((base[0], base[j], base[j + 1]) for j in range(1, len(poly) - 1))
+            subs.append(dataclasses.replace(sub, index_type=4, indices=[i for t in low for i in t]))
+            banner.append(dataclasses.replace(sub, material=colour, index_type=4, indices=[i for t in top for i in t]))
+        out.append(dataclasses.replace(section, lod_vertices=pools[False], lod0_vertices=pools[True], subsections=subs))
+        # The banner is a section of its own (damage.host.section_rule: a body panel, not the windscreen's glass record): on
+        # the glass record the game drew it as glass up close (the garage and the driven car; the shift view was right).
+        out.append(dataclasses.replace(section, name=BANNER_SECTION, lod_vertices=pools[False], lod0_vertices=pools[True], subsections=banner))
+    return out
+
+
+def banner_colour(sections, atlases) -> str:
+    """The sun banner's flat colour (a `dsf_panel~RRGGBB` technique): the median colour of the artwork under the cabin's own banner strip (a strip of
+    the `interior` section's paint at the windscreen's top whose UV lands on the sponsor's artwork in the body atlas: the F430 GTs' black "Risi Competizione"
+    and "HANKOOK", the blue "Farnbacher racing.com", the F1 GTR's white "Team BMW Motorsport"); BANNER_COLOUR, the police black, where a car has none."""
+    import numpy as np
+
+    from dsfforza.convert import forza_materials as fm
+
+    try:
+        width, height, rgba = atlases.get(fm.NODAMAGE)
+    except (FileNotFoundError, OSError):
+        return BANNER_COLOUR
+    atlas = np.frombuffer(rgba, dtype=np.uint8).reshape(height, width, 4)
+    for section in sections:
+        if section.name.lower() != "interior":
+            continue
+        for sub in section.subsections:
+            if sub.lod != 1 or not sub.triangles():
+                continue
+            m = fm.resolve(section, sub)
+            if m.role != fm.PAINT or m.family != fm.NODAMAGE or m.kind != "textured":
+                continue
+            pool = section.vertices_for(sub)
+            uv = np.array([m.uv(pool[i].uv0) for tri in sub.triangles() for i in tri], dtype=float)
+            x0, y0 = int(max(0, uv[:, 0].min() * width)), int(max(0, uv[:, 1].min() * height))
+            x1, y1 = int(min(width, uv[:, 0].max() * width) + 1), int(min(height, uv[:, 1].max() * height) + 1)
+            crop = atlas[y0:y1, x0:x1]
+            texels = crop.reshape(-1, 4)[:, :3]  # (the alpha of these texels is the paint mask's, not their opacity)
+            if len(texels) >= 16:
+                r, g, b = (int(v) for v in np.median(texels, axis=0))
+                return f"dsf_panel~{r:02X}{g:02X}{b:02X}"
+    return BANNER_COLOUR

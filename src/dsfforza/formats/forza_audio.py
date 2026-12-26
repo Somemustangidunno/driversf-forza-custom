@@ -34,7 +34,8 @@ data_bytes, u32 version, u32 flags, 8-byte hash, 16-byte guid; then per
 subsong u16 size, char name[30], u32 samples, u32 bytes, u32 loop_start,
 u32 loop_end, u32 mode, i32 rate, u16 vol, i16 pan, u16 pri, u16 channels,
 f32 min_dist, f32 max_dist, ... (size - 0x50 extra bytes: XMA seek table).
-Sample data follows the headers back to back.
+Sample data follows the headers back to back. FM3's banks are FSB3: the same with a 24-byte bank
+header ("FSB3", count, header_bytes, data_bytes, version, flags; no hash or guid).
 
 Sources are disc images (packages under content/ are scanned too), single
 packages ("image.iso::content/.../4d53091000000001"), package files (an FM4
@@ -174,11 +175,12 @@ class Fsb:
 
 
 def parse_fsb(data: bytes) -> Fsb:
-    if data[:4] != b"FSB4":
-        raise ValueError(f"not an FSB4 bank (magic {data[:4]!r})")
+    if data[:4] not in (b"FSB4", b"FSB3"):
+        raise ValueError(f"not an FSB4 or FSB3 bank (magic {data[:4]!r})")
     count, header_bytes, data_bytes, version, flags = struct.unpack_from("<IIIII", data, 4)
     fsb = Fsb(version, flags, header_bytes, data_bytes)
-    pos, offset, first = 0x30, 0x30 + header_bytes, None
+    head = 0x30 if data[:4] == b"FSB4" else 0x18
+    pos, offset, first = head, head + header_bytes, None
     for i in range(count):
         if flags & 0x02 and first is not None:  # basic headers: samples + bytes only
             samples, size = struct.unpack_from("<II", data, pos)

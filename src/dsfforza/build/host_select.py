@@ -60,7 +60,7 @@ def default_gamedbs() -> dict[str, Path]:
     (fm4_dlc.gamedb_path)."""
     from dsfforza.build import fm4_dlc
 
-    return {game: fm4_dlc.gamedb_path(game) for game in ("FH1", "FM4")}
+    return {game: fm4_dlc.gamedb_path(game) for game in ("FH1", "FM4", "FH2", "FM3")}
 
 
 SURVEY_CACHE = REPO / "out" / "cache" / "host-survey.json"
@@ -613,6 +613,7 @@ def _survey(dsf: Path, lua: Path | None) -> list[dict]:
             else:
                 problems.append(f"{len(hubs)} wheels")
             roles = {r.role for r in h.records if r.type == 1}
+            rec["bumpers"] = [35 in roles, 36 in roles]  # front, rear bumper part records (damage/core.ROLES)
             rec["doors"] = len(roles & FRONT_DOOR_ROLES) + min(2, len(roles & REAR_DOOR_ROLES))
             if rec["body"] == "muscle" and rec["doors"] == 4:  # Charger SRT8 2009: a muscle saloon
                 rec["body"] = "sedan"
@@ -718,6 +719,17 @@ class ForzaInfo:
     length: float | None
     height: float | None
     notes: list[str] = field(default_factory=list)
+    # (front, rear): the model has bumperF*/bumperR* sections (the main carbin; unknown without the extracted car: both)
+    bumpers: tuple[bool, bool] = (True, True)
+
+
+def car_bumpers(folder: Path | None, media: str) -> tuple[bool, bool]:
+    """(front, rear) bumper sections in the car's main carbin (a byte search for the section names)."""
+    path = Path(folder) / f"{media.lower()}.carbin" if folder else None
+    if path is None or not path.exists():
+        return (True, True)
+    data = path.read_bytes()
+    return (b"bumperF" in data, b"bumperR" in data)
 
 
 _GAMEDB_ROWS: dict[tuple[str, int, int], tuple[dict[str, dict], dict[int, dict]]] = {}
@@ -781,7 +793,15 @@ def _gamedb_tables(path: Path) -> tuple[dict[str, dict], dict[int, dict]]:
     return hit
 
 
-def forza_info(
+def forza_info(*args, **kwargs) -> ForzaInfo:
+    """_forza_info, with the car's bumper sections (car_bumpers) when its folder is given."""
+    info = _forza_info(*args, **kwargs)
+    folder = kwargs.get("folder", args[3] if len(args) > 3 else None)
+    info.bumpers = car_bumpers(folder, info.media)
+    return info
+
+
+def _forza_info(
     media: str,
     gamedbs: dict[str, Path] | None = None,
     game: str | None = None,
@@ -890,7 +910,8 @@ def _forza_body(
 ) -> str:
     """Body class from the media name, gamedb FamilyBodyID and the body's size (Data_Car
     CurbWeight, Data_CarBody pristine bounding box)."""
-    if make_code in HEAVY_MAKES or (mass and mass >= 4500) or (length and length >= 7.0):
+    # (a length from the pristine bounding box alone is no truck: FH2's boxes are bigger than their cars, the BRZ's 7.1 m with 1250 kg)
+    if make_code in HEAVY_MAKES or (mass and mass >= 4500) or (length and length >= 7.0 and (not mass or mass >= 2500)):
         return "bus" if make_code == "BUS" or "bus" in model else "truck"
     if (
         model.startswith(VAN_PREFIXES)
@@ -1519,6 +1540,13 @@ def rank(car: ForzaInfo, hosts: list[dict], allow_special: bool = False, mode: s
     out = []
     for h in hosts:
         score, reasons = score_host(h, car, mode)
+        if mode == "host":
+            # A bumper the car has and the host has no record for can't come off: it goes to the front structure or the
+            # boot (113 cars on the Zonda Cinque 232, 129, the E-Type 205 ... never lost theirs, 2026-12-16).
+            for has, host_has, name in zip(car.bumpers, h.get("bumpers", (True, True)), ("front", "rear")):
+                if has and not host_has:
+                    score -= BUMPER_MISSING
+                    reasons.append(f"-{BUMPER_MISSING:.0f} no {name} bumper record")
         excluded = None
         if h["problems"] and mode == "host":
             excluded = "; ".join(h["problems"])
@@ -1527,6 +1555,20 @@ def rank(car: ForzaInfo, hosts: list[dict], allow_special: bool = False, mode: s
         out.append(Ranked(h["id"], round(score, 2), h, reasons, excluded))
     out.sort(key=lambda r: (r.excluded is not None, -r.score, r.id))
     return out
+
+
+BUMPER_MISSING = 10.0  # per bumper the car has and the host has no part record for (rank)
+
+
+# Cars whose best-scoring host does not suit them, and the host they take instead (mode "host" only; the sound host is chosen as
+# before). The 1991 M3 E30 scored the 1966 E-Type (59.8, the DeLorean 53.1): the E-Type's headlight records sank the M3's lamps
+# into the engine bay and its front structure left the grille and bumper undented (2026-12-15); the DeLorean is a boxy early-80s
+# coupe with its lamps in a flat front panel.
+HOST_FOR = {"bmw_m3e30_91": 171, "por_caymans_06": 244}  # Cayman S: the RUF RK (mid-engine Porsche flat six; FM3 calls it a hatch, which ranks the AMC Pacer first)
+# The FG Falcon V8 Supercars (right-hand drive) on the Commodore V8 Supercars' host, the Corvette 162: on the Neon 189 they had no driver
+# model and a cockpit camera off the driver's seat (the user, 2026-12-18), the Commodores on 162 work
+HOST_FOR.update({m: 162 for m in ("for_01_falcon_09", "for_5_fgfalcon_09", "for_9_fgfalcon_09", "for_25_fgfalcon_09", "for_4_fgfalcon_11",
+                                   "for_5_fgfalcon_11", "for_9_fgfalcon_11", "for_17_fgfalcon_11", "for_19_fgfalcon_11")})
 
 
 def choose(
@@ -1545,6 +1587,11 @@ def choose(
     hosts = survey(dsf, lua)
     info = forza_info(media, gamedbs, game, folder, car=car)
     ranking = rank(info, hosts, allow_special, mode)
+    pinned = HOST_FOR.get(media.lower()) if mode == "host" else None
+    if pinned is not None:
+        at = next((i for i, r in enumerate(ranking) if r.id == pinned and not r.excluded), None)
+        if at is not None:  # first in the ranking, so the build and its report name it
+            ranking = [ranking[at], *ranking[:at], *ranking[at + 1 :]]
     if ranking[0].excluded:
         raise SystemExit(f"{media}: no usable host")
     return ranking[0].id, ranking, info
@@ -1734,7 +1781,7 @@ def main(argv: list[str] | None = None) -> None:
         media, _, game = text.partition("@")
         game = game.upper() or None
         folder = None
-        for g in [game] if game else ["FH1", "FM4"]:
+        for g in [game] if game else ["FH1", "FM4", "FH2", "FM3"]:
             candidate = args.cache / g.lower() / media
             if candidate.exists():
                 folder, game = candidate, g

@@ -1,0 +1,23 @@
+{
+ "patch": 21,
+ "title": "MC12 two-tone kept on the outside view; Cayman S pop-up wing down; badges carried to coarser LODs (GTO 2004); Tiger Mustang steering wheel; sun banners on the #1 Viper GTS-R and #81 Panoz; FG Falcons on the Commodores' host",
+ "cars": [
+  "dod_1_vipergtsr_02",
+  "for_01_falcon_09",
+  "for_10_mustang_04",
+  "for_17_fgfalcon_11",
+  "for_19_fgfalcon_11",
+  "for_25_fgfalcon_09",
+  "for_4_fgfalcon_11",
+  "for_5_fgfalcon_09",
+  "for_5_fgfalcon_11",
+  "for_9_fgfalcon_09",
+  "for_9_fgfalcon_11",
+  "mas_mc12_04",
+  "pan_81_esperantegtlm_06",
+  "pon_gto_04",
+  "por_caymans_06"
+ ],
+ "police": [],
+ "notes": "stripes.STRIPE_IS_PAINT (MC12: the full entry steps a LOD before it drops its navy); materials.raised_lamp also drops <base>up beside <base>a (Cayman S wingUp); materials._carry_decals (a badge/emblem a section has at finer LODs only goes into its coarser ones: every car picks it up when next rebuilt); cockpit.geometry.MAIN_WHEEL_MAX_TURN 30 deg (Tiger Mustang 71); glass.BANNER_SHARES (Viper #1, Panoz #81: 0.3); host_select.HOST_FOR FG Falcons -> 162 (on the Neon 189: no driver model, cockpit camera off the seat; FM4 #5 tested by the user pending). The MC12 and FM4 #5 Falcon are already in the user's game. Install: `install --update-cars --patch-log 21 --plain`."
+}

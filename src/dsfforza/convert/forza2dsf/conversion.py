@@ -3,6 +3,7 @@ interior entries in memory."""
 
 from __future__ import annotations
 
+import json
 import os
 import struct
 from collections.abc import Callable
@@ -66,7 +67,19 @@ class ConvertOptions:
     # A host with one wheel part for both axles gets a rear wheel part (split_rear_wheel) when
     # the rear tyre differs from the front (REAR_PART_RADIUS, REAR_PART_WIDTH).
     split_rear_wheel: bool = True
+    empty_other_parts: bool = False
     textures: str | None = None  # None or "replace"
+    # Race-livery decals and racing stripes (livery.py, stripes.py): geometry on the car's own
+    # texture, the first detail to go when the car is over the size limits (port_car): 2 on
+    # both entries, 1 on the exterior entry (the car the player drives) only, 0 none.
+    decals: int = 2
+    # The sharper atlas for a race livery drawn from the body atlas (livery.LIVERY_ATLAS); port_car
+    # turns it off when a car is over the size limits at the coarsest LODs.
+    livery_atlas: tuple[int, int] | None = (1024, 1024)
+    # An SFPD police version (police.py): a black body, white doors, a roof lightbar.
+    police: str | None = None  # the kind (police.KINDS)
+    variant: str | None = None  # a car made from this one's files (convert/variants.py): the Super Snakes
+    agencies: bool = False  # regular cars CHP, interceptors FBI (police.agency_of); off: every police car is SFPD
     atlas_size: tuple[int, int] | None = None
     merge_submodels: bool = False
     uid_seed: bytes | None = None  # 4 bytes; random when None
@@ -205,6 +218,26 @@ def convert(
     in place; leaves read from `stream` unless already edited. With
     opts.cockpit and the interior (kind 1) entry, the interior is rebuilt from
     the car's cockpit carbin too. Returns a report."""
+
+    from dsfforza.convert import designs, variants
+
+    variant = variants.get(opts.variant)
+    if variant and (variant.parts_add or variant.parts_drop):  # the variant's upgrade parts: Forza's own sections of them, in place of the stock ones
+        import dataclasses as _dc
+
+        by_name = {s.name: s for s in car.sections}
+        keep = {s.name: s for s in car.body}
+        for n in variant.parts_drop:
+            keep.pop(n, None)
+        for n in variant.parts_add:
+            if n in by_name:
+                keep[n] = by_name[n]
+        car = _dc.replace(car, body=list(keep.values()))
+        log("variant parts: " + ", ".join(sorted({*variant.parts_add} & set(by_name))) + " in, " + ", ".join(variant.parts_drop) + " out")
+    # The design this build wears (convert/designs.py) and the body its 3D stripes and decals are laid on (the variants' and the 2013 GT500's: set here, before the
+    # parts above are the only change to it); every atlas read of this conversion takes the context.
+    design = designs.resolve(car.folder.name, opts.variant, opts.police)
+    ctx = designs.Context(design, car.body if design.stripe else None)
 
     # The turn maps Forza z to -z, so the wheelbase midpoint (Forza z = mid_z, see
     # CarDims) lands at -mid_z + dz = axle_mid.
@@ -472,6 +505,7 @@ def convert(
     swap_up_set = frozenset(swap_up_names)
 
     tex_full = tex_ext = None
+    plate = None  # the stripe plate's DDS, when the car's neutral stripe is baked (stripe_plate_for)
     layout = dict(MATERIAL_LAYOUT)  # this conversion's materials (no state shared between cars)
     if opts.textures:
         import dataclasses
@@ -480,6 +514,92 @@ def convert(
         from dsfforza.convert import forza_materials as fm
 
         lods = set(opts.lods.values()) | {opts.shadow_lod, opts.exterior_lod}
+        from dsfforza.convert import livery, paint, stripes
+
+        report["decals"] = 0
+        decal_lods = lods if opts.decals >= 2 else {opts.exterior_lod}
+        from dsfforza.convert import glass as _glass
+
+        banner = _glass.banner_share(car.folder.name)
+        if banner:  # a sun banner over the windscreen's top, in the colour of the car's own (glass.windscreen_banner)
+            car = dataclasses.replace(car, body=_glass.banner_strip(car.body))
+        if variant and variant.badges:  # the Super Snake's badges in place of the stock cobras (super_snake.py)
+            from dsfforza.convert import super_snake
+
+            car = dataclasses.replace(car, body=super_snake.apply(car.body, lettering_over_stripe=variant.stripe_variant == "jack"))
+        if not opts.police:  # a layer of the paint that stays one colour (livery.FIXED_LAYERS)
+            body, fixed = livery.fixed_layers(car.body, car.name)
+            if fixed:
+                car = dataclasses.replace(car, body=body)
+                log(f"fixed-colour paint layers: {fixed} subsections")
+        if opts.decals and not opts.police:  # a police version has only the police decals (police.py)
+            # Race-livery decals that point at real artwork (the `liveryBadge` slots,
+            # livery.py), and racing stripes (the Ford GT's: the paint's stripe mask as a
+            # sibling subsection, stripes.py); the cut-out below trims both to their masks.
+            body, marked = livery.mark_art(car.body, car.folder, lods=decal_lods)
+            if marked:
+                car = dataclasses.replace(car, body=body)
+                report["livery"] = {"subsections": marked}
+                report["decals"] = opts.decals
+                log(f"race-livery decals: {marked} subsections")
+            gamedb = paint.find_gamedb(car.folder)
+            stripe_rgb = variant.stripe_colour if variant else stripes.stripe_colour(gamedb, car.name) if gamedb else None
+            if stripe_rgb:
+                plate = None
+                if opts.plate_sources and not variant:  # a neutral stripe is baked into a texture, a coloured one stays geometry
+                    plate = stripe_plate_for(car, stripe_rgb, opts.plate_sources, ctx, log)
+                body, found = stripes.add_stripes(
+                    car.body, fm.AtlasCache(car.folder, ctx=ctx), stripe_rgb, lods=decal_lods, only_mirrors=plate is not None
+                )
+                if plate is not None:
+                    report["stripe_plate"] = {"colour": "%02X%02X%02X" % stripe_rgb}
+                if found:
+                    car = dataclasses.replace(car, body=body)
+                    report["stripes"] = {"colour": "%02X%02X%02X" % stripe_rgb, "subsections": found}
+                    report["decals"] = opts.decals
+                    log("racing stripes: " + ", ".join(f"{k} {v}" for k, v in sorted(found.items())))
+                    if plate is None and not (variant and variant.stripe_variant == "jack"):  # badges and lettering stand out of a stripe laid across them (Jack's car lifted them already)
+                        car = dataclasses.replace(car, body=stripes.lift_marks(car.body, fm.AtlasCache(car.folder, ctx=ctx), lods=decal_lods))
+        if variant and variant.black_front:  # the lower front panel a flat black (before the white takes the rest of the paint)
+            from dsfforza.convert import super_snake
+
+            car = dataclasses.replace(car, body=super_snake.front_panel(car.body))
+        if variant and variant.white_body:  # Jack Rourke's car is always white: a flat white over all the paint, the stripes on top
+            from dsfforza.convert import super_snake
+
+            car = dataclasses.replace(car, body=super_snake.whiten_body(car.body))
+            log("variant: the body paint is a flat white")
+        # A factory race livery printed in the body atlas: the paint subsections drawn from the
+        # car's own atlas (livery.bake_paint). No geometry, so it is not part of the decal budget.
+        if opts.police:
+            from dsfforza.convert import police
+
+            from dsfforza.convert import super_snake  # (the GT500 cop is the Super Snake: its badges; no stripes: a police version has none)
+
+            if design.badges:
+                car = dataclasses.replace(car, body=super_snake.apply(car.body))
+            tw = police.tweaks_for(car.name)
+            body, found = police.apply(car.body, kind=opts.police, tweaks=tw, agency=police.agency_of(opts.police, tw) if opts.agencies else None)
+            car = dataclasses.replace(car, body=body)
+            report["police"] = found
+            log(f"police: {found['white_triangles']} white door triangles, lightbar {found['lightbar']}")
+            log("police white triangles per LOD: " + ", ".join(f"LOD {k} {v}" for k, v in sorted(found.get("white_by_lod", {}).items())))
+            log("police paint triangles per LOD (before the white): " + ", ".join(f"LOD {k} {v}" for k, v in sorted(found.get("paint_by_lod", {}).items())))
+            log("police frame: " + json.dumps({**found.get("frame", {}), "dy": round(place.dy, 4), "dz": round(place.dz, 4)}))
+        livery_db = paint.find_gamedb(car.folder)
+        livery_colour = None
+        if not opts.police and livery.race_livery(livery_db, car.name):  # (a police version is plain black)
+            body, baked = livery.bake_paint(car.body, fm.AtlasCache(car.folder, ctx=ctx), lods=lods)
+            if baked:
+                car = dataclasses.replace(car, body=body)
+                report["livery_paint"] = {"subsections": baked}
+                factory = paint.forza_colours(livery_db, car.name, car.folder)
+                livery_colour = factory[0].rgb if factory else None
+                log(f"race livery drawn from the body atlas: {baked} paint subsections")
+        # The fork's decal/livery retries change the body before the cut, and the decals and the livery are drawn at the
+        # attempt's LODs (decal_lods, bake_paint): a cut body is reused only for the same LODs and the same of those
+        # (upstream reuses one cut at more LODs; here that brought back the decals a retry had dropped)
+        fork_state = (opts.decals, opts.livery_atlas, opts.police, plate is not None)
         cut_trim_hit = None
         if rcache is not None:
             for prev_lods, prev_up, val in rcache.get("_cut_trim_sets", ()):
@@ -521,7 +641,8 @@ def convert(
             car.folder,
             car.body,
             lods,
-            size=opts.atlas_size,
+            # a livery printed in the body atlas needs the sharper atlas (livery.LIVERY_ATLAS)
+            size=opts.atlas_size or (opts.livery_atlas if report.get("livery_paint") else None),
             log=log,
             interior_vehc=interior,
             uid_seed=seed,
@@ -660,6 +781,10 @@ def convert(
 
     exp_lods = frozenset(set(opts.lods.values()) | {opts.shadow_lod, opts.exterior_lod})
     pe_base_key = (
+        # the body coming in: the fork's decal retries change it before this step (a reused cut body keeps its ids). Without
+        # it a retry with fewer decals took the first attempt's body back, decals and all, so it never got smaller and a
+        # heavy livery car ended at the coarsest LODs with its decals everywhere (the ACU_15_ARX01b_08: 5/5/5, now 4/4/5)
+        tuple(id(s) for s in car.body),  # (the entry keeps this body alive: no other body takes these ids)
         opts.plates,
         opts.damage,
         bool(cf),
@@ -667,10 +792,11 @@ def convert(
         bool(opts.textures),
         swap_up_set,
     )
+    incoming = car.body
     pe_hit = None
     if rcache is not None:
-        for prev_lods, val in rcache.get(("_pe_sets", pe_base_key), ()):
-            if exp_lods <= prev_lods:
+        for prev_lods, val, _ in rcache.get(("_pe_sets", pe_base_key), ()):
+            if exp_lods == prev_lods:  # the same LODs only (upstream reuses a superset)
                 pe_hit = val
                 break
     if pe_hit is not None:
@@ -692,6 +818,7 @@ def convert(
             # treat them like Forza geometry.
             import dataclasses
 
+            from dsfforza.convert import paint as _paint
             from dsfforza.convert import plates
 
             host = plates.host_plates(stream, full)
@@ -724,7 +851,7 @@ def convert(
 
             _trim_art._OCCLUDER_CACHE.clear()
         if rcache is not None:
-            rcache.setdefault(("_pe_sets", pe_base_key), []).append((exp_lods, (car.body, plate_rep, exposed_rep)))
+            rcache.setdefault(("_pe_sets", pe_base_key), []).append((exp_lods, (car.body, plate_rep, exposed_rep), incoming))
 
     if opts.textures:
         # Plates and damage can replace subsections. Resolve the final UVs and triangle IDs.
@@ -765,6 +892,8 @@ def convert(
             log=log,
             interior=interior,
             engine=damage.engine_placement(car.name, opts.gamedbs, car.folder),
+            mirror_whole=design.mirror_whole,
+
             host_cache=rcache,
             exclude_box_sections=swap_up_set,
         )
@@ -1026,6 +1155,9 @@ def convert(
         if dmg is not None:
             upvh = child(nonr, "UPVH")
             upvh.payload, _ = dmg.patch_upvh(payload(stream, upvh))
+        if lamps is not None:
+            upvh = child(nonr, "UPVH")
+            upvh.payload = lamps.rehome_sirens(payload(stream, upvh))  # sirens break with nothing: under the root
         vertex_bytes = sum(len(b) for b in builder.buffers.values())
         log(
             f"full entry: {len(builder.subs)} submodels, {vertex_bytes // 1024} KiB vertices, "

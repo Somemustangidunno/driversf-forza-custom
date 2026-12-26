@@ -1,0 +1,23 @@
+{
+ "patch": 20,
+ "title": "Front plates off the Aveo5, SRT-4s, HKS Genesis, GTOs, Solstice, 997 GT2, TOM'S T020 MR2 and MC12; none on the TOM'S W123 MR-S; smaller M5 rear plates; higher chase cameras on the #10 Tiger Mustang and #24 S60 R",
+ "cars": [
+  "bmw_m5_12",
+  "bmw_m5design_12",
+  "che_aveo5_09",
+  "dod_srt4_03",
+  "dod_srt4acr_05",
+  "for_10_mustang_04",
+  "hyu_genesiscoupehks_10",
+  "mas_mc12_04",
+  "pon_gto_04",
+  "pon_gto_68",
+  "pon_solstice_06",
+  "por_997gt2_08",
+  "toy_mr2tomst020_95",
+  "toy_mrstomsw123_02",
+  "vol_24_s60r_04"
+ ],
+ "police": [],
+ "notes": "The user's checks, 2026-12-18. plates.NO_FRONT_PLATE / NO_PLATES; PLATE_PLACEMENT 'scale' now applies whatever places the plate (the 2012 M5 0.76, M5 Design Challenge 0.81: about vanilla's width); handling.CHASE_RAISE. The M5s and the MC12 are already in the user's game (single-car rebuilds). Install: `install --update-cars --patch-log 20 --plain`."
+}

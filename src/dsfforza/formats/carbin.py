@@ -36,6 +36,15 @@ FM4 differences (section version 2, CARBIN_TRANSCODE.md "four deltas"):
   * the file ends with a 24-byte footer after the last section.
 TypeIds: FH1 main/lod0/cockpit 5, FM4 ones 2; caliper/rotor carbins are 1
 in both games, so the game is told apart by the section version.
+
+FM3 (file TypeId 1, section version 2 like FM4; worked out against the same cars'
+FM4 files, research/fm3.md):
+  * 8 bytes, not 12, between the u16 table and the section name;
+  * vertices are 40 bytes: f16 x,y,z,s (position = xyz * s, then remapped as above),
+    f16 uv0[2], f16 uv1[2] (atlas UVs as they are: the subsections carry no UV
+    transform), u32 normal packed 11:11:10 signed (x in the low bits), 20 opaque bytes;
+  * a subsection is 9 bytes, then the name; no UV transform floats before it;
+  * no LOD0 pool and no section tail: the next section follows the (0, 0) LOD0 header.
 """
 
 from __future__ import annotations
@@ -147,6 +156,11 @@ def read_header_gauges(data: bytes, version: int, header_end: int | None = None)
             return {}
         out[name] = HeaderGauge((x, y, z), (ax, ay, az), mr)
     return out
+FM3_VERTEX_SIZE = 40
+FM3_SMALL_VERTEX_SIZE = 16  # brake rotors and calipers: f16 x,y,z,s, f16 uv0[2], u32 normal
+FM3_WHEEL_VERTEX_SIZE = 44  # wheels: the brake parts' 16 bytes, then 28 more (two more 11:11:10 words among them: tangents?)
+FM3_VERTEX_SIZES = (FM3_SMALL_VERTEX_SIZE, FM3_VERTEX_SIZE, FM3_WHEEL_VERTEX_SIZE)
+FM3_UV_IDENTITY = (0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0)  # FM3 UVs are atlas UVs (no per-subsection transform)
 
 
 class CarbinError(ValueError):
@@ -628,6 +642,8 @@ def _decode_pool(raw: bytes, count: int, size: int, section: Section) -> list[Ve
     normal's length, and min()/max()'s first-of-equals for the bounds (0.0 vs -0.0)."""
     if count == 0:
         return []
+    if size in FM3_VERTEX_SIZES:
+        return _decode_pool_fm3(raw, count, size, section)
     if size not in VERTEX_SIZES:
         raise CarbinError(f"{section.name}: unsupported vertex size {size}")
     import numpy as np
@@ -701,6 +717,59 @@ def _decode_pool(raw: bytes, count: int, size: int, section: Section) -> list[Ve
     )
 
 
+def _decode_pool_fm3(raw: bytes, count: int, size: int, section: Section) -> list[Vertex]:
+    """An FM3 pool (see the module doc): 40-byte vertices, or the brake parts' 16-byte ones (no uv1). Positions are
+    remapped as the other games' are; a section whose box is all zeros (the brake rotors) holds them as they are, in
+    metres. The normal comes from its 11:11:10 word. No ambient occlusion (the FM4 byte 24 is something else here)."""
+    import numpy as np
+
+    if len(raw) < count * size:
+        raise struct.error(f"unpack_from requires a buffer of at least {count * size} bytes")
+    if size == FM3_VERTEX_SIZE:
+        dt = np.dtype([("h", ">8f2"), ("n", ">u4"), ("rest", "V20")], align=False)
+    else:  # 16 and 44: no uv1, the normal right after uv0
+        dt = np.dtype([("h", ">6f2"), ("n", ">u4"), ("rest", f"V{size - 16}")], align=False)
+    rec = np.frombuffer(raw, dt, count=count)
+    h = rec["h"].astype(np.float64)
+    if size != FM3_VERTEX_SIZE:
+        h = np.column_stack((h, np.zeros((count, 2))))  # no uv1
+    spos = h[:, 0:3] * h[:, 3:4]
+    word = rec["n"].astype(np.int64)
+
+    def signed(v, bits):
+        v = v & ((1 << bits) - 1)
+        return np.where(v >= 1 << (bits - 1), v - (1 << bits), v) / ((1 << (bits - 1)) - 1)
+
+    nrm = np.stack([signed(word, 11), signed(word >> 11, 11), signed(word >> 22, 10)], axis=1)
+    length = np.sqrt((nrm * nrm).sum(1))
+    nrm = nrm / np.where(length == 0.0, 1.0, length)[:, None]
+    world = []
+    raw_box = all(v == 0.0 for v in (*section.target_min, *section.target_max))
+    for a in range(3):
+        values = spos[:, a]
+        if raw_box:
+            world.append(values + section.offset[a])
+            continue
+        lo, hi = values.min(), values.max()
+        t = (values - lo) / (hi - lo) if abs(hi - lo) > 1e-12 else np.zeros(count)
+        tmin, tmax = section.target_min[a], section.target_max[a]
+        world.append(tmin + t * (tmax - tmin) + section.offset[a])
+    pos_arr = np.column_stack(world)
+    uv0_arr = np.ascontiguousarray(h[:, 4:6])
+    uv1_arr = np.ascontiguousarray(h[:, 6:8])
+    return _VertexPool(
+        map(
+            Vertex,
+            map(tuple, pos_arr.tolist()),
+            map(tuple, uv0_arr.tolist()),
+            map(tuple, uv1_arr.tolist()),
+            map(tuple, nrm.tolist()),
+            (b"" for _ in range(count)),
+        ),
+        (pos_arr, nrm, uv0_arr, uv1_arr, None),
+    )
+
+
 def _neumaier3(a, b, c):
     """sum((a, b, c)) element-wise as Python (3.12+) adds floats: Neumaier's compensated
     sum, the compensation added at the end when it is non-zero and finite."""
@@ -729,14 +798,9 @@ def _looks_like_section(data: bytes, pos: int) -> bool:
     return values[3:] == EMPTY_BOUNDS or all(math.isfinite(v) and abs(v) < 100 for v in values[3:])
 
 
-def _section_header_ok(data: bytes, pos: int) -> bool:
-    """Stricter check: walk the section header to the name and version."""
-    if not _looks_like_section(data, pos):
-        return False
+def _name_at(data: bytes, p: int) -> bool:
+    """A section name (u8 length, text) and a known section version at p."""
     try:
-        p = pos + 40 + 28
-        p += 4 + struct.unpack_from(">I", data, p)[0] * 16 + 4
-        p += 4 + struct.unpack_from(">I", data, p)[0] * 2 + 12
         name = data[p + 1 : p + 1 + data[p]]
         version = struct.unpack_from(">I", data, p + 1 + data[p])[0]
     except (struct.error, IndexError):
@@ -744,10 +808,34 @@ def _section_header_ok(data: bytes, pos: int) -> bool:
     return len(name) > 0 and all(32 < c < 127 for c in name) and version in (2, 3)
 
 
-def _parse_subsection(r: _Reader, version: int) -> SubSection:
-    r.skip(5)
-    uv = r.floats(8)
-    r.skip(36)
+def _name_gap(data: bytes, p: int) -> int:
+    """The bytes between a section's u16 table and its name: 12 (FH1, FM4) or 8 (FM3); 12 when neither fits."""
+    if _name_at(data, p + 12):
+        return 12
+    return 8 if _name_at(data, p + 8) else 12
+
+
+def _section_header_ok(data: bytes, pos: int) -> bool:
+    """Stricter check: walk the section header to the name and version."""
+    if not _looks_like_section(data, pos):
+        return False
+    try:
+        p = pos + 40 + 28
+        p += 4 + struct.unpack_from(">I", data, p)[0] * 16 + 4
+        p += 4 + struct.unpack_from(">I", data, p)[0] * 2
+    except (struct.error, IndexError):
+        return False
+    return _name_at(data, p + _name_gap(data, p))
+
+
+def _parse_subsection(r: _Reader, version: int, fm3: bool = False) -> SubSection:
+    if fm3:
+        r.skip(9)
+        uv = FM3_UV_IDENTITY
+    else:
+        r.skip(5)
+        uv = r.floats(8)
+        r.skip(36)
     name_len = r.i32()
     if not 0 <= name_len < 256:
         raise CarbinError(f"bad subsection name length {name_len} at {r.pos - 4:#x}")
@@ -778,7 +866,9 @@ def _parse_section(r: _Reader) -> Section:
     r.skip(r.u32() * 16)
     r.skip(4)
     r.skip(r.u32() * 2)
-    r.skip(12)
+    gap = _name_gap(r.data, r.pos)
+    fm3 = gap == 8
+    r.skip(gap)
     raw_name = r.take(r.u8())
     if not all(32 < c < 127 for c in raw_name):  # a wrong start (cf. _section_header_ok)
         raise CarbinError(f"section name {raw_name[:24]!r} is not text at {r.pos - len(raw_name):#x}")
@@ -791,7 +881,7 @@ def _parse_section(r: _Reader) -> Section:
         r.u32()
     lod_raw = r.take(lod_count * lod_size)
     r.skip(4)
-    subs = [_parse_subsection(r, version) for _ in range(r.u32())]
+    subs = [_parse_subsection(r, version, fm3) for _ in range(r.u32())]
     r.skip(4)
     lod0_count, lod0_size = r.i32(), r.u32()
     if version >= 3 and lod0_count > 0 and r.u32():
@@ -800,8 +890,95 @@ def _parse_section(r: _Reader) -> Section:
     section.lod_vertices = _decode_pool(lod_raw, lod_count, lod_size, section)
     section.lod0_vertices = _decode_pool(lod0_raw, max(lod0_count, 0), lod0_size, section)
     section.subsections = subs
-    _skip_tail(r, version, lod0_count)
+    if fm3:  # FM3 sections end with their (empty) LOD0 pool
+        _fm3_uv_regions(section)
+    else:
+        _skip_tail(r, version, lod0_count)
     return section
+
+
+def _fm3_uv_regions(section: Section) -> None:
+    """FM3 subsections hold atlas UVs and no UV transform; the other games' hold each part's UVs normalised to 0..1 and
+    the part's atlas region as its transform, which the converter reads as the region (the atlas packing, the rims, the
+    displays). Give FM3's the same shape: each subsection's UV bounding box (uv0, then uv1) becomes its transform and its
+    vertices are normalised into it. A vertex two subsections with different boxes share (about 2%) is copied for the
+    second, unless the copies would reach index 0xFFFF in a pool below it (a strip's restart index): then it keeps the
+    first box."""
+    import numpy as np
+
+    for pool_name, wants in (("lod_vertices", lambda lod: lod != 0), ("lod0_vertices", lambda lod: lod == 0)):
+        pool = getattr(section, pool_name)
+        users = [u for u in section.subsections if wants(u.lod)]
+        n = len(pool)
+        if not n or not users:
+            continue
+        arrays = getattr(pool, "_arrays", None)
+        if arrays is None:
+            pos = np.array([v.position for v in pool], dtype=np.float64)
+            nrm = np.array([v.normal for v in pool], dtype=np.float64)
+            uv0 = np.array([v.uv0 for v in pool], dtype=np.float64)
+            uv1 = np.array([v.uv1 for v in pool], dtype=np.float64)
+        else:
+            pos, nrm, uv0, uv1 = (np.asarray(a, dtype=np.float64) for a in arrays[:4])
+        # a few sections' uv1 halves are NaN or garbage (the DB9's and the Ultimate TT RS's trunk): no box from them
+        uv0, uv1 = np.nan_to_num(uv0, nan=0.0, posinf=0.0, neginf=0.0), np.nan_to_num(uv1, nan=0.0, posinf=0.0, neginf=0.0)
+
+        def box(uv: "np.ndarray") -> tuple[float, float, float, float]:
+            lo, hi = uv.min(axis=0), uv.max(axis=0)
+            scale = hi - lo
+            scale = np.where(scale > 1e-9, scale, 1.0)
+            return (float(lo[0]), float(scale[0]), float(lo[1]), float(scale[1]))
+
+        owner = np.full(n, -1, dtype=np.int64)
+        transforms: list[tuple[float, ...]] = []
+        extra_rows: list[int] = []  # the source row of each copy
+        allow_copies = n >= 0xFFFF
+        for k, sub in enumerate(users):
+            idx = np.asarray(sub.indices, dtype=np.int64)
+            live = idx[idx < n]
+            if not live.size:
+                transforms.append(tuple(sub.uv_transform))
+                continue
+            rows = np.unique(live)
+            t = box(uv0[rows]) + box(uv1[rows])
+            if sub.material.lower() == "digital_gauge":
+                # FM3's displays hold no face picture in uv1 (the X5's maps half the cabin atlas, the S4's the gearbox):
+                # no second transform, so the converter draws the display dark, as an FM4 one without a picture
+                t = t[:4] + (0.0, 0.0, 0.0, 0.0)
+            transforms.append(t)
+            taken = owner[rows]
+            clash = rows[(taken >= 0) & np.array([taken_k < 0 or transforms[taken_k] != t for taken_k in taken])]
+            owner[rows[taken < 0]] = k
+            if clash.size and (allow_copies or n + len(extra_rows) + clash.size < 0xFFFF):
+                remap = np.arange(n, dtype=np.int64)
+                start = n + len(extra_rows)
+                remap[clash] = np.arange(start, start + clash.size)
+                extra_rows.extend(int(c) for c in clash)
+                sub.indices = [int(remap[i]) if i < n else int(i) for i in sub.indices]
+            sub.uv_transform = t
+            sub._triangles = None
+        if extra_rows:
+            src = np.asarray(extra_rows, dtype=np.int64)
+            pos, nrm, uv0, uv1 = (np.concatenate((a, a[src])) for a in (pos, nrm, uv0, uv1))
+        # each row normalised by the box of the subsection that owns it (a copy: the one it was made for)
+        row_t = np.zeros((len(pos), 8))
+        row_t[:, 1] = row_t[:, 3] = row_t[:, 5] = row_t[:, 7] = 1.0
+        for k, sub in enumerate(users):
+            if owner.size and (owner == k).any():
+                row_t[np.flatnonzero(owner == k)] = transforms[k][:8]
+        for k, sub in enumerate(users):  # the copies: rows past n that this subsection's indices name
+            idx = np.asarray(sub.indices, dtype=np.int64)
+            mine = np.unique(idx[(idx >= n) & (idx < len(pos))])
+            if mine.size:
+                row_t[mine] = transforms[k][:8]
+        uv0 = np.column_stack(((uv0[:, 0] - row_t[:, 0]) / row_t[:, 1], (uv0[:, 1] - row_t[:, 2]) / row_t[:, 3]))
+        safe5, safe7 = np.where(row_t[:, 5] != 0, row_t[:, 5], 1.0), np.where(row_t[:, 7] != 0, row_t[:, 7], 1.0)
+        uv1 = np.column_stack(((uv1[:, 0] - row_t[:, 4]) / safe5, (uv1[:, 1] - row_t[:, 6]) / safe7))
+        items = [
+            Vertex(tuple(p), tuple(a), tuple(b), tuple(q))
+            for p, a, b, q in zip(pos.tolist(), uv0.tolist(), uv1.tolist(), nrm.tolist())
+        ]
+        setattr(section, pool_name, _VertexPool(items, (pos, nrm, uv0, uv1, None)))
 
 
 def _skip_tail(r: _Reader, version: int, lod0_count: int) -> None:

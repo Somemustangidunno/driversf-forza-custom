@@ -6,7 +6,7 @@ Settings (manager.json "traffic"; keys are package keys, so they survive reinsta
 
     {"cars": {"<key>": {"traffic": false, "regions": [6, 9]}},
      "ambient": {"default": {...set settings...}, "sets": {"Chapter 7": {...}}, "seed": 0},
-     "iv": {"ports": true, "per_region": 24}}
+     "iv": {"ports": true, "per_region": 24, "mix": false, "rotate": 0}}
 
 Set settings (ambient.default for every story set, ambient.sets.<name> over it for one):
 
@@ -327,6 +327,21 @@ PLUGIN_INI = Path("plugins") / "dsfcars.ini"
 SCRIPTS = Path("media") / "ScriptsLuaScripts.fchunk"
 
 
+_LIVERY: dict[tuple[str, str], bool] = {}
+
+
+def _race_livery(game: str, media: str) -> bool:
+    """livery.race_livery of an installed car, from its game's gamedb (cached per process)."""
+    key = (game.upper(), media.lower())
+    if key not in _LIVERY:
+        from dsfforza.build import fm4_dlc
+        from dsfforza.convert import livery
+
+        path = fm4_dlc.gamedb_path(game) if game and media else None
+        _LIVERY[key] = bool(path and path.exists() and livery.race_livery(path, media))
+    return _LIVERY[key]
+
+
 def dlc_media() -> set[str]:
     """The FM4 DLC cars' media names (tools/batches/fm4-dlc.txt): packages don't record their
     pack, so the "dlc" selector matches FM4 cars by these."""
@@ -399,7 +414,8 @@ class TrafficControl:
     # --- which cars ---
 
     def cars(self) -> dict[str, dict]:
-        """{key: {id, enabled, name, make, game, media, dlc, traffic, regions}} of the installed cars."""
+        """{key: {id, enabled, name, make, game, media, dlc, livery, traffic, regions}} of the installed cars. A race-livery
+        car (livery.race_livery: its race livery's atlas makes it the biggest to hold) is off traffic unless turned on."""
         dlc = dlc_media()
         out = {}
         for key, c in sorted(self.m.state["cars"].items(), key=lambda kv: kv[0].casefold()):
@@ -408,6 +424,7 @@ class TrafficControl:
             game = (src.get("game") or "").upper()
             media = src.get("media") or ""
             mine = self.t["cars"].get(key) or {}
+            livery = not key.startswith("police.") and _race_livery(game, media)
             out[key] = {
                 "id": c["id"],
                 "enabled": c["enabled"],
@@ -416,13 +433,14 @@ class TrafficControl:
                 "game": game,
                 "media": media,
                 "dlc": game == "FM4" and media in dlc,
-                "traffic": mine.get("traffic", True),
+                "livery": livery,
+                "traffic": mine.get("traffic", not livery),
                 "regions": mine.get("regions"),
             }
         return out
 
     def select(self, selectors: list[str]) -> list[str]:
-        """Keys for selectors: a key, make:<MAKE>, game:FH1|FM4, dlc, all."""
+        """Keys for selectors: a key, make:<MAKE>, game:FH1|FM4, dlc, livery, all."""
         cars = self.cars()
         out: list[str] = []
         for sel in selectors:
@@ -431,6 +449,8 @@ class TrafficControl:
                 hits = list(cars)
             elif low == "dlc":
                 hits = [k for k, c in cars.items() if c["dlc"]]
+            elif low == "livery":
+                hits = [k for k, c in cars.items() if c["livery"]]
             elif low.startswith("make:"):
                 hits = [k for k, c in cars.items() if c["make"] == sel[5:].upper()]
             elif low.startswith("game:"):
@@ -438,7 +458,7 @@ class TrafficControl:
             elif sel in cars:
                 hits = [sel]
             else:
-                raise SystemExit(f"{sel}: no installed car or selector (a key, make:<MAKE>, game:FH1|FM4, dlc, all)")
+                raise SystemExit(f"{sel}: no installed car or selector (a key, make:<MAKE>, game:FH1|FM4, dlc, livery, all)")
             out += [k for k in hits if k not in out]
         return out
 
@@ -457,12 +477,12 @@ class TrafficControl:
     # --- settings ---
 
     def set_traffic(self, keys: list[str], *, on: bool) -> None:
+        cars = self.cars()
         for key in keys:
             entry = self.t["cars"].setdefault(key, {})
-            if on:
-                entry.pop("traffic", None)
-            else:
-                entry["traffic"] = False
+            entry.pop("traffic", None)
+            if on != (not cars.get(key, {}).get("livery", False)):  # stored only where it differs from the default
+                entry["traffic"] = on
             if not entry:
                 del self.t["cars"][key]
 
@@ -648,6 +668,8 @@ class TrafficControl:
                 f"\tports = {ports},",
                 f"\tvanilla = {'false' if iv.get('vanilla') is False else 'true'},",
                 f"\tper_region = {int(iv.get('per_region', 24))},",
+                f"\tmix = {'true' if iv.get('mix') else 'false'},",
+                f"\trotate = {int(iv.get('rotate', 0))},",
                 "\tcars = {",
                 *rows,
                 "\t},",
@@ -682,7 +704,9 @@ class TrafficControl:
         out.append(
             f"interesting vehicles: ports {'off' if iv.get('ports') is False else 'on'}, "
             f"the game's {'off' if iv.get('vanilla') is False else 'on'}, "
-            f"{int(iv.get('per_region', 24))} per region (at most 128 in a region with the vanilla IDs)"
+            f"{int(iv.get('per_region', 24))} per region (at most 128 in a region with the vanilla IDs), "
+            + ("spread through the lists, " if iv.get("mix") else "after the game's, ")
+            + (f"dealt again every {int(iv['rotate'])} min" if iv.get("rotate") else "dealt once")
         )
         ai_path = self.game_ai()
         if ai_path.exists():

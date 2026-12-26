@@ -1,0 +1,393 @@
+diff --git a/Common/LuaScripts/gamelogic/felony/felony_getaway.lua b/Common/LuaScripts/gamelogic/felony/felony_getaway.lua
+--- a/Common/LuaScripts/gamelogic/felony/felony_getaway.lua
++++ b/Common/LuaScripts/gamelogic/felony/felony_getaway.lua
+@@ -1,4 +1,11 @@
++-- Felony Rework: felony level thresholds (the felony score, the willpower earned, that a level starts at): level 2 starts at 1500,
++-- 3 at heat3Score, 4 at heat4Score, 5 at heat5Score, 6 at heat6Score (the original 1000, 3000, 4500, 7500, 10000). Raised again
++-- when fast cars started in at level 3: the levels above it needed more room.
+ module("felony_getaway", package.seeall)
++heat3Score = 6500   -- the felony score felony level 3 starts at (4500 before)
++heat4Score = 10000  -- level 4 (7000 before)
++heat5Score = 30000  -- level 5 (20000 before, 12500 in the original)
++heat6Score = 55000  -- level 6 (40000 before, 25000 in the original)
+ local promptTable = {
+   counter = true,
+   priority = 3,
+@@ -243,9 +250,13 @@
+   end
+ end
+ offenseAmount = 6
++maxTicketCost = 10000  -- the most a traffic stop fine can be (willpower); reached at 10 million willpower (felony_rework.FelonyRework_fineDivisor)
+ function felonyTicket()
++  if felony_rework.FelonyRework_noFine then  -- spotted again before the repair was done: no fine to pay
++    return
++  end
+   -- ticketCost = ProfileSettings.GetWillpower() / 10.00
+-    ticketCost = offenseAmount + ProfileSettings.GetWillpower() / 5.00
++    ticketCost = math.min(offenseAmount + ProfileSettings.GetWillpower() / (felony_rework.FelonyRework_fineDivisor or 1000.00), maxTicketCost)  -- a traffic stop fine is capped
+   feedbackSystem.menusMaster.blockHintButton(true)
+   local primaryFineParams = {
+     prompt = tostring(math.ceil(ticketCost)) .. tostring("%S"),
+@@ -516,6 +527,14 @@
+   end
+   felony_rework.FelonyRework_forceUpdateSpecialVehicles()
+ end
++-- Felony Rework: how far back a chaser follows (metres) in the follow phase between two attack waves, by felony level (it was 35 at every level);
++-- damaged units and heavy vehicles (`careful`) keep half as much again. The attack wave's own distance is groupFollowMinDistance in the level's tactics.
++FelonyRework_followDistances = { [0] = 20, [1] = 20, [2] = 14, [3] = 10, [4] = 8, [5] = 6, [6] = 5 }
++function FelonyRework_followDistance(careful)
++  local level = getCurrentHeatLevel() or 4
++  local distance = FelonyRework_followDistances[math.max(0, math.min(6, math.floor(level)))] or 8
++  return careful and distance * 1.5 or distance
++end
+ function getCurrentHeatLevel()
+   local currentHeatlevel
+   if heatTable["Heat0"] == true then
+@@ -650,7 +669,7 @@
+     end
+   end
+   if resistedArrest or skipTrafficStop then
+-    if getCurrentHeatLevel() ~= 1 and felony_feedback.felonyHUDTable.value < 1000 then
++    if getCurrentHeatLevel() ~= 1 and felony_feedback.felonyHUDTable.value < 1500 then
+ 	  heatTable["Heat0"] = false
+       heatTable["Heat1"] = true
+ 	  heatTable["Heat2"] = false
+@@ -663,7 +682,7 @@
+ 	  moodSystem.addMoodFlash("Awesome", "Awesome", 0.35, 2)
+ 	  Getaway.SetSettings(localPlayer.primaryFelony.getawayGameVehicle, Heat[1])
+       print("getawaysettings changed to Heat1")
+-    elseif getCurrentHeatLevel() ~= 2 and felony_feedback.felonyHUDTable.value >= 1000 and felony_feedback.felonyHUDTable.value < 3000 then
++    elseif getCurrentHeatLevel() ~= 2 and felony_feedback.felonyHUDTable.value >= 1500 and felony_feedback.felonyHUDTable.value < heat3Score then
+ 	  heatTable["Heat0"] = false
+ 	  heatTable["Heat1"] = false
+       heatTable["Heat2"] = true
+@@ -676,7 +695,7 @@
+ 	  moodSystem.addMoodFlash("Awesome", "Awesome", 0.35, 2.5)
+ 	  Getaway.SetSettings(localPlayer.primaryFelony.getawayGameVehicle, Heat[2])
+       print("getawaysettings changed to Heat2")
+-    elseif getCurrentHeatLevel() ~= 3 and felony_feedback.felonyHUDTable.value >= 3000 and felony_feedback.felonyHUDTable.value < 4500 then
++    elseif getCurrentHeatLevel() ~= 3 and felony_feedback.felonyHUDTable.value >= heat3Score and felony_feedback.felonyHUDTable.value < heat4Score then
+ 	  heatTable["Heat0"] = false
+ 	  heatTable["Heat1"] = false
+ 	  heatTable["Heat2"] = false
+@@ -689,7 +708,7 @@
+ 	  heatMultiplier = 4
+ 	  Getaway.SetSettings(localPlayer.primaryFelony.getawayGameVehicle, Heat[3])
+       print("getawaysettings changed to Heat3")
+-    elseif getCurrentHeatLevel() ~= 4 and felony_feedback.felonyHUDTable.value >= 4500 and felony_feedback.felonyHUDTable.value < 7500 then
++    elseif getCurrentHeatLevel() ~= 4 and felony_feedback.felonyHUDTable.value >= heat4Score and felony_feedback.felonyHUDTable.value < heat5Score then
+ 	  heatTable["Heat0"] = false
+ 	  heatTable["Heat1"] = false
+ 	  heatTable["Heat2"] = false
+@@ -702,7 +721,7 @@
+ 	  moodSystem.addMoodFlash("Awesome", "Awesome", 0.35, 3.5)
+ 	  Getaway.SetSettings(localPlayer.primaryFelony.getawayGameVehicle, Heat[4])
+       print("getawaysettings changed to Heat4")
+-    elseif getCurrentHeatLevel() ~= 5 and felony_feedback.felonyHUDTable.value >= 7500 and felony_feedback.felonyHUDTable.value < 10000 then
++    elseif getCurrentHeatLevel() ~= 5 and felony_feedback.felonyHUDTable.value >= heat5Score and felony_feedback.felonyHUDTable.value < heat6Score then
+ 	  heatTable["Heat0"] = false
+ 	  heatTable["Heat1"] = false
+ 	  heatTable["Heat2"] = false
+@@ -716,7 +735,7 @@
+ 	  Getaway.SetSettings(localPlayer.primaryFelony.getawayGameVehicle, Heat[5])
+ 	  Sound.OverrideAmbience("WakingNightmare")
+       print("getawaysettings changed to Heat5")
+-    elseif getCurrentHeatLevel() ~= 6 and felony_feedback.felonyHUDTable.value >= 10000 then
++    elseif getCurrentHeatLevel() ~= 6 and felony_feedback.felonyHUDTable.value >= heat6Score then
+ 	  heatTable["Heat0"] = false
+ 	  heatTable["Heat1"] = false
+ 	  heatTable["Heat2"] = false
+@@ -914,6 +933,7 @@
+ end
+ FelHitAndRunValid = false
+ function getawayCollsionCallback2(collisionData)
++  pcall(felony_rework.FelonyRework_scannerCollision, collisionData)
+   if collisionData and collisionData.GameVehicle and collisionData.CollidedGameVehicle and localPlayer.currentVehicle and localPlayer.currentVehicle.gameVehicle == collisionData.GameVehicle and not Getaway.IsAChaser(collisionData.CollidedGameVehicle) and collisionData.Force >= 4000 then
+     if g_NetworkTime - timeSinceLastCollision > 1 then
+       FelHitAndRunValid = true
+@@ -1004,7 +1024,7 @@
+ 	  end
+ 	  if FelonyReworkConfig_PursuitTermination == true then
+ 	    if not pursuitTerminationScoreSet then
+-	      pursuitTerminationScore = math.random(15000, 20000)
++	      pursuitTerminationScore = math.random(math.floor(heat6Score * 1.05), math.floor(heat6Score * 1.4))  -- 26250 to 35000 with level 6 at 25000
+ 		  pursuitTerminationScoreSet = true
+ 	    end
+ 	  end
+@@ -1178,6 +1198,7 @@
+   unregisterAllGoalCallbacks()
+ end
+ function escaped(getawayGameVehicle)
++  pcall(felony_rework.FelonyRework_escapeNeedsRepair, getawayGameVehicle)
+   removeUserUpdateFunction("bustedCountdown")
+   removeUserUpdateFunction("escapeCountdown")
+   garage.enable(true, true)
+@@ -1200,8 +1221,9 @@
+     iCamActivationTableInput(iCamParams)
+     -- scoreSystem.willpowerReward(felony_feedback.felonyHUDTable.value * heatMultiplier, "copChase")
+     progressionSystem.saveGame("escaped the cops in a freedrive felony")
+-    local reward = (feedbackSystem.menusMaster.setWillpowerComma(felony_feedback.felonyHUDTable.value * heatMultiplier))
+-	scoreSystem.willpowerReward((felony_feedback.felonyHUDTable.value * heatMultiplier), "copChase")
++    local escapePaid = felony_feedback.felonyHUDTable.value * heatMultiplier * (felony_rework.FelonyRework_pursuitPayMultiplier or 1) * (felony_rework.FelonyRework_partialEscapeShare or 1)
++    local reward = (feedbackSystem.menusMaster.setWillpowerComma(escapePaid))
++	scoreSystem.willpowerReward(escapePaid, "copChase")
+ 	print(reward)
+     feedbackSystem.menusMaster.secondaryTextPromptParam({
+       prompt = "+" .. tostring(reward) .. tostring("%S"),
+@@ -1222,6 +1244,7 @@
+   clearAllSearchingCops = true
+ end
+ function finePaid(getawayGameVehicle)
++  print("[Scanner] fine paid")
+   Getaway.StopAll()
+   removeUserUpdateFunction("bustedCountdown")
+   removeUserUpdateFunction("escapeCountdown")
+@@ -1447,8 +1470,8 @@
+       priority = 1,
+       delayTime = 3
+     })
+-	local reward = (-math.floor(felony_feedback.felonyHUDTable.value * heatMultiplier))
+-	scoreSystem.willpowerReward((-math.floor(felony_feedback.felonyHUDTable.value * heatMultiplier)), "copChase")
++	local reward = (-math.floor(felony_feedback.felonyHUDTable.value * heatMultiplier * (felony_rework.FelonyRework_bustedPayMultiplier or 1)))
++	scoreSystem.willpowerReward((-math.floor(felony_feedback.felonyHUDTable.value * heatMultiplier * (felony_rework.FelonyRework_bustedPayMultiplier or 1))), "copChase")
+ 	print(reward)
+ 	progressionSystem.saveGame("got busted by cops in freedrive felony")
+     feedbackSystem.menusMaster.secondaryTextPromptParam({
+@@ -1509,8 +1532,8 @@
+     iCamActivationTableInput(iCamParams2)
+     -- scoreSystem.willpowerReward(- felony_feedback.felonyHUDTable.value/2, "copChase")
+     -- local reward = feedbackSystem.menusMaster.setWillpowerComma(- felony_feedback.felonyHUDTable.value/2)
+-	local reward = (-math.floor(felony_feedback.felonyHUDTable.value * heatMultiplier))
+-	scoreSystem.willpowerReward((-math.floor(felony_feedback.felonyHUDTable.value * heatMultiplier)), "copChase")
++	local reward = (-math.floor(felony_feedback.felonyHUDTable.value * heatMultiplier * (felony_rework.FelonyRework_bustedPayMultiplier or 1)))
++	scoreSystem.willpowerReward((-math.floor(felony_feedback.felonyHUDTable.value * heatMultiplier * (felony_rework.FelonyRework_bustedPayMultiplier or 1))), "copChase")
+ 	print(reward)
+ 	progressionSystem.saveGame("got wrecked in freedrive felony")
+     feedbackSystem.menusMaster.secondaryTextPromptParam({
+@@ -1529,6 +1552,8 @@
+ -- addFelChaserJoined = false
+ getawayChasers = {}
+ function chaserAdded(getawayGameVehicle, chaserGameVehicle)
++  felony_rework.FelonyRework_copDriver(chaserGameVehicle)
++  pcall(function() print("Chaser joined: model " .. tostring(chaserGameVehicle.model_id) .. ", emergency type " .. tostring(GameVehicleResource.getEmergencyType(chaserGameVehicle))) end)
+   if not felony_rework.FelonyRework_tableContainsValue(getawayChasers, chaserGameVehicle) then
+     table.insert(getawayChasers, chaserGameVehicle)
+ 	print("ADDED VEHICLE: " .. tostring(chaserGameVehicle) .. " TO CHASER TABLE")
+@@ -1647,6 +1672,7 @@
+ FelChaseEvasion = false
+ getawaySearch = false
+ function escapingStarted(getawayGameVehicle, timer)
++  print("[Scanner] escaping started")
+   local losingLastChaserTimer = timer
+   local startTime = g_NetworkTime
+   local warningPrompt = "ID:231167"
+@@ -1734,6 +1760,7 @@
+   end
+ end
+ function escapingStopped(getawayGameVehicle)
++  print("[Scanner] escaping stopped")
+   escapingStartedCooldown = g_NetworkTime
+   removeUserUpdateFunction("escapeCountdown")
+   feedbackSystem.menusMaster.clearPrimaryTextPrompt()
+@@ -1755,6 +1782,7 @@
+   searchDelay = false
+ end
+ function bustedStarted(getawayGameVehicle, timer)
++  print("[Scanner] busting started")
+   local bustedTimer = timer
+   local startTime = g_NetworkTime
+   if not isMissionActive() then
+@@ -1790,6 +1818,7 @@
+ end
+ FelEscapeBust = false
+ function bustedStopped(getawayGameVehicle)
++  print("[Scanner] busting stopped")
+   removeUserUpdateFunction("bustedCountdown")
+   feedbackSystem.menusMaster.clearPrimaryTextPrompt()
+   if goalCallbacks.notBeingBusted then
+@@ -2074,7 +2103,7 @@
+ 	    getawayChaserAttackCooldown = true
+ 		--
+ 		getawayChaserTakedownParams = {}
+-	    getawayChaserTakedownParams.groupFollowMinDistance = 20
++	    getawayChaserTakedownParams.groupFollowMinDistance = 8
+         getawayChaserTakedownParams.groupTakeDownTimeBetweenAttacks = 0
+         getawayChaserTakedownParams.groupTakeDownFollowDistanceforNonAttackers = 20
+         getawayChaserTakedownParams.groupTakeDownMaxAttackersAtOnceFollowing = 0
+@@ -2097,7 +2126,7 @@
+ 	    getawayChaserTakedownParams.groupTakeDownEnableFollowBehind = false
+ 	    getawayChaserTakedownParams.groupTakeDownFollowInFront = false
+ 	    getawayChaserTakedownParams.groupTakeDownFollowOnTop = false
+-	    getawayChaserTakedownParams.groupFollowMinDistance = 20
++	    getawayChaserTakedownParams.groupFollowMinDistance = 8
+         getawayChaserTakedownParams.groupTakeDownTimeBetweenAttacks = 0
+         getawayChaserTakedownParams.groupTakeDownFollowDistanceforNonAttackers = 10
+         getawayChaserTakedownParams.groupTakeDownMaxAttackersAtOnceFollowing = 10
+@@ -2123,17 +2152,17 @@
+ 	    getawayChaserTakedownParams.groupTakeDownEnableFollowBehind = false
+ 	    getawayChaserTakedownParams.groupTakeDownFollowInFront = false
+ 	    getawayChaserTakedownParams.groupTakeDownFollowOnTop = false
+-	    getawayChaserTakedownParams.groupFollowMinDistance = 15
++	    getawayChaserTakedownParams.groupFollowMinDistance = 6
+         getawayChaserTakedownParams.groupTakeDownTimeBetweenAttacks = 0
+         getawayChaserTakedownParams.groupTakeDownFollowDistanceforNonAttackers = 0
+         getawayChaserTakedownParams.groupTakeDownMaxAttackersAtOnceFollowing = 10
+         getawayChaserTakedownParams.groupTakeDownMaxAttackersAtOnceIntercepting = 0
+         getawayChaserTakedownParams.groupTakeDownMaxAttackersAtOnceStationary = 10
+ 		getawayChaserTakedownParams.groupTakeDownPerformanceBoost = FelonyRework_groupTakeDownPerformanceBoost
+-        if g_NetworkTime - getawayChaserAttackCooldownTimer >= math.random(30,60) then
++        if g_NetworkTime - getawayChaserAttackCooldownTimer >= math.random(25,50) then
+           getawayChaserAttackCooldown = false
+         end
+-		chaserAttackingTime = 35
++		chaserAttackingTime = 30
+ 	  elseif getCurrentHeatLevel() == 3 then
+ 	    -- getawayChaserFollowParams = {}
+ 	    -- getawayChaserFollowParams.groupFollowMinDistance = 10
+@@ -2149,14 +2178,14 @@
+ 	    getawayChaserTakedownParams.groupTakeDownEnableFollowBehind = true
+ 	    getawayChaserTakedownParams.groupTakeDownFollowInFront = false
+ 	    getawayChaserTakedownParams.groupTakeDownFollowOnTop = false
+-	    getawayChaserTakedownParams.groupFollowMinDistance = 10
++	    getawayChaserTakedownParams.groupFollowMinDistance = 4
+         getawayChaserTakedownParams.groupTakeDownTimeBetweenAttacks = 0
+         getawayChaserTakedownParams.groupTakeDownFollowDistanceforNonAttackers = 0
+         getawayChaserTakedownParams.groupTakeDownMaxAttackersAtOnceFollowing = 10
+         getawayChaserTakedownParams.groupTakeDownMaxAttackersAtOnceIntercepting = 0
+         getawayChaserTakedownParams.groupTakeDownMaxAttackersAtOnceStationary = 10
+ 		getawayChaserTakedownParams.groupTakeDownPerformanceBoost = FelonyRework_groupTakeDownPerformanceBoost
+-        if g_NetworkTime - getawayChaserAttackCooldownTimer >= math.random(20,45) then
++        if g_NetworkTime - getawayChaserAttackCooldownTimer >= math.random(16,36) then
+           getawayChaserAttackCooldown = false
+         end
+ 		chaserAttackingTime = 45
+@@ -2175,17 +2204,17 @@
+ 	    getawayChaserTakedownParams.groupTakeDownEnableFollowBehind = true
+ 	    getawayChaserTakedownParams.groupTakeDownFollowInFront = false
+ 	    getawayChaserTakedownParams.groupTakeDownFollowOnTop = false
+-	    getawayChaserTakedownParams.groupFollowMinDistance = 10
++	    getawayChaserTakedownParams.groupFollowMinDistance = 3
+         getawayChaserTakedownParams.groupTakeDownTimeBetweenAttacks = 0
+         getawayChaserTakedownParams.groupTakeDownFollowDistanceforNonAttackers = 0
+         getawayChaserTakedownParams.groupTakeDownMaxAttackersAtOnceFollowing = 10
+         getawayChaserTakedownParams.groupTakeDownMaxAttackersAtOnceIntercepting = 0
+         getawayChaserTakedownParams.groupTakeDownMaxAttackersAtOnceStationary = 10
+ 		getawayChaserTakedownParams.groupTakeDownPerformanceBoost = FelonyRework_groupTakeDownPerformanceBoost
+-        if g_NetworkTime - getawayChaserAttackCooldownTimer >= math.random(20,30) then
++        if g_NetworkTime - getawayChaserAttackCooldownTimer >= math.random(14,22) then
+           getawayChaserAttackCooldown = false
+         end
+-		chaserAttackingTime = 45
++		chaserAttackingTime = 60
+ 	  elseif getCurrentHeatLevel() == 5 then
+ 	    -- getawayChaserFollowParams = {}
+ 	    -- getawayChaserFollowParams.groupFollowMinDistance = 5
+@@ -2201,17 +2230,17 @@
+ 	    getawayChaserTakedownParams.groupTakeDownEnableFollowBehind = true
+ 	    getawayChaserTakedownParams.groupTakeDownFollowInFront = true
+ 	    getawayChaserTakedownParams.groupTakeDownFollowOnTop = false
+-	    getawayChaserTakedownParams.groupFollowMinDistance = 5
++	    getawayChaserTakedownParams.groupFollowMinDistance = 2
+         getawayChaserTakedownParams.groupTakeDownTimeBetweenAttacks = 0
+         getawayChaserTakedownParams.groupTakeDownFollowDistanceforNonAttackers = 0
+         getawayChaserTakedownParams.groupTakeDownMaxAttackersAtOnceFollowing = 10
+         getawayChaserTakedownParams.groupTakeDownMaxAttackersAtOnceIntercepting = 0
+         getawayChaserTakedownParams.groupTakeDownMaxAttackersAtOnceStationary = 10
+ 		getawayChaserTakedownParams.groupTakeDownPerformanceBoost = FelonyRework_groupTakeDownPerformanceBoost
+-        if g_NetworkTime - getawayChaserAttackCooldownTimer >= math.random(10,20) then
++        if g_NetworkTime - getawayChaserAttackCooldownTimer >= math.random(8,15) then
+           getawayChaserAttackCooldown = false
+         end
+-		chaserAttackingTime = 60
++		chaserAttackingTime = 90
+ 	  elseif getCurrentHeatLevel() == 6 then
+ 	    -- getawayChaserFollowParams = {}
+ 	    -- getawayChaserFollowParams.groupFollowMinDistance = 5
+@@ -2227,17 +2256,17 @@
+ 	    getawayChaserTakedownParams.groupTakeDownEnableFollowBehind = true
+ 	    getawayChaserTakedownParams.groupTakeDownFollowInFront = true
+ 	    getawayChaserTakedownParams.groupTakeDownFollowOnTop = false
+-	    getawayChaserTakedownParams.groupFollowMinDistance = 5
++	    getawayChaserTakedownParams.groupFollowMinDistance = 2
+         getawayChaserTakedownParams.groupTakeDownTimeBetweenAttacks = 0
+         getawayChaserTakedownParams.groupTakeDownFollowDistanceforNonAttackers = 0
+         getawayChaserTakedownParams.groupTakeDownMaxAttackersAtOnceFollowing = 10
+         getawayChaserTakedownParams.groupTakeDownMaxAttackersAtOnceIntercepting = 10
+         getawayChaserTakedownParams.groupTakeDownMaxAttackersAtOnceStationary = 10
+ 		getawayChaserTakedownParams.groupTakeDownPerformanceBoost = FelonyRework_groupTakeDownPerformanceBoost
+-        if g_NetworkTime - getawayChaserAttackCooldownTimer >= math.random(5,10) then
++        if g_NetworkTime - getawayChaserAttackCooldownTimer >= math.random(4,8) then
+           getawayChaserAttackCooldown = false
+         end
+-		chaserAttackingTime = 60
++		chaserAttackingTime = 120
+ 	  end
+ 	end
+ 	if getCurrentHeatLevel() == nil then
+@@ -2255,17 +2284,17 @@
+ 	  -- getawayChaserTakedownParams.groupTakeDownEnableFollowBehind = true
+ 	  -- getawayChaserTakedownParams.groupTakeDownFollowInFront = false
+ 	  -- getawayChaserTakedownParams.groupTakeDownFollowOnTop = false
+-	  getawayChaserTakedownParams.groupFollowMinDistance = 10
++	  getawayChaserTakedownParams.groupFollowMinDistance = 4
+       getawayChaserTakedownParams.groupTakeDownTimeBetweenAttacks = 0
+       getawayChaserTakedownParams.groupTakeDownFollowDistanceforNonAttackers = 10
+       getawayChaserTakedownParams.groupTakeDownMaxAttackersAtOnceFollowing = 0
+       getawayChaserTakedownParams.groupTakeDownMaxAttackersAtOnceIntercepting = 10
+       getawayChaserTakedownParams.groupTakeDownMaxAttackersAtOnceStationary = 10
+       getawayChaserTakedownParams.groupTakeDownPerformanceBoost = FelonyRework_groupTakeDownPerformanceBoost
+-      if g_NetworkTime - getawayChaserAttackCooldownTimer >= math.random(20,30) then
++      if g_NetworkTime - getawayChaserAttackCooldownTimer >= math.random(16,24) then
+         getawayChaserAttackCooldown = false
+       end
+-	  chaserAttackingTime = 30
++	  chaserAttackingTime = 45
+ 	end
+     if not getawayChaserAttacking and not getawayChaserAttackCooldown then
+       for i, vehicle in ipairs(getawayChasers) do
+@@ -2284,15 +2313,15 @@
+ 	        ActiveLifeAI.setGroupBehaviour(vehicle, "Takedown")
+ 		    ActiveLifeAI.setGroupTakedownParameters(vehicle, getawayChaserHeavyTakedownParams)
+ 	      elseif vehicle.damage >= 0.65 and vehicle.model_id ~= 118 and felony_rework.FelonyRework_tableContainsValue(damagedFelonyChasers, vehicle) then
+-		    getawayChaserFollowVeryCarefulParams.groupFollowMinDistance = 35 -- 70
++		    getawayChaserFollowVeryCarefulParams.groupFollowMinDistance = FelonyRework_followDistance(true) -- was 35
+ 	        ActiveLifeAI.setGroupBehaviour(vehicle, "Follow")
+ 		    ActiveLifeAI.setGroupFollowParameters(vehicle, getawayChaserFollowVeryCarefulParams)
+ 	      elseif vehicle.damage >= 0.65 and vehicle.model_id ~= 118 and not felony_rework.FelonyRework_tableContainsValue(damagedFelonyChasers, vehicle) then
+-		    getawayChaserFollowCarefulParams.groupFollowMinDistance = 35 -- 50
++		    getawayChaserFollowCarefulParams.groupFollowMinDistance = FelonyRework_followDistance(true) -- was 35
+ 	        ActiveLifeAI.setGroupBehaviour(vehicle, "Follow")
+ 		    ActiveLifeAI.setGroupFollowParameters(vehicle, getawayChaserFollowCarefulParams)
+ 		  elseif vehicle.damage < 0.65 and vehicle.model_id ~= 118 then
+-		    getawayChaserFollowCarefulParams.groupFollowMinDistance = 35 -- 50
++		    getawayChaserFollowCarefulParams.groupFollowMinDistance = FelonyRework_followDistance(true) -- was 35
+ 	        ActiveLifeAI.setGroupBehaviour(vehicle, "Follow")
+ 		    ActiveLifeAI.setGroupFollowParameters(vehicle, getawayChaserFollowCarefulParams)
+ 		  end
+@@ -2338,7 +2367,7 @@
+ 	        ActiveLifeAI.setGroupBehaviour(vehicle, "Takedown")
+ 		    ActiveLifeAI.setGroupTakedownParameters(vehicle, getawayChaserTakedownParams)
+ 		  else
+-		    getawayChaserFollowCarefulParams.groupFollowMinDistance = 35 -- 50
++		    getawayChaserFollowCarefulParams.groupFollowMinDistance = FelonyRework_followDistance(true) -- was 35
+ 			-- traits.rubberbandingToPlayerStrength = "Strong"
+ 			-- traits.groupAggression = "None"
+ 			-- traits.distanceFromFrontOfGroup = 50
+@@ -2353,7 +2382,7 @@
+ 		  end
+ 		else
+ 		  if vehicle.damage < 0.65 and vehicle.model_id ~= 118 then
+-		    getawayChaserFollowParams.groupFollowMinDistance = 35 -- 50
++		    getawayChaserFollowParams.groupFollowMinDistance = FelonyRework_followDistance() -- was 35
+ 			-- traits.rubberbandingToPlayerStrength = "Strong"
+ 			-- traits.groupAggression = "None"
+ 			-- traits.distanceFromFrontOfGroup = 20
+@@ -2401,7 +2430,7 @@
+ 		  elseif getCurrentHeatLevel() >= 6 and felonyLowHealthChaserCount > 2 then
+ 		    break
+ 		  else
+-	        getawayChaserFollowVeryCarefulParams.groupFollowMinDistance = 35 -- 70
++	        getawayChaserFollowVeryCarefulParams.groupFollowMinDistance = FelonyRework_followDistance(true) -- was 35
+ 			-- traits.rubberbandingToPlayerStrength = "Strong"
+ 			-- traits.groupAggression = "None"
+ 			-- traits.distanceFromFrontOfGroup = 70

@@ -1,0 +1,14 @@
+{
+ "patch": 16,
+ "title": "Chase camera 0.5 m closer on the three 911s on the RUF CTR3 host (CHASE_PULL_IN)",
+ "cars": [
+  "por_911gt2_12",
+  "por_997turbo_07",
+  "por_997gt3rs_07"
+ ],
+ "police": [
+  "por_911gt2_12",
+  "por_997turbo_07"
+ ],
+ "notes": "Built 2026-12-11; NOT checked in the game. handling.pull_in_chase_camera (CHASE_PULL_IN) takes 0.5 m off the host chase distance (p302 5.6 -> 5.1; 1.0 m -> 4.6 was too close in the game, 5.6 too far). Install: `install --update-cars --patch-log 16 --police --plain`."
+}

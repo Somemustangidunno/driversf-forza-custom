@@ -1,14 +1,10 @@
-_ref/
-out/
+# build output, caches and the player's own files
+/out/
+/.venv/
 __pycache__/
-assets/
-tools/game/lua/dsfcars/ported.lua
-tools/game/lua/dsfcars/hud.lua
-.claude/worktrees/
-.venv/
-dist/
-# Images go to GitHub with gh --attach, not into the repo (AGENTS.md).
-research/img/
-*.png
-*.jpg
-*.jpeg
+*.pyc
+/assets/*
+!/assets/PUT-YOUR-FORZA-ISOS-HERE.txt
+!/assets/stripe_text/
+/assets/stripe_text/*.ttf
+*.log

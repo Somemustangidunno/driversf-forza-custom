@@ -1,0 +1,12 @@
+diff --git a/Common/LuaScripts/gamelogic/felony/data/felonychasedata.lua b/Common/LuaScripts/gamelogic/felony/data/felonychasedata.lua
+--- a/Common/LuaScripts/gamelogic/felony/data/felonychasedata.lua
++++ b/Common/LuaScripts/gamelogic/felony/data/felonychasedata.lua
+@@ -4,7 +4,7 @@
+   maximumNumberOfChasers = 10,
+   radius = 170,
+   chaserCountHudDisplayRadius = 170,  
+-  escapeTime = 25,
++  escapeTime = 15,
+   cantEscapeTime = 10,
+   catchupWindowTime = 15,
+   getawayHelperTime = 300,

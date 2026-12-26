@@ -113,9 +113,11 @@ ACCEL_SOURCE = REPO / "tools" / "accel"
 ACCEL_OUT = REPO / "out" / "accel" / "dsff_accel.dll"
 BUNDLED_ACCEL = REPO / "plugin" / "dsff_accel.dll"  # in a release zip (src/dsfforza/build/package.py)
 DEFAULT_LIST = REPO / "tools" / "batches" / "all.txt"
+FM3_LIST = REPO / "tools" / "batches" / "fm3.txt"  # --fm3-ultimate: the Forza Motorsport 3 Ultimate Collection's cars FM4 doesn't have
 DEFAULT_OUT = REPO / "out" / "build"
 LOG_DIR = REPO / "out" / "logs"
 SAVE_BACKUPS = REPO / "out" / "save-backups"
+FULL_SPEED_JOBS = 10  # --full-speed
 ASI_ROOT_LIMIT = 3003  # every base ID below 1000 (3 entries each) plus SSIC, DMWK, BINF
 VS_INSTALLER = Path(r"C:\Program Files (x86)\Microsoft Visual Studio\Installer")
 VCVARS_DEFAULT = Path(r"C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars32.bat")
@@ -303,7 +305,9 @@ def dlc_preflight(packages: list, use: str = "build") -> list[str]:
         "named": "only the cars --list/--car names are built",
         "off": "left out (--no-fm4-dlc)",
     }[use]
-    return [f"FM4 DLC packs: {len(found)} ({', '.join(found)}); {how}", *notes]
+    games = {g: sum(p.game == g for p in packages) for g in ("FM4", "FH1")}
+    per_game = ", ".join(f"{g} {n}" for g, n in games.items() if n)
+    return [f"Forza DLC packs: {len(found)} ({per_game}): {', '.join(found)}; {how}", *notes]
 
 
 def count_cars(lists: list[Path], cars: list[str]) -> int:
@@ -374,9 +378,15 @@ def reuse_sources(dirs: BuildDirs, extra: list[Path], *, no_reuse: bool, discove
     return sources
 
 
-def start_staging(dirs: BuildDirs) -> str | None:
+def start_staging(dirs: BuildDirs, discard: bool = False) -> str | None:
     """Before a build: an out/build.new left by an interrupted run becomes out/build.partial
-    (reused from, deleted after the next finished build). Returns a note or None."""
+    (reused from, deleted after the next finished build). Returns a note or None.
+    discard (a full rebuild, --no-reuse): the interrupted build and an earlier partial one are deleted, not kept."""
+    if discard:
+        for left in (dirs.staging, dirs.partial):
+            if left.exists():
+                shutil.rmtree(left, ignore_errors=True)
+        return None
     if not dirs.staging.exists():
         return None
     if not (dirs.staging / "work").is_dir():
@@ -678,6 +688,10 @@ class Run:
             info += notes
         if self.installing:
             problems += self.install_checks()
+            if self.args.felony_patches:
+                problems += felonypatch.problems(game)
+            if self.args.uncap_speed:
+                problems += speedpatch.problems(game)
         found, notes = self.check_space(cars if cars is not None else len(self.installed_cars()))
         problems += found
         info += notes
@@ -803,6 +817,14 @@ class Run:
             else:
                 info.append("discs " + " + ".join(found))
                 info += notes
+            if getattr(args, "fm3_ultimate", False):
+                fm3 = {d.disc for d in discs if d.game == "FM3"}
+                if not {1, 2} <= fm3:
+                    problems.append(
+                        "--fm3-ultimate needs both discs of Forza Motorsport 3 Ultimate Collection (the Play Disc and the Content "
+                        f"Install Disc) in {REPO / 'assets'}; found {', '.join(f'disc {n}' for n in sorted(fm3)) or 'none'}. The "
+                        "Ultimate Collection (Ultimate Edition) is the one whose cars the list was made from."
+                    )
         info += dlc_preflight(forza_roster.dlc_packages(), self.dlc_use())
         lists = self.lists()
         gone = [p for p in lists if not Path(p).is_file()]
@@ -844,9 +866,10 @@ class Run:
     def lists(self) -> list[Path]:
         """The car lists the build gets: --list, else the default list unless --car names
         the cars."""
+        fm3 = [FM3_LIST] if getattr(self.args, "fm3_ultimate", False) else []
         if self.args.list:
-            return list(self.args.list)
-        return [] if self.args.car else [DEFAULT_LIST]
+            return list(self.args.list) + fm3
+        return ([] if self.args.car else [DEFAULT_LIST]) + fm3
 
     def dlc_use(self) -> str:
         """How the FM4 DLC packs found are used: "off" (--no-fm4-dlc), "named" (--list/--car
@@ -1038,7 +1061,7 @@ class Run:
         reusing the earlier builds' cars, then out/build.new becomes out/build."""
         args = self.args
         dirs = BuildDirs.of(args.out)
-        note = start_staging(dirs)
+        note = start_staging(dirs, args.no_reuse)
         if note:
             self.reporter.note(note)
         os.environ["DSF_GAME_DIR"] = str(self.game)
@@ -1121,13 +1144,118 @@ class Run:
             argv += ["--iso", str(iso)]
         for source in sources:
             argv += ["--reuse", str(source)]
+        if args.no_reuse:  # a full rebuild: no earlier build and not the car store (every car any build converted) either
+            argv += ["--no-store"]
         argv += ["--jobs", str(args.jobs), "--verify-reuse", str(args.verify_reuse if sources else 0)]
+        if args.update_cars is not None:
+            if not sources:
+                raise StageError("--update-cars needs an earlier build to keep the cars of (out/build or --reuse DIR).")
+            # the code changed, the cars did not: reuse every car as it is, rebuild the named ones
+            names = sorted({n.strip().lower() for item in args.update_cars for n in item.split(",") if n.strip()})
+            # --patch-log: exactly those logs' cars; no names: the logs above the build's level (build/patchlog.py)
+            if args.patch_log:
+                names = sorted({*names, *patchlog.cars_of(args.patch_log)})
+            elif not names:
+                names = patchlog.cars_since(self.build_level(sources))
+            argv += ["--trust-code", "--rebuild-where", f"media.lower() in {names!r}" if names else "False"]
         # A reused car that comes out different when built again doesn't stop a player's build:
         # its fresh copy is used and its build's other cars are converted again.
         argv += ["--verify-mismatch", "rebuild"]
         if args.verify_pack:
             argv += ["--verify-pack"]
         return argv
+
+    def police_dir(self) -> Path:
+        """The police build's folder, beside the main build (out/build-police)."""
+        return Path(self.args.out).parent / (Path(self.args.out).name + "-police")
+
+    def build_police(self) -> None:
+        """--police: the SFPD versions of the cars tools/batches/police.txt lists, built as police.<game>.<media>
+        packages (port_batch build --police) into their own folder; the install hands them to the car manager
+        after the main packages, so the build's own packages stay one per car."""
+        from dsfforza.build import port_batch
+        from dsfforza.game import game_paths
+
+        args = self.args
+        dirs = BuildDirs.of(self.police_dir())
+        start_staging(dirs, args.no_reuse)
+        sources = reuse_sources(dirs, [], no_reuse=args.no_reuse)
+        self.reporter.stage("build", "running", "police cars" + (" (reusing the earlier build)" if sources else ""))
+        argv = ["build", "--out", str(dirs.staging), "--dsf", str(self.vanilla_archive), "--gui", "--packages", "--police"]
+        argv += ["--id-policy", "asi", "--root-limit", str(ASI_ROOT_LIMIT), "--wide-glyphs"]
+        argv += ["--list", str(port_batch.POLICE_LIST)]  # the DLC packs are read for the cars it names (the Porsche pack's 911 GT2, 997 Turbo and Cayenne are in them)
+        for iso in self.isos:
+            argv += ["--iso", str(iso)]
+        for source in sources:
+            argv += ["--reuse", str(source)]
+        if args.no_reuse:
+            argv += ["--no-store"]
+        argv += ["--jobs", str(args.jobs), "--verify-reuse", "0", "--verify-mismatch", "rebuild"]
+        if args.update_cars is not None and sources:  # an update: the police cars the patch logs name, the others as they are
+            names = patchlog.police_of(args.patch_log) if args.patch_log else patchlog.police_of(since=self.build_level(sources))
+            argv += ["--trust-code", "--rebuild-where", f"media.lower() in {names!r}" if names else "False"]
+        build_args = port_batch.build_parser().parse_args(argv)
+        build_args.dsf = game_paths.vanilla(build_args.dsf, quiet=True)
+        build_args.progress = self.reporter.event
+        os.environ["DSF_GAME_DIR"] = str(self.game)
+        log("port_batch " + " ".join(argv))
+        try:
+            port_batch.cmd_build(build_args)
+        except SystemExit as error:
+            raise StageError(
+                f"The police build stopped: {error.code}",
+                f"The cars built so far are kept in {dirs.staging} and reused by the next run.",
+            ) from error
+        self.police_build = promote(dirs)
+
+    def variant_dir(self, variant: str) -> Path:
+        """A variant's build folder, beside the main build (out/build-supersnake, out/build-jack)."""
+        return Path(self.args.out).parent / (Path(self.args.out).name + "-" + variant)
+
+    def build_variants(self) -> None:
+        """--super-snakes: the Shelby GT500 Super Snake and Jack Rourke's (convert/variants.py), each built from the GT500's files into a folder of its
+        own as `<variant>.<game>.<media>` (port_batch build --variant); the install hands them to the car manager as garage cars."""
+        from dsfforza.build import port_batch
+        from dsfforza.convert import variants
+        from dsfforza.game import game_paths
+
+        args = self.args
+        self.variant_builds = {}
+        for variant in variants.VARIANTS.values():
+            dirs = BuildDirs.of(self.variant_dir(variant.id))
+            start_staging(dirs, args.no_reuse)
+            sources = reuse_sources(dirs, [], no_reuse=args.no_reuse)
+            self.reporter.stage("build", "running", variant.name + (" (reusing the earlier build)" if sources else ""))
+            argv = ["build", "--out", str(dirs.staging), "--dsf", str(self.vanilla_archive), "--gui", "--packages", "--variant", variant.id]
+            argv += ["--id-policy", "asi", "--root-limit", str(ASI_ROOT_LIMIT), "--wide-glyphs", "--car", variant.media + "@fm4"]
+            argv += ["--cache", str(self.variant_dir(variant.id) / "cache")]  # (its own extraction: a variant's wheels or files must not reach the civilian car's)
+            for iso in self.isos:
+                argv += ["--iso", str(iso)]
+            for source in sources:
+                argv += ["--reuse", str(source)]
+            if args.no_reuse:
+                argv += ["--no-store"]
+            argv += ["--jobs", "1", "--verify-reuse", "0", "--verify-mismatch", "rebuild"]
+            build_args = port_batch.build_parser().parse_args(argv)
+            build_args.dsf = game_paths.vanilla(build_args.dsf, quiet=True)
+            build_args.progress = self.reporter.event
+            os.environ["DSF_GAME_DIR"] = str(self.game)
+            log("port_batch " + " ".join(argv))
+            try:
+                port_batch.cmd_build(build_args)
+            except SystemExit as error:
+                raise StageError(
+                    f"The {variant.name} build stopped: {error.code}",
+                    f"The cars built so far are kept in {dirs.staging} and reused by the next run.",
+                ) from error
+            self.variant_builds[variant.id] = promote(dirs)
+
+    def build_level(self, sources: list) -> int:
+        """The patch level the cars an update keeps are at: --since-patch, else the lowest level the reused
+        builds record (a build without a record is below every patch log: 0)."""
+        if self.args.since_patch is not None:
+            return self.args.since_patch
+        return min((patchlog.read_level(s) or 0 for s in sources), default=0)
 
     def read_report(self, build: Path) -> None:
         """The summary's cars, failures and notes from a build's batch-report.json."""
@@ -1242,6 +1370,8 @@ class Run:
             asi_loader=loader,
             download=not getattr(args, "no_download", False),
             skip_hook=args.skip_hook,
+            crash_guard=not args.no_crash_guard,
+            unlimiter=not args.no_unlimiter,
             write_profile=not args.no_write_profile,
             force=args.force or installed(self.record),
             dry_run=getattr(args, "dry_run", False),
@@ -1269,6 +1399,12 @@ class Run:
             )
         if self.probes.running(game):
             raise StageError("Driver.exe is running from the game folder.", "Close the game and run --install-only.")
+        # The install replaces the game's car packages, the police cars with them: a game that has some gets them back
+        # (from the police build, as --police would install them) unless the build lacks them.
+        had_police = any((game / "dsfcars" / "cars").glob("police.*")) if (game / "dsfcars" / "cars").is_dir() else False
+        had_variants = (
+            [v for v in ("supersnake", "jack") if any((game / "dsfcars" / "cars").glob(f"{v}.*"))] if (game / "dsfcars" / "cars").is_dir() else []
+        )
         dry_run = getattr(args, "dry_run", False)
         if not dry_run:
             self.reporter.stage("install", "running", "backing up the save")
@@ -1295,7 +1431,67 @@ class Run:
         s.uninstall = uninstall_command(args.game)
         s.replaced = [e["path"] for e in entries if e.get("action") == "replaced"]
         s.created = [e["path"] for e in entries if e.get("action") == "created"]
-        return f"{len(record.get('cars') or [])} cars into {game}"
+        if args.traffic_mix is not None:
+            from dsfforza.build import car_manager
+
+            car_manager.main(
+                ["--game", str(game), "traffic", "iv", "on", "--mix", "on", "--rotate", str(args.traffic_mix)]
+            )
+        try:  # the top speeds of the cars, for the felony rework's fast-car rule (a car that reaches 190 mph)
+            from dsfforza.build import topspeeds
+
+            builds = [build] + [b for b in (getattr(self, "police_build", None),) if b]
+            log(f"install: top speeds written to {topspeeds.write(game, builds, self.vanilla_archive)}")
+        except Exception as error:  # the rule falls back to the speed stat
+            log(f"install: no top speed table ({error})")
+        extra = ""
+        police = getattr(self, "police_build", None) or self.police_dir()
+        if had_police and not args.police and not (police / "packages").is_dir():
+            log(
+                "install: the game had police cars, and there is no police build to put them back from: "
+                f"run `{command_name()} --police` (it builds them) to have them again"
+            )
+            extra = " (the police cars it had are gone: run it with --police)"
+        if (args.police or had_police) and (police / "packages").is_dir():
+            from dsfforza.build import car_manager
+
+            self.reporter.stage("install", "running", "the police cars, through the car manager")
+            car_manager.main(["install", str(police / "packages"), "--game", str(game)])
+            extra = f" and {len(list((police / 'packages').glob('*.dsfcar')))} police cars"
+        for variant_id in ("supersnake", "jack"):  # the Super Snakes (--super-snakes), or the ones the game had before this install
+            folder = (getattr(self, "variant_builds", {}) or {}).get(variant_id) or self.variant_dir(variant_id)
+            if (getattr(args, "super_snakes", False) or variant_id in had_variants) and (folder / "packages").is_dir():
+                from dsfforza.build import car_manager
+
+                self.reporter.stage("install", "running", f"{variant_id}, through the car manager")
+                # (a variant that had another media name before, convert/variants.py media_out: its earlier package goes)
+                new = {p.name.removesuffix(".dsfcar") for p in (folder / "packages").glob("*.dsfcar")}
+                gone = sorted(d.name for d in (game / "dsfcars" / "cars").glob(f"{variant_id}.*") if d.is_dir() and d.name not in new)
+                try:  # a failure here must not skip the Felony Rework patches and the speed uncap below
+                    if gone:
+                        car_manager.main(["remove", "--game", str(game), *gone])
+                    car_manager.main(["install", str(folder / "packages"), "--game", str(game)])
+                    extra += f" and the {variant_id} car"
+                except SystemExit as error:
+                    if error.code in (None, 0):
+                        extra += f" and the {variant_id} car"
+                    else:
+                        log(f"install: the {variant_id} car was not installed: {error}")
+                        extra += f" (the {variant_id} car NOT installed: {error})"
+            elif variant_id in had_variants and not getattr(args, "super_snakes", False):
+                log(f"install: the game had the {variant_id} car, and there is no build of it to put it back from: run `{command_name()} --super-snakes`")
+                extra += f" (the {variant_id} car it had is gone: run it with --super-snakes)"
+        if args.felony_patches:
+            self.reporter.stage("install", "running", "the Felony Rework patches")
+            changed = felonypatch.apply(game)
+            log(f"install: Felony Rework patched: {', '.join(changed) or 'already applied'}")
+            extra += f" and {len(changed)} Felony Rework files patched" if changed else " (Felony Rework already patched)"
+        if args.uncap_speed:
+            self.reporter.stage("install", "running", "the speed uncap (Driver.exe)")
+            changed = speedpatch.apply(game)
+            log(f"install: speed uncap: {'Driver.exe patched' if changed else 'already applied'}")
+            extra += " and Driver.exe patched (speed uncap)" if changed else " (speed uncap already applied)"
+        return f"{len(record.get('cars') or [])} cars{extra} into {game}"
 
 
 def packages_bytes(build: Path) -> int | None:
@@ -1414,6 +1610,16 @@ def execute(run: Run) -> int:
 # --- command line -------------------------------------------------------------------------------------
 
 
+# The options for the conversion pipeline and the installer's own safety steps: marked [advanced] in --help and in a section of their own in the
+# menu. A normal install needs none of them.
+ADVANCED_FLAGS = frozenset({
+    "--list", "--car", "--out", "--reuse", "--no-reuse", "--verify-reuse", "--verify-pack", "--asi", "--rebuild-plugin",
+    "--update-cars", "--patch-log", "--since-patch", "--check-cars", "--build-only", "--install-only", "--build", "--save-dir",
+    "--no-save-backup", "--no-write-profile", "--no-download", "--hook-archive", "--asi-loader", "--skip-hook",
+    "--no-crash-guard", "--no-unlimiter", "--fm3-ultimate",
+})
+
+
 def build_parser() -> argparse.ArgumentParser:
     """dsff install's command line."""
     parser = argparse.ArgumentParser(
@@ -1438,13 +1644,21 @@ def build_parser() -> argparse.ArgumentParser:
         help="write driversf-forza-report-<time>.zip for a bug report (setup, install state, logs) and print a summary",
     )
     parser.add_argument("--game", type=Path, help="the game folder (default: $DSF_GAME_DIR)")
-    pick = parser.add_argument_group("cars")
+    pick = parser.add_argument_group(
+        "cars", "which cars to build. Options marked [advanced] are for the conversion pipeline and the installer's own safety steps: don't use them unless you know what you're doing; a normal install needs none of them."
+    )
     pick.add_argument("--list", type=Path, action="append", help="car list, one per line (default: all.txt)")
     pick.add_argument(
         "--fh4", type=Path, metavar="GAME_ROOT", help="Steam FH4 root containing media. Add --iso for a mixed build"
     )
     pick.add_argument("--fh4-db", type=Path, metavar="SQLITE", help="Full readable FH4 export for --fh4")
     pick.add_argument("--car", action="append", metavar="NAME[@fh1|@fm4|@fh4]", help="a car (repeatable)")
+    pick.add_argument(
+        "--fm3-ultimate",
+        action="store_true",
+        help=f"also build the cars of Forza Motorsport 3 Ultimate Collection / Ultimate Edition that FM4 doesn't have ({_fm3_count()} cars; "
+        "needs both Ultimate Collection discs in assets/)",
+    )
     pick.add_argument(
         "--no-fm4-dlc",
         action="store_true",
@@ -1453,7 +1667,9 @@ def build_parser() -> argparse.ArgumentParser:
     pick.add_argument(
         "--iso", type=Path, action="append", help="Forza disc images, any file names (default: assets/*.iso)"
     )
-    build = parser.add_argument_group("build")
+    build = parser.add_argument_group(
+        "build (the conversion pipeline)", "the options that add cars and patches (--police, --super-snakes, --felony-patches, --uncap-speed) are the ones to use; those marked [advanced] are not."
+    )
     build.add_argument(
         "--jobs",
         type=int,
@@ -1499,12 +1715,101 @@ def build_parser() -> argparse.ArgumentParser:
     )
     inst.add_argument("--asi-loader", type=Path, help="the Ultimate ASI Loader's dinput8.dll or its zip")
     inst.add_argument("--skip-hook", action="store_true", help="don't install DriverNGHook or an ASI loader")
+    inst.add_argument(
+        "--no-crash-guard",
+        action="store_true",
+        help="don't install plugins\\dsf_replayguard.asi, the plugin that stops eight null-read crashes of Driver.exe 1.04 (installed by default)",
+    )
+    inst.add_argument(
+        "--no-unlimiter",
+        action="store_true",
+        help="don't install pluginsplugins\\DriverSF_Unlimiter_USERCAP_R10_DSF.asi and its INI (F3nd3rB3nd3r's traffic extension; "
+        "the game needs it to load with the converted cars; installed by default)",
+    )
     inst.add_argument("--keep-backup", action="store_true", help="with --uninstall: keep dsfcars-backup")
+    build.add_argument(
+        "--full-speed",
+        action="store_true",
+        help="the PC does nothing else while this runs: 10 cars at a time (unless --jobs) at Normal priority, "
+        "not Below Normal (out/gentle is ignored)",
+    )
+    build.add_argument(
+        "--update-cars",
+        nargs="*",
+        metavar="NAME",
+        default=None,
+        help="update the installed cars instead of building everything again: every car of the last build is kept as it is (even when the code changed) and only the named ones (media names), plus any car the last build lacks, are converted; the plugin and hook stages are left alone. Without names: the cars of the patch logs above the build's level "
+        "(--check-cars lists them; --since-patch). Needs an earlier build",
+    )
+    inst.add_argument(
+        "--traffic-mix",
+        nargs="?",
+        type=int,
+        const=10,
+        default=None,
+        metavar="MINUTES",
+        help="after the install, spread the Forza cars through the interesting-vehicle lists with the game's own "
+        "(instead of after them) and deal them to the regions again every MINUTES (default 10; 0: once)",
+    )
+    build.add_argument(
+        "--patch-log",
+        type=int,
+        nargs="+",
+        metavar="N",
+        help="update with exactly these patch logs (tools/batches/patchlogs): the cars they list are built again, every other car is kept as it is; implies --update-cars. Any listed number, in any order",
+    )
+    build.add_argument(
+        "--since-patch",
+        type=int,
+        metavar="N",
+        help="with --update-cars and no names: the build already has the patch logs up to N (default: what its "
+        "patch-level.json says; a build without one has none)",
+    )
+    build.add_argument(
+        "--police",
+        action="store_true",
+        help="also build the SFPD police versions of the cars in tools/batches/police.txt (into <out>-police) and "
+        "install them: they are in the garage and the felony rework's pursuit pools, not in the traffic",
+    )
+    build.add_argument(
+        "--super-snakes",
+        action="store_true",
+        help="also build and install the Shelby GT500 Super Snake and Jack Rourke's Super Snake (into <out>-supersnake and <out>-jack): garage cars of "
+        "their own, made from the GT500's files with their own badges, side stripes, engines and top speeds (convert/variants.py)",
+    )
+    build.add_argument(
+        "--agencies",
+        action="store_true",
+        help=argparse.SUPPRESS,  # disabled for now: the CHP/FBI liveries are not finished (every police car is SFPD)
+    )
+    build.add_argument(
+        "--felony-patches",
+        action="store_true",
+        help="with --police: patch the game's Felony Rework with this fork's pursuit system (unified pools, resident "
+        "police cars, scanner lines; game-mods/felony-rework). Needs the original Felony Rework installed; "
+        "--uninstall puts its files back",
+    )
+    build.add_argument(
+        "--uncap-speed",
+        action="store_true",
+        help="patch the game's Driver.exe (a copy is kept; --uninstall puts it back): lifts the player's boost cap (207 on the speedometer) and "
+        "the 157 mph (world) limit of every AI car in a pursuit, the NPC traffic as well as the cops, to 300 mph (world). Driver.exe must not be running "
+        "(src/dsfforza/build/speedpatch.py)",
+    )
+    build.add_argument(
+        "--check-cars",
+        action="store_true",
+        help="list the cars --update-cars with no names would build (the patch logs above the build's level) and stop",
+    )
+    parser.add_argument("--menu", action="store_true", help="choose the options from a menu (the default when started without any)")
     inst.add_argument(
         "--dry-run", action="store_true", help="show what install/uninstall/migrate would do without changing files"
     )
     parser.add_argument("--plain", action="store_true", help="plain text progress (the default when not a terminal)")
     parser.add_argument("--log", type=Path, help="the log file (default: out/logs/install-<time>.log)")
+    for action in parser._actions:  # the [advanced] marks (ADVANCED_FLAGS)
+        if action.help and action.help != argparse.SUPPRESS and any(flag in ADVANCED_FLAGS for flag in action.option_strings):
+            action.help = "[advanced] " + action.help
     return parser
 
 
@@ -1521,11 +1826,152 @@ def passthrough(args) -> int:
         elif args.migrate:
             install_ops.migrate_command(game_path, asi_path=args.asi, dry_run=args.dry_run)
         else:
+            if not args.dry_run and (restored := felonypatch.restore(Path(game))):
+                print(f"Felony Rework: {len(restored)} files put back.")
+            if not args.dry_run and speedpatch.restore(Path(game)):
+                print("Driver.exe put back (the speed uncap is gone).")
             install_ops.uninstall_game(game_path, keep_backup=args.keep_backup, dry_run=args.dry_run)
     except InstallError as error:
         print(error, file=sys.stderr)
         return 1
     return 0
+
+
+def _fm3_count() -> str:
+    """How many cars tools/batches/fm3.txt lists (the --fm3-ultimate help and menu say so)."""
+    try:
+        return str(sum(1 for line in FM3_LIST.read_text(encoding="utf-8").splitlines() if line.split("#", 1)[0].strip()))
+    except OSError:
+        return "the"
+
+
+def _police_count() -> str:
+    """How many cars tools/batches/police.txt lists (the menu says so; it was a number typed in once and went out of date)."""
+    try:
+        words = (line.split("#", 1)[0].split() for line in (REPO / "tools" / "batches" / "police.txt").read_text(encoding="utf-8").splitlines())
+        return str(sum(1 for w in words if len(w) >= 2 and not w[0].startswith("[")))
+    except OSError:
+        return "the SFPD"
+
+
+# (flag, what it does) for the menu; each is a plain on/off option of the parser. MENU_MAIN is what a player chooses; MENU_ADVANCED (ADVANCED_FLAGS:
+# the conversion pipeline and the installer's own safety steps) comes after it, under a warning.
+MENU_MAIN = (
+    ("--police", f"also build and install the SFPD police cars ({_police_count()} cars; pursuit pools of the felony rework)"),
+    ("--super-snakes", "also build and install the Shelby GT500 Super Snake and Jack Rourke's Super Snake as garage cars"),
+    ("--felony-patches", "with --police: patch the original Felony Rework with the SFPD pursuit system (needs it installed)"),
+    ("--uncap-speed", "patch Driver.exe: uncaps the boost speed and the speed of all AI cars in a pursuit (cops and NPC traffic) up to 300 mph; close the game first"),
+    ("--traffic-mix", "spread the Forza cars through the interesting-vehicle lists, dealt again every 10 minutes"),
+    ("--force", "replace another mod's bootstrap.lua (ours runs it first): needed when you have mods that have one, like the mod menu"),
+    ("--full-speed", "full speed: 10 cars at a time at Normal priority (don't use the PC meanwhile)"),
+)
+MENU_ADVANCED = (
+    ("--fm3-ultimate", f"also build the Forza Motorsport 3 Ultimate Collection / Ultimate Edition cars ({_fm3_count()} cars; both Ultimate Collection discs in assets/)"),
+    ("--no-reuse", "convert every car again (ignore the earlier build)"),
+    ("--verify-pack", "after a pack that reused the last build's, make a full pack too and compare"),
+    ("--rebuild-plugin", "build dsfcars.asi here (needs Visual Studio Build Tools)"),
+    ("--no-save-backup", "don't copy the save folder first"),
+    ("--no-write-profile", "don't mark garage cars owned in the save"),
+    ("--no-download", "download nothing (vgmstream, DriverNGHook, the ASI loader)"),
+    ("--skip-hook", "don't install DriverNGHook or an ASI loader"),
+    ("--no-crash-guard", "don't install the crash guard plugin (dsf_replayguard.asi, on by default)"),
+    ("--no-unlimiter", "don't install the Unlimiter (on by default; the game needs it to load the cars)"),
+)
+MENU_FLAGS = MENU_MAIN + MENU_ADVANCED
+
+
+def check_cars(build: Path, since: int | None = None, patch_log=None) -> int:
+    """--check-cars: the cars an update with no names would build, from the build's patch level."""
+    level = since if since is not None else patchlog.read_level(build)
+    cars = patchlog.cars_of(patch_log) if patch_log else patchlog.cars_since(level or 0)
+    present = {p.stem.lower() for p in (build / "work").glob("*.json") if not p.name.endswith((".job.json", ".fp.json"))}
+    print(f"build at patch {level if level is not None else 'unrecorded (0)'}, this code at patch {patchlog.latest()}:")
+    print(f"{len(cars)} cars to build ({len([c for c in cars if c in present])} of them in the build):")
+    print("\n".join("  " + media for media in cars))
+    return 0
+
+
+# Shown at the top of the menu and before an install starts.
+INSTALL_ORDER_NOTICE = (
+    "BEFORE YOU INSTALL THE CARS: install every mod you want first (Felony Rework, the mod menu, any mod that has its own bootstrap.lua or edits the game's scripts).",
+    "A mod installed after the cars can overwrite files this installer changes (bootstrap.lua, the Felony Rework patches) and break them.",
+    "If you add or update a mod later, run this installer again.",
+)
+
+
+def print_install_order_notice() -> None:
+    print()
+    for line in INSTALL_ORDER_NOTICE:
+        print("  ! " + line)
+    print()
+
+
+def choose_options(parser) -> list[str]:
+    """The menu: what to do (a full build, or update the cars the updater changed / named ones) and
+    each on/off option; returns the command line it stands for."""
+    mode = 0
+    modes = ("build everything (reusing what an earlier build still fits)", "update only the cars the patch logs list (since the build's patch level)",
+             "update only the cars I name (advanced)", "install exactly one patch log (advanced)")
+    on: set[str] = set()
+    jobs = ""
+    names = ""
+    since = ""
+    patch = ""
+    while True:
+        print_install_order_notice()
+        print("dsff install - options (numbers toggle options, e.g. 1 3 5; Enter starts)\n")
+        print("  m. what to do (m moves to the next):")
+        for k, text in enumerate(modes):
+            extra = f" [{names}]" if k == 2 and mode == 2 and names else ""
+            print(f"       ({'*' if k == mode else ' '}) {text}{extra}")
+        for i, (flag, text) in enumerate(MENU_FLAGS, 1):
+            if i == len(MENU_MAIN) + 1:
+                print("\n  ADVANCED: the conversion pipeline and the installer's safety steps.")
+                print("  Don't use these unless you know what you're doing; a normal install needs none of them.")
+            print(f"  {i}. [{'x' if flag in on else ' '}] {text}   ({flag})")
+        print(f"\n  j. cars at a time: {jobs or 'automatic'} (advanced)")
+        if mode == 3:
+            print(f"  p. patch log to install: {patch or '(not chosen)'}")
+        if mode == 1:
+            print(f"  p. patch level of the existing build: {since or 'from its patch-level.json (none: 0)'}")
+        try:
+            answer = input("> ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            raise SystemExit(1) from None
+        if not answer:
+            if mode == 3 and not patch.replace(",", " ").split():
+                print("choose the patch log first (p)")
+                continue
+            break
+        if answer == "m":
+            mode = (mode + 1) % len(modes)
+            if mode == 2:
+                names = input("car media names, separated by spaces or commas: ").strip()
+        elif answer == "p" and mode == 3:
+            patch = input("patch log number(s), e.g. 2 or 1 2: ").strip()
+        elif answer == "p" and mode == 1:
+            since = input("patches the build already has, 0 for none (empty: as recorded): ").strip()
+            since = since if since.isdigit() else ""
+        elif answer == "j":
+            jobs = input("cars at a time (empty: automatic): ").strip()
+            jobs = jobs if jobs.isdigit() else ""
+        else:  # one or several option numbers: "1", "1 3 5" or "1,3,5"
+            for word in answer.replace(",", " ").split():
+                if word.isdigit() and 1 <= int(word) <= len(MENU_FLAGS):
+                    on ^= {MENU_FLAGS[int(word) - 1][0]}
+    argv = sorted(on)
+    if jobs:
+        argv += ["--jobs", jobs]
+    if mode == 3 and patch.replace(",", " ").split():
+        argv += ["--patch-log", *patch.replace(",", " ").split()]
+    if mode == 1:
+        argv.append("--update-cars")
+        if since:
+            argv += ["--since-patch", since]
+    elif mode == 2:
+        argv += ["--update-cars", *names.replace(",", " ").split()]
+    parser.parse_args(argv)  # fail here, not in the build, if the menu made something up
+    return argv
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1546,14 +1992,14 @@ def main(argv: list[str] | None = None) -> int:
     gentle.set_idle()
     gentle.apply()
     if args.jobs is None:
-        args.jobs = default_jobs(os.cpu_count(), gentle_on=gentle.enabled())
+        args.jobs = default_jobs(os.cpu_count(), gentle_on=gentle.enabled() and not args.full_speed)
     args.out = Path(args.out).resolve()
     log_path = args.log or LOG_DIR / f"install-{datetime.datetime.now():%Y%m%d-%H%M%S}.log"
     with to_log(log_path) as (term, term_fd):
         reporter = make_reporter(term, term_fd, plain=args.plain)
         run = Run(args, reporter)
         run.summary.log = log_path
-        log(f"dsff install {' '.join(sys.argv[1:] if argv is None else argv)}")
+        log(f"dsff install {' '.join(given)}")
         log(f"started by {os.environ.get('DSFF_LAUNCHER') or 'dsff install'}")  # for dsff report
         log(f"display: {'rich (live)' if isinstance(reporter, LiveReporter) else 'plain text'}")
         with reporter:

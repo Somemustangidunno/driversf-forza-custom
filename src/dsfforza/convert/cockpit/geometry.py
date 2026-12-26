@@ -793,6 +793,11 @@ def main_wheel_points(section: carbin.Section) -> list[tuple]:
     return list(set(section_points(promoted, shape)))
 
 
+# Fits turn a main-carbin wheel 2 deg (median of 1158) and at most 18; the FM3 #10 Tiger Mustang's fit turned it 71 deg (its axis
+# fitted across the rim) and the wheel steered sideways in the chase views (the user's check, 2026-12-18)
+MAIN_WHEEL_MAX_TURN = 30.0
+
+
 def fit_main_wheel(section: carbin.Section, near: Wheel) -> Wheel | None:
     """The rim of a main-carbin steering wheel at its finest LOD (main_wheel_points,
     fit_rim_circle from the cockpit wheel's axis, `near`: the same wheel, modelled
@@ -829,7 +834,11 @@ def align_main_wheel(section: carbin.Section, target: Wheel) -> tuple[carbin.Sec
         "turn_deg": round(math.degrees(math.acos(max(-1.0, min(1.0, _dot(main.axis, target.axis))))), 2),
         "scale": round(target.radius / main.radius, 4) if main.radius else None,
     }
-    if not MAIN_WHEEL_RADIUS[0] <= main.radius <= MAIN_WHEEL_RADIUS[1] or report["move"] > MAIN_WHEEL_MAX_MOVE:
+    if (
+        not MAIN_WHEEL_RADIUS[0] <= main.radius <= MAIN_WHEEL_RADIUS[1]
+        or report["move"] > MAIN_WHEEL_MAX_MOVE
+        or report["turn_deg"] > MAIN_WHEEL_MAX_TURN
+    ):
         report["kept"] = "implausible main-carbin wheel fit"
         return None, report
     q = quat_from_to(main.axis, target.axis)
@@ -1648,6 +1657,12 @@ def eye_anchor(
             continue
         con = sqlite3.connect(f"file:{Path(db).as_posix()}?mode=ro", uri=True)
         try:
+            # FM3's offsets are for its own camera (the same cars: x 0.01..0.08 where FM4 has 0, y 0.03..0.12 higher; the
+            # #42 NSX's eye sat 8 cm inboard of its wheel): its gamedb (no Splitscreen columns) gives the fleet median.
+            columns = {r[1] for r in con.execute("PRAGMA table_info(CameraOverrides)")}
+            if columns and "SplitscreenCamCockpitOffsetX" not in columns:
+                skipped = f"{Path(db).name} is FM3's (its own camera): fleet median"
+                continue
             row = con.execute(
                 "SELECT p.PartPosX, p.PartPosY, p.PartPosZ "
                 "FROM CarPartPositions p JOIN Data_Car c ON c.Id = p.Ordinal "

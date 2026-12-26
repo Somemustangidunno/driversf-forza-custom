@@ -111,6 +111,8 @@ def decimate_section(section: carbin.Section, cell: float) -> carbin.Section:
     triangles. Crude, but keeps UVs per material."""
     import copy
 
+    import numpy as np
+
     if cell <= 0:
         return section
     pool = section.lod0_vertices

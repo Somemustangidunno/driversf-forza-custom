@@ -1,0 +1,7 @@
+Put your Forza disc images (Xbox 360 .iso files) in this folder:
+
+- Forza Horizon (FH1)
+- Forza Motorsport 4, disc 1 and disc 2
+
+The file names don't matter. A car that is only on a disc you don't have is skipped.
+Then run install.cmd in the folder above.

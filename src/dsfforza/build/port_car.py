@@ -102,6 +102,8 @@ from dsfforza.convert import (
     dsf_materials,
     forza2dsf,
 )
+from dsfforza.convert import designs
+from dsfforza.convert import stripes as _stripes
 from dsfforza.convert import forza_materials as fm
 from dsfforza.convert.forza2dsf import calipers
 from dsfforza.formats import forza_animation, vehicle_spool
@@ -117,8 +119,14 @@ def write_atomic(path: Path | str, data: bytes | str) -> None:
     _fs.write_atomic(path, data, keep_if_locked=True)
 
 
-GAME_PREFERENCE = ("FH1", "FM4")
-FULL_LADDER = ("4:3,8:4,16:5", "4:4,8:4,16:5", "4:4,8:5,16:5", "4:5,8:5,16:5")
+GAME_PREFERENCE = ("FH1", "FM4", "FH2", "FM3")  # FM3 last: the cars FM4 carried over come from FM4
+# FH1's traffic cars (the PT Cruiser, Taurus SHO, Leaf, Prius, Beetle ...) are low-detail versions, a third to a half of the size of the
+# FM4 car that is meant to be driven: where FH1's version of a car is smaller than this share of FM4's, FM4's is built.
+TRAFFIC_SIZE_SHARE = 0.5
+# The full entry (the damageable model the player drives) at the finest Forza LOD that fits: LOD 1 and 2 first since VEHC reads
+# up to 0x30A000 (STATIC_READ_BUFFER); before, it was LOD 3 at best while the clean exterior had LOD 1 (FM3's #16 CTS-V: LOD 2
+# fits at 0x2F4000, 2026-12-16).
+FULL_LADDER = ("4:1,8:4,16:5", "4:2,8:4,16:5", "4:3,8:4,16:5", "4:4,8:4,16:5", "4:4,8:5,16:5", "4:5,8:5,16:5")
 EXTERIOR_LADDER = (1, 2, 3, 4)
 SHADOW_LOD = 5
 STATIC_READ_BUFFER = vehicle_spool.STATIC_READ_BUFFER
@@ -259,6 +267,9 @@ def _entry_make(entry: dict) -> tuple[str, str]:
     return make, model
 
 
+# Police versions that are a different model of their Forza car (the Super Snake cop): designs.cop, its garage name and stat factors on top of POLICE_BOOST.
+
+
 def car_entry(
     media: str,
     year: int | None,
@@ -307,13 +318,13 @@ def car_entry(
 @dataclass
 class CarRequest:
     media: str
-    game: str | None  # "FH1", "FM4" or None (prefer FH1)
+    game: str | None  # "FH1", "FM4", "FH2", "FM3" or None (prefer FH1)
 
 
 def parse_car(text: str) -> CarRequest:
     name, _, game = text.partition("@")
-    if game and game.lower() not in ("fh1", "fm4"):
-        raise SystemExit(f"--car {text}: suffix must be @fh1 or @fm4")
+    if game and game.lower() not in ("fh1", "fm4", "fh2", "fm3"):
+        raise SystemExit(f"--car {text}: suffix must be @fh1, @fm4, @fh2 or @fm3")
     return CarRequest(name, game.upper() or None)
 
 
@@ -568,8 +579,8 @@ def extract_wheel(source: Source, media: str, cache: Path, log=print) -> list[st
     car files; its own stamp, so caches made before stay valid. Returns the files
     written (cached: the stamp's list; none if the car has no wheel archive)."""
     folder = cache / source.game.lower() / media
-    path, prefix = wheel_source(source, media)
-    wanted = {w.format(name=media).lower(): WHEEL_RENAME.get(w, w).lower() for w in WHEEL_FILES}
+    path, prefix = wheel_source(source, wheel_zip or media)  # (a variant's own wheel archive: media/wheels/<wheel_zip>.zip)
+    wanted = {w.format(name=wheel_zip or media).lower(): WHEEL_RENAME.get(w, w).lower() for w in WHEEL_FILES}
 
     def open_wheel():
         if source.package:
@@ -593,9 +604,10 @@ def extract_wheel(source: Source, media: str, cache: Path, log=print) -> list[st
         target = wanted.get(rel.lower())
         return (folder / target, target) if target is not None else None
 
-    cached, written = _extract_stamped(
-        folder, WHEEL_STAMP, {"path": path, "prefix": prefix, "wanted": list(WHEEL_FILES)}, open_wheel, match
-    )
+    expected = {"path": path, "prefix": prefix, "wanted": list(WHEEL_FILES)}
+    if stock:  # the stamp of the car's own (empty) archive stays apart: WHEEL_STAMP's own key
+        expected["stock"] = wheel_zip
+    cached, written = _extract_stamped(folder, WHEEL_STAMP if not stock else WHEEL_STAMP + ".stock", expected, open_wheel, match)
     if not cached:
         log(
             f"{media}: wheel texture {', '.join(written) if written else 'not found'} ({path}{'::' + prefix if prefix else ''})"
@@ -670,6 +682,7 @@ DASH_MEDIA = "dash_media"  # per game: shared dashboard textures and the vector 
 DASH_MEDIA_ZIPS = (  # (zip on the disc, member prefix, folder under DASH_MEDIA)
     ("media/cars/shared.zip", "dashboards/", "shared/dashboards"),
     ("media/ui/fonts.zip", "", "fonts"),
+    ("media/cars/shared.zip", "grille", "shared/grilles"),  # the mesh grilles' patterns (convert/grilles.py)
 )
 
 
@@ -729,16 +742,21 @@ def extract_dash_media(isos: list[Path], game: str, cache: Path) -> Path | None:
     vector fonts (Media/UI/Fonts.zip) under <cache>/<game>/dash_media/, from the first
     disc of that game that has them."""
     target = cache / game.lower() / DASH_MEDIA
-    if (target / "done").exists():
+    wanted = {f"{path}:{member}" for path, member, _ in DASH_MEDIA_ZIPS}
+    try:
+        done = set(json.loads((target / "done").read_text()))
+    except (OSError, ValueError):
+        done = set()
+    if wanted <= done:
         return target
     from dsfforza.build.forza_roster import discs_of
 
-    found = set()
+    found = set(done) & wanted
     for iso in discs_of(isos, game):  # by default.xex, disc 1 first
         image = XIso(iso)
         try:
             for path, member, sub in DASH_MEDIA_ZIPS:
-                if path in found:
+                if f"{path}:{member}" in found:
                     continue
                 try:
                     archive = ForzaZip(image.open(image.find(path)))
@@ -751,7 +769,15 @@ def extract_dash_media(isos: list[Path], game: str, cache: Path) -> Path | None:
                     out = target / sub / name[len(member) :]
                     out.parent.mkdir(parents=True, exist_ok=True)
                     write_atomic(out, archive.read(info))
-                found.add(path)
+                found.add(f"{path}:{member}")
+            if "media/cars/shared.zip:grille" not in found:  # FM3 keeps them loose: Media/Cars/Shared/grille1_alpha.xds ...
+                loose = [f for f in image.files() if f.path.lower().startswith("media/cars/shared/grille")]
+                for f in loose:
+                    out = target / "shared/grilles" / f.path.split("/")[-1]
+                    out.parent.mkdir(parents=True, exist_ok=True)
+                    write_atomic(out, image.read(f, 0, f.size))
+                if loose:
+                    found.add("media/cars/shared.zip:grille")
         finally:
             image.close()
     if not found:
@@ -900,7 +926,11 @@ def forza_sound_plan(
         templates = engine_sound.template_order(
             index, [r.id for r in ranking], [sound] if isinstance(sound, int) else []
         )
-        forza = engine_sound.forza_engine(media, game, isos, args.cache / "sound", package=package or None)
+        forza = (
+            engine_sound.electric_engine()
+            if media in engine_sound.ELECTRIC_MEDIA
+            else engine_sound.forza_engine(media, game, isos, args.cache / "sound", package=package or None)
+        )
         engine_sound.pick_emissions(forza)
     except (LookupError, ValueError, OSError, RuntimeError, sqlite3.Error, SystemExit) as error:
         reason = (
@@ -980,7 +1010,7 @@ def _apply_post_convert(
     report: dict,
     retry_cache: dict,
 ) -> dict:
-    """Run handling, wheel settle, and forza sound on `full`, reusing cached NONR payloads
+    """Run handling, the police boost and a variant's tune, wheel settle, and forza sound on `full`, reusing cached NONR payloads
     across LOD/rotor retries when VO3D/UPVH/NONR inputs are byte-identical."""
     import copy as _copy
 
@@ -995,23 +1025,30 @@ def _apply_post_convert(
         not args.no_handling,
         not getattr(args, "no_settle", False),
         forza_sound is not None,
+        getattr(args, "police", None),
+        getattr(args, "variant", None),
     )
     hit = retry_cache.get(key)
     if hit is not None:
-        vo3d_out, upvh_out, vsrt_out, handling_rep, settle_rep, sound_rep = hit
+        vo3d_out, upvh_out, vsrt_out, tune_reps, settle_rep, sound_rep = hit
         vo3d_e.payload = vo3d_out
         upvh_e.payload = upvh_out
         if vsrt_idx is not None and vsrt_out is not None:
             nonr.children[vsrt_idx] = _copy.deepcopy(vsrt_out)
-        if handling_rep is not None:
-            report["handling"] = _copy.deepcopy(handling_rep)
+        report.update(_copy.deepcopy(tune_reps))
         if settle_rep is not None:
             report["placement"]["settle"] = _copy.deepcopy(settle_rep)
         return dict(sound_rep)
-    handling_rep = settle_rep = None
+    settle_rep = None
+    tune_reps = {}  # the report entries of handling, the police boost and a variant's tune
     if not args.no_handling:
-        handling_rep = apply_handling(stream, full, spool_id, car_name, gamedb, log, host=host, mode=args.handling)
-        report["handling"] = handling_rep
+        tune_reps["handling"] = apply_handling(stream, full, spool_id, car_name, gamedb, log, host=host, mode=args.handling)
+    target = ((tune_reps.get("handling") or {}).get("top_speed") or {}).get("target")
+    if getattr(args, "police", None):
+        tune_reps["police_boost"] = police_boost(stream, full, log, target, car_name, args.police)
+    if getattr(args, "variant", None):
+        tune_reps["variant"] = variant_tune(stream, full, log, args.variant, target)
+    report.update(tune_reps)
     if not getattr(args, "no_settle", False):  # on the final VO3D
         settle_rep = forza2dsf.settle_wheels(stream, full, log)
         report["placement"]["settle"] = settle_rep
@@ -1022,7 +1059,7 @@ def _apply_post_convert(
         payload(stream, vo3d_e),
         payload(stream, upvh_e),
         _copy.deepcopy(nonr.children[vsrt_idx]) if vsrt_idx is not None else None,
-        _copy.deepcopy(handling_rep) if handling_rep is not None else None,
+        _copy.deepcopy(tune_reps),
         _copy.deepcopy(settle_rep) if settle_rep is not None else None,
         dict(forza_report),
     )
@@ -1119,6 +1156,9 @@ def build_car(
     host_rig = cockpit.vsct_rig(stream, entries, host)
     uid_key = f"{game.lower()}:{car.name}" if game else car.name
     while True:
+        # the first (1024 x 1024) atlas with the largest size known to load: a bigger VEHC than the vanilla ones
+        relaxed = livery_car and livery_level == 0
+        limits = {k: max(v, _livery.LIVERY_RELAXED_MDXN) for k, v in mdxn_max.items()} if relaxed else mdxn_max
         probe = len(attempts) < probes  # the full entry alone (see above)
         lods = clamp_lods(full_ladder[fi], available)
         shadow = clamp_lods(f"1:{SHADOW_LOD}", available)[1]
@@ -1127,6 +1167,8 @@ def build_car(
         sound_report = None
         if sound is not None and sound != host:
             sound_report = clone_vehicle.copy_sound(stream, entries, clones[0], sound, spool_id)
+        # a variant is built in a batch of its own, so it can have the ID its sibling has: its atlas and materials must not share their UIDs
+        uid_name = f"{car.name}+{args.variant}" if getattr(args, "variant", None) else car.name
         renewed = 0
         if not args.share_host_uids:
             renewed = len(clone_vehicle.renew_uids(stream, clones, uid_prefix("renew", uid_key)))
@@ -1197,7 +1239,7 @@ def build_car(
                 forza_sound,
                 forza_sound_report,
                 nonr_limit,
-                mdxn_max,
+                limits,
                 log,
                 report,
                 retry_cache,
@@ -1308,6 +1350,12 @@ def build_car(
         if 2 in over and ei + 1 < len(ext_ladder):
             ei, stepped = ei + 1, True
         if not stepped:
+            if report.get("livery_paint") and livery_level + 1 < len(_livery.LIVERY_ATLASES):
+                # the livery's sharper atlas is the last detail to give way: the next size, from the finest LODs again
+                livery_level += 1
+                use_rotors, use_decals, fi, ei = not getattr(args, "no_brake_rotors", False), 2, 0, 0
+                log(f"{car.name}: over the size limits at the coarsest LODs; retrying with the livery's next atlas size")
+                continue
             raise SystemExit(f"{car.name}: over the size limits at the coarsest LODs; see the log above")
         log(f"{car.name}: over the limits, retrying with coarser LODs")
         _retry_calipers()
@@ -1354,8 +1402,104 @@ def build_car(
     return clones, report
 
 
+# A police version drives a little better than the civilian car in every department: the VO3D parameters scaled
+# (p0 mass: ramming power; p18 engine torque: acceleration; p160 top speed; p368 grip and p369 lateral stiffness:
+# handling; the meanings are the ones handling_dsf.py's fits use).
+# VO3D parameters (handling.PARAMS) x factor: 0 mass (sturdier in a crash), 18 engine torque (acceleration), 160 top speed
+# limit, 368/369 tyre grip and stiffness (kept with the heavier car). Patch 6: torque 1.08 -> 1.18, top speed 1.04 -> 1.15,
+# mass 1.08 -> 1.16 (a little sturdier: there is no durability setting but the mass), grip 1.05 -> 1.12.
+POLICE_BOOST = {0: 1.16, 18: 1.18, 160: 1.15, 368: 1.12, 369: 1.12}
+# Patch 12: on top of that, by class (the kind in tools/batches/police.txt; the open-top cars are sports cars), so the units keep up with the cars of
+# their class (a Super Snake at 235 mph left every regular car and half the interceptors behind). Per class: (extra torque factor, flat mph added to the
+# boosted top speed, a floor mph, the share of the gap below the floor that is closed). A car under its class's floor gets a bigger lift (and torque in
+# proportion), but never reaches the floor, so the order inside a class stays as Forza had it (an M3 GTS stays behind an F430).
+POLICE_CLASS = {
+    "regular": (1.06, 10, 205, 0.5),
+    "suv": (1.10, 15, 200, 0.7),
+    "interceptor-suv": (1.15, 25, 225, 0.8),  # the Raptor and the Cayenne
+    "noroof": (1.15, 20, 235, 0.6),
+    "interceptor": (1.15, 15, 245, 0.7),
+}
+POLICE_CAR = {  # a car that needs its own: the Explorer is the slowest; the X5 M is a sports SUV
+    "for_explorer_10": (1.20, 20, 185, 0.8),
+    "bmw_x5m_11": (1.15, 20, 225, 0.7),
+}
+LIFT_TORQUE = 0.6  # a lifted car's extra torque: its lift (as a ratio) x this
+
+
+def police_class_tune(media: str, kind: str, top_speed_mph: float) -> tuple[float, float]:
+    """(extra torque factor, the top speed in mph the car is fitted to) of a police car of this class (POLICE_CLASS): its Forza top speed with the
+    patch 6 boost and the class's flat mph, lifted toward the class floor."""
+    torque, flat, floor, share = POLICE_CAR.get(media.lower()) or POLICE_CLASS.get(kind) or (1.0, 0, 0, 0.0)
+    plain = top_speed_mph * POLICE_BOOST[160] + flat
+    target = plain + share * max(0.0, floor - plain)
+    return min(torque * (1 + LIFT_TORQUE * (target / plain - 1)), 1.6), target
+
+
+def police_boost(stream, full, log, top_speed_mph: float | None = None, media: str = "", kind: str = "") -> dict:
+    """The police stat boost (POLICE_BOOST). top_speed_mph: the Forza car's top speed the handling was fitted to: the car is
+    fitted again to POLICE_BOOST[160] times it, so the extra governor speed is a speed it can reach (handling_sim)."""
+    vo3d_entry = child(child(full, "NONR"), "VO3D")
+    vo3d = handling.VO3D.parse(payload(stream, vo3d_entry))
+    params = dict(vo3d.params)
+    done = {}
+    cop = designs.cop(media)
+    tune = {18: cop.torque} if cop else {}  # engine torque
+    fit_mph = None
+    if top_speed_mph:
+        extra_torque, fit_mph = police_class_tune(media, kind, top_speed_mph)
+        tune[18] = tune.get(18, 1.0) * extra_torque
+    top_speed_mph = cop.top_speed if cop else top_speed_mph
+    for pid, factor in POLICE_BOOST.items():
+        if pid in params:
+            factor *= tune.get(pid, 1.0)
+            params[pid] = params[pid] * factor
+            done[pid] = round(factor, 3)
+    if 0 in params and cop:
+        params[0] += cop.extra_kg
+        done["extra_kg"] = round(cop.extra_kg, 2)
+    if top_speed_mph:
+        from dsfforza.build import handling_sim
+
+        params, done["top_speed_fit"] = handling_sim.fit_top_speed(params, fit_mph)
+    vo3d_entry.payload = handling.VO3D(vo3d.spool_id, params, vo3d.version).build()
+    log(f"  police: stats boosted {done}")
+    return done
+
+
+def variant_tune(stream, full, log, variant_id: str, top_speed_mph: float | None = None) -> dict:
+    """A variant's engine, mass and top speed (convert/variants.py): the torque and mass of the VO3D, then the handling fitted again to the
+    variant's top speed (handling_sim.fit_top_speed). Returns {"id", "name", the changes}."""
+    from dsfforza.convert import variants
+
+    v = variants.get(variant_id)
+    vo3d_entry = child(child(full, "NONR"), "VO3D")
+    vo3d = handling.VO3D.parse(payload(stream, vo3d_entry))
+    params = dict(vo3d.params)
+    done = {}
+    if 18 in params:
+        params[18] = params[18] * v.torque
+        done["torque"] = round(v.torque, 3)
+    if 0 in params:
+        params[0] += v.extra_kg
+        done["extra_kg"] = round(v.extra_kg, 2)
+    from dsfforza.build import handling_sim
+
+    params, done["top_speed_fit"] = handling_sim.fit_top_speed(params, v.top_speed)
+    vo3d_entry.payload = handling.VO3D(vo3d.spool_id, params, vo3d.version).build()
+    log(f"  variant {v.id}: {done}")
+    return {"id": v.id, "name": v.name, **done}
+
+
 def apply_handling(
-    stream, full, spool_id: int, media: str, gamedb: Path | None, log, host: int | None = None, mode: str = "dsf"
+    stream,
+    full,
+    spool_id: int,
+    media: str,
+    gamedb: Path | None,
+    log,
+    host: int | None = None,
+    mode: str = "dsf",
 ) -> dict:
     """Replace the clone's VO3D. mode "dsf" (default, src/dsfforza/build/handling_dsf.py): the host's
     VO3D changed only where Reflections' own fleet rules say the car's specs require
@@ -1387,6 +1531,7 @@ def apply_handling(
         *handling.hub_geometry(payload(stream, upvh_entry)),
     )
     vo3d, changes = handling.build_vo3d(host, forza)
+    handling.pull_in_chase_camera(vo3d.params, media)
     vo3d_entry.payload = vo3d.build()
     log(
         f"  handling: {len(changes)} parameters from {gamedb.name} ({forza.mass:.0f} kg, {forza.drive}, "
@@ -1940,6 +2085,21 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="bind windscreen/rear-window glass to the host's glass-panel records, like vanilla "
         "glass (default: the chassis; untested in game)",
+    )
+    parser.add_argument(
+        "--variant",
+        choices=("supersnake", "jack"),
+        help="a car made from this one's files (convert/variants.py): the Shelby GT500 Super Snake or Jack Rourke's, with its own name, stripes, badges and stats",
+    )
+    parser.add_argument(
+        "--police",
+        choices=["regular", "interceptor", "suv", "interceptor-suv", "noroof"],
+        help="an SFPD police version, like the game's police cars: a black body, the first door white (an SUV's both), the roof too on a regular car (not an interceptor or an SUV), the star badge and the roof lightbar (src/dsfforza/convert/police.py)",
+    )
+    parser.add_argument(
+        "--agencies",
+        action="store_true",
+        help="with --police: regular cars in the CHP livery, interceptors FBI with slicktop lights (default: every car SFPD; the agency liveries are not finished)",
     )
     parser.add_argument(
         "--no-plates",

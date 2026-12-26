@@ -1,0 +1,193 @@
+diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaScripts/felonyrework/crimewatch.lua
+--- a/Common/UserLuaScripts/felonyrework/crimewatch.lua
++++ b/Common/UserLuaScripts/felonyrework/crimewatch.lua
+@@ -6,6 +6,9 @@
+ end
+ 
+ function FelonyRework_crimeWatchCheck()
++  pcall(FelonyRework_garageWatch)
++  pcall(FelonyRework_repairWatch)
++  pcall(FelonyRework_restoreStep)
+   if localPlayer.inZap or localPlayer.currentVehicle then
+     if not isMissionActive() and simulation.getSpeed() ~= 0 and not gameStatus.simulationPaused and not localPlayer.inCutsceneOrIcam then
+       if localPlayer.currentVehicle and not Getaway.IsAGetawayActive() or localPlayer.currentVehicle and not Chase.IsAChaseActive() then
+@@ -853,3 +856,179 @@
+ end
+ 
+ FelonyRework_initCrimeWatcher()
++
++-- After an escape the car has to be repaired to fully escape. Until then it is the reported vehicle (the crime-report
++-- machinery above): a patrol cop that sees it starts a getaway again. The scanner is told with "[Scanner] repair needed",
++-- "[Scanner] repaired" and "[Scanner] repair cancelled" lines. A car that is not damaged gets 1% damage, so there is always a repair.
++-- The text prompt of the repair wait ("REPAIR YOUR CAR TO FULLY ESCAPE!", "FULLY ESCAPED"): the game's primary text prompt, as the crime
++-- report's. (repairPrompt was called without being defined anywhere: the call failed, the prompt never showed, and "[Scanner] repaired" was
++-- never printed.)
++function repairPrompt(text, seconds)
++  feedbackSystem.menusMaster.primaryTextPromptParam({
++    prompt = tostring(text),
++    priority = 1,
++    overrideTime = seconds or 10,
++    felony = true,
++  })
++end
++
++FelonyRework_repairPending = false
++FelonyRework_repairVehicle = nil
++FelonyRework_repairSeenIdle = false
++FelonyRework_repairPromptAt = nil
++FelonyRework_repairPrompts = 0       -- how many times the "repair your car" prompt has been shown for this escape
++FelonyRework_repairPromptRepeat = 25 -- s until the prompt is shown again (another prompt, like the garage's "enter garage", can hold the place)
++FelonyRework_repairPromptMax = 4
++FelonyRework_repairDamage = 0.01  -- the car counts as repaired below this damage
++FelonyRework_escapeDamage = 0.012 -- an undamaged car gets this much (1%), so there is something to repair
++FelonyRework_repairModel = nil
++
++function FelonyRework_escapeNeedsRepair(gameVehicle)
++  if not gameVehicle then
++    return
++  end
++  -- every escape needs a repair: a car that is not damaged gets 1% damage first
++  if (gameVehicle.damage or 0) < FelonyRework_repairDamage then
++    pcall(GameVehicleResource.applyDamage, { gameVehicle = gameVehicle, damage = FelonyRework_escapeDamage, overridePlayerOnlyDamage = true })
++  end
++  FelonyRework_repairModel = gameVehicle.model_id
++  -- what the escape is about to change: the felony score (it decides the level) and the willpower it pays out
++  FelonyRework_preScore = felony_feedback.felonyHUDTable.value
++  -- what the escape pays now (felony_getaway.escaped: the partial share) and what a full escape pays later; nothing in a mission
++  local payout = localPlayer:getTaskObject() and 0 or (felony_feedback.felonyHUDTable.value or 0) * (felony_getaway.heatMultiplier or 0) * (FelonyRework_pursuitPayMultiplier or 1)
++  FelonyRework_preReward = math.floor(payout * (FelonyRework_partialEscapeShare or 1))
++  FelonyRework_fullBonus = math.floor(payout * (FelonyRework_fullEscapeBonus or 0))
++  FelonyRework_repairPending = true
++  FelonyRework_repairVehicle = gameVehicle
++  FelonyRework_repairSeenIdle = false
++  FelonyRework_repairPromptAt = g_NetworkTime + 4
++  FelonyRework_repairPrompts = 0
++  storedOffenderGameVehicle = gameVehicle
++  storedOffenderGameVehicleSet = true
++  offenderGameVehicleReported = true
++  FelonyRework_setReportedOffenderGameVehicle()
++  print(string.format("[Scanner] repair needed damage=%.2f", gameVehicle.damage or 0))
++end
++
++-- Spotted again before the repair: the escape does not count. The willpower the escape paid out is taken back at once; the
++-- felony score (it decides the level) comes back once the new felony has started (a chase that begins with a traffic stop sets
++-- its score only when level 1 is reached, which would undo it earlier), so the chase goes on from the level it had.
++FelonyRework_restoreScore = nil
++FelonyRework_restoreUntil = 0
++function FelonyRework_restoreEscape()
++  pcall(function()
++    if FelonyRework_preReward and FelonyRework_preReward ~= 0 then
++      scoreSystem.willpowerReward(-FelonyRework_preReward, "copChase")
++    end
++  end)
++  FelonyRework_restoreScore = FelonyRework_preScore
++  FelonyRework_restoreUntil = g_NetworkTime + 180
++  print(string.format("[Scanner] escape undone score=%s reward=%s", tostring(FelonyRework_preScore), tostring(FelonyRework_preReward)))
++end
++
++function FelonyRework_restoreStep()
++  if not FelonyRework_restoreScore then
++    return
++  end
++  if g_NetworkTime > FelonyRework_restoreUntil or not Getaway.IsAGetawayActive() then
++    if g_NetworkTime > FelonyRework_restoreUntil then
++      FelonyRework_restoreScore = nil
++    end
++    return
++  end
++  local level = felony_getaway.getCurrentHeatLevel()
++  if level and level >= 1 then
++    felony_feedback.felonyHUDTable.value = FelonyRework_restoreScore
++    print("[Scanner] felony score restored to " .. tostring(FelonyRework_restoreScore))
++    FelonyRework_restoreScore = nil
++  end
++end
++
++function FelonyRework_repairDone(how)
++  FelonyRework_repairPending = false
++  FelonyRework_repairVehicle = nil
++  FelonyRework_repairPromptAt = nil
++  local bonus = 0
++  if how == "repaired" or how == "repair ended" then
++    FelonyRework_clearReportedOffenderGameVehicle()
++    FelonyRework_clearStoredOffenderGameVehicle()
++    bonus = FelonyRework_fullBonus or 0  -- a full escape pays its bonus on top of the part the escape paid
++    if bonus > 0 then
++      pcall(function() scoreSystem.willpowerReward(bonus, "copChase") end)
++      print(string.format("[Scanner] full escape pays %d", bonus))
++    end
++  end
++  FelonyRework_fullBonus = nil
++  if how == "repaired" then
++    repairPrompt("FULLY ESCAPED", 4)
++    if bonus > 0 then  -- the willpower in the game's own willpower box, as the escape shows its share
++      pcall(function()
++        feedbackSystem.menusMaster.secondaryTextPromptParam({
++          prompt = "+" .. tostring(feedbackSystem.menusMaster.setWillpowerComma(bonus)) .. "%S",
++          icon1 = iconsTable.willpower,
++          priority = 1,
++          delayTime = 4,
++        })
++      end)
++    end
++    OneShotSound.Play("HUD_Gen_Positive", false)
++  end
++  print("[Scanner] " .. how)
++end
++
++-- "[Scanner] garage in|out" for the scanner (the garage's own garageExitFinished is false while the player is in or leaving it)
++FelonyRework_garageIn = false
++function FelonyRework_garageWatch()
++  local inGarage = (garage ~= nil and garage.garageExitFinished == false)
++  if inGarage ~= FelonyRework_garageIn then
++    FelonyRework_garageIn = inGarage
++    print("[Scanner] garage " .. (inGarage and "in" or "out"))
++    if inGarage and FelonyRework_repairPending then  -- a garage visit completes the escape (the garage repairs the car)
++      FelonyRework_repairDone("repaired")
++    end
++  end
++end
++
++-- Spotted again in the repair wait: the traffic stop that follows has no fine to pay (felony_getaway's felonyTicket looks at
++-- FelonyRework_noFine); it ends with the getaway.
++FelonyRework_noFine = false
++function FelonyRework_repairWatch()
++  if FelonyRework_noFine and not Getaway.IsAGetawayActive() and not Chase.IsAChaseActive() then
++    FelonyRework_noFine = false
++  end
++  if not FelonyRework_repairPending then
++    return
++  end
++  if Getaway.IsAGetawayActive() or Chase.IsAChaseActive() then
++    -- the escape itself is still ending; a chase that starts after that is a new one (the car was spotted)
++    if FelonyRework_repairSeenIdle then
++      FelonyRework_noFine = true
++      FelonyRework_restoreEscape()
++      FelonyRework_repairDone("repair cancelled")
++    end
++    return
++  end
++  if not FelonyRework_repairSeenIdle then
++    print(string.format("[Scanner] repair idle seen (prompt due in %.1f s)", (FelonyRework_repairPromptAt or g_NetworkTime) - g_NetworkTime))
++  end
++  FelonyRework_repairSeenIdle = true
++  if isMissionActive() then  -- a mission takes the car: the escape is neither completed nor undone
++    FelonyRework_repairDone("repair ended")
++    return
++  end
++  if FelonyRework_repairPromptAt and g_NetworkTime >= FelonyRework_repairPromptAt then
++    FelonyRework_repairPrompts = FelonyRework_repairPrompts + 1
++    -- shown again a while later (up to FelonyRework_repairPromptMax times): near a garage the game's own "enter garage" prompt can
++    -- take the place of this one, and a prompt that was shown once and missed is not shown again
++    FelonyRework_repairPromptAt = FelonyRework_repairPrompts < FelonyRework_repairPromptMax and g_NetworkTime + FelonyRework_repairPromptRepeat or nil
++    local ok, err = pcall(repairPrompt, "REPAIR YOUR CAR TO FULLY ESCAPE!", 10)  -- (an error here would be swallowed: it is printed)
++    print("[Scanner] repair prompt " .. tostring(FelonyRework_repairPrompts) .. (ok and "" or (" failed: " .. tostring(err))))
++  end
++  local gv = FelonyRework_repairVehicle
++  local repaired = (not gv) or (gv.damage or 1) < FelonyRework_repairDamage
++  local swapped = localPlayer.currentVehicle and localPlayer.currentVehicle.gameVehicle ~= gv
++  if repaired or swapped then
++    FelonyRework_repairDone("repaired")
++  end
++end
++

@@ -598,6 +598,25 @@ def resolve_plugin(
     return asi_file, ini_text
 
 
+UNLIMITER_FILES = ("DriverSF_Unlimiter_USERCAP_R10_DSF.asi", "DriverSF_Unlimiter.ini")
+
+
+def unlimiter_files(repo: Path = REPO) -> list[Path]:
+    """The Unlimiter (F3nd3rB3nd3r's Driver SF Traffic Extension, R10, our build that runs beside dsf_enhanced:
+    game-mods/unlimiter/INTEGRATION.md) and its INI, or [] when the release has not got them. The game needs it to load
+    with the converted cars (it raises the engine's model slots to 290; dsfcars.ini vehicle_slots stays 35)."""
+    found = [Path(repo) / "game-mods" / "unlimiter" / name for name in UNLIMITER_FILES]
+    return found if all(f.is_file() for f in found) else []
+
+
+def crash_guard_file(repo: Path = REPO) -> Path | None:
+    """The crash guard plugin: plugin/dsf_replayguard.asi in a release zip, else game-mods/replay-guard's built copy."""
+    for candidate in (Path(repo) / "plugin" / "dsf_replayguard.asi", Path(repo) / "game-mods" / "replay-guard" / "dsf_replayguard.asi"):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def _fetch_thirdparty(key: str, *, download: bool, missing_msg: str, repo: Path, log) -> Path:
     from dsfforza.build import thirdparty
 
@@ -1396,6 +1415,8 @@ class InstallOptions:
     force: bool = False
     dry_run: bool = False
     check_running: bool = True
+    crash_guard: bool = True  # plugins\\dsf_replayguard.asi (game-mods/replay-guard)
+    unlimiter: bool = True  # plugins\\DriverSF_Unlimiter_USERCAP_R10_DSF.asi + its ini (game-mods/unlimiter)
     repo: Path = REPO
     roster_ids: Path | None = None
     compress_cars: bool = False
@@ -1614,7 +1635,7 @@ def _apply_install(
         "cars": [p.stem for p in package_files],
         "entries": [],
         "created_dirs": created_dirs,
-        "runtime_files": ["plugins\\dsfcars.log"],
+        "runtime_files": ["plugins\\dsfcars.log", "plugins\\dsf_replayguard.log"],
         "packages": True,
     }
     write_manifest(game, manifest)
@@ -1632,6 +1653,18 @@ def _apply_install(
         )
         writer.install_file(asi_file, "plugins\\dsfcars.asi")
         writer.install_text(ini_text, "plugins\\dsfcars.ini")
+        guard = crash_guard_file(opts.repo) if opts.crash_guard else None
+        if guard is not None:  # stops eight null-read crashes of Driver.exe 1.04 (game-mods/replay-guard/README.md)
+            writer.install_file(guard, "plugins\\dsf_replayguard.asi")
+        for unlimiter in unlimiter_files(opts.repo) if opts.unlimiter else []:  # the engine's model slots (game-mods/unlimiter)
+            writer.install_file(unlimiter, f"plugins\\{unlimiter.name}")
+        if not (opts.unlimiter and unlimiter_files(opts.repo)) and not (game / "plugins" / UNLIMITER_FILES[0]).is_file():
+            log(
+                "  WARNING: no Unlimiter in plugins (" + ("--no-unlimiter" if not opts.unlimiter else "this release has not got game-mods"+chr(92)*2+"unlimiter") + "): "
+                "the game will hang on the loading screen (Chapter 1, 'waitingForTrafficSettings') once the police cars and the "
+                "chapter's traffic need more than the engine's stock 35 model slots. Install it (run the installer without "
+                "--no-unlimiter) or put DriverSF_Unlimiter_USERCAP_R10_DSF.asi and its INI in plugins yourself."
+            )
 
         if chain_bootstrap:
             writer.install_file(bootstrap_target, "Common\\UserLuaScripts\\dsfcars\\chained-bootstrap.lua")

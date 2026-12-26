@@ -45,6 +45,7 @@ from pathlib import Path
 import numpy as np
 
 from dsfforza.convert import forza_materials as fm
+from dsfforza.convert.dsf_common import PAINT, PAINT_LOD1
 from dsfforza.formats.chnk import Entry, child, leaf_bytes
 from dsfforza.formats.dds import (  # noqa: F401 - re-exported for callers/tests
     DDS_HEADER_SIZE,
@@ -87,6 +88,12 @@ CHASSIS_ALPHA_LUM, CHASSIS_ALPHA_GAIN = 45, 0.55
 # nodamage texels this transparent and this bright are the paint-through body
 # area (white, alpha 0): they get the plain texel, and no cockpit tone.
 PAINT_THROUGH_ALPHA, PAINT_THROUGH_MIN_RGB = 16, 200
+
+
+def _stripe_uv(technique: str):
+    from dsfforza.convert.forza2dsf.materials import stripe_uv
+
+    return stripe_uv(technique)
 
 
 def _paint_through(family: str, r: int, g: int, b: int, a: int) -> bool:
@@ -717,6 +724,9 @@ def shared_macos(stream, entries, uids) -> dict[bytes, Entry]:
 # detailed wheel doesn't shrink the rest of the car's atlas (the Veyron's
 # nodamage scale went from 0.59 to 0.49 without it).
 WHEEL_WEIGHT = 1.0
+# The lamps' atlas share (Texturing.weights) on a car with a livery drawn from the body atlas: lamps are small, the
+# livery is the whole car (the M3 Design's 1024 texels per side came down to 0.66 with the lamps at the same scale).
+LIVERY_LIGHTS_WEIGHT = 0.5
 WHEEL_TEXELS = 256
 DROP = "drop"  # triangle_uvs tag: leave this triangle out (alpha-tested away in Forza)
 # Trim artwork (src/dsfforza/convert/trim_art.py: the Alfa GTA's quadrifoglio badges,
@@ -1409,6 +1419,12 @@ def _zbuffer_fragments(
     )
 
 
+# Set for one car's conversion (forza2dsf.conversion, police.tweaks_for "wheel_dark"): rim texels lighter than this
+# (0-255) are scaled by WHEEL_LIGHT_DARKEN. None: the rims as Forza has them.
+WHEEL_LIGHT_DARKEN: float | None = None
+WHEEL_LIGHT_FROM = 150
+
+
 @dataclass
 class Texturing:
     """Decides, for one Forza car, which DSF material and UVs each subsection
@@ -1428,6 +1444,9 @@ class Texturing:
     size: tuple[int, int] = DEFAULT_SIZE
     mips: int = DEFAULT_MIPS
     plain: tuple[int, int, int, int] = DEFAULT_PLAIN
+    # A race livery drawn from the atlas (livery.bake_paint): the colour of the paint-through texels
+    # (white, alpha 0: Forza lets the paint show there), the car's own first factory colour.
+    paint_through: tuple[int, int, int] | None = None
     weights: dict[str, float] = field(default_factory=lambda: {fm.NODAMAGE: 1.0, fm.LIGHTS: 1.0, fm.INTERIOR: 1.0})
     # Cockpit carbins (src/dsfforza/convert/cockpit/): the _LOD0 atlases, fm.classify_cockpit,
     # and interior_LOD0 as a third family.
@@ -1463,6 +1482,8 @@ class Texturing:
     scale: dict = field(default_factory=dict)  # family -> DSF texels per source texel
     src_sizes: dict = field(default_factory=dict)
     atlases: fm.AtlasCache | None = None
+    ctx: object | None = None  # the conversion's designs.Context, for the atlases it reads (fm.AtlasCache)
+    plate: bool = False  # the body paint takes the car's stripe plate (PLATE_MAT) in Forza's own UVs
     atlas_subs: set = field(default_factory=set)  # id(sub) with triangles in the atlas
     dropped: set = field(default_factory=set)  # (id(sub), triangle index) cut out by alpha
     cutout: set = field(default_factory=set)  # id(sub) entirely cut out by alpha
@@ -3040,8 +3061,37 @@ class Texturing:
             import dataclasses
 
             m = dataclasses.replace(m, family=fm.scaled_family(m.family, scale))
+        if technique == "dsf_stripe" and _stripe_uv(m.technique) is not None:
+            # a neutral racing stripe: the shared paint material at a grey texel (forza2dsf.materials.STRIPE_GREYS), so it
+            # takes scratches and dents; a coloured one stays a flat cell
+            import dataclasses
+
+            return dataclasses.replace(m, role=fm.PAINT)
+        if technique in ("dsf_stripe", "dsf_panel", "dsf_siren"):  # a racing stripe (stripes.py), a police panel (police.py): one flat colour cell
+            import dataclasses
+
+            from dsfforza.convert import stripes
+
+            return dataclasses.replace(m, kind="swatch", colour=stripes.colour_of(m.technique))
         if technique in GREY_TECHNIQUES and self.atlases is not None and m.kind == "textured":
             return self._art_swatch(section, sub, m)
+        from dsfforza.convert import grilles
+
+        pattern = grilles.pattern_of(technique)
+        if (
+            pattern
+            and sub.lod <= grilles.MAX_LOD
+            and self.atlases is not None
+            and self.classifier is None
+            and grilles.pattern_file(self.atlases.car_dir, pattern)
+        ):
+            # a mesh grille with its own pattern (grilles.py): the block of repeats in the atlas, laid triangle by triangle
+            xo, xs, yo, ys = m.uv_transform
+            b = grilles.BLOCK
+            return TileWrapped(
+                technique=m.technique, role=fm.TEXTURED, family=grilles.grille_family(fm.NODAMAGE, pattern), kind="textured",
+                uv_transform=(xo / b, xs / b, yo / b, ys / b), bounds=(0.0, 0.0, 1.0, 1.0),
+            )
         tiling_lamp = m.role == fm.TEXTURED and fm.base_family(m.family) == fm.LIGHTS and m.kind == "tiling"
         if tiling_lamp and self.atlases is not None and self.classifier is None:
             return unwrap_tiles(section, sub, m, lights_image(self.atlases)) or self._tiling_swatch(section, sub, m)
@@ -3287,6 +3337,8 @@ class Texturing:
 
     def sub_uv_batch(self, section, sub, k_arr, raw_uv0):
         """Vectorized batch equivalent of sub_uv_fn (including TileWrapped)."""
+        if self.material(section, sub) == PLATE_MAT:
+            return None  # the stripe plate's own UVs: the per-triangle path (triangle_uvs)
         m = self.submaterial(section, sub)
         is_tw = isinstance(m, TileWrapped)
         sub_id = id(sub)
@@ -3355,7 +3407,10 @@ class Texturing:
             return None, DROP
         m = self.submaterial(section, sub)
         uvs = triangle_uv(m, raw_uvs)
-        if not is_atlas_kind(self.material(section, sub)):
+        kind = self.material(section, sub)
+        if kind == PLATE_MAT:  # the plate is laid out as Forza's nodamage atlas: its own UVs
+            return [(min(1.0, max(0.0, u)), min(1.0, max(0.0, v))) for u, v in uvs], None
+        if not is_atlas_kind(kind):
             return uvs, None
         if m.kind == "swatch":
             key = ("swatch",) + self._convert_texel(m.family, *m.colour)
@@ -3947,7 +4002,11 @@ class Texturing:
         if is_nodamage:
             pt = (a < PAINT_THROUGH_ALPHA) & (np.minimum(np.minimum(r, g), b) > PAINT_THROUGH_MIN_RGB)
             if pt.any():
-                out[pt] = self.plain
+                if self.paint_through is not None:  # a livery's own colour, as _convert_texel (the fork's race liveries)
+                    pr, pg, pb = self.paint_through
+                    out[pt] = (pr, pg, pb, max(0, min(255, int(((pr + pg + pb) / 3 - CHASSIS_ALPHA_LUM) * CHASSIS_ALPHA_GAIN))))
+                else:
+                    out[pt] = self.plain
         return out
 
     def _convert_texel(self, family: str, r: int, g: int, b: int, a: int) -> tuple[int, int, int, int]:
@@ -3968,6 +4027,9 @@ class Texturing:
             grey = (r + g + b) / 3
             r, g, b = (max(0, min(255, int((grey + (c - grey) * sat) * k))) for c in (r, g, b))
         if _paint_through(family, r, g, b, a):
+            if self.paint_through is not None:
+                pr, pg, pb = self.paint_through
+                return pr, pg, pb, max(0, min(255, int(((pr + pg + pb) / 3 - CHASSIS_ALPHA_LUM) * CHASSIS_ALPHA_GAIN)))
             return self.plain  # paint-through body texel
         lum = (r + g + b) / 3
         return r, g, b, max(0, min(255, int((lum - CHASSIS_ALPHA_LUM) * CHASSIS_ALPHA_GAIN)))
@@ -4331,6 +4393,53 @@ def add_gloss(stream, drsp: Entry, lights: Entry, gloss: list, prefix: bytes, te
         out[f"{GLOSS_PREFIX}{n}"] = uid
     drsp.children = kids
     return out
+
+
+SHARED_ATLAS = bytes.fromhex("00122b73d1fa1227")  # the shared paint texture GLOBAL_Chassis(_LOD1) sample (SSIC)
+
+
+def plate_sources(stream, entries) -> dict | None:
+    """What a stripe plate is made from, out of the archive's SSIC: the shared paint materials
+    ("paint", "paint_lod1": MACO entries) and the shared paint texture decoded ("atlas": width, height, RGBA).
+    None when the archive has not got them."""
+    from dsfforza.convert.dsf_common import PAINT, PAINT_LOD1
+
+    macos = shared_macos(stream, entries, (PAINT, PAINT_LOD1))
+    atlas = None
+    for e in entries:
+        if e.tag != "SSIC":
+            continue
+        stack = [e]
+        while stack:
+            x = stack.pop()
+            if x.tag == "TEXC" and payload(stream, child(x, "UIDC"))[:8] == SHARED_ATLAS:
+                w, h, rgba = decode_dds(payload(stream, child(x, "DXTC")))
+                atlas = (w, h, bytes(rgba))
+            stack.extend(x.children or [])
+    if atlas is None or PAINT not in macos or PAINT_LOD1 not in macos:
+        return None
+    return {"paint": macos[PAINT], "paint_lod1": macos[PAINT_LOD1], "atlas": atlas}
+
+
+def _plate_install(stream, drsp: Entry, installed: "Installed", maco: Entry, layout_of: bytes, prefix: bytes, dds: bytes | None):
+    """Add the plate to one entry's DRSP: its TEXC (`dds`, full entry only) and a copy of the shared paint
+    material `maco` sampling it; recorded in `installed` as PLATE_MAT. Returns the texture's UID."""
+    from dsfforza.convert.dsf_common import MATERIAL_LAYOUT
+
+    kids = list(drsp.children)
+    at = max([i for i, e in enumerate(kids) if e.tag in ("TEXC", "MACO")], default=-1) + 1
+    texture = installed.plate_texture
+    if dds is not None:
+        template = next(e for e in kids if e.tag == "TEXC" and payload(stream, child(e, "UIDC"))[:8] == installed.texture)
+        texture = gloss_uid(prefix, 0)
+        kids.insert(at, texture_entry(template, dds, texture))
+        at += 1
+    uid = gloss_uid(prefix, 1)
+    kids.insert(at, retarget_material(stream, maco, {SHARED_ATLAS: texture}, uid))
+    drsp.children = kids
+    installed.materials[PLATE_MAT] = uid
+    installed.layout[uid] = MATERIAL_LAYOUT[layout_of]
+    return texture
 
 
 def texture_entry(texc: Entry, dds: bytes, new_uid: bytes | None = None) -> Entry:
@@ -5021,7 +5130,10 @@ def prepare(
     wheels=None,
     uid_seed: bytes | None = None,
     blur_materials: dict | None = None,
+    paint_through: tuple[int, int, int] | None = None,
     rotor_fits: dict | None = None,
+    ctx=None,
+    plate: tuple[bytes, dict] | None = None,
     *,
     brake_rotors: bool | str = True,
     defer_dds: bool = False,
@@ -5062,6 +5174,9 @@ def prepare(
             tuple(sorted((rotor_fits or {}).items())),
             brake_rotors,
             tuple(id(s) for s in sections),
+            paint_through,  # this fork's inputs: the paint-through colour, the livery context (its atlas), the stripe plate
+            id(ctx),
+            plate is not None,
         )
         if retry_cache is not None
         else None
@@ -5083,6 +5198,7 @@ def prepare(
             retry_cache[tex_key] = t
     if wheels is not None and fm.WHEEL not in t.families:
         log(f"no {fm.FAMILY_FILES[fm.WHEEL][0]} in {car_dir}: rims keep flat swatches")
+    t.plate = plate is not None
     if defer_dds:
         dds = None
     else:

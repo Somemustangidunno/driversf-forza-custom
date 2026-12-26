@@ -445,6 +445,38 @@ class Lamp:
         return HEAD_DAYTIME if self.function == HEAD and self.daytime else type_byte(self.function, self.side)
 
 
+class SirenLamp(Lamp):
+    """A police siren module (police.py): its position, direction and flags are given, not measured."""
+
+    def __init__(self, position, direction, flags: int):
+        super().__init__("siren", "C", position[2] > 0, flags >> 16 & 0xFF)
+        self._place = (tuple(position), tuple(direction), flags)
+
+    @property
+    def area(self) -> float:
+        return 1.0
+
+    @property
+    def triangles(self) -> int:
+        return 1
+
+    @property
+    def position(self):
+        return self._place[0]
+
+    @property
+    def direction(self):
+        return self._place[1]
+
+    @property
+    def flags(self) -> int:
+        return self._place[2]
+
+    @property
+    def type(self) -> int:
+        return self._place[2] >> 24
+
+
 def _tri_geometry(pts, normals):
     a0, a1, a2 = pts[1][0] - pts[0][0], pts[1][1] - pts[0][1], pts[1][2] - pts[0][2]
     b0, b1, b2 = pts[2][0] - pts[0][0], pts[2][1] - pts[0][1], pts[2][2] - pts[0][2]
@@ -1554,6 +1586,15 @@ class LampPlan:
             struct.pack_into("<I", data, o + 44, 0)
         return bytes(data)
 
+    def rehome_sirens(self, upvh: bytes) -> bytes:
+        """The hierarchy with the siren entries' records under the root (rehome_lights). After the damage plan has
+        patched it: that hangs every light record under the panel its lamp is on again."""
+        data = bytearray(upvh)
+        sirens = [i for i, (_, _, lamp) in enumerate(self.slots) if isinstance(lamp, SirenLamp)]  # table positions, as records point
+        if sirens:
+            rehome_lights(data, sirens)
+        return bytes(data)
+
     def report(self) -> dict:
         lamps = []
         for lamp in sorted(self.lamps.values(), key=lambda l: (not l.front, l.function, l.side)):
@@ -1575,6 +1616,44 @@ class LampPlan:
             "unlit": [list(k) for k in self.unlit],
             "spare_entries": sum(1 for _, _, l in self.slots if l is None),
         }
+
+    def add_sirens(self, sections, sirens) -> int:
+        """Siren modules on host light entries: each of `sirens` (dicts section, position, direction, flags,
+        in DSF car space, most important first) takes a spare entry, else the entry of a position, fog or
+        reverse lamp (those go dark: a police car needs its sirens more); its section's triangles carry the
+        entry's light and patch_upvh writes the entry as a Siren. A module left without an entry lights with
+        the nearest placed siren of its colour. Returns how many modules got an entry of their own."""
+        spare = [i for i, (_, _, lamp) in enumerate(self.slots) if lamp is None]
+        giving = sorted(
+            (i for i, (_, _, lamp) in enumerate(self.slots) if lamp is not None and lamp.function in (POSITION, FOG, REVERSE)),
+            key=lambda i: -PRIORITY[self.slots[i][2].function],
+        )
+        free = spare + giving
+        by_name = {s.name: s for s in sections}
+        placed = []
+        for spec in sirens:
+            lamp = SirenLamp(spec["position"], spec["direction"], spec["flags"])
+            key = ("siren", spec["section"])
+            if free:
+                i = free.pop(0)
+                o, lid, old = self.slots[i]
+                if old is not None:
+                    for other_key, other in self.lamps.items():
+                        if other.light_id == lid and not isinstance(other, SirenLamp):
+                            other.light_id = None
+                            self.unlit.append(other_key)
+                lamp.light_id = lid
+                self.slots[i] = (o, lid, lamp)
+                placed.append(lamp)
+            else:
+                same = [m for m in placed if m.colour == lamp.colour]
+                if same:
+                    lamp.light_id = min(same, key=lambda m: math.dist(m.position, lamp.position)).light_id
+            self.lamps[key] = lamp
+            for sub in by_name[spec["section"]].subsections:
+                for k in range(len(sub.triangles())):
+                    self.tri_lamp[(id(sub), k)] = key
+        return len(placed)
 
 
 def read_table(upvh: bytes) -> list[dict]:
@@ -1654,3 +1733,46 @@ def main(argv: list[str] | None = None) -> None:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+def rehome_lights(data: bytearray, light_ids) -> int:
+    """Hang the hierarchy records of these light entries (their positions in the light table) directly under the root record. A light breaks with the part
+    its record hangs under, so a siren on a mirror or bumper died with it (10% damage); the vanilla cop's roof sirens
+    hang under the root (role 0), which nothing breaks. A light record is a leaf with nothing pointing at its place
+    in the list (records are found by their parents' subtree sizes), so it moves to the end of the list and the
+    subtree sizes of its old ancestors drop by one. Returns how many records moved."""
+    from dsfforza.formats import upvh as uv
+
+    h = uv.parse(bytes(data))
+    count = len(h.records)
+    rows = [{"raw": bytearray(r.raw), "light": r.light if r.type == 17 else None, "subtree": r.subtree, "was": k} for k, r in enumerate(h.records)]
+    moved = 0
+    for lid in sorted(set(light_ids)):
+        i = next((k for k, r in enumerate(rows) if r["light"] == lid), None)
+        if i is None or i == 0:
+            continue
+        ancestors = [j for j in range(1, i) if j + rows[j]["subtree"] > i]
+        if not ancestors:
+            continue  # already a child of the root
+        for j in ancestors:
+            rows[j]["subtree"] -= 1
+        rows.append(rows.pop(i))
+        moved += 1
+    if moved:
+        from dsfforza.convert.damage.tree import _read_tree_fields, _tree_fields
+
+        # the fields that follow the tree's shape (+0x0C bit 0, +0x16, +0x18: how many hinge transforms pop where a record's
+        # subtree ends) are written again for the new shape on every record that had them right before, as the damage
+        # plan's own moves do (damage/tree.py); a few vanilla exporter quirks stay
+        before = _tree_fields([r.raw for r in h.records], sub_of=[r.subtree for r in h.records])
+        for r in rows:
+            struct.pack_into("<H", r["raw"], 0x14, r["subtree"])
+        for r, fields in zip(rows, _tree_fields([r["raw"] for r in rows]), strict=True):
+            if _read_tree_fields(r["raw"]) == before[r["was"]]:
+                struct.pack_into("<H", r["raw"], 0x0C, (struct.unpack_from("<H", r["raw"], 0x0C)[0] & ~1) | fields[0])
+                struct.pack_into("<HH", r["raw"], 0x16, *fields[1:])
+        base = uv.HEADER_SIZE
+        for k, r in enumerate(rows):
+            data[base + k * uv.RECORD_SIZE : base + (k + 1) * uv.RECORD_SIZE] = r["raw"]
+    assert len(rows) == count
+    return moved

@@ -11,7 +11,8 @@ with --wide-glyphs.
 - a maker DSF has (gui_assets.vanilla_codes on the vanilla vehicleStats): its vanilla badge
   (Manufacturer, ManufacturerName); else a 16-bit badge glyph from badge.png
   (ManufacturerGlyph, one per maker group) and a ManufacturerName string;
-- a model DSF has under that maker: its vanilla plate (Model, ModelName); else a 16-bit
+- a model DSF has under that maker, by its exact name (no family fallback: every Corvette had the one
+  "Corvette" plate): its vanilla plate (Model, ModelName); else a 16-bit
   plate glyph from plate.png (ModelGlyph, one per text) and a ModelName string;
 - the garage picture from picture.dds (Picture1 "dsfforza_<media>", the name register.lua
   checks a hud entry against);
@@ -46,6 +47,11 @@ PICTURES_LIST = Path("dsfcars") / "cars" / "pictures.txt"
 STRINGS_LIST = Path("dsfcars") / "cars" / "strings.txt"
 GLYPHS_LIST = Path("dsfcars") / "cars" / "glyphs.txt"
 HUD_LUA = Path("Common") / "UserLuaScripts" / "dsfcars" / "packages_hud.lua"
+MAKERS_LUA = HUD_LUA.with_name("makers.lua")
+# The maker list sorts its groups by the raw ManufacturerName ("ID:<n>", research/asi.md, "Garage and save"), and the
+# game numbers its makers in no order. Every maker gets a string ID of its own from here up, numbered in the
+# alphabetical order of its name, and the vanilla entries are pointed at it by register.lua (makers.lua).
+MAKER_FIRST = 800000
 GUI = Path("Install") / "gui.sp"
 FONTS = Path("media") / "Fonts.fchunk"
 LOCALE = Path("Locale")
@@ -198,7 +204,8 @@ def _plan_entries(
             entry["Model"], entry["ModelName"] = vanilla
         else:
             entry["ModelName"] = names.id_of(model)
-            if model not in plate_codes and (folder / "plate.png").exists():
+            renamed = bool(n.get("renamed_from"))  # the name table's name: the package's plate.png shows Forza's, so a new plate
+            if model not in plate_codes and (renamed or (folder / "plate.png").exists()):
                 plate_codes[model], code = code, code + 1
                 glyph_paths[plate_codes[model]] = ("plate", folder / "plate.png")
             if model in plate_codes:
@@ -211,9 +218,12 @@ def _plan_entries(
         if slot:
             entry[g.EMBLEM_FIELD] = slot
         hud[car["id"]] = entry
+        makers_of[car["id"]] = group
     if code > 0xD800:
         raise SystemExit(f"16-bit glyph codes run into the UTF-16 surrogate range ({code:#x})")
+    maker_map = alphabetical_makers(hud, makers_of, strings, used_strings)
     new_strings = dict(names.new)
+    new_strings.update(maker_map.pop("strings"))
     new_strings.update(g.glyph_strings(badge_codes.values()))  # the maker list's badges (mod_hud)
     return hud, glyph_paths, new_strings, picture_paths
 
@@ -624,6 +634,7 @@ def generate(
     )
     _commit_generated_dir(game, staged)
     write_hud_lua(game / HUD_LUA, hud)
+    write_makers_lua(game / MAKERS_LUA, maker_map["vanilla"])
     report["redirects"] = [str(a) for a, _ in redirects]
     if runtime_parts:
         report["runtime"] = runtime_parts

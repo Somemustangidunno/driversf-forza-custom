@@ -165,8 +165,14 @@ def reserved_ids() -> set[int]:
     return set(RESERVED_IDS)
 
 
-def id_order() -> list[int]:
-    """The order free IDs are taken in: port_batch's "asi" policy (1..303, then 304 up)."""
+# Model IDs 3000..9999: a plugin with this capability gives them their interior and exterior as N + 10000 and N + 20000
+# (research/id-limit.md; 1000..2999 are the low IDs' own). A car gets one only when the low IDs are all taken.
+HIGH_IDS_CAPABILITY = "archive.high_ids"
+HIGH_IDS = range(3000, 10000)
+
+
+def id_order(high: bool = False) -> list[int]:
+    """The order free IDs are taken in: port_batch's "asi" policy (1..303, then 304 up), then, with `high`, 3000 up."""
     from dsfforza.build.port_batch import ASI_LOW_IDS
 
     return [*ASI_LOW_IDS, *range(dsfcar.VANILLA_IDS, MAX_INSTALLED_ID + 1)]
@@ -768,6 +774,43 @@ def _lua_string(text) -> str:
     return '"' + "".join(out) + '"'
 
 
+CAR_NAMES = Path(__file__).resolve().parents[3] / "tools" / "batches" / "car-names.tsv"
+
+
+CAR_PRICES = CAR_NAMES.with_name("car-prices.tsv")
+MAX_PRICE = 8_000_000  # under the game Lua's number literal limit (8388606)
+
+
+def car_prices(path: Path = CAR_PRICES) -> dict[tuple[str, str], int]:
+    """{(game, media), lower case: Forza's price} of the price table (each game's Data_Car.BaseCost): the garage price with
+    register.lua's buyCars option."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {}
+    out = {}
+    for line in lines:
+        parts = line.split("	")
+        if len(parts) == 3 and not line.startswith("#") and parts[2].strip().isdigit():
+            out[(parts[0].strip().lower(), parts[1].strip().lower())] = int(parts[2])
+    return out
+
+
+def car_names(path: Path = CAR_NAMES) -> dict[str, str]:
+    """{media lower: garage model name} of the name table: a generation or chassis where Forza's model name hides it
+    (M3 (E92), SHELBY GT500 (S-197 II)), no years (2026-12-18). Applied to every installed car of that media name."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {}
+    out = {}
+    for line in lines:
+        if line.strip() and not line.startswith("#") and "	" in line:
+            media, name = line.split("	", 1)
+            out[media.strip().lower()] = name.strip()
+    return out
+
+
 class Manager:
     """The state of one game folder; every change writes the state and the outputs again."""
 
@@ -826,6 +869,10 @@ class Manager:
                 m = json.loads((self.cars_dir / key / dsfcar.MANIFEST).read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 m = None
+            if isinstance(m, dict):
+                renamed = car_names().get(((m.get("source") or {}).get("media") or "").lower())
+                if renamed and isinstance(m.get("names"), dict):  # the name table (tools/batches/car-names.tsv) over Forza's model name
+                    m["names"] = dict(m["names"], model=renamed, renamed_from=m["names"].get("model"))
             self._manifests[key] = m if isinstance(m, dict) else None
         return self._manifests[key]
 
@@ -1327,6 +1374,11 @@ class Manager:
 
     def lua(self, enabled: list[tuple[int, str]]) -> str:
         """packages.lua: what ported.lua gives register.lua per car, for the enabled packages."""
+        from dsfforza.build import port_batch
+
+        pools = port_batch.police_pools()
+        categories = port_batch.police_categories()
+        prices = car_prices()
         rows = []
         for i, key in enabled:
             m = self.manifest(key)
@@ -1341,6 +1393,19 @@ class Manager:
                 f"year = {_lua_string(n.get('year') or '')}",
                 f"game = {_lua_string(src.get('game') or '')}",
             ] + [f"{k} = {g[k]}" for k in ("speed", "strength", "drift") if k in g]
+            price = prices.get(((src.get("game") or "").lower(), (src.get("media") or "").lower()))
+            if price and not m.get("police"):
+                # the game's Lua refuses a number literal past +-8388606 (2^23 - 2): packages.lua with a 10,000,000 price
+                # didn't load and no car was registered (2026-12-18)
+                fields.append(f"price = {min(price, MAX_PRICE)}")
+            if m.get("police"):  # a police version (police.py): out of the traffic, into the pursuit pools (and in the garage, like the game's own police cars)
+                fields.append(f"police = {_lua_string(m['police'])}")
+                pool = pools.get((src.get("media") or "").lower())
+                category = categories.get((src.get("media") or "").lower())
+                if category:
+                    fields.append(f"category = {_lua_string(category)}")
+                if pool:  # the pursuit pool (tools/batches/police.txt's section): regular, sports or interceptor
+                    fields.append(f"pool = {_lua_string(pool)}")
             rows.append(f"\t\t[{i}] = {{ " + ", ".join(fields) + " },")
         return "\n".join(
             [
@@ -1408,6 +1473,9 @@ class Manager:
         clash = self.key_clash(key)
         if clash:
             raise SystemExit(f"{key}: {clash} differs only in case and would share its files; not installed")
+        for other in self._other_game_keys(key):  # an earlier build's version from another game: removed, its ID goes to this one
+            self.log(f"{key}: replaces {other}")
+            self.remove(other)
         old = self.state["cars"].get(key)
         old_builder = self.builder(key) if old else None
         if old and old["version"] > manifest["version"] and not force:
@@ -1662,6 +1730,16 @@ class Manager:
         if gone:
             shutil.rmtree(gone)
         self.log(f"{key}: removed; ID {car['id']} stays reserved for it")
+
+    def forget_ids(self, keys) -> None:
+        """Drop the ID map entries of removed cars (`remove --forget-ids`): their IDs are free for new cars. Only for
+        cars the save keeps no flags for (police cars are in no garage); installed cars are left alone."""
+        for key in keys:
+            if key in self.state["cars"]:
+                self.log(f"{key}: still installed; its ID stays")
+            elif self.state["ids"].pop(key, None) is not None:
+                self.log(f"{key}: ID forgotten, free for another car")
+        self.save()
 
     def uninstall(self, *, forget_ids: bool = False) -> None:
         """Every file the manager wrote goes: the cars' folders, the plugin's
@@ -1988,6 +2066,8 @@ def add_traffic_parser(sub, common) -> None:
     iv.add_argument("state", choices=["on", "off"])
     iv.add_argument("--per-region", type=int)
     iv.add_argument("--vanilla", choices=["on", "off"], help="the game's own interesting vehicles")
+    iv.add_argument("--mix", choices=["on", "off"], help="spread the cars through each list, not after the game's")
+    iv.add_argument("--rotate", type=int, metavar="MINUTES", help="deal the cars to the regions again every N minutes (0: once)")
 
 
 def run_traffic(m: Manager, args) -> None:
@@ -2015,6 +2095,10 @@ def run_traffic(m: Manager, args) -> None:
                 tc.t["iv"]["vanilla"] = args.vanilla == "on"
             if args.per_region is not None:
                 tc.t["iv"]["per_region"] = args.per_region
+            if args.mix is not None:
+                tc.t["iv"]["mix"] = args.mix == "on"
+            if args.rotate is not None:
+                tc.t["iv"]["rotate"] = max(0, args.rotate)
         elif act == "ambient":
             if args.off:
                 tc.ambient_off()
@@ -2133,6 +2217,8 @@ def main(argv: list[str] | None = None) -> None:
                 m.install(path, force=args.force)
     elif args.cmd in KEY_COMMANDS:
         run_key_command(m, args.cmd, args.keys)
+        if args.cmd == "remove" and args.forget_ids:
+            m.forget_ids(args.keys)
     elif args.cmd == "uninstall":
         m.uninstall(forget_ids=args.forget_ids)
     elif args.cmd == "seed":

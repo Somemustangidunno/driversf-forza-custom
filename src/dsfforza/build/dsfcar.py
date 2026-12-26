@@ -125,7 +125,7 @@ CAPABILITIES = {
 PIPELINE_REQUIRES = ["archive.packages", "archive.ids"]
 
 KEY = re.compile(r"^[a-z0-9]+\.[a-z0-9]+\.[A-Za-z0-9_\-]+$")
-TOP_KEYS = {"format", "format_version", "key", "version", "car", "names", "garage", "images", "requires", "source"}
+TOP_KEYS = {"format", "format_version", "key", "version", "car", "names", "garage", "images", "requires", "source", "police"}
 CAR_KEYS = {"file", "sha256", "model_id", "host", "sound_host"}
 NAME_KEYS = {"display", "make", "model", "family", "year", "maker_group"}
 GARAGE_KEYS = {"speed", "strength", "drift"}  # vehicleStats Speed/Strength/Drift: the garage stat bars, 0..1
@@ -1568,7 +1568,7 @@ def _pack_one_car(
         "version": version,
         "car": {"file": CAR, "sha256": "", "model_id": model_id, "host": car["host"]},
         "names": {
-            "display": car["name"],
+            "display": car["name"] + (" Police" if car.get("police") else ""),
             "make": t["make"],
             "model": t["model"],
             "family": t["family"],
@@ -1579,6 +1579,8 @@ def _pack_one_car(
         "requires": requires,
         "source": source,
     }
+    if car.get("police"):
+        manifest["police"] = car["police"].get("kind", "regular")  # police.KINDS: in the garage, not in the traffic, in the pursuit pools
     sound_host = (car.get("sound") or {}).get("sound_host")
     if _is_int(sound_host):
         manifest["car"]["sound_host"] = sound_host

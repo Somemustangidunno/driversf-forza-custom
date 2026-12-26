@@ -222,6 +222,79 @@ def metrics(p: Params, only: str | None = None) -> dict[str, float | None]:
     }
 
 
+TOP_SPEED_TOLERANCE = 0.98  # a car within this share of Forza's top speed is left as it is
+TOP_SPEED_STRETCH = 1.35  # the longest gearing (p361 x) the fit may give a car
+TOP_SPEED_DRAG_FLOOR = 0.35  # the least drag (p509 x) it may give a car
+TOP_SPEED_TORQUE_CAP = 2.0  # the most torque (p18 x) it may add (1.5 left 55 old and heavy cars 2 to 9 % short, 10 of them still are at 2.0)
+# The governor (p160) sits above the speed Forza gives, so the throttle's fade (it starts at GOVERNOR[0] of p160, and the game's fade bites earlier
+# than the model's: a police Koenigsegg CCX fitted to 293 mph hunted between 258 and 263, 0.9 x 293) starts at that speed, not below it.
+TOP_SPEED_GOVERNOR_HEADROOM = 1 / GOVERNOR[0]
+TOP_SPEED_OVER = 1.05  # a car that reaches more than this share of Forza's top speed is held to it by the governor (p160)
+
+
+def shown_top_speed(params: dict[int, float]) -> float:
+    """The top speed the model reaches at full throttle (150 s from 60 mph), as DSF shows it (mph)."""
+    run = simulate(accessor(params), seconds=150.0, v0=60 / MPH)
+    return H.displayed_speed(run[-1].v) * MPH
+
+
+def fit_top_speed(params: dict[int, float], target_mph: float) -> tuple[dict[int, float], dict]:
+    """The car's parameters with its simulated top speed (as the speedometer shows it) brought up to Forza's `target_mph`
+    where it falls short, as little as it takes: 1. the governor (p160) at the speed the car should reach; 2. longer
+    gearing (p361) when even with torque to spare the redline in top gear is short; 3. less drag (p509); 4. more torque
+    (p18). Each is limited (TOP_SPEED_*); a car that still falls short keeps what the limits reached. Returns
+    (parameters, report)."""
+    p = dict(params)
+    before = shown_top_speed(p)
+    report = {"target": round(target_mph, 1), "before": round(before, 1)}
+    if before > target_mph * TOP_SPEED_OVER:  # faster than Forza's car (the Beetle on a sports car's gearing): the governor holds it there
+        p[160] = min(p.get(160, 1e9), H.dsf_top_speed(_ForzaTop(target_mph * TOP_SPEED_GOVERNOR_HEADROOM)))
+        report["governor"] = round(p[160], 1)
+        report["after"] = round(shown_top_speed(p), 1)
+        return p, report
+    if before >= target_mph * TOP_SPEED_TOLERANCE:
+        return p, report
+    p[160] = max(p.get(160, 0.0), H.dsf_top_speed(_ForzaTop(target_mph * TOP_SPEED_GOVERNOR_HEADROOM)))
+    # gearing: the top speed with ample torque and no drag is what the gears and the redline allow
+    torque = accessor(p)(18)  # the car's own, or the game's default when it sets none
+    ample = dict(p)
+    ample[18] = torque * 4
+    ample[509] = 0.0
+    ample[160] = 500.0  # not the governor: what the gears alone allow
+    gear_top = shown_top_speed(ample)
+    if gear_top < target_mph * 1.02 and 361 in p:
+        stretch = min(TOP_SPEED_STRETCH, target_mph * 1.03 / max(gear_top, 1.0))
+        p[361] = p[361] * stretch
+        report["gearing x"] = round(stretch, 3)
+    now = shown_top_speed(p)
+    drag = accessor(p)(509)
+    if now < target_mph * TOP_SPEED_TOLERANCE and drag > 0:
+        low = TOP_SPEED_DRAG_FLOOR
+        for f in (0.9, 0.8, 0.7, 0.6, 0.5, 0.4, low):
+            f = max(f, low)
+            p[509] = drag * f
+            now = shown_top_speed(p)
+            if now >= target_mph * TOP_SPEED_TOLERANCE:
+                break
+        report["drag x"] = round(f, 2)
+    if now < target_mph * TOP_SPEED_TOLERANCE:
+        for f in [x / 10 for x in range(11, int(TOP_SPEED_TORQUE_CAP * 10))] + [TOP_SPEED_TORQUE_CAP]:
+            p[18] = torque * f
+            now = shown_top_speed(p)
+            if now >= target_mph * TOP_SPEED_TOLERANCE:
+                break
+        report["torque x"] = round(f, 2)
+    report["after"] = round(now, 1)
+    return p, report
+
+
+class _ForzaTop:
+    """Just enough of a ForzaCar for handling.dsf_top_speed."""
+
+    def __init__(self, mph: float):
+        self.top_speed_mph = mph
+
+
 # --- check against dyno logs -----------------------------------------------------------
 
 

@@ -7,7 +7,7 @@
 Selection (combinable; a list keeps its order, filters keep roster order):
 
     --car NAME[@fh1|@fm4] ...   --list FILE (one car per line, # comments)
-    --game fh1|fm4              only cars taken from that game (FH1 is preferred when on both)
+    --game fh1|fm4              only cars taken from that game (FH1 is preferred when on both, but FM4 where FH1's is a small traffic version)
     --make NIS,BMW,Ford         Forza make code or make name
     --body sedan,hatch,...      host_select body class: sedan coupe convertible hatch supercar
                                 muscle suv pickup race (race cars are left out unless named)
@@ -101,7 +101,28 @@ WORKER_TIMEOUT = 45 * 60
 # Each job kind's RAM in the job pool (jobpool.py): what its slot reserves while held. The kind's
 # highest measured peak private bytes (the kernel's PeakPagefileUsage over the job's process tree),
 # rounded up to 100 MiB (research/batch.md, "Job pool", "RAM measured", 2026-11-14).
-WORKER_RAM = 800 << 20  # a conversion worker: 726 MiB single-car max, 725 MiB persistent (8 heaviest cars)
+WORKER_RAM = 900 << 20  # a conversion worker (upstream v0.3.4 measured 726 MiB on its own cars)
+# This fork's cars: their measured worker peaks (a job object's peak committed memory, MiB; tools/measure_peaks.py) are in
+# CAR_PEAKS, measured on the v0.3.4 converter (2026-12-15): median 643, 195 of 767 over 900 MiB, 28 over 2 GB (the
+# Koenigsegg CCX 10.4 GB, the CCXR 7.7, the Audi R18 5.8, the AMR-One 5.5). A car's slot reserves its peak with
+# PEAK_MARGIN; a car not in it, WORKER_RAM_UNMEASURED.
+CAR_PEAKS = REPO / "tools" / "batches" / "car-peaks.json"  # {media@game: MiB} (police and variant builds: the same car)
+PEAK_MARGIN = 1.1
+WORKER_RAM_UNMEASURED = 1400 << 20  # most cars peak at 0.9-1.4 GB
+_PEAKS: dict | None = None
+
+
+def worker_ram(job: dict) -> int:
+    """What a car's job pool slot reserves: its measured peak (CAR_PEAKS) with PEAK_MARGIN, else WORKER_RAM_UNMEASURED.
+    One car always gets a slot whatever it needs (jobpool.try_acquire), so a car over the whole budget still builds, alone."""
+    global _PEAKS
+    if _PEAKS is None:
+        try:
+            _PEAKS = json.loads(CAR_PEAKS.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            _PEAKS = {}
+    mib = _PEAKS.get(_car_key(job))
+    return max(WORKER_RAM, int(mib * PEAK_MARGIN) << 20) if isinstance(mib, int | float) and mib > 0 else WORKER_RAM_UNMEASURED
 RENDER_RAM = 400 << 20  # a garage-picture render process: 304 MiB peak over the 10 largest chunks
 LINT_RAM = 400 << 20  # an upvh lint-many process: 216 MiB (64 cars) to 362 MiB (all 721) on shallow --plan
 DIFF_RAM = 2900 << 20  # a render_compare diff process, one car each: 2805 MiB over 80 cars (one drawing 20: 3381)
@@ -245,14 +266,63 @@ def load_roster(isos: list[Path]):
 DLC_LIST = REPO / "tools" / "batches" / "fm4-dlc.txt"  # the DLC cars no disc has, by pack
 
 
-def dlc_requests(cars: dict, path: Path = DLC_LIST) -> list[tuple[str, str | None]]:
-    """--fm4-dlc-cars: the cars of `path` (tools/batches/fm4-dlc.txt) that the roster has from
-    a DLC pack found, in the list's order (a pack the user lacks adds nothing)."""
+def dlc_only(cars: dict) -> list[tuple[str, str | None]]:
+    """Every car of the roster that only a DLC pack has, by (game, pack, media) so the order
+    is the same on every machine with the same packs: FH1's packs, and any FM4 pack the list
+    doesn't name."""
     out = []
+    for car in cars.values():
+        dlc = [s for s in car.sources if s.kind == "car"]
+        if not dlc or not all(s.dlc for s in dlc):
+            continue
+        first = min(dlc, key=lambda s: (s.game, s.where, s.path))
+        out.append(((first.game, first.where, car.name.lower()), (car.name, first.game)))
+    return [request for _, request in sorted(out)]
+
+
+# Cars that are the same model as another car: left out of a list's build while that car can be built from the discs
+# at hand (the other is not on the discs of everyone who has the Horizon DLC: without FM4 these are built). The Horizon
+# Challenge/Showcase versions `<name>_HZN_<year>` of an FM4 car have it by their name.
+SUPERSEDED = {"vw_iecorrado_95": "VW_Corrado_95", "for_fiesta_player_09": "FOR_Fiesta_09"}
+# Cars that are the same model in several games: the source to build, in this order (not GAME_PREFERENCE's)
+SAME_MODEL_ORDER = ("FM4", "FH1", "FH2", "FM3")
+SAME_MODEL_CARS = {"vw_corrado_95", "for_fiesta_09"}
+
+
+def superseded(cars: dict, media: str) -> bool:
+    """Whether `media`'s counterpart (SUPERSEDED, or the name without `_HZN`) is a car the discs at hand can build."""
+    other = SUPERSEDED.get(media.lower()) or (media.replace("_HZN_", "_") if "_HZN_" in media else None)
+    car = cars.get(other.lower()) if other else None
+    return car is not None and any(s.kind == "car" for s in car.sources)
+
+
+def _preferred_source(cars: dict, media: str, game: str | None) -> tuple[str, str | None]:
+    """(media, game): a same-model car (SAME_MODEL_CARS) asked for without a game takes the first of SAME_MODEL_ORDER it has."""
+    car = cars.get(media.lower())
+    if game or car is None or media.lower() not in SAME_MODEL_CARS:
+        return media, game
+    have = {s.game for s in car.sources if s.kind == "car"}
+    return media, next((g for g in SAME_MODEL_ORDER if g in have), None)
+
+
+def dlc_requests(cars: dict, path: Path = DLC_LIST) -> list[tuple[str, str | None]]:
+    """--fm4-dlc-cars: the cars only a DLC pack found has. First those of `path`
+    (tools/batches/fm4-dlc.txt) in the list's order, so the FM4 packs' cars keep their IDs;
+    then every other DLC-only car (`dlc_only`: FH1's), which takes IDs after them. A pack the
+    user lacks adds nothing."""
+    out, seen = [], set()
     for media, game in read_list(path):
         car = cars.get(media.lower())
         if car is not None and any(s.dlc and s.kind == "car" for s in car.sources):
             out.append((car.name, game))
+            seen.add(car.name.lower())
+        elif car is not None and game and not any(s.game == game and s.kind == "car" for s in car.sources) and any(
+            s.kind == "car" for s in car.sources
+        ):
+            # the list asks for this pack's version (`NAME@fm4`) and the pack is not there, but a disc has the car: that one
+            out.append((car.name, None))
+            seen.add(car.name.lower())
+    out += [(name, game) for name, game in dlc_only(cars) if name.lower() not in seen]
     return out
 
 
@@ -276,7 +346,7 @@ def gamedbs(isos: list[Path], cache: Path) -> dict[str, Path]:
     from dsfforza.build import fm4_dlc
 
     out = {}
-    for game in ("FH1", "FM4"):
+    for game in ("FH1", "FM4", "FH2", "FM3"):
         db = fm4_dlc.gamedb(isos, game, cache)
         if db:
             out[game] = db
@@ -389,13 +459,51 @@ def _describe(cars: dict, requests, dbs: dict[str, Path], cache: Path | None, ho
     return picks
 
 
+POLICE_LIST = REPO / "tools" / "batches" / "police.txt"
+
+
+def police_kinds(path: Path = POLICE_LIST) -> dict[str, str]:
+    """{media lower: livery kind} of the police list (`media  kind  # name` under [regular] / [interceptor];
+    police.KINDS): the cars `build --police` builds as SFPD cars and how."""
+    out = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        words = line.split("#", 1)[0].split()
+        if len(words) >= 2 and not words[0].startswith("["):
+            out[words[0].lower()] = words[1]
+    return out
+
+
+def _police_sections(path: Path) -> dict[str, str]:
+    """{media lower: section} of the police list ("regular", or "regular/saloon" since the categories)."""
+    out, section = {}, "regular"
+    for line in path.read_text(encoding="utf-8").splitlines():
+        words = line.split("#", 1)[0].split()
+        if len(words) == 1 and words[0].startswith("["):
+            section = words[0].strip("[]")
+        elif len(words) >= 2:
+            out[words[0].lower()] = section
+    return out
+
+
+def police_pools(path: Path = POLICE_LIST) -> dict[str, str]:
+    """{media lower: pool} of the police list: the pool of the section a car is under ([regular/...] everyday cars, [sports/...],
+    [interceptor/...]); the pursuit pools of the felony rework (dsfcarsPolice.regular / .sports / .interceptor) are these."""
+    return {media: section.split("/", 1)[0] for media, section in _police_sections(path).items()}
+
+
+def police_categories(path: Path = POLICE_LIST) -> dict[str, str]:
+    """{media lower: category} of the police list ([sports/coupe]: "coupe"); register.lua's resident deal takes a fixed number of
+    each (POLICE_POT.quota). None for a section without one."""
+    return {media: section.split("/", 1)[1] for media, section in _police_sections(path).items() if "/" in section}
+
+
 def read_list(path: Path) -> list[tuple[str, str | None]]:
     """The (media, game or None) lines of a car list file: one car per line, MEDIA or
     MEDIA@fh1/@fm4, # starts a comment."""
     out = []
     for line in path.read_text(encoding="utf-8").splitlines():
         line = line.split("#", 1)[0].strip()
-        if line:
+        if line and not line.startswith("["):  # [regular] / [interceptor]: the police list's sections
             media, _, game = line.split()[0].partition("@")
             out.append((media, game.upper() or None))
     return out
@@ -424,10 +532,12 @@ def selection_requests(args, cars: dict) -> tuple[list[tuple[str, str | None]], 
     """(the (media, game or None) requests of a selection, whether they were named): --car,
     --list and --fm4-dlc-cars in that order, else every roster car (of --game) by name."""
     named = [(m, g.upper() or None) for m, _, g in (c.partition("@") for c in args.car or [])]
+    listed = []
     for path in args.list or []:
-        named += read_list(path)
+        listed += read_list(path)
     if getattr(args, "fm4_dlc_cars", False):
-        named += dlc_requests(cars)
+        listed += dlc_requests(cars)
+    named += [_preferred_source(cars, m, g) for m, g in listed if not superseded(cars, m)]
     if named:
         return named, True
     game = args.game.upper() if args.game else None
@@ -765,6 +875,7 @@ def worker(job_path: Path) -> int:
             if job.get("sound_dir"):
                 args.forza_sound_dir = Path(job["sound_dir"])
             args.probe_attempts = job.get("probe_attempts")
+            args.start_state = job.get("start_state")
             clones, built = port_car.convert_car(
                 stream, entries, prep, job["spool_id"], args, nonr_limit, mdxn_max, names, isos, log
             )
@@ -1243,7 +1354,7 @@ def run_workers(jobs: list[dict], work: Path, parallel: int, log=print, progress
         while pending or running:
             while pending and len(running) < parallel:
                 why: dict = {}
-                slot = jobpool.try_acquire(pending[0]["media"], WORKER_RAM, child=True, why=why)
+                slot = jobpool.try_acquire(pending[0]["media"], worker_ram(pending[0]), child=True, why=why)
                 if slot is not None or not running:
                     said = say_pool_wait(why, said, log, progress)
                 if slot is None:
@@ -1389,15 +1500,33 @@ def longest_first(jobs: list[dict], cache: Path | None = None) -> list[dict]:
 
 
 ATTEMPTS_CACHE = REPO / "out" / "cache" / "car-attempts.json"
+# What a build of the shipped code found for each car that needed retries (the same format): a first build
+# starts from it. Only a hint: the attempt it starts at is checked, as every remembered one is.
+ATTEMPTS_SEED = REPO / "tools" / "batches" / "car-attempts.json"
 
 
 def remembered_attempts(job: dict, cache: Path | None = None) -> int | None:
     """How many conversion attempts the job's car took in an earlier build (remember_attempts),
     or None: port_car.build_car converts the attempts before that one's full entry alone."""
-    try:
-        return read_cache(cache or ATTEMPTS_CACHE).get(_car_key(job))
-    except AttributeError:  # not a JSON object
-        return None
+    value = _remembered(job, cache)
+    return value.get("n") if isinstance(value, dict) else value
+
+
+def _remembered(job: dict, cache: Path | None = None):
+    for path in ((cache,) if cache else (ATTEMPTS_CACHE, ATTEMPTS_SEED)):
+        try:
+            value = read_cache(path).get(_car_key(job))
+        except AttributeError:  # not a JSON object
+            continue
+        if value:
+            return value
+    return None
+
+
+def remembered_state(job: dict, cache: Path | None = None) -> list | None:
+    """port_car.build_car's start_state for the job's car: the state of the attempt before the one it ended at."""
+    value = _remembered(job, cache)
+    return value.get("state") if isinstance(value, dict) else None
 
 
 def remember_attempts(reports, cache: Path | None = None) -> None:
@@ -1410,7 +1539,8 @@ def remember_attempts(reports, cache: Path | None = None) -> None:
             continue
         attempts = (r.get("entry") or {}).get("attempts") or []
         retried = len(attempts) > 1 and all(set(a.get("problems", {})) <= {"0"} for a in attempts)
-        changes[_car_key(r)] = len(attempts) if retried else None
+        pre = attempts[-2].get("state") if retried else None
+        changes[_car_key(r)] = ({"n": len(attempts), "state": pre} if pre else len(attempts)) if retried else None
     path = cache or ATTEMPTS_CACHE
     known = read_cache(path)
     updated = {k: v for k, v in {**known, **changes}.items() if v}
@@ -2455,10 +2585,10 @@ def common(args) -> tuple[Path, list[Path], dict, dict[str, Path]]:
         print(f"  {note}")
     from dsfforza.build import fm4_dlc
 
-    packs = fm4_dlc.packages()
-    if packs:
-        print(f"FM4 DLC packs: {len(packs)} ({', '.join(p.name for p in packs)})")
-    elif not fm4_dlc.enabled():
+    by_game = fm4_dlc.games_with_packs()
+    for game, packs in by_game.items():
+        print(f"{game} DLC packs: {len(packs)} ({', '.join(p.name for p in packs)})")
+    if not by_game and not fm4_dlc.enabled():
         print("FM4 DLC packs: left out (--no-fm4-dlc)")
     from dsfforza.game import game_data
 
@@ -2477,7 +2607,7 @@ def string_tables(isos: list[Path]) -> None:
     from dsfforza.formats import forza_strings
 
     for game, iso in game_discs(isos).items():
-        if game in ("FH1", "FM4"):
+        if game in ("FH1", "FM4", "FH2", "FM3"):
             try:
                 forza_strings.Strings(game.lower(), iso=iso)
             except Exception as error:  # noqa: BLE001 - printed; names then come from the media names
@@ -2580,11 +2710,43 @@ class Reuse:
         count = getattr(args, "verify_reuse", None)
         self.verify_count = count if count is not None else (2 if self.sources else 0)
         self.seed = getattr(args, "verify_seed", None)
+        self.where = getattr(args, "rebuild_where", None)  # --update-cars: the cars an expression over their earlier report picks, built again anyway
+        self.trust_code = getattr(args, "trust_code", False)  # ... and the builder version left out of the comparison (only inputs and --rebuild-where decide)
         self.taken: dict[str, dict] = {}
         self.taken_from: dict[str, str] = {}  # media -> the build it was taken from
         self.rebuilt: dict[str, str] = {}
         self.verified: dict[str, str] = {}
         self.mismatch: dict = {}  # --verify-mismatch rebuild: what a mismatch replaced (record())
+
+    def _predicate(self, report: dict, job: dict) -> bool:
+        names = {
+            "r": report,
+            "report": report,
+            "entry": report.get("entry") or {},
+            "media": job["media"],
+            "game": job["game"],
+            "host": report.get("host"),
+        }
+        safe = {
+            "any": any,
+            "all": all,
+            "len": len,
+            "str": str,
+            "int": int,
+            "float": float,
+            "set": set,
+            "sorted": sorted,
+            "min": min,
+            "max": max,
+            "abs": abs,
+            "bool": bool,
+        }
+        try:
+            return bool(eval(self.where, {"__builtins__": safe}, names))
+        except Exception as error:
+            raise SystemExit(
+                f"--rebuild-where {self.where!r} on {job['media']}: {type(error).__name__}: {error}"
+            ) from error
 
     def decide_from(self, job: dict) -> tuple[dict | None, Path | None, str]:
         """(the earlier report, the build it is in, "") for the first --reuse build that
@@ -2598,6 +2760,8 @@ class Reuse:
             first_why = first_why or why
         if self.store is not None:
             entry, why = self.store.find(job)
+            if entry is not None and self.where and self._predicate(entry.report() or {}, job):
+                entry, why = None, "--rebuild-where"
             if entry is not None:
                 return None, entry, ""
             first_why = first_why or why
@@ -2608,8 +2772,23 @@ class Reuse:
         report = _fs.read_json(old / f"{media}.json")
         if not report or not report.get("ok") or not (old / f"{media}.chnk").exists():
             return None, "not built there"
-        why = builder_version.why_not(_fs.read_json(old / f"{media}.job.json"), job)
+        old_job = _fs.read_json(old / f"{media}.job.json")
+        if self.trust_code and old_job:  # a fix whose cars --rebuild-where names: only the car's own inputs decide, not the builder version
+            why = self._why_not_trusting(old_job, job)
+        else:
+            why = builder_version.why_not(old_job, job)
+        if why is None and self.where and self._predicate(report, job):
+            why = "--rebuild-where"
         return (report, "") if why is None else (None, why)
+
+    @staticmethod
+    def _why_not_trusting(old_job: dict, job: dict) -> str | None:
+        """builder_version.why_not without the builder version (a car an earlier build of an unclean tree made)."""
+        old, new = builder_version.car_key(old_job), builder_version.car_key(job)
+        for k, name in builder_version.KEY_NAMES.items():
+            if k != "builder" and old.get(k) != new.get(k):
+                return name
+        return None
 
     def take(self, job: dict) -> dict | None:
         """Copy the car's earlier output into this build's work/ (and sound/) if it can be
@@ -2898,7 +3077,7 @@ def cmd_build(args) -> None:
     warm_caches(dsf, port_args)
     timings["plan"] = round(time.time() - started, 1)
 
-    jobs = build_jobs(picks, dsf, isos, args.cache, port_options, out_dir)
+    jobs = build_jobs(picks, dsf, isos, args.cache, port_options, out_dir, police=getattr(args, "police", False), agencies=getattr(args, "agencies", False), variant=getattr(args, "variant", None))
     print_version()
     store, reuse = open_reuse(args, work)
     t = time.time()
@@ -2982,11 +3161,20 @@ def warm_caches(dsf: Path, port_args) -> None:
 
 
 def build_jobs(
-    picks: list[Pick], dsf: Path, isos: list[Path], cache: Path, port_options: list[str], out_dir: Path
+    picks: list[Pick],
+    dsf: Path,
+    isos: list[Path],
+    cache: Path,
+    port_options: list[str],
+    out_dir: Path,
+    police: bool = False,
+    agencies: bool = False,
+    variant: str | None = None,
 ) -> list[dict]:
     """A worker job per car: the car and its ID, the inputs and port_car options, the
     builder version (builder_version.car_key reads them: the reuse rule), and where its
-    outputs go (out_dir/work, out_dir/sound)."""
+    outputs go (out_dir/work, out_dir/sound).
+    police: the SFPD versions (tools/batches/police.txt gives each car's kind)."""
     work = out_dir / "work"
     version = builder_version.current()
     return [
@@ -3103,6 +3291,7 @@ def convert_cars(
     )
     for job in todo:
         job["probe_attempts"] = remembered_attempts(job)
+        job["start_state"] = remembered_state(job)
     converted = run_workers(longest_first(todo), work, parallel, progress=progress)
     remember_seconds(converted.values())
     remember_attempts(converted.values())
@@ -3583,6 +3772,7 @@ def build_gui(
         gui_assets.build(
             manifest,
             out_dir / "gui",
+            names=names,
             log=gui_log,
             archive=archive if shards is None else shards,
             wide_glyphs=getattr(args, "wide_glyphs", False),
@@ -4054,7 +4244,7 @@ def build_parser() -> argparse.ArgumentParser:
             action="store_true",
             help="leave the FM4 DLC packs under assets/ out (roster, gamedb; src/dsfforza/build/fm4_dlc.py)",
         )
-        p.add_argument("--game", choices=("fh1", "fm4", "FH1", "FM4"))
+        p.add_argument("--game", choices=("fh1", "fm4", "fh2", "fm3", "FH1", "FM4", "FH2", "FM3"))
         p.add_argument("--make", help="comma-separated make codes or names")
         p.add_argument("--body", help="comma-separated body classes")
         p.add_argument("--year", help="range, e.g. 1960-1979")
@@ -4133,6 +4323,19 @@ def build_parser() -> argparse.ArgumentParser:
                 "(the first with a match wins)",
             )
             p.add_argument(
+                "--rebuild-where",
+                metavar="EXPR",
+                help="with --reuse: also build the cars whose earlier report matches this Python expression "
+                "(names: r = the work/<media>.json report, entry, media, game, host), e.g. "
+                + repr("'cockpit' in entry") + " or " + repr("host == 198"),
+            )
+            p.add_argument(
+                "--trust-code",
+                action="store_true",
+                help="with --reuse: ignore the builder version (only the car's own inputs and --rebuild-where decide); for a fix "
+                "whose affected cars --rebuild-where names (dsff install --update-cars)",
+            )
+            p.add_argument(
                 "--verify-reuse",
                 type=int,
                 default=None,
@@ -4147,6 +4350,24 @@ def build_parser() -> argparse.ArgumentParser:
                 default="stop",
                 help="when --verify-reuse finds a car that differs: stop the build (default), or use the fresh "
                 "copy and convert the other cars reused from the same build again (dsff install)",
+            )
+            p.add_argument(
+                "--police",
+                action="store_true",
+                help="build the selected cars as SFPD police cars (convert/police.py), each in the livery its kind in "
+                "tools/batches/police.txt says (use --list tools/batches/police.txt and an --out of its own); their "
+                "packages are keyed police.<game>.<media>, so they sit beside the civilian cars",
+            )
+            p.add_argument(
+                "--variant",
+                choices=("supersnake", "jack"),
+                help="build the selected car as a variant of it (convert/variants.py: the Shelby GT500 Super Snake or Jack Rourke's); "
+                "its package is keyed <variant>.<game>.<media>, beside the civilian car (use --car and an --out of its own)",
+            )
+            p.add_argument(
+                "--agencies",
+                action="store_true",
+                help="with --police: regular cars CHP, interceptors FBI (default: every car SFPD; the agency liveries are not finished)",
             )
             p.add_argument(
                 "--no-store",

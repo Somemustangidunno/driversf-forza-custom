@@ -104,7 +104,7 @@ def default_dbs() -> list[Path]:
     (fm4_dlc.gamedb_path)."""
     from dsfforza.build import fm4_dlc
 
-    return [fm4_dlc.gamedb_path(game) for game in ("FH1", "FM4")]
+    return [fm4_dlc.gamedb_path(game) for game in ("FH1", "FM4", "FH2", "FM3")]
 
 
 # Parameters set by other steps or tied to the body/cockpit geometry and the converter
@@ -901,6 +901,14 @@ def context(
         family,
         drive_donor,
     )
+
+
+# Hand-set values on top of the host's (and the in-game tuning's), from driving feedback. MCL_P1_13 is built on the
+# Cadillac CTS-V (host 147), whose steering is a sedan's: steering rates p386 and p388 1.5 and p389 2.5 (the fleet's
+# lowest decile; median 2, 2, 3) and p391 5 (median 2), and the P1 tops 195 world mph against the CTS-V's 143, so it
+# could not steer at speed like the other cars. The fleet's medians for those, and p379 (the speed-sensitive
+# angle) 1.3, between the median 1.1 and the 90th percentile 1.5.
+HAND_SET: dict[str, dict[int, float]] = {"MCL_P1_13": {379: 1.3, 386: 2.0, 388: 2.0, 389: 3.0, 391: 2.0}}
 
 
 def apply(
