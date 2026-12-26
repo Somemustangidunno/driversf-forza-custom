@@ -24,7 +24,7 @@ BLOCK = 8  # pattern repeats per atlas block side
 TILE = 32  # texels per repeat in the block (the block is 256 x 256)
 MAX_CELLS = 16  # blocks a triangle is cut into at most
 MAX_LOD = 2  # the pattern on Forza's two finest LODs (the driven car, close traffic); coarser ones keep the flat colour
-SEP = "#"  # family name: nodamage#grille1 (forza_materials.base_family maps it back to nodamage)
+SEP = "%"  # family name: nodamage%grille1 (forza_materials.base_family maps it back to nodamage; not "#": upstream's lights#raw)
 BAR = (58, 58, 60)  # the bars: dark plastic; Forza lights them, DSF's chassis material draws the texel as it is
 HOLE = (8, 8, 9)  # the holes: what's behind the grille
 

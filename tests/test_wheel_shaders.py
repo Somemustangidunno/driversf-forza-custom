@@ -431,7 +431,7 @@ class TestFadingSharpRimS9(unittest.TestCase):
         }
 
         class FakeAtlases:
-            def __init__(self, _car_dir, *, lod0: bool = False):
+            def __init__(self, _car_dir, *, lod0: bool = False, **_options):
                 _ = lod0
 
             def get(self, family):

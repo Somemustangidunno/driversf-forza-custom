@@ -1078,7 +1078,7 @@ class Atlas(unittest.TestCase):
         atlases = self.atlases
 
         class FakeAtlases:
-            def __init__(self, car_dir, lod0=False):
+            def __init__(self, car_dir, lod0=False, **_options):
                 pass
 
             def get(self, family):

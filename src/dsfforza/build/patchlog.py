@@ -78,4 +78,6 @@ def read_level(build: Path) -> int | None:
 
 
 def write_level(build: Path, level: int) -> None:
+    if not Path(build).is_dir():  # (no build was made there: nothing to stamp)
+        return
     (Path(build) / STAMP).write_text(json.dumps({"patch": level}) + "\n", encoding="utf-8", newline="\n")

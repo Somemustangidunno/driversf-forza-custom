@@ -121,7 +121,7 @@ def test_convert_message():
     )
 
 
-def test_lower_priority_sets_idle_by_default():
+def test_lower_priority_sets_below_normal_by_default():  # the SFPD fork: Below Normal, not Idle
     import os
     import subprocess
     import sys
@@ -138,7 +138,7 @@ def test_lower_priority_sets_idle_by_default():
     )
     env = {k: v for k, v in os.environ.items() if k != "DSFFORZA_GENTLE"}
     out = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, env=env, check=True)
-    assert int(out.stdout.strip()) == port_batch.gentle.IDLE, out.stdout + out.stderr
+    assert int(out.stdout.strip()) == port_batch.gentle.BELOW_NORMAL, out.stdout + out.stderr
 
 
 def test_split_results_keeps_plan_order():
