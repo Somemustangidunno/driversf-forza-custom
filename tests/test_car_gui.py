@@ -153,7 +153,9 @@ class PlanTest(unittest.TestCase):
         # BMW: one badge for both cars, the ManufacturerName ID the files already had.
         self.assertEqual(hud[1]["ManufacturerGlyph"], 301)
         self.assertEqual(hud[2]["ManufacturerGlyph"], 301)
-        self.assertEqual(hud[1]["ManufacturerName"], "ID:700000")
+        # the SFPD fork's alphabetical maker order (car_gui.alphabetical_makers): the maker's name is a sorting string of its own
+        self.assertTrue(hud[1]["ManufacturerName"].startswith("ID:"))
+        self.assertEqual(hud[1]["ManufacturerName"], hud[2]["ManufacturerName"])
         self.assertEqual((hud[1]["ModelGlyph"], hud[2]["ModelGlyph"]), (302, 303))
         self.assertEqual(glyphs[301].kind, "badge")
         self.assertEqual(glyphs[302].kind, "plate")
@@ -338,7 +340,7 @@ class PictureRootLimitTest(unittest.TestCase):
 
         with (
             mock.patch.object(car_gui, "font_state", return_value=(set(), False)),
-            mock.patch.object(car_gui, "plan", return_value=({}, {}, {}, {"dsfforza_x": b"DDS"})),
+            mock.patch.object(car_gui, "plan", return_value=({}, {}, {}, {"dsfforza_x": b"DDS"}, {"vanilla": {}, "strings": {}})),
             mock.patch.object(gui_assets, "read_strings", return_value={}),
             mock.patch.object(gui_assets, "require_vanilla_stats"),
             mock.patch.object(gui_assets, "add_pictures", side_effect=add_pictures) as add,

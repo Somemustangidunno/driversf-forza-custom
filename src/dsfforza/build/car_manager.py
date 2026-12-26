@@ -887,18 +887,58 @@ class Manager:
         known = set(self.state["ids"]) | set(self.state["cars"])
         return next((k for k in sorted(known) if k != key and k.casefold() == folded), None)
 
+    def _other_game_keys(self, key: str) -> list[str]:
+        """The installed packages of the same kind (forza / police) and media as `key` but another game: an earlier build's version
+        of the car, which the package replaces (a car whose source game changed: FH1's traffic Beetle, now the FM4 car)."""
+        kind, _, rest = key.partition(".")
+        media = rest.partition(".")[2].casefold()
+        return [
+            other
+            for other in sorted(self.state["cars"])
+            if other != key and other.partition(".")[0] == kind and other.partition(".")[2].partition(".")[2].casefold() == media
+        ]
+
+    def _same_car_key(self, key: str) -> str | None:
+        """A known key of the same kind (forza / police) and media as `key` but another game, that holds an ID and has no
+        installed car."""
+        kind, _, rest = key.partition(".")
+        media = rest.partition(".")[2].casefold()
+        for other in sorted(self.state["ids"]):
+            okind, _, orest = other.partition(".")
+            if (
+                other != key
+                and okind == kind
+                and orest.partition(".")[2].casefold() == media
+                and other not in self.state["cars"]
+            ):
+                return other
+        return None
+
     def taken(self) -> set[int]:
         return archive_ids(self.archive) | reserved_ids() | set(self.state["ids"].values())
 
     def allocate(self, key: str) -> int:
         ids = self.state["ids"]
+        old = None if key in ids else self._same_car_key(key)
         if key in ids:
             model_id = ids[key]
+        elif old is not None:
+            # The same car under another game's name (the SFPD fork: a car the FH1 DLC packs had, now taken from the FH2
+            # disc): it takes the ID the old key held (its car not installed), so the save's garage flags stay on the car.
+            model_id = ids.pop(old)
+            self.log(f"{key}: takes the ID {model_id} of {old}")
         else:
             taken = self.taken()
             model_id = next((i for i in id_order() if i not in taken), None)
             if model_id is None:
-                raise SystemExit(f"no free model ID below {MAX_INSTALLED_ID + 1} for {key}")
+                # Every ID is taken (the SFPD fork, v1.0.5b): one kept for a car that is not installed (an uninstall keeps
+                # the IDs; cars a later release dropped or renamed keep theirs) goes to this car, or a reinstall stopped at
+                # the first car past the end, and the installer with it.
+                stale = sorted(k for k in ids if k not in self.state["cars"] and k != key)
+                if not stale:
+                    raise SystemExit(f"no free model ID below {MAX_INSTALLED_ID + 1} for {key}")
+                model_id = ids.pop(stale[0])
+                self.log(f"{key}: no free model ID; takes {model_id}, kept for {stale[0]} (not installed)")
         # Reservations from seed, previous installs and reassignment all
         # pass through here. On refusal keep the original map unchanged.
         if requirements := id_requirements(model_id):
@@ -1999,7 +2039,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     i.add_argument("--force", action="store_true", help="install over a newer version")
     for name, text in KEY_COMMANDS.items():
-        sub.add_parser(name, parents=[common], help=text).add_argument("keys", nargs="+")
+        key_parser = sub.add_parser(name, parents=[common], help=text)
+        key_parser.add_argument("keys", nargs="+")
+        if name == "remove":  # the SFPD fork
+            key_parser.add_argument(
+                "--forget-ids", action="store_true", help="also free the removed cars' IDs (save flags may not match)"
+            )
     st = sub.add_parser("status", parents=[common], help="list the installed cars")
     st.add_argument("--json", action="store_true", help="print status as JSON")
     sub.add_parser("verify", parents=[common], help="check the installed cars")

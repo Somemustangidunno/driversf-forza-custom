@@ -1150,8 +1150,10 @@ def builder_of(manifest: dict | None) -> str | None:
     return value if isinstance(value, str) and value.strip() else None
 
 
-def key_of(game: str, media: str) -> str:
-    return f"forza.{game.lower()}.{media}"
+def key_of(game: str, media: str, police: bool = False, variant: str | None = None) -> str:
+    """<source>.<game>.<media>: a police version (the SFPD fork's police.py) is `police.<game>.<media>`, a variant
+    (convert/variants.py) `<variant>.<game>.<media>`, beside the civilian car."""
+    return f"{'police' if police else variant or 'forza'}.{game.lower()}.{media}"
 
 
 def _png_bytes(image) -> bytes:

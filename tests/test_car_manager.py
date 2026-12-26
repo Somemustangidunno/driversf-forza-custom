@@ -211,8 +211,13 @@ class ManagerTest(unittest.TestCase):
         self.assertEqual(available[-1], 2200)
         m.state["ids"] = {f"reserved.{i}": i for i in available[:-1]}
         self.assertEqual(m.allocate("last"), 2200)
+        # the SFPD fork gives a car an ID kept for one that isn't installed (Manager.allocate): installed, none is free
+        m.state["cars"].update({k: {"id": v, "enabled": True} for k, v in m.state["ids"].items()})
         with self.assertRaisesRegex(SystemExit, "no free model ID"):
             m.allocate("overflow")
+        for k in list(m.state["cars"]):
+            if k.startswith("reserved.") or k == "last":
+                del m.state["cars"][k]
         m.state["ids"]["bad"] = 2201
         with self.assertRaisesRegex(SystemExit, "invalid installed model ID"):
             m.allocate("bad")
