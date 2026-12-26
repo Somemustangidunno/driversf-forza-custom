@@ -222,6 +222,17 @@ class ManagerTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "invalid installed model ID"):
             m.allocate("bad")
 
+    def test_reassign_moves_an_installed_high_id(self):
+        # an installed car of the SFPD fork's old range, which the next install doesn't rebuild
+        m = self.manager()
+        plugin(self.game, "archive.packages archive.ids lua.packages archive.roster_2k")
+        key = m.install(self.package("CAR_A_10"))
+        m.state["ids"][key] = m.state["cars"][key]["id"] = 3005
+        m.save()
+        car_manager.run_key_command(m, "reassign", [key])
+        self.assertLessEqual(m.state["cars"][key]["id"], car_manager.MAX_INSTALLED_ID)
+        self.assertEqual(m.state["ids"][key], m.state["cars"][key]["id"])
+
     def test_a_high_id_of_the_fork_moves_into_the_range(self):
         # the SFPD fork gave FM3's cars 3000..: upstream v1.0.2's plugin maps none past MAX_INSTALLED_ID
         m = self.manager()

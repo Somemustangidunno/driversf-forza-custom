@@ -1883,9 +1883,13 @@ class Manager:
         ID, which isn't ours any more. Only the state and the outputs change: the plugin
         writes the listed ID into the car's data. Returns the new ID."""
         car = self._car(key)
-        self.require_plugin(self.requires(key), key)
         old = car["id"]
-        if old not in archive_ids(self.archive):
+        high = (
+            old > MAX_INSTALLED_ID
+        )  # the SFPD fork's old IDs (3000..), which the plugin can't map: moved into its range
+        if not high:
+            self.require_plugin(self.requires(key), key)
+        if not high and old not in archive_ids(self.archive):
             raise SystemExit(f"{key}: ID {old} doesn't clash with {self.archive}; nothing to do")
         del self.state["ids"][key]
         try:
@@ -1899,7 +1903,8 @@ class Manager:
             self._batch_pending.append(("reassign", key, old, new))
         else:
             self.save()
-        self.log(f"{key}: ID {old} -> {new} (another archive has {old}; its save flags stay with {old})")
+        why = f"past {MAX_INSTALLED_ID}" if high else f"another archive has {old}"
+        self.log(f"{key}: ID {old} -> {new} ({why}; its save flags stay with {old})")
         return new
 
     def status_data(self) -> dict:
@@ -2257,7 +2262,8 @@ def run_key_command(m: Manager, cmd: str, keys: list[str]) -> None:
     """enable, disable, remove or reassign each key; one GUI generation for all of them.
     enable and reassign check the plugin for all of them first, so a refusal writes nothing."""
     if cmd in ("enable", "reassign"):
-        known = [k for k in keys if k in m.state["cars"]]
+        # (a high ID of the SFPD fork's has no requirements to look up: reassign checks the one it moves to)
+        known = [k for k in keys if k in m.state["cars"] and m.state["cars"][k]["id"] <= MAX_INSTALLED_ID]
         m.require_plugin({r for k in known for r in m.requires(k)}, cmd)
     with m.batch():
         for key in keys:
