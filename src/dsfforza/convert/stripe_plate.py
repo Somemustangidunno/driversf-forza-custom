@@ -40,7 +40,7 @@ def weight(alpha: np.ndarray) -> np.ndarray:
     padded[1:-1, 1:-1] = mask
     window = np.zeros(padded.shape, np.int16)
     window[1:-1, 1:-1] = cleaned
-    tris, _ = cutout.mask_triangles(padded.tolist(), -1.0, -1.0, cutout.CUT_TOLERANCE, window)
+    tris, _ = cutout._fork_mask_triangles(padded.tolist(), -1.0, -1.0, cutout.FORK_CUT_TOLERANCE, window)
     big = Image.new("L", (width * SUPER, height * SUPER), 0)
     draw = ImageDraw.Draw(big)
     for tri in tris:

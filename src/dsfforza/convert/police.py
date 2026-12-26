@@ -537,7 +537,7 @@ def _raster_cut(poly, within, exclude, in_mask, out_mask, whites, rest):
     for part, out in ((white, whites), (other, rest)):
         if not part.any():
             continue
-        triangles, _ = cutout.mask_triangles(part.tolist(), 0.0, 0.0, 0.7)
+        triangles, _ = cutout._fork_mask_triangles(part.tolist(), 0.0, 0.0, 0.7)
         for t in triangles:
             piece = [_vertex_at(poly, ref.z0 + (x0 + x) * MASK_RES, ref.y1 - (y0 + y) * MASK_RES) for x, y in t]
             for p, q in edges:
@@ -1516,7 +1516,7 @@ def cell_boxes(runs):
         mask[j1 - j, a - i0 : b - i0 + 1] = True
     # (each cell is 2 x 2 samples: the outline runs half-way between samples, so one sample per cell would cut a single cell or a one-cell line to a
     # diamond, half its size)
-    tris, _ = cutout.mask_triangles(np.kron(mask, np.ones((2, 2), bool)).tolist(), 0.0, 0.0, CELL_TOLERANCE / 2, exact=True)
+    tris, _ = cutout._fork_mask_triangles(np.kron(mask, np.ones((2, 2), bool)).tolist(), 0.0, 0.0, CELL_TOLERANCE / 2, exact=True)
     return [{"poly": [[(i0 + x / 2) * CELL, (j1 + 1 - y / 2) * CELL] for x, y in t], "cell": True} for t in tris]
 
 
@@ -1759,7 +1759,7 @@ def star_decals(sections, lods, frame, assets, paint_x):
     yc += frame.get("star_dy", 0.0)
     per_px = size / max(1, sw)
     reach = 0.7 * size + 0.05  # m: the door's surface is read this far from the badge's middle
-    shapes = {layer: cutout.mask_triangles(masks[layer][0].tolist(), 0.0, 0.0, 0.8 * STAR_UP)[0] for layer in masks}
+    shapes = {layer: cutout._fork_mask_triangles(masks[layer][0].tolist(), 0.0, 0.0, 0.8 * STAR_UP)[0] for layer in masks}
     per_lod: dict = {}
     for lod in sorted(lods):
         layers = STAR_LAYERS.get(max(lod, 1), STAR_LAYERS[5])

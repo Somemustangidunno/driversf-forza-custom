@@ -850,6 +850,46 @@ def welded_normals(pool):
 
 
 # the fork's own mask cutter (raw alpha, exact edges at the alpha window): the stripe cutter's
+def _fork_loops(mask, alpha=None) -> list[list[tuple[float, float]]]:
+    """The SFPD fork's _loops (its stripes' cut): closed outlines of a boolean grid (mask[y][x], sampled at texel centres
+    x + 0.5, y + 0.5), counter-clockwise around filled areas (y down: as seen in
+    the texture), clockwise around holes. Marching squares with the outline
+    through the midpoints between samples; saddles join the filled corners. The
+    cell codes come from numpy; the cells on an outline are walked in row order.
+    alpha (the samples' alpha, same shape as mask): the outline crosses each edge where the alpha reaches ALPHA_PASS,
+    interpolated between the two samples, not half-way: the outline of an anti-aliased decal lands on its real edge."""
+    import numpy as np
+
+    h = len(mask)
+    w = len(mask[0]) if h else 0
+    padded = np.zeros((h + 2, w + 2), np.int64)
+    if h and w:
+        padded[1:-1, 1:-1] = np.asarray(mask, dtype=bool)
+    # cell (x, y), x and y from -1: corners at(x, y), at(x + 1, y), at(x + 1, y + 1), at(x, y + 1)
+    code = padded[:-1, :-1] * 8 + padded[:-1, 1:] * 4 + padded[1:, 1:] * 2 + padded[1:, :-1]
+    rows, cols = np.nonzero((code != 0) & (code != 15))
+    # Segment keys: doubled coordinates of edge midpoints between sample points.
+    nxt: dict = {}
+    for y, x, k in zip((rows - 1).tolist(), (cols - 1).tolist(), code[rows, cols].tolist(), strict=True):
+        edges = ((2 * x + 1, 2 * y), (2 * x + 2, 2 * y + 1), (2 * x + 1, 2 * y + 2), (2 * x, 2 * y + 1))
+        nxt.update((edges[f], edges[t]) for f, t in _CROSSINGS[k])
+    loops = []
+    while nxt:
+        start, cur = next(iter(nxt.items()))
+        del nxt[start]
+        loop = [start]
+        while cur != start:
+            loop.append(cur)
+            cur = nxt.pop(cur, None)
+            if cur is None:  # open chain: should not happen on a padded grid
+                loop = []
+                break
+        if len(loop) >= 3:
+            # midpoint keys -> texel-space coordinates (sample (x, y) sits at x + 0.5, y + 0.5)
+            loops.append([_edge_point(k, alpha, h, w) for k in reversed(loop)])
+    return loops
+
+
 def _fork_tri_mask(alpha, size, pts):
     """(mask rows, x0, y0, inside count, passed count, alpha window) for a texel-space
     triangle: the counts over the texel centres inside it; the mask holds the
@@ -893,7 +933,7 @@ def _fork_mask_triangles(mask, x_off: float = 0.0, y_off: float = 0.0, tolerance
     simple), then the mask's rectangles; exact: the triangles must cover the outline to the last sliver (a livery's cells). alpha: the samples' alpha (see _loops). Returns (triangles, used_fallback)."""
     # The loops are in texture space (y down); work in y-up (negate y) so that
     # filled outlines are counter-clockwise.
-    flipped = [[(x, -y) for x, y in loop] for loop in _loops(mask, alpha)]
+    flipped = [[(x, -y) for x, y in loop] for loop in _fork_loops(mask, alpha)]
     for tol in (tolerance, tolerance / 2, 0.0):
         tris = _fork_triangulate([_drop_collinear(_simplify(loop, tol) if tol else loop) for loop in flipped], exact)
         if tris is not None:

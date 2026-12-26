@@ -113,7 +113,7 @@ def decals(sections, lods, frame, name, layers, size, centre, paint_x, sides=(1,
     zc, yc = centre
     groups: dict = {}
     for mask, rgb, lift in layers:
-        tris, _ = cutout.mask_triangles(mask.tolist(), 0.0, 0.0, 0.8 * CHP_DECAL_UP)
+        tris, _ = cutout._fork_mask_triangles(mask.tolist(), 0.0, 0.0, 0.8 * CHP_DECAL_UP)
         for sign in sides:
             x_out = sign * (paint_x[sign] + lift)
             for tri in tris:

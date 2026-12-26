@@ -173,7 +173,7 @@ def badge_sections(sections, lods):
         plane = [i for i in range(3) if i != axis]
         x0, y0, rw, rh = POCKET[key]
         art = np.asarray(_art(file, key))
-        tris, _ = cutout.mask_triangles((art[..., 3] > 128).tolist(), 0.0, 0.0, TOLERANCE)
+        tris, _ = cutout._fork_mask_triangles((art[..., 3] > 128).tolist(), 0.0, 0.0, TOLERANCE)
         flat = None
         if key == "boot":  # the badge face is a flat disc over the stock badge's relief (the cobra stands off it): above the highest of it
             g = np.linspace(-0.5, 0.5, 15)
@@ -259,7 +259,7 @@ def front_text(sections):
     img = img.resize((FRONT_TEXT_PX, max(1, round(img.height * FRONT_TEXT_PX / img.width))), Image.LANCZOS)
     mask = np.asarray(img) > 100
     height = FRONT_TEXT_WIDTH * img.height / img.width
-    tris, _ = cutout.mask_triangles(mask.tolist(), 0.0, 0.0, TOLERANCE)
+    tris, _ = cutout._fork_mask_triangles(mask.tolist(), 0.0, 0.0, TOLERANCE)
     outward = np.array([0.0, 0.0, -1.0])
     out_tris = []
     for t in tris:
