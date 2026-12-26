@@ -10,15 +10,15 @@ from dsfforza.convert.forza2dsf.materials import (
     GLASS,
     PAINT,
     PAINT_UV,
-    PANEL_UV,
     PANEL_TECHNIQUE,
-    stripe_uv,
+    PANEL_UV,
     PLATE_TECHNIQUE,
     POSITION_SCALE,
     TRIM,
     TRIM_UV,
     chrome_uv,
     material_for,
+    stripe_uv,
 )
 from dsfforza.convert.forza2dsf.vertices import (
     DEFAULT_AO,

@@ -1067,7 +1067,9 @@ def base_family(family: str | None) -> str | None:
         return family
     if family in (LIGHTS_RAW, LIGHTS_FH4):
         return LIGHTS
-    return family.split(SCALED_SEP, 1)[0]
+    from dsfforza.convert import grilles  # the SFPD fork: a grille pattern's block (grilles.grille_family) belongs to its base family
+
+    return family.split(SCALED_SEP, 1)[0].split(grilles.SEP, 1)[0]
 
 
 def family_scale(family: str) -> float:
@@ -1111,18 +1113,40 @@ class AtlasCache:
     LIGHTS_RAW reads the untouched decoded Lights atlas independently of any
     in-place edits made to LIGHTS."""
 
-    def __init__(self, car_dir: Path, lod0: bool = False, *, read_only: bool = False):
+    def __init__(self, car_dir: Path, lod0: bool = False, *, read_only: bool = False, ctx=None):
+        from dsfforza.convert import designs
+
         self.car_dir, self.lod0, self.read_only, self._cache = car_dir, lod0, read_only, {}
+        # the SFPD fork: ctx, the conversion's designs.Context (the car's design, the body its 3D stripes are laid on);
+        # without one the car has its plain design
+        self.ctx = ctx or designs.Context.for_media(car_dir.name)
+
+    def _designed(self, family: str, width: int, height: int, rgba):
+        """A base atlas with the car's design drawn in (the SFPD fork): redrawn stripe lettering (stripe_text, the GT500's
+        side stripe) and the Super Snake's badge artwork in a free pocket (super_snake). Unchanged (the same object) for
+        the designs and families without either."""
+        from dsfforza.convert import stripe_text, super_snake
+
+        out = stripe_text.patched(self.ctx, family, width, height, rgba, self.car_dir)
+        out = super_snake.patch_atlas(self.ctx.design, family, width, height, out)
+        if out is rgba:
+            return rgba if self.read_only else bytearray(rgba)
+        return bytes(out) if self.read_only else bytearray(out)
 
     def get(self, family: str) -> tuple[int, int, bytearray | bytes]:
         if family == LIGHTS_FH4:
             return self.get(LIGHTS_RAW)
         if family not in self._cache:
-            if (atlas := decoded_atlas(self.car_dir)) is not None and (
+            from dsfforza.convert import grilles
+
+            if grilles.SEP in family:  # the SFPD fork: a grille pattern's block (grilles.block_image)
+                self._cache[family] = grilles.block_image(grilles.pattern_file(self.car_dir, family.split(grilles.SEP, 1)[1]))
+            elif (atlas := decoded_atlas(self.car_dir)) is not None and (
                 family == LIGHTS_RAW or base_family(family) == family
             ):
                 width, height, rgba = atlas
-                self._cache[family] = (width, height, rgba if self.read_only else bytearray(rgba))
+                rgba = (rgba if self.read_only else bytearray(rgba)) if family == LIGHTS_RAW else self._designed(family, width, height, rgba)
+                self._cache[family] = (width, height, rgba)
             elif family == LIGHTS_RAW:
                 width, height, rgba = _decoded(texture_path(self.car_dir, LIGHTS, self.lod0))
                 self._cache[family] = (width, height, rgba if self.read_only else bytearray(rgba))
@@ -1149,8 +1173,9 @@ class AtlasCache:
                         np.frombuffer(out, dtype=np.uint8)[3::4] = np.frombuffer(rgba, dtype=np.uint8)[3::4]
                         self._cache[family] = (width, height, out)
                 else:
+                    # (the 2048 lod0 atlas of a FINE_MASK car has no badge art: only stripe_mask reads it)
                     width, height, rgba = _decoded(texture_path(self.car_dir, family, self.lod0))
-                    self._cache[family] = (width, height, rgba if self.read_only else bytearray(rgba))
+                    self._cache[family] = (width, height, self._designed(family, width, height, rgba))
         return self._cache[family]
 
     def stripe_mask(self, family: str) -> tuple[int, int, bytearray]:

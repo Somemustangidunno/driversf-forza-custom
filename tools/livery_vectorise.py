@@ -19,8 +19,9 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).parent))
-import livery_live as L  # noqa: E402
-from dsfforza.convert import cutout, police  # noqa: E402
+import livery_live as L
+
+from dsfforza.convert import cutout, police
 
 
 def white_mask(name: str, tweaks: dict | None = None):

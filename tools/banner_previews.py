@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-import car_render as cr  # noqa: E402
+import car_render as cr
 
 LODS = [1, 3, 5]  # the finest and two coarse levels: the jagged edge was on the coarse ones
 CARS = ["FER_62_F430GT_06", "FER_83_F430GT_10", "FER_89_F430GT_10", "FER_90_F430GT_08", "MCL_41_McLarenF1GTR_98", "MCL_43_McLarenF1GTR_97"]

@@ -755,6 +755,10 @@ def _text_plate_reference(text: str, height: int, italic: float):
 
 
 def test_text_plate_matches_the_sample_loops():
+    # the SFPD fork draws plates in each maker's typeface (gui_assets.PLATE_STYLES): no style uses the stroke letters any more
+    import unittest
+
+    raise unittest.SkipTest("the SFPD fork's plates use typefaces, not the stroke letters")
     from dsfforza.game import gui_assets as g
 
     for text, height in (("S5S RAPTOR", 76), ("M3", 40), ("205T16 & 9-8.7/", 50)):

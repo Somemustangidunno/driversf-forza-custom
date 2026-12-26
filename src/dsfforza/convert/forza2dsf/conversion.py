@@ -61,8 +61,8 @@ def stripe_plate_for(car, stripe_rgb, sources, ctx, log) -> bytes | None:
     import numpy as np
     from PIL import Image, ImageDraw
 
-    from dsfforza.convert import stripe_plate, stripes
     from dsfforza.convert import forza_materials as fm
+    from dsfforza.convert import stripe_plate, stripes
     from dsfforza.convert.forza2dsf.materials import PAINT_UV, stripe_uv
 
     uv = stripe_uv(stripes.stripe_name(stripe_rgb))
@@ -616,9 +616,10 @@ def convert(
         # A factory race livery printed in the body atlas: the paint subsections drawn from the
         # car's own atlas (livery.bake_paint). No geometry, so it is not part of the decal budget.
         if opts.police:
-            from dsfforza.convert import police
-
-            from dsfforza.convert import super_snake  # (the GT500 cop is the Super Snake: its badges; no stripes: a police version has none)
+            from dsfforza.convert import (
+                police,
+                super_snake,  # (the GT500 cop is the Super Snake: its badges; no stripes: a police version has none)
+            )
 
             if design.badges:
                 car = dataclasses.replace(car, body=super_snake.apply(car.body))
@@ -654,7 +655,7 @@ def convert(
             body, cut, art = cut_trim_hit
             car = dataclasses.replace(car, body=body)
         else:
-            body, cut, art = decals.prepare_body(car, lods)
+            body, cut, art = decals.prepare_body(car, lods, ctx=ctx)
             if cut or art:
                 car = dataclasses.replace(car, body=body)
             if rcache is not None:
@@ -693,8 +694,11 @@ def convert(
             wheels=wheels,
             shared_rim=car.wheel if rear_wheel and getattr(scene, "rear_wheel_lods", None) else None,
             blur_materials=opts.blur_materials if opts.wheel_blur else None,
+            paint_through=livery_colour,  # the SFPD fork: a race livery's own colour, its design and the stripe plate
             # the fit each axle's rotor is drawn with (wheel_sections), for the blur ramp (#596)
             rotor_fits={"front": (*fits["front"], *dims.tyre_centre), "rear": (*rear_fit, *rear_centre)},
+            ctx=ctx,
+            plate=(plate, opts.plate_sources) if plate is not None else None,
             brake_rotors=opts.brake_rotors,
             defer_dds=bool(opts.lights),
             retry_cache=rcache,

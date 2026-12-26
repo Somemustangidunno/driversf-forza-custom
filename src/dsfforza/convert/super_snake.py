@@ -16,8 +16,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 from dsfforza import REPO
-from dsfforza.convert import cutout
-from dsfforza.convert import police
+from dsfforza.convert import cutout, police
 from dsfforza.formats import carbin
 
 ART = REPO / "assets" / "stripe_text"

@@ -1567,8 +1567,7 @@ BUMPER_MISSING = 10.0  # per bumper the car has and the host has no part record 
 HOST_FOR = {"bmw_m3e30_91": 171, "por_caymans_06": 244}  # Cayman S: the RUF RK (mid-engine Porsche flat six; FM3 calls it a hatch, which ranks the AMC Pacer first)
 # The FG Falcon V8 Supercars (right-hand drive) on the Commodore V8 Supercars' host, the Corvette 162: on the Neon 189 they had no driver
 # model and a cockpit camera off the driver's seat (the user, 2026-12-18), the Commodores on 162 work
-HOST_FOR.update({m: 162 for m in ("for_01_falcon_09", "for_5_fgfalcon_09", "for_9_fgfalcon_09", "for_25_fgfalcon_09", "for_4_fgfalcon_11",
-                                   "for_5_fgfalcon_11", "for_9_fgfalcon_11", "for_17_fgfalcon_11", "for_19_fgfalcon_11")})
+HOST_FOR.update(dict.fromkeys(("for_01_falcon_09", "for_5_fgfalcon_09", "for_9_fgfalcon_09", "for_25_fgfalcon_09", "for_4_fgfalcon_11", "for_5_fgfalcon_11", "for_9_fgfalcon_11", "for_17_fgfalcon_11", "for_19_fgfalcon_11"), 162))
 
 
 def choose(

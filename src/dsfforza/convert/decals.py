@@ -458,7 +458,7 @@ def pack(path, image, routes, *, repeat=False, layout=None, opaque=False):
     return _pack_slices(path, image, [(r, r.selected) for r in routes], repeat=repeat, layout=layout, opaque=opaque)
 
 
-def prepare_body(car, lods, *, for_plates=False):
+def prepare_body(car, lods, *, for_plates=False, ctx=None):
     """Geometry seen by the converter and both plate tools, before plate placement.
 
     Preserve original triangles for direct UV sampling. Only techniques
@@ -472,7 +472,8 @@ def prepare_body(car, lods, *, for_plates=False):
     # Without the shared map, keep #797's nodamage cutout for atlas-range UVs.
     body, cut = cutout.cut_alpha_tested(car.body, atlases, lods=lods, native=CUTOUT | (trims.CLIPPED & available))
     # the SFPD fork's racing stripes (stripes.add_stripes' dsf_stripe siblings): cut to their mask, lifted off the paint
-    body, stripe_cut = cutout.cut_stripes(body, fm.AtlasCache(car.folder), lods=lods)
+    # the SFPD fork: its stripes, cut on the design's masks (ctx: the Super Snake lettering's 2048 mask)
+    body, stripe_cut = cutout.cut_stripes(body, fm.AtlasCache(car.folder, ctx=ctx), lods=lods)
     cut = {**cut, **stripe_cut}
     body, art = trim_art.split_trim_art(body, atlases, lods=lods, native=TRIMS | CUTOUT | available)
     return plate_body(body, car.folder, lods) if for_plates else body, cut, art

@@ -103,7 +103,7 @@ def alphabetical_makers(hud: dict, makers_of: dict, strings: dict[int, str], use
 def picture_name(key: str, media: str) -> str:
     """The garage picture's name for a car package key (<kind>.<game>.<media>): "dsfforza_<media>", with the kind before the media for a police
     version or a variant (register.lua's hudEntry makes the same name)."""
-    kind = key.split(".")[0]
+    kind = key.split(".", maxsplit=1)[0]
     return f"dsfforza_{'' if kind == 'forza' else kind + '_'}{media.lower()}"
 
 

@@ -51,7 +51,7 @@ def _patch(rows: list[tuple], *, extra: bool = False) -> bytes:
 def _packs(found):
     """fm4_dlc.packages() giving `found` (the packs of a test assets/ folder)."""
     real = fm4_dlc.packages
-    fm4_dlc.packages = lambda _root=None: list(found) if fm4_dlc.enabled() else []
+    fm4_dlc.packages = lambda _root=None, game=None: [p for p in found if game is None or getattr(p, "game", game) == game] if fm4_dlc.enabled() else []
     try:
         yield
     finally:
@@ -180,11 +180,12 @@ def test_preflight_says_how_the_packs_are_used():
         assets = _assets(Path(tmp))
         found = forza_roster.dlc_packages(assets)
         lines = install.dlc_preflight(found)
-        assert lines[0].startswith("FM4 DLC packs: 2 (") and "Test Car Pack" in lines[0] and "Tracks" in lines[0]
+        # the SFPD fork counts FH1's packs too
+        assert lines[0].startswith("Forza DLC packs: 3 (FM4 2, FH1 1)") and "Test Car Pack" in lines[0] and "Tracks" in lines[0]
         assert "built too" in lines[0] and "#170" not in lines[0]
         assert "left out" in install.dlc_preflight(found, "off")[0]
         assert "--list/--car" in install.dlc_preflight(found, "named")[0]
-        assert any("other title" in line and "skipped" in line for line in lines[1:])
+        assert any("save" in line and "skipped" in line for line in lines[1:])  # the fork takes "other title" (FH1's)
         assert install.dlc_preflight([]) == []
 
 

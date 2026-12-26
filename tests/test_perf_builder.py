@@ -548,7 +548,8 @@ class TestGuiAssetsAndCarRender(unittest.TestCase):
     def test_dxt5_sparse_bit_exact_with_encode_dxt5(self) -> None:
         img = gui_assets.Image(64, 32)
         img.px[0:16] = bytes([10, 20, 30, 255, 40, 50, 60, 128, 70, 80, 90, 64, 100, 110, 120, 0])
-        self.assertEqual(gui_assets._dxt5_sparse(img), dds.encode_dxt5(img.px, img.w, img.h))
+        # the SFPD fork encodes glyphs with the HQ encoder (sharper nameplates)
+        self.assertEqual(gui_assets._dxt5_sparse(img), dds.encode_dxt5_hq(img.px, img.w, img.h))
 
     def test_car_render_sample_uint8_matches_float32_bit_exact(self) -> None:
         rng = np.random.default_rng(42)

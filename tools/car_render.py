@@ -117,7 +117,7 @@ class Scene:
             code = self.FLAT
             if role == "skip" or tech.startswith(("blur", "shadow")):
                 continue
-            if "glass" in n or "lexan" in n or role == "glass" and "detail" not in tech:
+            if "glass" in n or "lexan" in n or (role == "glass" and "detail" not in tech):
                 code, col = self.GLASS, GLASS
             elif role == "paint":
                 code = self.PAINT

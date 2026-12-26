@@ -99,12 +99,12 @@ from dsfforza.build.forza_roster import Source, choose_source, default_images, o
 from dsfforza.convert import (
     HD_ATLAS_SIZE,
     cockpit,
+    designs,
     dsf_materials,
     forza2dsf,
 )
-from dsfforza.convert import designs
-from dsfforza.convert import stripes as _stripes
 from dsfforza.convert import forza_materials as fm
+from dsfforza.convert import stripes as _stripes
 from dsfforza.convert.forza2dsf import calipers
 from dsfforza.formats import forza_animation, vehicle_spool
 from dsfforza.formats.chnk import ENTRY_LIMIT, entry_size, layout, read_chunk, write_chunk
@@ -112,7 +112,6 @@ from dsfforza.formats.forzazip import ForzaZip
 from dsfforza.formats.vehicle_mesh import child, payload
 from dsfforza.formats.xiso import XIso
 from dsfforza.game import game_paths
-
 
 # --- the SFPD fork's (ported onto upstream v1.0.2) ---
 
@@ -1215,6 +1214,11 @@ def build_car(
     blur_materials, glass_materials = _shared_build_materials(stream, entries)
     host_rig = cockpit.vsct_rig(stream, entries, host)
     uid_key = f"{game.lower()}:{car.name}" if game else car.name
+    # the SFPD fork's police and variant builds (batches of their own) are the same Forza car as a civilian port, often
+    # at the same ID: their atlas and material UIDs must not be the civilian's (upstream's key has no spool ID any more)
+    kind = getattr(args, "variant", None) or ("police" if getattr(args, "police", None) else "")
+    if kind:
+        uid_key = f"{uid_key}+{kind}"
     # the SFPD fork's retries: livery decals and racing stripes (2 both entries, 1 exterior only, 0 none), and the livery's atlas sizes
     use_decals = 2
     livery_level = 0  # livery.LIVERY_ATLASES: the sharper atlas of a livery drawn from the body atlas
@@ -1233,8 +1237,6 @@ def build_car(
         sound_report = None
         if sound is not None and sound != host:
             sound_report = clone_vehicle.copy_sound(stream, entries, clones[0], sound, spool_id)
-        # a variant is built in a batch of its own, so it can have the ID its sibling has: its atlas and materials must not share their UIDs
-        uid_name = f"{car.name}+{args.variant}" if getattr(args, "variant", None) else car.name
         renewed = 0
         if not args.share_host_uids:
             renewed = len(clone_vehicle.renew_uids(stream, clones, uid_prefix("renew", uid_key)))

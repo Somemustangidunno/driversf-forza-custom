@@ -1004,7 +1004,8 @@ def pick_loops(loops: list[ForzaLoop], n: int, redline: float) -> list[ForzaLoop
     # rpm has: the level the bank gets is the loop's samples times its volume, so the engine went quiet around there, at
     # the top of the revs) is no loop: its neighbours are pitched across the gap instead. Below SILENT_FROM of the
     # redline a volume-0 loop is left as it is (low loops many cars have, never heard on their own).
-    loops = [l for l in loops if not (l.rpm >= SILENT_FROM * redline and (l.volume <= 0 or rms(l.pcm) <= SILENT_RMS))] or loops
+    kept = [l for l in loops if not (l.rpm >= SILENT_FROM * redline and (l.volume <= 0 or rms(l.pcm) <= SILENT_RMS))]
+    loops = kept if any(l.volume > 0 for l in kept) else loops  # every loop muted: upstream's fallback, all of them
     active = [l for l in loops if l.volume > 0] or loops
     usable = [l for l in active if l.rpm <= redline * 1.1] or active
     if len(usable) < n:

@@ -4406,7 +4406,6 @@ def plate_sources(stream, entries) -> dict | None:
     """What a stripe plate is made from, out of the archive's SSIC: the shared paint materials
     ("paint", "paint_lod1": MACO entries) and the shared paint texture decoded ("atlas": width, height, RGBA).
     None when the archive has not got them."""
-    from dsfforza.convert.dsf_common import PAINT, PAINT_LOD1
 
     macos = shared_macos(stream, entries, (PAINT, PAINT_LOD1))
     atlas = None
@@ -4425,7 +4424,7 @@ def plate_sources(stream, entries) -> dict | None:
     return {"paint": macos[PAINT], "paint_lod1": macos[PAINT_LOD1], "atlas": atlas}
 
 
-def _plate_install(stream, drsp: Entry, installed: "Installed", maco: Entry, layout_of: bytes, prefix: bytes, dds: bytes | None):
+def _plate_install(stream, drsp: Entry, installed: Installed, maco: Entry, layout_of: bytes, prefix: bytes, dds: bytes | None):
     """Add the plate to one entry's DRSP: its TEXC (`dds`, full entry only) and a copy of the shared paint
     material `maco` sampling it; recorded in `installed` as PLATE_MAT. Returns the texture's UID."""
     from dsfforza.convert.dsf_common import MATERIAL_LAYOUT

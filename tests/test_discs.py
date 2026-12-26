@@ -168,7 +168,8 @@ def test_identify_reads_the_game_and_disc_whatever_the_file_is_called():
         assert engine_sound.isos_for("fm4", list(reversed(isos))) == [d["FM4 disc 1"], d["FM4 disc 2"]]
         found, notes = forza_roster.disc_summary(forza_roster.identify_all(isos))
         assert sorted(found) == ["FH1", "FM4 disc 1", "FM4 disc 2"]
-        assert len(notes) == 4 and all("skipped" in n for n in notes), notes
+        # the SFPD fork also notes FH2 (a source game of its default list) when its disc isn't there
+        assert len(notes) == 5 and all("skipped" in n for n in notes) and "no FH2 disc: its cars are skipped" in notes, notes
 
 
 def test_identify_is_cached_by_size_and_time_and_notes_what_is_missing():
@@ -182,7 +183,8 @@ def test_identify_is_cached_by_size_and_time_and_notes_what_is_missing():
         os.utime(iso, ns=(1, 1))
         assert forza_roster.identify(iso).where == "FH1"
         _, notes = forza_roster.disc_summary(forza_roster.identify_all([_disc(root / "b.iso", FM4, 2, 2)]))
-        assert notes == ["no FH1 disc: its cars are skipped", "no FM4 disc 1: its cars are skipped"]
+        # the SFPD fork's FH2 (its default list's) is noted too
+        assert notes == ["no FH1 disc: its cars are skipped", "no FH2 disc: its cars are skipped", "no FM4 disc 1: its cars are skipped"]
         again = _disc(root / "c.iso", FM4, 2, 2)
         found, notes = forza_roster.disc_summary(forza_roster.identify_all([root / "b.iso", again, root / "b.iso"]))
         assert found == ["FM4 disc 2"] and any("c.iso is FM4 disc 2 again" in n for n in notes)

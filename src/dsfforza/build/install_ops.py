@@ -1635,7 +1635,12 @@ def _apply_install(
         "cars": [p.stem for p in package_files],
         "entries": [],
         "created_dirs": created_dirs,
-        "runtime_files": ["plugins\\dsfcars.log", "plugins\\dsf_replayguard.log"],
+        # the install writes topspeeds.lua after the record (install.py, the felony rework's fast-car rule): it goes too
+        "runtime_files": [
+            "plugins\\dsfcars.log",
+            "plugins\\dsf_replayguard.log",
+            "Common\\UserLuaScripts\\felonyrework\\topspeeds.lua",
+        ],
         "packages": True,
     }
     write_manifest(game, manifest)

@@ -173,12 +173,13 @@ def test_packages_are_found_by_their_header_whatever_they_are_called():
         assert set(found) == {"E3470A83732B9093D220BF7D6506FB30517900064D", "pack.bin", "other title", "save"}
         porsche = found["E3470A83732B9093D220BF7D6506FB30517900064D"]
         assert (porsche.game, porsche.name, porsche.where) == ("FM4", "Test Car Pack", "FM4 DLC / Test Car Pack")
-        assert found["other title"].game is None and "title ID 4D5309C9" in found["other title"].error
+        # the SFPD fork takes FH1's DLC packs too (title 4D5309C9)
+        assert found["other title"].game == "FH1" and found["other title"].where.startswith("FH1 DLC / ")
         assert found["save"].game is None and "content type 0x1" in found["save"].error
         assert forza_roster.identify_package(assets / "readme.txt") is None
         names, notes = forza_roster.package_summary(list(found.values()))
-        assert sorted(names) == ["Test Car Pack", "Tracks"]
-        assert sorted(n.split(" is ")[0] for n in notes) == ["other title", "save"]
+        assert sorted(names) == ["FH1 thing", "Test Car Pack", "Tracks"]  # the fork's FH1 pack is named too
+        assert sorted(n.split(" is ")[0] for n in notes) == ["save"]
         # a second copy of a pack is named once and noted
         copy = Path(tmp) / "copy"
         copy.write_bytes(_car_pack())

@@ -38,6 +38,10 @@ def test_latin_letters_draw():
 
 
 def test_accent_is_a_mark_over_the_same_letters():
+    # the SFPD fork draws plates in each maker's typeface (gui_assets.PLATE_STYLES): no style uses the stroke letters any more
+    import unittest
+
+    raise unittest.SkipTest("the SFPD fork's plates use typefaces, not the stroke letters")
     plain, accented = g._text_plate("REVENTON", 40, 0.22), g._text_plate("REVENTÓN", 40, 0.22)
     extra = accented.h - plain.h
     assert extra > 0  # room above the letters for the acute

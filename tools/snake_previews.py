@@ -14,7 +14,7 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parent))
-import car_render as cr  # noqa: E402
+import car_render as cr
 
 MEDIA = "FOR_ShelbyGT500_10"
 DROP = ("undercarriagea", "cagerace")

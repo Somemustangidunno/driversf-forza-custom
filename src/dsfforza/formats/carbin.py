@@ -923,7 +923,7 @@ def _fm3_uv_regions(section: Section) -> None:
         # a few sections' uv1 halves are NaN or garbage (the DB9's and the Ultimate TT RS's trunk): no box from them
         uv0, uv1 = np.nan_to_num(uv0, nan=0.0, posinf=0.0, neginf=0.0), np.nan_to_num(uv1, nan=0.0, posinf=0.0, neginf=0.0)
 
-        def box(uv: "np.ndarray") -> tuple[float, float, float, float]:
+        def box(uv: np.ndarray) -> tuple[float, float, float, float]:
             lo, hi = uv.min(axis=0), uv.max(axis=0)
             scale = hi - lo
             scale = np.where(scale > 1e-9, scale, 1.0)

@@ -160,7 +160,7 @@ def car_frame(sections):
     # the side glass of one side, front to back: the first piece is the front door's window; a second one wide
     # enough is the rear door's (a quarter window behind it is not a door)
     pieces = sorted(
-        (g for name, g in left_glass if np.ptp(g[:, 2]) > 0.2) or [g for name, g in left_glass], key=lambda g: g[:, 2].mean()
+        [g for _name, g in left_glass if np.ptp(g[:, 2]) > 0.2] or [g for _name, g in left_glass], key=lambda g: g[:, 2].mean()
     )
     front = pieces[0]
     rear_door = pieces[1] if len(pieces) > 1 and np.ptp(pieces[1][:, 2]) > 0.45 else None
@@ -526,7 +526,6 @@ def _raster_cut(poly, within, exclude, in_mask, out_mask, whites, rest):
     tri = Image.new("L", (x1 - x0, y1 - y0), 0)
     ImageDraw.Draw(tri).polygon([(x - x0, y - y0) for x, y in pts], fill=255)
     span = np.asarray(tri.filter(ImageFilter.MaxFilter(3))) > 0
-    inside = ref.crop(x0, y0, x1, y1) if in_mask is None or True else None
     want = in_mask.crop(x0, y0, x1, y1) if in_mask is not None else np.ones_like(span)
     gone = out_mask.crop(x0, y0, x1, y1) if out_mask is not None else np.zeros_like(span)
     white = span & want & ~gone

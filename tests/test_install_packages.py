@@ -326,7 +326,11 @@ class InstallPackagesTest(unittest.TestCase):
         self.assertFalse([e["path"] for e in live if "dsfforza" in e["path"]])
         for e in live:  # each file the record names is the one it installed
             self.assertEqual(sha(g / e["path"]), e["installed_sha256"], e["path"])
-        self.assertEqual(record["runtime_files"], ["plugins\\dsfcars.log"])
+        # the SFPD fork's replay guard (dsf_replayguard.asi) logs beside the plugin
+        self.assertEqual(
+            record["runtime_files"],
+            ["plugins\\dsfcars.log", "plugins\\dsf_replayguard.log", "Common\\UserLuaScripts\\felonyrework\\topspeeds.lua"],
+        )
 
     def test_an_old_named_install_migrates_on_its_ids(self):
         self.install()

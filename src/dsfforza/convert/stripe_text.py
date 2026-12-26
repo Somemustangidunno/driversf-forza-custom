@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFilter
 
 ATLAS = 2048  # the coordinates below are in this atlas's texels
 SLOPE = 0.0336  # |dy/dx| of the stripes' centre lines
@@ -585,7 +585,7 @@ def _shelby_nation() -> Image.Image:
     # the frame's straight runs: a row of the top or bottom band that is a line is a full line from the mark to the right end, any other
     # row is empty there (the seams of the pieces left notches and ticks)
     lo, hi = 150, body.shape[1] - 60
-    for rows in (range(0, 26), range(78, body.shape[0])):
+    for rows in (range(26), range(78, body.shape[0])):
         for r in rows:
             if (body[r, lo:hi] > 110).mean() > 0.55:
                 body[r, 118 : body.shape[1] - 44] = 255

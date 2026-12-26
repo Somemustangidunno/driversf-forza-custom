@@ -445,23 +445,25 @@ def test_retry_ladder_reenables_calipers_across_ordinary_steps():
 
     # 1. Converted cockpit overflows -> drops to host interior -> re-enables calipers and keeps them.
     calls, report = run_scenario(lambda o: {1} if o.cockpit else set())
-    assert calls == [(True, True, 3, True), (True, True, 3, False), (False, True, 3, True)]
+    # the SFPD fork's FULL_LADDER starts at Forza LOD 1 (patch 019), upstream's at 3
+    assert calls == [(True, True, 1, True), (True, True, 1, False), (False, True, 1, True)]
     assert report["brake_calipers"] == {"LF": {}}
 
     # 2. Full rotors overflow -> simplifies to plain rotors -> re-enables calipers and keeps them.
     calls, report = run_scenario(lambda o: {0} if o.brake_rotors is True else set())
-    assert calls == [(True, True, 3, True), (True, True, 3, False), (True, "plain", 3, True)]
+    assert calls == [(True, True, 1, True), (True, True, 1, False), (True, "plain", 1, True)]
     assert report["brake_calipers"] == {"LF": {}}
 
     # 3. Full + plain rotors overflow -> drops rotors -> calipers stay off even after LOD step.
-    calls, report = run_scenario(lambda o: {0} if (o.brake_rotors or o.lods[4] == 3) else set())
+    calls, report = run_scenario(lambda o: {0} if (o.brake_rotors or o.lods[4] == 1) else set())
     assert calls == [
-        (True, True, 3, True),
-        (True, True, 3, False),
-        (True, "plain", 3, True),
-        (True, "plain", 3, False),
+        (True, True, 1, True),
+        (True, True, 1, False),
+        (True, "plain", 1, True),
+        (True, "plain", 1, False),
+        (True, False, 1, False),
+        (True, False, 1, False),  # the ladder's LOD 2 step, clamped to the test car's LODs (no LOD 2)
         (True, False, 3, False),
-        (True, False, 4, False),
     ]
     assert "brake_calipers" not in report
 
