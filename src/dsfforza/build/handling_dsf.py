@@ -466,6 +466,8 @@ RULES: dict[int, str] = {
     # (research/handling.md, "Steering lock").
     298: "Z",
 }
+# Springs, dampers and the three inertias: never below the host's (build, "Stability floor"; the SFPD fork).
+STABILITY_FLOOR = (1, 2, 15, 16, 17)
 # CoG height (rule CY): p30 = hub height + Forza CMHeight - drive tyre radius + 0.052 m.
 # The CoG is the strongest predictor of handbrake rotation in game (with p32 and the yaw
 # inertia). Vanilla p30 is whole centimetres, probably hand-set (#598), and no static
@@ -846,6 +848,14 @@ def build(
         put(30, cy, "CY")
         if 599 in b:
             put(599, cy, "CY (p599 = p30)")
+    # Stability floor (the SFPD fork): a port lighter than its host kept the host's springs, dampers and inertia scaled down with
+    # its mass (M, Z) and, light and fast, rolled over in quick direction changes at speed (the #4 C6.R: 1150 kg on the 1550 kg
+    # Corvette host, on two wheels at 180 mph). With the host's values (the user's test drive, 2026-12-18) it held. Never below the host's.
+    if not ctx.same_model:
+        for pid in STABILITY_FLOOR:
+            if pid in new and pid in b and new[pid] < b[pid]:
+                del new[pid]
+                changes[:] = [c for c in changes if c[0] != pid]
     return new, changes
 
 
@@ -946,6 +956,9 @@ def apply(
     new, changes = build(ctx, rules=rules, feel=feel)
     out = dict(base)
     out.update(new)
+    for pid, val in HAND_SET.get(media, {}).items():  # the SFPD fork's hand-set values (driving feedback)
+        changes.append((pid, out.get(pid), val, "hand-set (driving feedback)"))
+        out[pid] = val
     donors = sorted({rule.split(" from ")[1] for _, _, _, rule in changes if " from " in rule})
     log(
         f"  handling (dsf): {len(changes)} parameters changed on host {host_id}"

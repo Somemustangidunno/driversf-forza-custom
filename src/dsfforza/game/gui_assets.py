@@ -3622,8 +3622,8 @@ def _font_uid(n: int, used: set) -> bytes:
 
 
 def _dxt5_sparse(img: Image) -> bytes:
-    """DXT5 of a font atlas page (bit-exact with blockwise encoding, using vectorized/native DXT5)."""
-    return dds_fmt.encode_dxt5(img.px, img.w, img.h)
+    """DXT5 of a font atlas page: dds.encode_dxt5_hq (the SFPD fork: a logo's saturated edges block up under encode_dxt5)."""
+    return dds_fmt.encode_dxt5_hq(img.px, img.w, img.h)
 
 
 def _shelf_pack(fitted: dict[int, Image], width: int, height: int | None, top: int = 1):
@@ -3659,6 +3659,11 @@ def _decode_vanilla_font_page0(fonts: Path, dds: bytes) -> Image:
         _VANILLA_FONT_PAGE0.clear()
     _VANILLA_FONT_PAGE0[key] = img
     return img
+
+
+# Vanilla glyph records whose offsets leave the badge off the 99 x 99 cell's centre, bottom-aligned as the rest are:
+# code 49, Lamborghini (31 x 35 texels at x offset 65, y offset 56: 31 texels right and 8 up of where the others sit).
+OFF_CENTRE_BADGES = (49,)
 
 
 def add_glyphs(

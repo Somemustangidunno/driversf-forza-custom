@@ -821,14 +821,23 @@ def convert(
             from dsfforza.convert import paint as _paint
             from dsfforza.convert import plates
 
-            host = plates.host_plates(stream, full)
-            stowed_car = dataclasses.replace(car, body=stowed_now) if up_tail else car
-            planning_body = decals.plate_body(stowed_now, car.folder, lods) if opts.textures else None
-            stowed_now, plate_plan = plates.apply(
-                stowed_car, place, hw.hub_y - front_radius, host, log=log, planning_body=planning_body
-            )
-            car = dataclasses.replace(car, body=[*stowed_now, *up_tail])
-            plate_rep = plate_plan.report
+            if plates.has_no_plates(car.name) or plates.is_race_car(_paint.find_gamedb(car.folder), car.name):
+                # the SFPD fork: race cars and track specials (and plates.NO_PLATES) carry no plate
+                log("plates: none (race car / track special)")
+                stowed_now = plates.without_forza_plates(stowed_now)
+                car = dataclasses.replace(car, body=[*stowed_now, *up_tail])
+                plate_rep = {"plates": {}, "dropped_forza_plates": [], "no_plates": True}
+            else:
+                host = plates.host_plates(stream, full)
+                stowed_car = dataclasses.replace(car, body=stowed_now) if up_tail else car
+                planning_body = decals.plate_body(stowed_now, car.folder, lods) if opts.textures else None
+                stowed_now, plate_plan = plates.apply(
+                    stowed_car, place, hw.hub_y - front_radius, host, log=log, planning_body=planning_body,
+                    skip_ends=("front",) if plates.has_no_front_plate(car.name) else (),
+                    placement=plates.plate_placement(car.name),
+                )
+                car = dataclasses.replace(car, body=[*stowed_now, *up_tail])
+                plate_rep = plate_plan.report
             report["plates"] = plate_rep
 
         if opts.damage and stowed_now:

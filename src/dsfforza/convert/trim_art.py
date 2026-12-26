@@ -142,6 +142,12 @@ def triangles_texels(image, pts):
 
 
 ART, DETAIL, GREY, GLOSS = "art", "detail", "grey", "gloss"
+# The Challenger SRT8s' grille (the SFPD fork) is a plastic2 mesh picture: with plastic2's gloss (the source technique the textured
+# classes keep) the game draws it as a mirror and the black mesh is gone. Their triangles in this box (Forza x, y, z; the grille and its
+# surround, at the front) are drawn as plain detail from the atlas, with no gloss.
+MATTE_BOX = {"dod_challengersrt8392_12": ((-0.47, 0.47), (0.40, 0.70), (-9.0, -2.2)),
+             "dod_challengersrt8_09": ((-0.47, 0.47), (0.40, 0.70), (-9.0, -2.2))}
+MATTE = "matte"
 
 
 def dxt_cell(colour) -> tuple[int, int, int]:
@@ -970,7 +976,7 @@ def split_trim_art(sections, atlases: fm.AtlasCache, lods=None, settings: dict |
                 subs.append(sub)
                 continue
             family, scale, _, _, kinds = found[(si, ui)]
-            keep, parts = [], {}
+            keep, parts, area = [], {}, 0.0
             pool = section.vertices_for(sub)
             box = MATTE_BOX.get(str(getattr(atlases, "car_dir", None) and atlases.car_dir.name).lower()) if sub.material == "plastic2" else None
             for k, tri in enumerate(sub.triangles()):
@@ -979,10 +985,11 @@ def split_trim_art(sections, atlases: fm.AtlasCache, lods=None, settings: dict |
                     continue
                 p = np.array([pool[i].position for i in tri])
                 kind = kinds[k]
-                if box and kind in (DETAIL, GLOSS):
+                base = kind[0] if isinstance(kind, tuple) else kind
+                if box and base in (DETAIL, GLOSS):
                     c = p.mean(0)
                     if all(lo <= c[a] <= hi for a, (lo, hi) in enumerate(box)):
-                        kind = MATTE
+                        kind = (MATTE, *kind[1:]) if isinstance(kind, tuple) else (MATTE,)
                 parts.setdefault(kind, []).extend(tri)
                 area += 0.5 * float(np.linalg.norm(np.cross(p[1] - p[0], p[2] - p[0])))
             if keep:
@@ -1007,7 +1014,7 @@ def split_trim_art(sections, atlases: fm.AtlasCache, lods=None, settings: dict |
                 {"triangles": 0, "metal": 0, "detail": 0, "grey": 0, "gloss": 0, "area": 0.0},
             )
             stats["triangles"] += sum(counts.values())
-            stats["detail"] += counts[DETAIL]
+            stats["detail"] += counts[DETAIL] + counts[MATTE]
             stats["grey"] += counts[GREY]
             stats["gloss"] += counts[GLOSS]
             stats["area"] += area

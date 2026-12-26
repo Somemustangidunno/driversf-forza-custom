@@ -1454,6 +1454,7 @@ def plan_end(
     base = host.size
     if not (math.isfinite(base[0]) and math.isfinite(base[1]) and base[0] > 0 and base[1] > 0):
         raise ValueError(f"{end} plate: invalid host plate size {base!r}")
+    base = (base[0] * scale, base[1] * scale)  # PLATE_PLACEMENT "scale" (the SFPD fork), whatever places the plate
     if forza_mesh is not None:
         _, mesh, name = forza_mesh
         v = np.array([view_coords(end, p) for t in mesh for p in t], dtype=float)
@@ -1475,8 +1476,9 @@ def plan_end(
     dm = depth_map(tris, end, (-half_width, half_width), (ground + 0.05, ground + 1.6))
     height, width = dm.depth.shape
     face_down = max(FACE_DOWN, -host.tilt)
-    pocket = _plan_pocket(dm, base, prior_y, ground, face_down, lamps) if end in POCKET_ENDS else None
-    found = window_search(dm, base, prior_y, ground, face_down) if pocket is None else None
+    # placed by hand (PLATE_PLACEMENT "at", the SFPD fork): the centre is given, the surface under it is read
+    pocket = _plan_pocket(dm, base, prior_y, ground, face_down, lamps) if end in POCKET_ENDS and at is None else None
+    found = window_search(dm, base, prior_y, ground, face_down) if pocket is None and at is None else None
     if pocket is not None:
         source = "pocket"
         (cs, cy), size, b, note = pocket
@@ -1515,7 +1517,7 @@ def plan_end(
         b, bend, depth, surf_mask = _rest_fallback(dm, rows, cols, (cs, cy), size, ok)
     else:
         ii, _ = np.mgrid[rows, cols]
-        depth = float(np.min(win[ok] - b * (dm.y_of(ii[ok]) - cy))) - PROUD
+        depth = float(np.min(win[ok] - b * (dm.y_of(ii[ok]) - cy))) - PROUD - (out if source == "manual" else 0.0)
         surf_mask = ok
     surface_idx = Counter(dm.sec[rows, cols][surf_mask].ravel().tolist()).most_common(1)[0][0]
     return Plate(
@@ -1642,6 +1644,9 @@ def plan(
         host_y = prior_y
         if lamps and end in POCKET_ENDS:
             prior_y = lamp_height(lamps, hp.size[1], lamp_aim(car_body, end, place, z_mid, first))
+        chosen = (placement or {}).get(end, {})
+        if "height" in chosen:  # where the real car carries its plate: centre height above the ground, m (the SFPD fork)
+            prior_y = ground + chosen["height"]
         try:
             p = plan_end(
                 by_end[end],
@@ -2001,10 +2006,13 @@ def without_forza_plates(sections) -> list:
     return out
 
 
-def apply(car, place, ground: float, host: HostPlates, log=print, *, planning_body=None):
-    """(new body section list, PlatePlan): Forza plate quads replaced by DSF plates."""
+def apply(car, place, ground: float, host: HostPlates, log=print, *, planning_body=None, skip_ends=(), placement=None):
+    """(new body section list, PlatePlan): Forza plate quads replaced by DSF plates. skip_ends, placement (the SFPD fork):
+    the ends that get no plate (has_no_front_plate) and the hand placements (plate_placement)."""
     lods = sorted({sub.lod for s in car.body for sub in s.subsections if sub.lod > 0})
-    pp = plan(car.body if planning_body is None else planning_body, place, ground, host, lods, log=log)
+    pp = plan(
+        car.body if planning_body is None else planning_body, place, ground, host, lods, log=log, skip_ends=skip_ends, placement=placement
+    )
     version = car.body[0].version if car.body else 3
     new = [to_forza(s, place) for s in pp.sections(version, lods)]
     body = (without_forza_plates(car.body) if pp.plates else list(car.body)) + new
