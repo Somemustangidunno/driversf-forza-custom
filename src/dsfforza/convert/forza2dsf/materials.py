@@ -125,7 +125,10 @@ STRIPE_NEUTRAL = 28  # a stripe whose colour channels differ by more than this i
 
 
 def stripe_uv(technique: str) -> tuple[float, float] | None:
-    """UV0 of a neutral `dsf_stripe~RRGGBB` stripe on the shared paint (STRIPE_GREYS), None for a coloured one."""
+    """UV0 of a neutral `dsf_stripe~RRGGBB` stripe on the shared paint (STRIPE_GREYS), None for a coloured one; a police
+    car's white panel (PANEL_TECHNIQUE) its own, so every encoder that asks here draws both."""
+    if technique == PANEL_TECHNIQUE:
+        return PANEL_UV
     name, _, hexed = technique.partition("~")
     if name.lower() != "dsf_stripe" or len(hexed) < 6:
         return None

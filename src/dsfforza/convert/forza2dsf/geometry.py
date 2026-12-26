@@ -707,7 +707,13 @@ def _resolve_uv_encode_mode(
     if is_plate:
         return 3, (0.0, 0.0), None, 0, None
     if is_paint:
-        return 1, paint_uv_val, None, 0, None
+        return (
+            1,
+            grey_uv or paint_uv_val,
+            None,
+            0,
+            None,
+        )  # grey_uv: a neutral stripe or a police panel on the shared paint
     if is_trim:
         return 1, TRIM_UV, None, 0, None
     if is_chrome:
