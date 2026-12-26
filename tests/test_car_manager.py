@@ -218,9 +218,20 @@ class ManagerTest(unittest.TestCase):
         for k in list(m.state["cars"]):
             if k.startswith("reserved.") or k == "last":
                 del m.state["cars"][k]
-        m.state["ids"]["bad"] = 2201
+        m.state["ids"]["bad"] = 0
         with self.assertRaisesRegex(SystemExit, "invalid installed model ID"):
             m.allocate("bad")
+
+    def test_a_high_id_of_the_fork_moves_into_the_range(self):
+        # the SFPD fork gave FM3's cars 3000..: upstream v1.0.2's plugin maps none past MAX_INSTALLED_ID
+        m = self.manager()
+        plugin(self.game, "archive.packages archive.ids lua.packages archive.roster_2k")
+        archive(m.archive, list(range(1, 151)))
+        m.state["ids"] = {"forza.fm3.AUD_R8_08": 3000, "forza.fm4.AUD_R8_08": 3001}  # the other: its same-car key
+        model_id = m.allocate("forza.fm3.AUD_R8_08")
+        self.assertIn(model_id, car_manager.id_order())
+        self.assertEqual(m.state["ids"]["forza.fm3.AUD_R8_08"], model_id)
+        self.assertNotIn(3001, [m.allocate("forza.fh1.AUD_R8_08")])  # a same-car key's high ID isn't taken over
 
     def test_install_allocates_free_ids(self):
         m = self.manager()

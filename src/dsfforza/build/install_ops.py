@@ -541,6 +541,8 @@ def _check_install_ids(
     try:
         for path in packages:
             model_id = ids.get(path.stem)
+            if isinstance(model_id, int) and model_id > car_manager.MAX_INSTALLED_ID:
+                model_id = None  # the SFPD fork's old high IDs (3000..): Manager.allocate gives the car a new one
             if model_id is None:
                 model_id = next(free, None)
             if model_id is None:

@@ -919,7 +919,16 @@ class Manager:
 
     def allocate(self, key: str) -> int:
         ids = self.state["ids"]
+        usable = set(id_order())
+        if key in ids and ids[key] not in usable and type(ids[key]) is int and ids[key] > MAX_INSTALLED_ID:
+            # The SFPD fork's high IDs (3000.. for FM3 and later cars, before upstream v1.0.2's 2048-package range): the
+            # plugin maps none past MAX_INSTALLED_ID, so the car moves to a free ID (the save's garage flags for the old
+            # ID stay behind).
+            self.log(f"{key}: model ID {ids[key]} is past {MAX_INSTALLED_ID}; given a new one")
+            del ids[key]
         old = None if key in ids else self._same_car_key(key)
+        if old is not None and ids[old] not in usable:
+            old = None
         if key in ids:
             model_id = ids[key]
         elif old is not None:
@@ -934,7 +943,7 @@ class Manager:
                 # Every ID is taken (the SFPD fork, v1.0.5b): one kept for a car that is not installed (an uninstall keeps
                 # the IDs; cars a later release dropped or renamed keep theirs) goes to this car, or a reinstall stopped at
                 # the first car past the end, and the installer with it.
-                stale = sorted(k for k in ids if k not in self.state["cars"] and k != key)
+                stale = sorted(k for k in ids if k not in self.state["cars"] and k != key and ids[k] in usable)
                 if not stale:
                     raise SystemExit(f"no free model ID below {MAX_INSTALLED_ID + 1} for {key}")
                 model_id = ids.pop(stale[0])

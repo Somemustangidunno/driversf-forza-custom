@@ -1157,8 +1157,10 @@ class AtlasCache:
                         base_path = texture_path(self.car_dir, base, self.lod0)
                     except FileNotFoundError:
                         base_path = None
-                    use_cached = base_path is not None and (base not in self._cache or self.read_only)
-                    if base_path is not None and not use_cached:
+                    # a design that draws into the atlas (the SFPD fork's lettering and badges) scales the drawn base, not the raw one
+                    designed = self.ctx.design.stripe is not None or bool(self.ctx.design.badges)
+                    use_cached = base_path is not None and not designed and (base not in self._cache or self.read_only)
+                    if base_path is not None and not use_cached and not designed:
                         _, _, raw_base = _decoded(base_path)
                         use_cached = memoryview(self._cache[base][2]) == memoryview(raw_base)
                     if use_cached and base_path is not None:

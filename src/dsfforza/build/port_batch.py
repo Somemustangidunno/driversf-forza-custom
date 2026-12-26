@@ -3177,6 +3177,12 @@ def build_jobs(
     police: the SFPD versions (tools/batches/police.txt gives each car's kind)."""
     work = out_dir / "work"
     version = builder_version.current()
+    # the SFPD fork: each police car's kind (its livery) and the variant go to port_car, so they are in the reuse key too
+    kinds = police_kinds() if police else {}
+    if kinds:
+        unknown = [p.media for p in picks if p.media.lower() not in kinds]
+        if unknown:
+            raise SystemExit(f"--police: no kind in tools/batches/police.txt for {', '.join(unknown)}")
     return [
         {
             "builder": version,
@@ -3190,7 +3196,9 @@ def build_jobs(
             "game_dir": str(game_from_dsf(dsf)),
             "cache": str(cache),
             "isos": [str(i) for i in isos],
-            "port_options": port_options,
+            "port_options": port_options
+            + (["--police", kinds[p.media.lower()], *(["--agencies"] if agencies else [])] if kinds else [])
+            + (["--variant", variant] if variant else []),
             "sound_dir": str(out_dir / "sound"),
             "chunk": str(work / f"{p.media}.chnk"),
             "report": str(work / f"{p.media}.json"),
