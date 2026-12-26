@@ -2280,6 +2280,17 @@ def _extract_forza_overlays(base_params: dict[int, float], report: dict | None =
     return overlays
 
 
+def _reach_top_speed(params: dict[int, float], rep: dict, forza, log) -> dict[int, float]:
+    """The SFPD fork: the handling fitted so the car reaches the Forza car's top speed (handling_sim.fit_top_speed)."""
+    if not forza.top_speed_mph:
+        return params
+    from dsfforza.build import handling_sim
+
+    params, rep["top_speed"] = handling_sim.fit_top_speed(params, forza.top_speed_mph)
+    log(f"  handling: top speed {rep['top_speed']}")
+    return params
+
+
 def apply_handling(
     stream,
     full,
@@ -2327,6 +2338,7 @@ def apply_handling(
             log=log,
             fh4=mode == "fh4",
         )
+        params = _reach_top_speed(params, rep, forza, log)
         vo3d_entry.payload = handling.VO3D(base.spool_id, params, base.version).build()
         return rep
     if mode in ("dsf", "fh4") and host is not None:
@@ -2334,6 +2346,8 @@ def apply_handling(
 
         base = handling.VO3D.parse(payload(stream, vo3d_entry))
         params, rep = handling_dsf.apply(dict(base.params), host, media, [gamedb], log=log, fh4=mode == "fh4")
+        params = _reach_top_speed(params, rep, forza, log)
+        handling.pull_in_chase_camera(params, media)  # (the host's camera corrected: a host-free car has one of its own)
         vo3d_entry.payload = handling.VO3D(base.spool_id, params, base.version).build()
         return rep
     host = handling.Host(

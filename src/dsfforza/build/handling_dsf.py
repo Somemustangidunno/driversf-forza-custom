@@ -1280,6 +1280,7 @@ def synthesize_vo3d(
         out.update(forza_overlays)
     if not ctx.same_model or (forza_overlays and 431 in forza_overlays):
         out.update(vehicle_cameras.cockpit_rear_vertical_from_head(out))
+    out.update(HAND_SET.get(media, {}))  # the SFPD fork's hand-set values, as in apply()
     out = _prune_defaults(out)
 
     donors = sorted({rule.split(" from ")[1] for _, _, _, rule in changes if " from " in rule})
