@@ -1,4 +1,4 @@
-// The gear the player's car is in, drawn left of the HUD's damage bar: 1 to 8, N or R. White, turning green towards the best
+// The gear the player's car is in, drawn left of the HUD's damage bar: 1 to 8, N or R. White, then green, yellow and orange towards the best
 // point to shift up, red at the limiter; in the last gear it stays white and is crimson from 90% of the redline. Before a forward gear a D (the car shifts) or an M (the driver does) where it can be both.
 // Only while a steering wheel is connected and the player drives (mod_gearbox publishes both; pause, Shift, cutscenes: nothing).
 //
@@ -56,10 +56,13 @@ constexpr float kRight = 970.0f, kBottom = 654.0f, kWidth = 20.0f, kHeight = 37.
 // (alpha 0.38 to 0.45, colour 250 to 262 on six segments). The colours that say something stay strong.
 constexpr D3DCOLOR kWhite = 0x66FFFFFF, kUnlit = 0x0DFFFFFF;
 
-// Shares of the redline, chosen (the user, 2026-12-27: from 65 to 70%, red at the most): the colour starts to change, is green (the
-// automatic itself shifts at 0.95, p183), is red (the limiter holds the engine about the redline).
-constexpr float kGreenFrom = 0.65f, kGreenAt = 0.92f, kRedAt = 0.98f, kLastRedAt = 0.90f;  // (the last gear at 90%: the user, 2026-12-28)
+// Shares of the redline, chosen (the user, 2026-12-27: from 65 to 70%, red at the most; yellow and orange on the way: a player's wish, 2026-12-28):
+// where the colour starts to change, and where it is each of kClimb (the automatic itself shifts at 0.95, p183); red is the limiter, which holds
+// the engine about the redline.
+constexpr float kGreenFrom = 0.65f, kRedAt = 0.98f, kLastRedAt = 0.90f;  // (the last gear at 90%: the user, 2026-12-28)
 constexpr D3DCOLOR kGreen = 0xE628E048, kRed = 0xE6FF2418, kLastRed = 0xE6D0004A;  // kLastRed: in the last gear
+constexpr D3DCOLOR kYellow = 0xE6FFDC14, kOrange = 0xE6FF8C0A;
+constexpr struct { float at; D3DCOLOR colour; } kClimb[4] = {{kGreenFrom, kWhite}, {0.80f, kGreen}, {0.89f, kYellow}, {0.95f, kOrange}};
 
 // Segments a to g, bit 0 to 6: top, upper right, lower right, bottom, lower left, upper left, middle.
 constexpr uint8_t kSigns[10] = {
@@ -125,11 +128,15 @@ D3DCOLOR colour_at(float revs, bool last)
 {
     if (revs >= (last ? kLastRedAt : kRedAt)) return last ? kLastRed : kRed;
     if (last) return kWhite;  // no gear to shift up to
-    float t = (revs - kGreenFrom) / (kGreenAt - kGreenFrom);
+    int step = 0;
+    while (step < 2 && revs > kClimb[step + 1].at) ++step;
+    const auto [from, first] = kClimb[step];
+    const auto [to, second] = kClimb[step + 1];
+    float t = (revs - from) / (to - from);
     t = t < 0 ? 0 : t > 1 ? 1 : t;
     D3DCOLOR out = 0;
     for (int shift = 0; shift < 32; shift += 8) {
-        const float a = static_cast<float>(kWhite >> shift & 255), b = static_cast<float>(kGreen >> shift & 255);
+        const float a = static_cast<float>(first >> shift & 255), b = static_cast<float>(second >> shift & 255);
         out |= static_cast<D3DCOLOR>(a + (b - a) * t + 0.5f) << shift;
     }
     return out;
@@ -282,9 +289,9 @@ int mod_gearhud_selftest()
     // The upper right segment (the second one: after the top's 30 vertices) is lit in 1 to 4, 7 and 8.
     const auto shown = [&](int gear, float revs, bool last = false) { build_sign(v, gear, revs, false, 0, last, 1920, 1080); return v[30].colour; };
     if (shown(4, 0.89f, true) != kWhite || shown(4, 0.91f, true) != kLastRed || shown(4, 1.0f, true) != kLastRed) ++errors;
-    if (shown(3, 0.3f) != kWhite || shown(3, 0.65f) != kWhite || shown(3, 0.95f) != kGreen || shown(3, 1.0f) != kRed) ++errors;
+    if (shown(3, 0.3f) != kWhite || shown(3, 0.65f) != kWhite || shown(3, 0.80f) != kGreen || shown(3, 0.89f) != kYellow || shown(3, 0.95f) != kOrange || shown(3, 0.97f) != kOrange || shown(3, 1.0f) != kRed) ++errors;
     if (shown(5, 1.0f) != kUnlit || shown(6, 1.0f) != kUnlit) ++errors;
-    for (float r = 0.66f; r < 0.92f; r += 0.02f)  // on its way: the red share only falls
+    for (float r = 0.67f; r < 0.80f; r += 0.02f)  // on its way: the red share only falls
         if ((shown(3, r) >> 16 & 255) >= (shown(3, r - 0.02f) >> 16 & 255)) ++errors;
     if (*reinterpret_cast<const uint8_t*>(kPresentSite + 5) != 0xE8) ++errors;
     return errors;
