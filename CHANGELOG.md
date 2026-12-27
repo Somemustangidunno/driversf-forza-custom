@@ -4,6 +4,10 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 
 ## v1.1.0 (not released yet)
 
+- Steering wheel: a real gearbox per car. The lever and the clutch pedal in manual cars (with a true neutral), the paddles in race cars, dual clutch and
+  automated manuals automatic until a paddle is pulled, the rest automatic; 7- and 8-speed cars have all their gears. Set up the clutch with
+  `tools/wheel_setup.py`. Nothing changes without a wheel.
+- Spike strips at some roadblocks from felony level 4: 35% damage and a spin.
 - Pursuits: no police chase of another driver near you while your escape waits for its repair; a crime reported on you is called out by dispatch, and the
   patrols are then the cars of the felony level your chase would reach; more patrol cars in free roam; cop drivers in every patrolling Forza police car.
 - Installer: `--patches-only` (also in the menu) puts only the latest patches into the game: Felony Rework, the speed uncap and the crash guard.

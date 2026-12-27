@@ -1,0 +1,441 @@
+# The real gearbox of each car (plugin module gearbox; installed as plugins\dsfcars-gearbox.txt). Not listed: manual (lever and clutch).
+# car: the media name, or #ID for the game's own cars. type: seq (race box, paddles only), dct and amt (automatic until a paddle is used),
+# auto, cvt, single (the game shifts). Cars sold with more than one box: the one Forza's shift time fits, else the usual one.
+# From general knowledge of the cars, 2026-12-27: correct a line here when it is wrong.
+ACU_15_ARX01b_08	seq
+ACU_26_ARX01b_08	seq
+ACU_42_NSX_02	seq
+ACU_66_ARX01b_08	seq
+ACU_66_ARX02a_09	seq
+ACU_66_JHARX02a_09	seq
+ACU_ForzaNSX_05	seq
+ALF_155_92	seq
+AST_007_AMRLola_09	seq
+AST_007_DBR9_06	seq
+AST_008_DBR9_08	seq
+AST_009_AMROne_11	seq
+AST_009_DBR9_08	seq
+AST_6_AMRLola_11	seq
+AST_ForzaDB9_05	seq
+AUD_14_R10_10	seq
+AUD_1_RS6_03	seq
+AUD_1_S4_02	seq
+AUD_2_A4_11	seq
+AUD_2_R10_08	seq
+AUD_2_R15_11	seq
+AUD_2_R15TDI_09	seq
+AUD_2_R8_06	seq
+AUD_3_A4_11	seq
+AUD_3_R18TDI_11	seq
+AUD_4_A4_11	seq
+AUD_4_R8_01	seq
+AUD_5_A4_11	seq
+AUD_5_R8_04	seq
+AUD_6_A4_11	seq
+AUD_8_R10_06	seq
+AUD_8_TTR_04	seq
+AUD_A4Touring_08	seq
+AUD_ForzaR8V10_10	seq
+AUD_R15Ultimate_09	seq
+AUD_R8LMS_09	seq
+BEN_7_Speed8_03	seq
+BMW_15_LMR_99	seq
+BMW_2_M3GTR_05	seq
+BMW_507_59	seq
+BMW_6_M3GTR_01	seq
+BMW_79_M3GT2_10	seq
+BMW_92_M3GTR_09	seq
+BMW_Z4GT3_10	seq
+CAD_16_CTSV_04	seq
+CAD_6_LMP_02	seq
+CAD_8_CTSV_08	seq
+CHE_31_CorvetteZ06_05	seq
+CHE_3_CorvetteC5R_04	seq
+CHE_4_CorvetteC6R_06	seq
+CHE_4_CorvetteC6R_07	seq
+CHE_4_CorvetteZR1_11	seq
+CHE_50_CorvetteC5R_03	seq
+CHE_55_FLM09_10	seq
+CHE_73_CorvetteZ06_03	seq
+CHE_89_FLM09_10	seq
+CHE_99_CorvetteZ06_05	seq
+CHE_99_FLM09_10	seq
+DOD_11_ViperCC_08	seq
+DOD_126_ViperGTSR_03	seq
+DOD_1_ViperGTSR_02	seq
+DOD_22_ViperCC_04	seq
+DOD_23_ViperCC_03	seq
+DOD_2_ViperCC_08	seq
+DOD_57_ViperGTSR_00	seq
+DOD_91_ViperGTSR_00	seq
+FER_11_550Maranello_05	seq
+FER_12_333SP_98	seq
+FER_30_333SP_98	seq
+FER_575_02	seq
+FER_599XX_10	seq
+FER_599XXEvolution_12	seq
+FER_62_F430GT_06	seq
+FER_62_F458_11	seq
+FER_71_F430GT_08	seq
+FER_72_550Maranello_03	seq
+FER_83_F430GT_10	seq
+FER_88_550Maranello_03	seq
+FER_89_F430GT_10	seq
+FER_90_F430GT_08	seq
+FER_F50GT_96	seq
+fer_fxx_05	seq
+FIA_595_68	seq
+FOR_01_Falcon_09	seq
+FOR_10_Mustang_04	seq
+FOR_17_FGFalcon_11	seq
+FOR_19_FGFalcon_11	seq
+FOR_25_FGFalcon_09	seq
+FOR_40_GTR_09	seq
+FOR_4_FGFalcon_11	seq
+FOR_5_FGFalcon_09	seq
+FOR_5_FGFalcon_11	seq
+FOR_9_FGFalcon_09	seq
+FOR_9_FGFalcon_11	seq
+GUM_ApolloEnraged_12	seq	1.05358
+GUM_ApolloS_10	seq
+HOL_11_CommodoreVE_11	seq
+HOL_1_CommodoreVE_11	seq
+HOL_2_CommodoreVE_09	seq
+HOL_33_CommodoreVE_09	seq
+HOL_33_CommodoreVE_11	seq
+HOL_39_CommodoreVE_09	seq
+HOL_51_CommodoreVE_09	seq
+HOL_88_CommodoreVE_11	seq
+HOL_8_CommodoreVE_11	seq
+HON_16_NSX_03	seq
+HON_18_NSX_05	seq
+HON_33_Lola_11	seq
+HON_8_NSX_05	seq
+HON_HPDRallyFit_10	seq
+HYU_GenesisCoupeForza_10	seq
+HYU_GenesisCoupeRMR_10	seq
+HYU_VelosterRMR_11	seq
+JAG_33_XKR_10	seq
+KOE_CCGT_08	seq
+LAM_008_Gallardo_11	seq
+LEX_1_SC430_10	seq
+LOT_EvoraType124_10	seq
+MAS_15_MC12_05	seq
+MAS_35_MC12_05	seq
+MAS_9_MC12_05	seq
+MAS_GranTurismoMC_10	seq
+MAS_MC12Corsa_08	seq
+MAZ_16_B09_09	seq
+MAZ_16_B09_10	seq
+MAZ_2_11	seq
+MAZ_Furai_08	seq
+MCL_41_McLarenF1GTR_97	seq
+MCL_41_McLarenF1GTR_98	seq
+MCL_43_McLarenF1GTR_97	seq
+MCL_59_MP412C_11	seq
+MER_1_CClass_11	seq
+MER_35_SLSAMG_11	seq
+MER_CLKGTR_98	seq
+MIT_HKS_06	seq
+NIS_12_GTR_08	seq
+NIS_12_GTR_10	seq
+NIS_12_Skyline_03	seq
+NIS_23_GTR_03	seq
+NIS_23_GTR_08	seq
+NIS_23_R390_97	seq
+NIS_24_GTR_08	seq
+NIS_32_R390GT1_98	seq
+NIS_3_FairladyZ_03	seq
+NIS_3_GTR_08	seq
+NIS_46_FairladyZ_05	seq
+NIS_510_70	seq
+NIS_ForzaFairladyZ_03	seq
+NIS_R390_98	seq
+OPE_5_AstraV8_03	seq
+PAG_17_ZondaGR_03	seq
+PAG_ZondaR_10	seq
+PAN_050_Abruzzi_11	seq
+PAN_11_LMP_03	seq
+PAN_50_LMP01_02	seq
+PAN_51_Esperante_05	seq
+PAN_81_EsperanteGTLM_06	seq
+PEU_107_11	seq
+PEU_10_908_11	seq
+PEU_1_207_DLC	seq
+PEU_207Super2000_07	seq
+PEU_3_905EVO_93	seq
+PEU_8_908_07	seq
+PEU_9_908_09	seq
+POR_045_GT3RSR_11	seq
+POR_16_RSSpyder_08	seq
+POR_17_911GT3RSR_11	seq
+POR_23_911GT3Cup_11	seq
+POR_26_GT1_98	seq
+POR_2_911GT3Cup_08	seq
+POR_31_911GT3RSR_05	seq
+POR_3_911GT3Cup_05	seq
+POR_45_GT3RSR_08	seq
+POR_54_911GT3Cup_11	seq
+POR_55_911GT3Cup_05	seq
+POR_5_911GT3RSR_05	seq
+POR_5_GT1_98	seq
+POR_66_911GT3Cup_05	seq
+POR_7_RSSpyder_08	seq
+POR_80_GT3RSR_07	seq
+POR_82_911GT3Cup_06	seq
+POR_914_70	seq
+POR_959_87	seq
+RAD_SR8LM_10	seq
+REN_Clio200Cup_10	seq
+SAL_11_S7R_02	seq
+SAL_26_S7R_01	seq
+SAL_2_S7_03	seq
+SEA_LeonSupercup_07	seq
+SHE_1000_12	seq
+SUB_77_Impreza_03	seq
+SUZ_1_SX4_11	seq
+TOY_25_SC430_08	seq
+TOY_25_Supra_06	seq
+TOY_35_Supra_04	seq
+TOY_36_SC430_08	seq
+TOY_36_Supra_05	seq
+TOY_3_GT1_99	seq
+TOY_6_SC430_08	seq
+TOY_6_Supra_05	seq
+VIP_91_Viper_13	seq
+VIP_93_Viper_13	seq
+VOL_24_S60R_04	seq
+VOL_850_97	seq
+#274	seq
+#275	seq
+AUD_R8Plus_13	dct	0.97155
+AUD_RS3_11	dct	1.23128
+AUD_RS4Avant_13	dct	0.94359
+AUD_RS5_11	dct	0.96125
+BMW_M3GTS_10	dct	0.68790
+BMW_M5_12	dct	0.91141
+BMW_M5Design_12	dct	0.91141
+BMW_M6_13	dct	0.91141
+BMW_Z4_11	dct	0.68680
+BUG_Veyron_09	dct	1.14144
+BUG_VeyronSS_11	dct	0.92606
+FER_458Challenge_11	dct	1.03901
+FER_458Spider_12	dct	1.00165
+FER_California_09	dct	0.80040
+FER_F12_13	dct	0.84806
+fer_f142_10	dct	1.00165
+FER_F151_11	dct	0.99904
+FER_LaFerrari_13	dct	0.80498
+KOE_Agera_11	dct	0.92327
+LAM_Huracan_15	dct	0.94041
+MCL_MP412C_11	dct	1.45773
+MCL_P1_13	dct	0.80381
+MER_SLSAMG_11	dct	0.97137
+mit_lancerevoxgsr_08	dct
+MIT_LCELancerEvoXGSR_08	dct
+NIS_GTR_12	dct
+NIS_GTRSpecV_10	dct
+POR_Panamera_10	dct	0.94967
+SEA_IbizaCupra_09	dct	1.36843
+VW_PoloGTI_11	dct	1.36250
+#225	dct
+#228	dct
+#240	dct
+ALF_8C_08	amt
+ALF_8CSpider_10	amt
+AST_One77_10	amt
+AST_Vanquish_01	amt
+AUD_R8GT_11	amt
+AUD_R8GTSpyder_12	amt
+BMW_M5_09	amt	0.80551
+BMW_M6_10	amt	0.80551
+BMW_M6Design_10	amt	0.80551
+FER_360_99	amt
+FER_360Challenge_03	amt
+FER_599_06	amt
+FER_599GTO_11	amt
+FER_612_04	amt
+FER_Enzo_02	amt
+FER_F430_04	amt
+FER_F430Scuderia_07	amt
+KOE_CCXR_09	amt
+LAM_AventadorJ_12	amt	0.92678
+LAM_Gallardo_05	amt
+LAM_GallardoLP5604_08	amt
+LAM_GallardoLP570_11	amt
+LAM_GallardoLP570Spyder_12	amt
+LAM_LP6704SV_10	amt
+LAM_LP7004_12	amt	0.89603
+LAM_Reventon_08	amt
+LAM_ReventonRoadster_09	amt
+LAM_SestoElemento_11	amt
+LAM_Superleggera_07	amt
+LAM_Veneno_13	amt	0.76923
+LEX_LFA_10	amt
+LEX_LFANurburgring_12	amt
+MAS_GranSport_06	amt
+MAS_GranTurismoS_10	amt
+MAS_MC12_04	amt
+PAG_Huayra_12	amt	0.95758
+PAG_ZondaCinque_09	amt
+SMA_ForTwo_12	amt
+WIE_GTMF5_10	amt	0.80827
+WIE_GTMF5_11	amt
+#125	amt
+#212	amt
+#214	amt
+#232	amt
+ACU_TSX_10	auto
+AST_DB9_05	auto
+AST_Rapide_10	auto
+AST_Vanquish_13	auto
+AST_Virage_12	auto
+AUD_Q7_09	auto
+AUD_RS6_03	auto
+AUD_RS6_09	auto
+BEN_Continental_04	auto
+BEN_CONTINENTALGT_11	auto
+BEN_ContinentalSS_10	auto
+BMW_X5_09	auto
+BMW_X5M_11	auto
+BMW_X6M_10	auto
+BUI_RegalGNX_87	auto
+BUS_TOUR_12	auto	0.94313	1.10574
+CAD_Eldorado_59	auto
+CAD_Escalade_12	auto
+CHE_BelAir_57	auto
+CHE_CamaroIROCZ_90	auto
+CHE_Corvette_53	auto
+CHE_Express2500Cargo_05	auto
+CHE_ImpalaSS_96	auto
+CHR_300_12	auto
+CHR_300C_08	auto
+CHR_Crossfire_06	auto
+CHR_JeepGCSRT8_09	auto
+CHR_JeepGCSRT8_12	auto
+DOD_ChallengerSRT8392_12	auto
+DOD_ChargerSRT8_06	auto
+DOD_ChargerSRT8_12	auto
+DOD_Durango_99	auto
+DOD_LCEChargerSRT8_12	auto
+FOR_CountrySquire_66	auto
+FOR_Explorer_10	auto
+FOR_F350SuperDuty_08	auto
+FOR_FusionSport_10	auto
+FOR_LCESVTRaptor_12	auto
+FOR_SVTRaptor_12	auto
+FOR_SVTRaptorHALO_12	auto
+FOR_TaurusSHO_10	auto
+FOR_Thunderbird_57	auto
+GMC_Syclone_92	auto
+GMC_Typhoon_93	auto
+GMC_Vandura_83	auto
+GMC_YukonXL_01	auto
+HUM_H1Alpha_06	auto
+HUM_H1AlphaOpenTop_06	auto
+JAG_XFR_10	auto
+JAG_XKRS_09	auto
+JAG_XKRS_12	auto
+LEX_GS350_13	auto
+LEX_IS350_06	auto
+LEX_ISF_09	auto	0.80992	0.93809
+LEX_SC430_02	auto
+LIN_Continental_62	auto
+LR_RangeRover_08	auto
+LR_RangeRover_12	auto
+MAS_GranTurismo_08	auto
+MAS_Quattroporte_12	auto
+MER_300SEL_72	auto
+MER_C32AMG_04	auto
+MER_C63AMG_10	auto	0.93809
+MER_C63AMG_12	auto	0.93809
+MER_CL65AMG_10	auto
+MER_CLK55AMG_03	auto
+MER_E63AMG_10	auto	0.93809
+MER_G65AMG_13	auto	0.97188
+MER_ML63AMG_09	auto	0.93809
+MER_S65AMG_12	auto
+MER_SL65AMG_09	auto
+MER_SLK55AMG_10	auto	0.96701
+MER_SLK55AMG_12	auto	0.93809
+MER_SLR_05	auto
+MER_SLRStirlingMoss_10	auto
+OLD_442_69	auto
+PON_TransAmGTA_87	auto
+POR_Cayenne_09	auto
+POR_Cayenne_12	auto	0.78571	0.92678
+SAL_S331Supercab_08	auto
+TOY_Camry_07	auto
+TOY_RAV4Sport_04	auto
+TOY_Soarer430_02	auto
+VOL_S60_11	auto
+VOL_XC70_12	auto
+VW_TouaregR50_08	auto
+#118	auto
+#133	auto
+#134	auto
+#138	auto
+#144	auto
+#148	auto
+#149	auto
+#150	auto
+#151	auto
+#152	auto
+#153	auto
+#154	auto
+#165	auto
+#167	auto
+#170	auto
+#176	auto
+#178	auto
+#180	auto
+#185	auto
+#186	auto
+#187	auto
+#188	auto
+#190	auto
+#196	auto
+#197	auto
+#198	auto
+#200	auto
+#201	auto
+#203	auto
+#206	auto
+#207	auto
+#221	auto
+#226	auto
+#231	auto
+#239	auto
+#246	auto
+#251	auto
+#252	auto
+#255	auto
+#266	auto
+#267	auto
+#268	auto
+#269	auto
+#270	auto
+#271	auto
+#272	auto
+#276	auto
+#277	auto
+#279	auto
+#280	auto
+#281	auto
+#282	auto
+#284	auto
+#290	auto
+#291	auto
+#298	auto
+#300	auto
+#301	auto
+#302	auto
+CHE_Volt_11	cvt
+LEX_CT200h_11	cvt
+TOY_Prius_11	cvt
+#250	cvt
+NIS_Leaf_11	single
+TES_RoadsterS_11	single
+CHE_CorvetteStingray_14	manual	1.35667
+KEN_T440_12	manual	0.98967	1.18498
+LAM_Miura_06	manual	0.94454

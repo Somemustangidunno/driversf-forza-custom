@@ -42,6 +42,8 @@ FILES = (
     ".python-version",
     "tools/install.ps1",
     "tools/asi/dsfcars.ini",
+    "tools/asi/dsfcars-gearbox.txt",
+    "tools/wheel_setup.py",
     "tools/game/lua/player/bootstrap.lua",
     "tools/game/lua/dsfcars/register.lua",
     "research/forza-roster.tsv",

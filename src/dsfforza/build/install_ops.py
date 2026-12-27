@@ -600,6 +600,14 @@ def resolve_plugin(
     return asi_file, ini_text
 
 
+def gearbox_table(asi_file: Path, repo: Path = REPO) -> Path:
+    """Which gearbox each car really has, for the plugin's [gearbox]: beside the plugin, else this checkout's."""
+    for folder in (asi_file.parent, Path(repo) / "tools" / "asi"):
+        if (folder / "dsfcars-gearbox.txt").is_file():
+            return folder / "dsfcars-gearbox.txt"
+    return REPO / "tools" / "asi" / "dsfcars-gearbox.txt"
+
+
 UNLIMITER_FILES = ("DriverSF_Unlimiter_USERCAP_R10_DSF.asi", "DriverSF_Unlimiter.ini")
 
 
@@ -1108,6 +1116,7 @@ def migrate_legacy(
     try:
         writer.update_file(asi_file, "plugins\\dsfcars.asi")
         writer.update_text(ini_text, "plugins\\dsfcars.ini")
+        writer.update_file(gearbox_table(asi_file, repo), "plugins\\dsfcars-gearbox.txt")
         bootstrap = rel_path(game, "Common\\UserLuaScripts\\bootstrap.lua")
         if not bootstrap.is_file() or is_our_bootstrap(bootstrap):
             writer.update_file(lua_dir / "player" / "bootstrap.lua", "Common\\UserLuaScripts\\bootstrap.lua")
@@ -1693,6 +1702,7 @@ def _apply_install(
         )
         writer.install_file(asi_file, "plugins\\dsfcars.asi")
         writer.install_text(ini_text, "plugins\\dsfcars.ini")
+        writer.install_file(gearbox_table(asi_file, opts.repo), "plugins\\dsfcars-gearbox.txt")
         guard = crash_guard_file(opts.repo) if opts.crash_guard else None
         if guard is not None:  # stops eight null-read crashes of Driver.exe 1.04 (game-mods/replay-guard/README.md)
             writer.install_file(guard, "plugins\\dsf_replayguard.asi")

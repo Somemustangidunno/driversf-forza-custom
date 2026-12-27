@@ -274,12 +274,14 @@ class InstallPackagesTest(unittest.TestCase):
         (g / LUA / "dsfcars").rename(g / LUA / "dsfforza")
         for ext in ("asi", "ini"):
             (g / "plugins" / f"dsfcars.{ext}").rename(g / "plugins" / f"dsfforza.{ext}")
+        (g / "plugins" / "dsfcars-gearbox.txt").unlink()  # that release had none
         (g / "plugins" / "dsfforza.log").write_text("the old plugin's log", encoding="utf-8")
         listed = g / "dsfforza" / "cars" / car_manager.LIST
         listed.write_text(listed.read_text(encoding="utf-8").replace("dsfcars\\", "dsfforza\\"), encoding="utf-8")
         (g / LUA / "bootstrap.lua").write_bytes(OLD_BOOTSTRAP)
         path = g / "dsfforza-backup" / "install.json"
         record = json.loads(path.read_text(encoding="utf-8-sig"))
+        record["entries"] = [e for e in record["entries"] if not e["path"].endswith("dsfcars-gearbox.txt")]
         for e in record["entries"]:
             e["path"] = e["path"].replace("dsfcars", "dsfforza")
             if e["path"].endswith("bootstrap.lua"):

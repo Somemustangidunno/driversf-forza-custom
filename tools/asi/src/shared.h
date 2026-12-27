@@ -28,6 +28,10 @@ bool archive_packages_active();
 // and, once the vehicle SSLP is loaded, given its records there).
 bool archive_package_loaded(int id);
 
+// mod_gearbox: the GameVehicle the player drives right now (null: none); mod_headlights calls it every
+// simulation tick.
+void gearbox_player_car(uint8_t* gv);
+
 // mod_render: live counters for the global resource hash arena (0x01732BF0,
 // 45,000 stock nodes + lazy 4,096-node overflow slabs, issue #678).
 struct ResourceArenaStats {

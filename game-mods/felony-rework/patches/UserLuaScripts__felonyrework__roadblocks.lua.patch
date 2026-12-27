@@ -37,7 +37,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaS
  function FelonyRework_felonyRoadblocks()
    if felonyRoadblockCleared ~= false and felonyRoadblockSpawned == false and felonyRoadblockCooldown == false then
      if not isMissionActive() or isMissionActive() and felonyRoadblocskAllowedInMission then
-@@ -108,8 +137,18 @@
+@@ -108,8 +137,22 @@
    end
    if felonyRoadblockSpawned == false and felonyRoadblockCooldown == true and felonyRoadblockReadyToSpawn == true then
      if not isMissionActive() or isMissionActive() and felonyRoadblocskAllowedInMission then
@@ -48,6 +48,10 @@ diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaS
 +      if FelonyRework_rbDueAt == nil then
 +        FelonyRework_rbRoll = math.random(1, 3)
 +        FelonyRework_rbDueAt = g_NetworkTime + FelonyRework_rbAnnounceSeconds
++        FelonyRework_spikesPlanned = FelonyRework_rbWillBuild(FelonyRework_rbRoll) and FelonyRework_spikesWanted()
++        if FelonyRework_spikesPlanned then
++          print("[Scanner] spikes planned")
++        end
 +        print("[Scanner] roadblock outlook " .. (FelonyRework_rbWillBuild(FelonyRework_rbRoll) and "approved" or "denied"))
 +      end
 +      if g_NetworkTime >= FelonyRework_rbDueAt then
@@ -58,7 +62,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaS
  	end
    end
    FelonyRework_getSpooledPoliceVehicles()
-@@ -135,6 +174,7 @@
+@@ -135,6 +178,7 @@
  	 local vehicles = Spawn.Spawn(settings)
  	   for i, gameVehicle in ipairs(vehicles) do
  	     roadblockCarRight1 = vehicleManager.registerVehicle({gameVehicle = gameVehicle})
@@ -66,7 +70,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaS
           GameVehicleResource.setLights({
             gameVehicle = gameVehicle,
             LightType = "Siren",
-@@ -147,6 +187,7 @@
+@@ -147,6 +191,7 @@
  		 roadblockCarRight1:teleport(matrix)
  		 -- roadblockCarRight1:lockEmergencyBrakes()
  		 table.insert(FelonyRework_felonyRoadBlockVehicles, roadblockCarRight1)
@@ -74,7 +78,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaS
  	   end
       -- local scriptVehicle = vehicleManager.takeOwnership({
            -- gameVehicle = gameVehicle
-@@ -175,6 +216,7 @@
+@@ -175,6 +220,7 @@
  	 local vehicles = Spawn.Spawn(settings)
  	   for i, gameVehicle in ipairs(vehicles) do
  	     roadblockCarRight2 = vehicleManager.registerVehicle({gameVehicle = gameVehicle})
@@ -82,7 +86,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaS
           GameVehicleResource.setLights({
             gameVehicle = gameVehicle,
             LightType = "Siren",
-@@ -188,6 +230,7 @@
+@@ -188,6 +234,7 @@
  		 -- roadblockCarRight2:lockEmergencyBrakes()
  		 felonyRoadblockPosition = roadblockCarRight2.position
  		 table.insert(FelonyRework_felonyRoadBlockVehicles, roadblockCarRight2)
@@ -90,7 +94,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaS
  	   end
       -- local scriptVehicle = vehicleManager.takeOwnership({
           -- gameVehicle = gameVehicle
-@@ -216,6 +259,7 @@
+@@ -216,6 +263,7 @@
  	 local vehicles = Spawn.Spawn(settings)
  	   for i, gameVehicle in ipairs(vehicles) do
  	     roadblockCarLeft1 = vehicleManager.registerVehicle({gameVehicle = gameVehicle})
@@ -98,7 +102,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaS
           GameVehicleResource.setLights({
             gameVehicle = gameVehicle,
             LightType = "Siren",
-@@ -228,6 +272,7 @@
+@@ -228,6 +276,7 @@
  		 -- roadblockCarLeft1:lockEmergencyBrakes()
  		 GameVehicleResource.ClearAreaOfVehicles(roadblockCarLeft1.position, 50)
  		 table.insert(FelonyRework_felonyRoadBlockVehicles, roadblockCarLeft1)
@@ -106,7 +110,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaS
  	   end
       -- local scriptVehicle = vehicleManager.takeOwnership({
            -- gameVehicle = gameVehicle
-@@ -256,6 +301,7 @@
+@@ -256,6 +305,7 @@
  	 local vehicles = Spawn.Spawn(settings)
  	   for i, gameVehicle in ipairs(vehicles) do
  	     roadblockCarLeft2 = vehicleManager.registerVehicle({gameVehicle = gameVehicle})
@@ -114,7 +118,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaS
           GameVehicleResource.setLights({
             gameVehicle = gameVehicle,
             LightType = "Siren",
-@@ -268,6 +314,7 @@
+@@ -268,6 +318,7 @@
  	     roadblockCarLeft2:teleport(matrix)
  		 -- roadblockCarLeft2:lockEmergencyBrakes()
  		 table.insert(FelonyRework_felonyRoadBlockVehicles, roadblockCarLeft2)
@@ -122,7 +126,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaS
  	   end
       -- local scriptVehicle = vehicleManager.takeOwnership({
           -- gameVehicle = gameVehicle
-@@ -278,7 +325,7 @@
+@@ -278,7 +329,7 @@
       print("TRIED SPAWNING ROADBLOCK CAR LEFT 2")
    end
    function spawnRoadblockCars()
@@ -131,3 +135,189 @@ diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaS
  	if felony_getaway.getCurrentHeatLevel() == nil or Chase.IsAChaseActive() then
  	  if spawnChance == 1 then
          spawnroadblockCarRight1(1, FelonyRework_spooledPoliceVehicles[math.random(#FelonyRework_spooledPoliceVehicles)])
+@@ -351,6 +402,7 @@
+ 	addUserUpdateFunction("FelonyRework_clearingRoadblock", FelonyRework_clearFelonyRoadblock, 1)
+   end
+   spawnRoadblockCars()
++  pcall(FelonyRework_laySpikes)
+   felonyRoadblockCleared = false
+   felonyRoadblockSpawned = true
+   felonyRoadblockReadyToSpawn = false
+@@ -545,4 +597,176 @@
+   end  
+ end
+ 
++-- Spike strips: from felony level 4 a roadblock can have one, in the lane next to its cars, or behind the gap when it closes the whole
++-- road. The game has no strip model, so a row of cones marks it. Driving over it costs damage and spins the car for a few seconds;
++-- then it is over. "[Scanner] spikes laid side=left|middle", "spikes hit" and "spikes missed" are for the radio.
++FelonyRework_spikesLevel = 4      -- the felony level they start at
++FelonyRework_spikesChance = 0.5   -- how many of those roadblocks have them
++FelonyRework_spikesDamage = 0.35  -- of the car's health; never the last of it (the strip alone does not wreck a car)
++FelonyRework_spikesSpin = 2.5     -- s
++FelonyRework_spikesYaw = 4        -- rad/s the spin is held at
++FelonyRework_spikesCone = "0x26d2f9f935591200"
++FelonyRework_spikesPlanned = false  -- the roadblock that is coming has a strip (rolled with it, so a unit can ask for spikes)
++FelonyRework_spikes = nil         -- the strip that is out: x, y, z, fx, fz (the way the suspect comes), half (its half width)
++FelonyRework_spin = nil
++
++-- Where a strip fits: beside the two cars of a half roadblock, or 14 m behind the gap of a full one. nil when the lanes are not known.
++function FelonyRework_spikesPlace(right1, right2, left2, suspect)
++  if not right1 or not right2 then
++    return nil
++  end
++  local wx, wz = right2.x - right1.x, right2.z - right1.z  -- one lane towards the middle of the road
++  local lane = math.sqrt(wx * wx + wz * wz)
++  if lane < 2 or lane > 6 then
++    return nil
++  end
++  wx, wz = wx / lane, wz / lane
++  local fx, fz = wz, -wx
++  if fx * (right2.x - suspect.x) + fz * (right2.z - suspect.z) < 0 then
++    fx, fz = -fx, -fz
++  end
++  local s = { y = right2.y, fx = fx, fz = fz, half = 2 }
++  if left2 then
++    s.x, s.z, s.side = (right2.x + left2.x) / 2 + fx * 14, (right2.z + left2.z) / 2 + fz * 14, "middle"
++  else
++    s.x, s.z, s.side = right2.x + wx * lane, right2.z + wz * lane, "left"  -- the cars stand in the right lanes
++  end
++  return s
++end
++
++-- How far a point is from the strip's middle along the strip.
++function FelonyRework_spikesAlong(s, x, z)
++  return (x - s.x) * s.fz - (z - s.z) * s.fx
++end
++
++-- Only for a pursuit of the player, outside missions.
++function FelonyRework_spikesWanted()
++  local felony = localPlayer.primaryFelony
++  if not felony or felony.settings.getawayMode ~= "Cop" or Chase.IsAChaseActive() or isMissionActive() then
++    return false
++  end
++  local level = felony_getaway.getCurrentHeatLevel()
++  return level ~= nil and level >= FelonyRework_spikesLevel and math.random() <= FelonyRework_spikesChance
++end
++
++function FelonyRework_laySpikes()
++  local planned, felony = FelonyRework_spikesPlanned, localPlayer.primaryFelony
++  FelonyRework_spikesPlanned = false
++  if not planned or not felony or not felony.getawayGameVehicle then
++    return
++  end
++  local function at(car)
++    return car and car.position
++  end
++  local s = FelonyRework_spikesPlace(at(roadblockCarRight1), at(roadblockCarRight2), at(roadblockCarLeft2), felony.getawayGameVehicle.position)
++  if not s then
++    return
++  end
++  FelonyRework_clearSpikes()
++  local cones = {}
++  for i = -2, 2 do
++    local d = i * s.half / 2
++    cones[#cones + 1] = { modelUID = FelonyRework_spikesCone, position = vec.vector(s.x + s.fz * d, s.y + 0.3, s.z - s.fx * d, 1) }
++  end
++  local ok, props = pcall(function() return PropSystem.CreateRuntimeProps(cones) end)
++  if not ok or type(props) ~= "table" then
++    print("SPIKES: NO CONES, NO STRIP " .. tostring(props))  -- a strip nobody can see is not fair
++    return
++  end
++  s.props = props
++  FelonyRework_spikes = s
++  print("[Scanner] spikes laid side=" .. s.side)
++  removeUserUpdateFunction("FelonyRework_spikesUpdating")
++  addUserUpdateFunction("FelonyRework_spikesUpdating", FelonyRework_spikesUpdate, 1)
++end
++
++function FelonyRework_clearSpikes()
++  local s = FelonyRework_spikes
++  FelonyRework_spikes = nil
++  if s and s.props then
++    pcall(function() PropSystem.DeleteRuntimeProp(s.props) end)
++  end
++end
++
++-- What the suspect did since the last look: "hit", "missed" (past the strip beside it) or nil.
++function FelonyRework_spikesCheck(s, p)
++  local ahead = (p.x - s.x) * s.fx + (p.z - s.z) * s.fz
++  local along = FelonyRework_spikesAlong(s, p.x, p.z)
++  local before, alongBefore = s.ahead, s.along
++  s.ahead, s.along = ahead, along
++  if before and (before < 0) ~= (ahead < 0) and math.abs(ahead - before) < 30 and math.abs(p.y - s.y) < 4 then
++    local t = before / (before - ahead)
++    if math.abs(alongBefore + (along - alongBefore) * t) < s.half + 0.8 then
++      return "hit"
++    end
++  end
++  if ahead > 12 and math.abs(along) < 40 then
++    return "missed"
++  end
++  return nil
++end
++
++function FelonyRework_spikesUpdate()
++  local felony = localPlayer.primaryFelony
++  local car = felony and felony.getawayGameVehicle
++  if not car or not Getaway.IsAGetawayActive() then
++    FelonyRework_clearSpikes()
++    FelonyRework_spin = nil
++  end
++  local s = FelonyRework_spikes
++  if s then
++    local p = car.position
++    local result = FelonyRework_spikesCheck(s, p)
++    if result == "hit" then
++      print("[Scanner] spikes hit")
++      FelonyRework_clearSpikes()
++      FelonyRework_spikesHit(car)
++    elseif result == "missed" then
++      print("[Scanner] spikes missed")
++      FelonyRework_clearSpikes()
++    elseif (p.x - s.x) ^ 2 + (p.z - s.z) ^ 2 > 600 * 600 then
++      FelonyRework_clearSpikes()
++    end
++  end
++  if FelonyRework_spin then
++    FelonyRework_spinCar(car)
++  end
++  if not FelonyRework_spikes and not FelonyRework_spin then
++    removeUserUpdateFunction("FelonyRework_spikesUpdating")
++  end
++end
++
++function FelonyRework_spikesHit(car)
++  local health = car.damage or 0
++  local damage = math.min(FelonyRework_spikesDamage, 0.97 - health)
++  if damage > 0 then
++    GameVehicleResource.applyDamage({ gameVehicle = car, damage = damage, overridePlayerOnlyDamage = true })
++    pcall(function() localPlayer:setBlockDamageBarUpdate(false) end)
++    pcall(feedbackSystem.menusMaster.updateDamageBar, car.damage or (health + damage))
++  end
++  FelonyRework_spin = { till = g_NetworkTime + FelonyRework_spikesSpin, way = math.random(2) == 1 and 1 or -1 }
++end
++
++-- Pushes the nose one way and the tail the other, harder the further the car is from the wanted turn rate.
++function FelonyRework_spinCar(car)
++  local spin, now, heading = FelonyRework_spin, g_NetworkTime, car.heading
++  if now >= spin.till or (car.speed or 0) < 3 then
++    FelonyRework_spin = nil
++    return
++  end
++  if spin.at and now > spin.at then
++    local turned = heading - spin.heading
++    turned = math.abs(math.atan2(math.sin(turned), math.cos(turned)))
++    spin.yaw = turned / (now - spin.at)
++  end
++  if not spin.at or now > spin.at then
++    spin.at, spin.heading = now, heading
++  end
++  local push = math.max(0, math.min(900, 500 * (FelonyRework_spikesYaw - (spin.yaw or 0)))) * spin.way
++  if push ~= 0 then
++    GameVehicleResource.applyImpulseAtPoint({ gameVehicle = car, Impulse = vec.vector(push, 0, 0, 0), Point = vec.vector(0, 0, 1.5, 1) })
++    GameVehicleResource.applyImpulseAtPoint({ gameVehicle = car, Impulse = vec.vector(-push, 0, 0, 0), Point = vec.vector(0, 0, -1.5, 1) })
++  end
++end
++
+ FelonyRework_initRoadblocks()
+\ No newline at end of file

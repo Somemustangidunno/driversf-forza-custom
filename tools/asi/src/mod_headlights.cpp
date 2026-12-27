@@ -33,6 +33,7 @@
 
 #include "game_addrs.h"
 #include "patch.h"
+#include "shared.h"
 
 namespace {
 
@@ -736,6 +737,7 @@ void process_tick(const Byte* engine, const Byte* player_ctrl, bool focused, boo
     const bool interrupted = InterlockedExchange(&g_non_driving_seen, 0) != 0;
     Byte* gv = nullptr;
     const bool driving = focused && is_local_player_driving(engine, player_ctrl, &gv);
+    gearbox_player_car(driving ? gv : nullptr);
     if (!driving) {
         g_was_driving = false;
         g_kb_prev = kb_down;

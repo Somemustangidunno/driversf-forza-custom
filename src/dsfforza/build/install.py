@@ -915,6 +915,15 @@ class Run:
             return list(self.args.list)
         return [] if self.args.car else [DEFAULT_LIST]  # (--fm3-ultimate's cars: a build of their own, build_fm3)
 
+    def roster_isos(self) -> list[Path]:
+        """The disc images the roster and the police cars are built from. Not FM3's (build_fm3 has them) unless --list/--car name
+        the cars: a disc's car goes before a DLC pack's, so FM3's older Porsches would take the place of the FM4 pack's."""
+        from dsfforza.build import forza_roster
+
+        if self.args.list or self.args.car:
+            return self.isos
+        return [d.path for d in forza_roster.identify_all(self.isos) if d.game not in forza_roster.OPTIONAL_GAMES]
+
     def dlc_use(self) -> str:
         """How the FM4 DLC packs found are used: "off" (--no-fm4-dlc), "named" (--list/--car
         pick the cars) or "build" (the default list, plus the packs' cars)."""
@@ -1199,7 +1208,7 @@ class Run:
             argv += ["--fm4-dlc-cars"]  # the FM4 DLC packs' cars, after the list (new IDs)
         for car in (args.car or []) if named is None else named:
             argv += ["--car", car]
-        for iso in self.isos:
+        for iso in self.roster_isos():
             argv += ["--iso", str(iso)]
         if args.no_reuse:
             argv.append("--no-store")
@@ -1259,7 +1268,7 @@ class Run:
             "--list",
             str(port_batch.POLICE_LIST),
         ]  # the DLC packs are read for the cars it names (the Porsche pack's 911 GT2, 997 Turbo and Cayenne are in them)
-        for iso in self.isos:
+        for iso in self.roster_isos():
             argv += ["--iso", str(iso)]
         for source in sources:
             argv += ["--reuse", str(source)]

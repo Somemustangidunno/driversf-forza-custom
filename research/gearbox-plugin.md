@@ -1,4 +1,4 @@
-# A manual gearbox and clutch: what a plugin has to do (2026-12-28, confirmed-static, nothing built)
+# A manual gearbox and clutch: `tools/asi/src/mod_gearbox.cpp` (confirmed-static; self-tested on the game's own code, not driven yet)
 
 Driver.exe 1.04. The gearbox of a car is at vehicle physics `edi + 0xE0` (call site `0x8BF2B4` of `FUN_008C3CF0`, the per-step update, 0.04 s).
 
@@ -22,5 +22,11 @@ Driver.exe 1.04. The gearbox of a car is at vehicle physics `edi + 0xE0` (call s
 - While a shift runs (`+0xC4`), `0x8C3DBD` to `0x8C3E60` moves the gear up or down until the rpm fits: a wrong downshift cannot over-rev the engine.
 - Without a shift up the torque fades past the redline (`p364`), so there is a limiter already.
 - Clutch pedal: hold `+0x8D = 1` and `+0x90` at 1 - pedal after the update. Neutral (lever between gears): the same as the pedal down.
-- Open: finding the player's car from the physics pointer (`mod_headlights.cpp is_local_player_driving` finds its GameVehicle), reading the G29's lever
-  and pedal beside the game (its buttons 13 to 19 and an axis), what the driver animation and the dash show, and the menu to turn it on.
+- The player's car: GameVehicle `+0x53C` -> `+8` (body) -> `+0x1150` = physics P; P `+0x1274` is the body again. Model ID: GameVehicle `+0x5B4` -> `+0x4850` -> `+0x14`.
+- Pedals: `FUN_008BC6E0(P, S)`, called once at `0x8C0EFC`, turns the accelerator (`P+0xC8`) and the brake (`P+0xCC`) into a signed drive (`S+0xD8`) and
+  a brake (`S+0xDC`). At a standstill the brake becomes reverse there, so neutral and a lever's reverse need this call as well.
+- E holds six forward ratios (`+0x14` to `+0x28`; `+0x2C` is the next field). `handling.dsf_gearbox` keeps a 7- or 8-speed car's first five and its top gear.
+  The plugin puts the others back for the player's car by changing the sixth ratio; `tools/gearbox_ratios.py` writes them into `dsfcars-gearbox.txt`.
+- The wheel is read through winmm on a thread of its own. Which axis is the clutch differs per driver setting: `tools/wheel_setup.py` asks for the pedal once.
+- `GameVehicleResource.applyImpulseAtPoint({gameVehicle, Impulse, Point})` takes both vectors in the car's own axes (w 0 and 1) and is Havok's point impulse
+  (`0x8D0E80` -> `0x880240` -> `0xBD15C0`): the spike strips' spin.
