@@ -32,7 +32,7 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
   again after the static); a roadblock's hit or miss is said as he passes it; the "being spotted" bar goes when the cop does. The feds line
   was not cut off in 12 of the last 14 takeovers in scanner.log, but for escapes (the other 2 not read; fix of 2026-12-10).
 
-- **Done 2026-12-27, to be heard**: the transcripts against the user's ten codes (`tools/tag_lines.py`): no manoeuvres the game has not, "again" only after a first
+- **Done 2026-12-27, to be heard**: the transcripts against the user's ten codes (`tools/tag_lines.py`): rolling blocks, boxes and chicanes are called for as the user wants, "again" only after a first
   ram, falling back only when the cops hold back, lost and found no longer five times in 26 s, no clip twice before the others.
 
 ## Cars
