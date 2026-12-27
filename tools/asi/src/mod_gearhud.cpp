@@ -2,9 +2,8 @@
 // point to shift up, red at the limiter.
 // Only while a steering wheel is connected and the player drives (mod_gearbox publishes both; pause, Shift, cutscenes: nothing).
 //
-// Drawn over the finished frame in IDirect3DDevice9::Present. The device is reached through Driver.exe's one import of
-// Direct3DCreate9 (IAT 0x00DC95B0, called through the thunk 0x00CE4E78): the slot is wrapped, then CreateDevice in the
-// IDirect3D9 vtable, then Present in the device's. Each wrapper calls what it found there, so other plugins' hooks stay.
+// Drawn over the finished frame just before Driver.exe's one IDirect3DDevice9::Present call (0x00BB2950 to 0x00BB2959), which
+// is replaced. (An entry written into the device's vtable was put back by d3d9.dll: nothing was drawn, 2026-12-27.)
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <d3d9.h>
@@ -19,8 +18,9 @@
 
 namespace {
 
-constexpr uint32_t kCreateImport = 0x00DC95B0;
-constexpr int kCreateDeviceSlot = 16, kPresentSlot = 17;
+// mov edx, [ecx+0x44]; push ebx x 4 (0); push eax (the device); call edx
+constexpr uint32_t kPresentSite = 0x00BB2950;
+const uint8_t kPresentBytes[10] = {0x8B, 0x51, 0x44, 0x53, 0x53, 0x53, 0x53, 0x50, 0xFF, 0xD2};
 
 // On the HUD's 1280 x 720 canvas the damage bar (2d_cardamage_front) starts at x 977.5 and spans y 629 to 655
 // (research/cockpit.md, "Exact driving HUD keep-out"). The letter stands on the bar's lower edge, left of it.
@@ -29,13 +29,6 @@ constexpr float kRight = 966.0f, kBottom = 654.0f, kWidth = 22.0f, kHeight = 36.
 // automatic itself shifts at 0.95, p183), is red (the limiter holds the engine about the redline).
 constexpr float kGreenFrom = 0.65f, kGreenAt = 0.92f, kRedAt = 0.98f;
 constexpr D3DCOLOR kWhite = 0xFFF2F2F2, kGreen = 0xFF28E048, kRed = 0xFFFF2418;
-
-using CreateFn = IDirect3D9*(WINAPI*)(UINT);
-using CreateDeviceFn = HRESULT(__stdcall*)(IDirect3D9*, UINT, D3DDEVTYPE, HWND, DWORD, D3DPRESENT_PARAMETERS*, IDirect3DDevice9**);
-using PresentFn = HRESULT(__stdcall*)(IDirect3DDevice9*, const RECT*, const RECT*, HWND, const RGNDATA*);
-CreateFn g_create = nullptr;
-CreateDeviceFn g_create_device = nullptr;
-PresentFn g_present = nullptr;
 
 struct Line { signed char x0, y0, x1, y1; };  // on a 2 x 4 grid, y down
 
@@ -56,7 +49,7 @@ const Line kSigns[10][kMaxLines + 1] = {
 
 struct Vertex { float x, y, z, w; D3DCOLOR colour; };
 constexpr DWORD kFormat = D3DFVF_XYZRHW | D3DFVF_DIFFUSE;
-constexpr int kMaxVertices = kMaxLines * 30 * 2;
+constexpr int kMaxVertices = (kMaxLines + 1) * 30 * 2;  // the strokes and the handbrake's line, each with its shadow
 
 // One stroke as two triangles, with a one pixel wide fading edge on each of its four sides.
 int stroke(Vertex* out, float x0, float y0, float x1, float y1, float half, D3DCOLOR colour)
@@ -100,8 +93,9 @@ D3DCOLOR colour_at(float revs)
     return out;
 }
 
-// The sign and its shadow for a back buffer of this size. gear: 0 reverse, 1 to 8, -1 neutral.
-int build_sign(Vertex* out, int gear, float revs, float width, float height)
+// The sign and its shadow for a back buffer of this size, with a red line under it while the handbrake is on.
+// gear: 0 reverse, 1 to 8, -1 neutral.
+int build_sign(Vertex* out, int gear, float revs, bool handbrake, float width, float height)
 {
     if (gear < -1 || gear > 8) return 0;
     const Line* sign = kSigns[gear < 0 ? 9 : gear];
@@ -116,6 +110,10 @@ int build_sign(Vertex* out, int gear, float revs, float width, float height)
             const auto y = [&](int gy) { return top + half + shift + h * gy / 4.0f; };
             n += stroke(out + n, x(l->x0, l->y0), y(l->y0), x(l->x1, l->y1), y(l->y1), half, pass ? front : 0xB0000000);
         }
+        if (handbrake) {
+            const float under = (kBottom + 5.0f) * s + shift;
+            n += stroke(out + n, left + half + shift, under, left + half + shift + w, under, 1.5f * s, pass ? kRed : 0xB0000000);
+        }
     }
     return n;
 }
@@ -124,14 +122,15 @@ void draw(IDirect3DDevice9* device)
 {
     int gear;
     float revs;
-    if (!gearbox_display(&gear, &revs)) return;
+    bool handbrake;
+    if (!gearbox_display(&gear, &revs, &handbrake)) return;
     IDirect3DSurface9 *back = nullptr, *target = nullptr, *depth = nullptr;
     IDirect3DStateBlock9* state = nullptr;
     if (FAILED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back)) || !back) return;
     D3DSURFACE_DESC size = {};
     back->GetDesc(&size);
     static Vertex vertices[kMaxVertices];
-    const int n = build_sign(vertices, gear, revs, static_cast<float>(size.Width), static_cast<float>(size.Height));
+    const int n = build_sign(vertices, gear, revs, handbrake, static_cast<float>(size.Width), static_cast<float>(size.Height));
     if (n && SUCCEEDED(device->CreateStateBlock(D3DSBT_ALL, &state)) && state) {
         device->GetRenderTarget(0, &target);
         device->GetDepthStencilSurface(&depth);
@@ -154,8 +153,11 @@ void draw(IDirect3DDevice9* device)
             device->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
             device->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_DIFFUSE);
             device->SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
-            device->DrawPrimitiveUP(D3DPT_TRIANGLELIST, n / 3, vertices, sizeof(Vertex));
+            const HRESULT hr = device->DrawPrimitiveUP(D3DPT_TRIANGLELIST, n / 3, vertices, sizeof(Vertex));
             device->EndScene();
+            static bool logged = false;
+            if (!logged) dsf_log("gearhud: first drawn, gear %d, %ux%u, result %08lX", gear, size.Width, size.Height, hr);
+            logged = true;
         }
         if (target) device->SetRenderTarget(0, target);
         device->SetDepthStencilSurface(depth);
@@ -170,39 +172,7 @@ void draw(IDirect3DDevice9* device)
 HRESULT __stdcall h_present(IDirect3DDevice9* device, const RECT* a, const RECT* b, HWND c, const RGNDATA* d)
 {
     draw(device);
-    return g_present(device, a, b, c, d);
-}
-
-template <class Fn>
-bool wrap_slot(void* object, int slot, Fn hook, Fn& original)
-{
-    void** const entry = *static_cast<void***>(object) + slot;
-    if (*entry == reinterpret_cast<void*>(hook)) return true;
-    DWORD old = 0;
-    if (!VirtualProtect(entry, sizeof *entry, PAGE_EXECUTE_READWRITE, &old)) return false;
-    original = reinterpret_cast<Fn>(*entry);
-    *entry = reinterpret_cast<void*>(hook);
-    VirtualProtect(entry, sizeof *entry, old, &old);
-    return true;
-}
-
-HRESULT __stdcall h_create_device(IDirect3D9* self, UINT adapter, D3DDEVTYPE type, HWND window, DWORD flags, D3DPRESENT_PARAMETERS* p,
-                                  IDirect3DDevice9** out)
-{
-    const HRESULT hr = g_create_device(self, adapter, type, window, flags, p, out);
-    if (SUCCEEDED(hr) && out && *out) {
-        const bool ok = wrap_slot(*out, kPresentSlot, &h_present, g_present);
-        dsf_log("gearhud: device %p, %ux%u, %s", static_cast<void*>(*out), p ? p->BackBufferWidth : 0, p ? p->BackBufferHeight : 0,
-                ok ? "drawing on" : "not hooked");
-    }
-    return hr;
-}
-
-IDirect3D9* WINAPI h_create(UINT version)
-{
-    IDirect3D9* const d3d = g_create(version);
-    if (d3d) wrap_slot(d3d, kCreateDeviceSlot, &h_create_device, g_create_device);
-    return d3d;
+    return device->Present(a, b, c, d);
 }
 
 }  // namespace
@@ -210,10 +180,11 @@ IDirect3D9* WINAPI h_create(UINT version)
 void mod_gearhud_init()
 {
     if (!cfg_bool("gearbox", "enabled", true)) return;
-    g_create = *reinterpret_cast<CreateFn*>(kCreateImport);
-    const auto hook = &h_create;
-    if (!g_create || !patch_bytes(kCreateImport, &hook, sizeof hook, &g_create)) {
-        dsf_log("gearhud: Direct3DCreate9 import not wrapped, no gear on the HUD");
+    uint8_t code[10] = {0x53, 0x53, 0x53, 0x53, 0x50, 0xE8};  // the same pushes, then our function
+    const uint32_t offset = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&h_present)) - (kPresentSite + sizeof code);
+    memcpy(code + 6, &offset, 4);
+    if (!patch_bytes(kPresentSite, code, sizeof code, kPresentBytes)) {
+        dsf_log("gearhud: the Present call is not the known one, no gear on the HUD");
         return;
     }
     dsf_log("gearhud: active");
@@ -226,20 +197,22 @@ int mod_gearhud_selftest()
     static Vertex v[kMaxVertices + 1];
     for (int gear = -1; gear <= 8; ++gear) {
         const float s = 1440 / 720.0f;
-        const int n = build_sign(v, gear, 0.5f, 2560, 1440);
+        const int n = build_sign(v, gear, 0.5f, true, 2560, 1440);
         if (n <= 0 || n % 3 || n > kMaxVertices) ++errors;
         for (int i = 0; i < n; ++i)  // left of the bar, on the screen, about on the letter's box
-            if (v[i].x < (kRight - kWidth - 2) * s || v[i].x > 977.5f * s || v[i].y < (kBottom - kHeight - 2) * s || v[i].y > (kBottom + 3) * s) {
+            if (v[i].x < (kRight - kWidth - 2) * s || v[i].x > 977.5f * s || v[i].y < (kBottom - kHeight - 2) * s || v[i].y > (kBottom + 10) * s) {
                 ++errors;
                 break;
             }
     }
-    if (build_sign(v, 9, 0, 2560, 1440) || build_sign(v, -2, 0, 2560, 1440)) ++errors;
-    const auto shown = [&](int gear, float revs) { const int n = build_sign(v, gear, revs, 1920, 1080); return n > 0 ? v[n / 2].colour : 0; };
+    if (build_sign(v, 9, 0, false, 2560, 1440) || build_sign(v, -2, 0, false, 2560, 1440)) ++errors;
+    const auto shown = [&](int gear, float revs) { const int n = build_sign(v, gear, revs, false, 1920, 1080); return n > 0 ? v[n / 2].colour : 0; };
     if (shown(3, 0.3f) != kWhite || shown(3, 0.65f) != kWhite || shown(3, 0.95f) != kGreen || shown(3, 1.0f) != kRed) ++errors;
     if (shown(0, 1.0f) != kWhite || shown(-1, 1.0f) != kWhite) ++errors;
     for (float r = 0.66f; r < 0.92f; r += 0.02f)  // on its way: the red share only falls
         if ((shown(3, r) >> 16 & 255) >= (shown(3, r - 0.02f) >> 16 & 255)) ++errors;
+    if (build_sign(v, 3, 0, true, 1920, 1080) != build_sign(v, 3, 0, false, 1920, 1080) + 60) ++errors;
+    if (*reinterpret_cast<const uint8_t*>(kPresentSite + 5) != 0xE8) ++errors;
     return errors;
 }
 #endif

@@ -32,7 +32,7 @@ bool archive_package_loaded(int id);
 // simulation tick.
 void gearbox_player_car(uint8_t* gv);
 // The gear to show (-1 neutral, 0 reverse, 1 to 8) and the engine's speed as a share of its redline; false: show nothing.
-bool gearbox_display(int* gear, float* revs);
+bool gearbox_display(int* gear, float* revs, bool* handbrake);
 
 // mod_render: live counters for the global resource hash arena (0x01732BF0,
 // 45,000 stock nodes + lazy 4,096-node overflow slabs, issue #678).

@@ -3,8 +3,9 @@
 // game's own automatic for the rest. Layouts and addresses: research/gearbox-plugin.md.
 //
 // The game has one automatic gearbox for every car. A car's physics object P runs at 25 Hz on a
-// worker thread; its gearbox E is P + 0xE0. Three calls are replaced, and all three pass through for
+// worker thread; its gearbox E is P + 0xE0. Four calls are replaced, and all pass through for
 // every car but the one the player drives:
+//   0x008738B0 -> 0x008AD830  hands the car its controls, every tick: the handbrake button is made a switch there
 //   0x008C0EFC -> 0x008BC6E0  splits the pedals into a signed drive and a brake (reverse is "brake while stopped")
 //   0x008BF2B4 -> 0x008C3CF0  one gearbox step
 //   0x008C404B -> 0x008C2F00  the automatic's shift decision, inside that step
@@ -29,6 +30,7 @@ namespace {
 
 using Byte = uint8_t;
 
+constexpr uint32_t kControlsCall = 0x008738B0, kControls = 0x008AD830;
 constexpr uint32_t kPedalsCall = 0x008C0EFC, kPedals = 0x008BC6E0;
 constexpr uint32_t kStepCall = 0x008BF2B4, kStep = 0x008C3CF0;
 constexpr uint32_t kShiftCall = 0x008C404B, kShift = 0x008C2F00;
@@ -40,6 +42,7 @@ constexpr int kGvModel = 0x5B4, kModelSpec = 0x4850, kSpecId = 0x14;
 
 // Physics object P.
 constexpr int kPThrottle = 0xC8, kPBrake = 0xCC, kPDriveOut = 0xD4, kPBrakeOut = 0xD8, kPGearbox = 0xE0;
+constexpr int kInHandbrake = 0x11;  // byte of the controls struct (to P + 0xD0)
 constexpr int kPScripted = 0xD6D, kPFrozen = 0xD6E;
 // Step state S.
 constexpr int kSDrive = 0xD8, kSBrake = 0xDC;
@@ -57,6 +60,7 @@ enum : int { kNeutral = -1, kReverse = 0 };
 template <class T>
 T& at(void* p, int off) { return *reinterpret_cast<T*>(static_cast<Byte*>(p) + off); }
 
+using ControlsFn = void(__thiscall*)(Byte*, Byte*);
 using PedalsFn = void(__thiscall*)(Byte*, Byte*);
 using StepFn = void(__thiscall*)(Byte*, float, float, uint32_t, uint32_t, uint32_t, float, float, uint32_t, float);
 using ShiftFn = void(__thiscall*)(Byte*, float, float, uint32_t, float, float, float);
@@ -295,6 +299,12 @@ volatile LONG g_new_car = 0;      // the driving state below belongs to another 
 int g_in = kNeutral;              // manual: the gear that is engaged, 1 to gears()
 int g_top = kSlots;               // the real gear while E is in its sixth
 float g_top_ratio = 0;            // E's own sixth ratio during a step: the car's top gear
+// Simulation thread only.
+bool g_switch = true;             // [gearbox] handbrake_toggle: the button switches the handbrake, for a wheel without a lever for it
+Byte* g_braked = nullptr;         // the car the switch is about
+bool g_button = false;
+volatile LONG g_handbrake = 0;
+
 volatile LONG g_shown = -2;       // what the HUD shows: the gear, -2 before the car's first step
 volatile float g_revs = 0;
 int g_over = 0;                   // manual: gears above the lever's sixth, chosen with the paddles
@@ -381,6 +391,7 @@ void take_paddles(Byte* box)
 
 // ---- the three calls -------------------------------------------------------------
 
+ControlsFn g_controls = reinterpret_cast<ControlsFn>(kControls);
 PedalsFn g_pedals = reinterpret_cast<PedalsFn>(kPedals);
 StepFn g_step = reinterpret_cast<StepFn>(kStep);
 ShiftFn g_shift = reinterpret_cast<ShiftFn>(kShift);
@@ -390,6 +401,26 @@ void publish(Byte* box, int gear)
     const float redline = at<float>(box, kRedline);
     g_revs = redline > 0 ? at<float>(box, kRpm) / redline : 0;
     InterlockedExchange(&g_shown, gear);
+}
+
+void __fastcall hook_controls(Byte* car, void*, Byte* controls)
+{
+    if (car != g_car || !g_switch || !g_wheel) {
+        g_controls(car, controls);
+        return;
+    }
+    const Byte pressed = at<Byte>(controls, kInHandbrake);
+    if (car != g_braked) {
+        g_braked = car;
+        g_button = pressed != 0;  // a button held at the start is no press
+        InterlockedExchange(&g_handbrake, 0);
+    } else if (pressed && !g_button) {
+        InterlockedExchange(&g_handbrake, !g_handbrake);
+    }
+    g_button = pressed != 0;
+    at<Byte>(controls, kInHandbrake) = static_cast<Byte>(g_handbrake);
+    g_controls(car, controls);
+    at<Byte>(controls, kInHandbrake) = pressed;
 }
 
 void __fastcall hook_pedals(Byte* car, void*, Byte* state)
@@ -488,7 +519,8 @@ void __fastcall hook_shift(Byte* box, void*, float a1, float a2, uint32_t a3, fl
     at<Byte>(box, kClutchOpening) = opening;
 }
 
-const Hook kHooks[3] = {
+const Hook kHooks[4] = {
+    {kControlsCall, reinterpret_cast<void*>(hook_controls), 5, {0xE8, 0x7B, 0x9F, 0x03, 0x00}, true},
     {kPedalsCall, reinterpret_cast<void*>(hook_pedals), 5, {0xE8, 0xDF, 0xB7, 0xFF, 0xFF}, true},
     {kStepCall, reinterpret_cast<void*>(hook_step), 5, {0xE8, 0x37, 0x4A, 0x00, 0x00}, true},
     {kShiftCall, reinterpret_cast<void*>(hook_shift), 5, {0xE8, 0xB0, 0xEE, 0xFF, 0xFF}, true},
@@ -528,8 +560,9 @@ void gearbox_player_car(uint8_t* gv)
     g_car = car;
 }
 
-bool gearbox_display(int* gear, float* revs)
+bool gearbox_display(int* gear, float* revs, bool* handbrake)
 {
+    *handbrake = g_switch && g_handbrake;
     *gear = static_cast<int>(g_shown);
     *revs = g_revs;
     return g_active && g_wheel && g_car && *gear >= kNeutral;
@@ -538,6 +571,7 @@ bool gearbox_display(int* gear, float* revs)
 void mod_gearbox_init()
 {
     load_types();
+    g_switch = cfg_bool("gearbox", "handbrake_toggle", true);
     char wheel[MAX_PATH], device[32];  // written by tools/wheel_setup.py
     _snprintf_s(wheel, sizeof wheel, _TRUNCATE, "%s\\dsfcars-wheel.ini", dsf_plugin_dir());
     const auto num = [&](const char* key, int def) { return static_cast<int>(GetPrivateProfileIntA("wheel", key, def, wheel)); };
@@ -553,12 +587,17 @@ void mod_gearbox_init()
     if (g_cfg.clutch_axis > 5) g_cfg.clutch_axis = -1;
     g_cfg.clutch_up = num("clutch_up", g_cfg.clutch_up);
     g_cfg.clutch_down = num("clutch_down", g_cfg.clutch_down);
-    if (!hooks_match("gearbox", kHooks, 3) || !apply_hooks("gearbox", kHooks, 3)) return;
+    if (!hooks_match("gearbox", kHooks, 4) || !apply_hooks("gearbox", kHooks, 4)) return;
     g_active = true;
     dsf_log("gearbox: active (clutch pedal %s)", g_cfg.clutch_axis < 0 ? "not set up" : "on");
 }
 
 #ifdef DSF_OFFLINE_TEST
+namespace {
+int g_test_handbrake = 0;
+void __fastcall test_controls(Byte*, void*, Byte* controls) { g_test_handbrake = controls[kInHandbrake]; }
+}  // namespace
+
 // Runs the game's own gearbox code (Driver.exe is mapped) on a made-up car.
 int mod_gearbox_selftest()
 {
@@ -750,6 +789,23 @@ int mod_gearbox_selftest()
     g_car = nullptr;
     for (int i = 0; i < 60; ++i) step(40, 1, 0);
     GB(at<int>(box, kGear) > 2);
+
+    // The handbrake: one press puts it on, the next takes it off; another car starts without it.
+    fresh(kManual);
+    static Byte controls[0x20], other[0x1400];
+    const auto real = g_controls;
+    g_controls = reinterpret_cast<ControlsFn>(&test_controls);
+    const auto brake = [&](Byte* c, int button) { controls[kInHandbrake] = static_cast<Byte>(button); hook_controls(c, nullptr, controls); return g_test_handbrake; };
+    g_wheel = 1;
+    g_braked = nullptr;
+    GB(brake(car, 0) == 0 && brake(car, 1) == 1 && brake(car, 1) == 1 && brake(car, 0) == 1 && controls[kInHandbrake] == 0);
+    GB(brake(car, 1) == 0 && brake(car, 0) == 0 && brake(car, 1) == 1 && brake(car, 0) == 1);
+    GB(brake(other, 1) == 1 && brake(other, 0) == 0);  // not the player's: as it was
+    g_car = other;
+    GB(brake(other, 0) == 0);
+    g_wheel = 0;
+    GB(brake(other, 1) == 1 && brake(other, 0) == 0);  // no wheel: held, as in the game
+    g_controls = real;
 
     // The paddles: a press is one request, a hold goes back to automatic, both turn it off.
     fresh(kDct);
