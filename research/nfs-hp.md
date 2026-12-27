@@ -38,3 +38,15 @@ E7 383155, Police Interceptor Concept 380372; from Remastered the Carrera 4 GTS 
 2. The E7 through it as the pilot, police and civilian; then plates, lamps, handling from the list's figures, engine sound, names, IDs and the installer option.
 3. Not looked at: engine sounds (`_EN.BIN`), physics. No cockpit was seen, only the interior visible from outside. Remastered's list and vertices
    differ (112 bytes a car).
+
+## Moving parts (decoded 2026-12-28, `formats/nfs_animation.py`)
+
+- 0xB2 is the car's skeleton: header (offset of the bones, two ends, count), a bone of 32 bytes: place (4 floats, metres, the car's axes), parent,
+  sibling, child, number. **A vertex's hanging part is its bone's number.**
+- 0xB0 is a set of clips: u16 version 2, u16 count, the clips' offsets at 0x50 (0xB0 in the sets of five). A clip: frames, bones, translation tracks,
+  0, bytes a frame of rotations and of translations, 0, size, frames a second; then frames + 1 empty rows of 16 bytes, the translations, a row a bone
+  (scale, always 1), a map (bone to translation track, 255 none), and a u32 a bone and frame: the rotation as "smallest three", 10 bits each, 511 = 0.
+- Sets of one: a spoiler that rises (its bone behind the middle, not back at its start), or the steering wheel's turn. Sets of two: how a damaged
+  car's panels hang. Sets of five (Veyron, SLR): 0 rest to raised, 1 rest to braking, 2 raised to braking, 3 and 4 between the others.
+- 45 of the 118 cars have a moving spoiler. Check: the SLR's flap goes to 15 degrees and to 65 as an air brake (the real car: 10 and 65), the
+  Veyron's wing, struts and flap close onto each other in every pose (drawn from the side).

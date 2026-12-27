@@ -16,15 +16,15 @@ import io
 import math
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
-from dsfforza.convert import paint
+from dsfforza.convert import nfs_aero, paint
 from dsfforza.convert.forza2dsf.car import CarDims, ForzaCar, PlateLocator, SceneInputs, tyre_centre
-from dsfforza.formats import carbin, nfs_car
+from dsfforza.formats import carbin, nfs_animation, nfs_car
 from dsfforza.formats import dds as dds_fmt
 
 SIZE = 2048  # the sheet every family (body, lights, wheel) is read from
@@ -327,6 +327,9 @@ class Builder:
         self.source, self.sheet, self.police = source, sheet, police  # police: its own red and blue lights stay
         self.lamps = source.lamp_map()
         self.parts = part_sections(source.car)
+        self.spoiler = nfs_animation.spoiler(source.car)
+        self.resting = nfs_aero.rest(self.spoiler) if self.spoiler else {}
+        self.parts.update({bone: nfs_aero.PREFIX + str(bone) for bone in self.resting})
         body = np.concatenate([m.positions for m in source.car.meshes(source.car.lods(source.car.models[0])[0])])
         self.belt = body[:, 1].min() + WINDOW_BELT * (body[:, 1].max() - body[:, 1].min())
         place = {w.name: w.position[2] for w in source.car.wheels}
@@ -414,6 +417,17 @@ class Builder:
             rgb = (150, 150, 152)
         return mesh.positions, mesh.normals, self.sheet.solid(rgb or (24, 24, 25), len(mesh.positions)), mesh.triangles
 
+    def _at_rest(self, mesh: nfs_car.Mesh) -> nfs_car.Mesh:
+        """The mesh with its spoiler down, where the clips start."""
+        positions, normals = mesh.positions, mesh.normals
+        for bone, matrix in self.resting.items():
+            k = mesh.parts == bone
+            if k.any() and not np.allclose(matrix, np.eye(4), atol=1e-4):
+                positions, normals = positions.copy(), normals.copy()
+                positions[k] = positions[k] @ matrix[:3, :3].T + matrix[:3, 3]
+                normals[k] = normals[k] @ matrix[:3, :3].T
+        return replace(mesh, positions=positions, normals=normals)
+
     def _without_replaced(self, mesh: nfs_car.Mesh, lod: int) -> nfs_car.Mesh:
         """The mesh without what DSF puts its own of: a police car's roof bar, and the licence plates (LOD 0's are kept as places)."""
         if self.police and self.light_bar is not None:
@@ -450,7 +464,7 @@ class Builder:
                 mesh = replace(mesh, positions=mesh.positions + OVERLAY_LIFT * mesh.normals)
         if technique is None:
             return
-        mesh = self._without_replaced(mesh, lod)
+        mesh = self._without_replaced(self._at_rest(mesh) if hanging else mesh, lod)
         if not len(mesh.triangles):
             return
         positions, normals, uv, triangles = self.uv(mesh, technique)
@@ -474,7 +488,9 @@ class Builder:
                     _add(self.sections, "taillight", lod, "indicator_right", out_p, out_n, uv, pick[side])
                     _add(self.sections, "taillight", lod, "indicator_left", out_p, out_n, uv, pick[~side])
                     continue
-                section = name if not kind else "body" if kind == "head" else "taillight"
+                section = (
+                    name if not kind or name.startswith(nfs_aero.PREFIX) else "body" if kind == "head" else "taillight"
+                )
                 if technique == "mirror" and not kind:
                     left = out_p[pick].mean(1)[:, 0] < 0
                     _add(self.sections, section, lod, "mirrorLeft", out_p, out_n, uv, pick[left])
@@ -576,6 +592,8 @@ def read_car(game: Path, folder: Path, spec: Spec, *, police: bool = False) -> t
     scene = SceneInputs(list(build.cabin.values()), {}, colours)
     scene.plate_locators = tuple(build.plates)
     scene.bare_front = not any("BumperF" in p.bone for p in build.plates)
+    if build.spoiler is not None:
+        scene.panel_groups = partial(nfs_aero.groups, build.spoiler)
     scene.rear_wheel = [rear]
     scene.tyres = {"front": (2 * radius, width), "rear": (2 * rear_radius, rear_width)}
     body = list(build.sections.values())
