@@ -58,5 +58,5 @@ E7 383155, Police Interceptor Concept 380372; from Remastered the Carrera 4 GTS 
   The lit part (80 triangles, y 0.31 to 0.39) is the blue lamps. (`GLOBALEFFECTS.BNDL` is crash debris.)
 - DSF: a prop's UID is in three tables of `Install/san_francisco.dngc`, all under the first chunk `GEGR/NONR`: `MODL` (bounds, LODs), `PROP` (physics),
   `ASRD`. The meshes are in `GEGR/MDXN/DRSP`. The cone 0x26d2f9f935591200 (`roadblocks.lua`): MODL +172016, PROP +10176, ASRD +2800.
-- Not known: which MDXN mesh a MODL row draws, the PROP row's fields, a turn for `PropSystem.CreateRuntimeProps` (the script gives a position only),
+- **Dropped by the user 2026-12-28: the cones stay.** Not known: which MDXN mesh a MODL row draws, the PROP row's fields, a turn for `PropSystem.CreateRuntimeProps` (the script gives a position only),
   whether the game takes a changed `GEGR`. Plan: a prop that stands nowhere or hardly anywhere in the city, its rows and mesh written over in place.

@@ -1150,6 +1150,8 @@ class Run:
             self.build_fm3()
         if getattr(args, "gallardos", False) or self.had_gallardos():
             self.build_gallardos()
+        if getattr(args, "hot_pursuit", False) or self.had_hot_pursuit():
+            self.build_hot_pursuit()
 
     def build_discs(self, dirs: BuildDirs, exclude: list[str]) -> None:
         from dsfforza.build import port_batch
@@ -1325,6 +1327,62 @@ class Run:
         ) as error:  # (SystemExit: the car data without its disc)
             log(f"the custom Gallardos were not built: {error}")
             self.summary.notes.append(f"the custom Gallardos were not built: {error}")
+
+    def hot_pursuit_dir(self) -> Path:
+        """The Hot Pursuit cars' build folder, beside the main build (out/build-hp)."""
+        return Path(self.args.out).parent / (Path(self.args.out).name + "-hp")
+
+    def had_hot_pursuit(self) -> bool:
+        return self.game is not None and any((self.game / "dsfcars" / "cars").glob("*.hp.*"))
+
+    def build_hot_pursuit(self) -> None:
+        """--hot-pursuit: the cars of the player's own Need for Speed: Hot Pursuit (2010) no Forza game here has (nfs_hp.CARS). A failure
+        leaves them out: the other cars are built."""
+        from dsfforza.build import fm4_dlc, nfs_hp
+        from dsfforza.game import game_paths
+
+        self.reporter.stage("build", "running", "the Hot Pursuit cars")
+        os.environ["DSF_GAME_DIR"] = str(self.game)
+        try:
+            source, figures = nfs_hp.game_folder(), fm4_dlc.gamedb(self.isos, "FM4", REPO / "out" / "cache")
+            if source is None:
+                raise ValueError("Need for Speed: Hot Pursuit (2010) is not in a Steam library here")
+            if figures is None:
+                raise ValueError("their figures come from Forza Motorsport 4's car data: its discs are needed too")
+            vanilla = game_paths.vanilla(self.vanilla_archive, quiet=True)
+            for spec in nfs_hp.CARS.values():
+                try:
+                    nfs_hp.build(vanilla, self.hot_pursuit_dir(), source, figures, self.isos, [spec.media], log=log)
+                except (
+                    ValueError,
+                    LookupError,
+                    TypeError,
+                ) as error:  # (the Porsches' figures are in one of FM4's DLC packs)
+                    log(f"{spec.display} was not built: {error}")
+                    self.summary.notes.append(f"{spec.display} was not built: {error}")
+        except (OSError, ValueError, LookupError, sqlite3.Error, SystemExit) as error:
+            log(f"the Hot Pursuit cars were not built: {error}")
+            self.summary.notes.append(f"the Hot Pursuit cars were not built: {error}")
+
+    def install_hot_pursuit(self, game: Path, *, wanted: bool, police: bool) -> str:
+        """What the install's summary says of them. `police`: the game gets police cars, so theirs too."""
+        from dsfforza.build import car_manager
+
+        packages = sorted((self.hot_pursuit_dir() / "packages").glob("*.dsfcar"))
+        packages = [p for p in packages if police or not p.name.startswith("police.")]
+        if not wanted:
+            return ""
+        if not packages:
+            log(f"install: no build of the Hot Pursuit cars: run `{command_name()} --hot-pursuit`")
+            return " (the Hot Pursuit cars are NOT in: run it with --hot-pursuit)"
+        self.reporter.stage("install", "running", "the Hot Pursuit cars, through the car manager")
+        try:  # a failure here must not skip the Felony Rework patches and the speed uncap
+            car_manager.main(["install", *map(str, packages), "--game", str(game)])
+        except SystemExit as error:
+            if error.code not in (None, 0):
+                log(f"install: the Hot Pursuit cars were not installed: {error}")
+                return f" (the Hot Pursuit cars NOT installed: {error})"
+        return f" and {len(packages)} Hot Pursuit cars"
 
     def fm3_dir(self) -> Path:
         """The FM3 build's folder, beside the main build (out/build-fm3)."""
@@ -1587,11 +1645,14 @@ class Run:
         # The install replaces the game's car packages, the police cars with them: a game that has some gets them back
         # (from the police build, as --police would install them) unless the build lacks them.
         had_police = (
-            any((game / "dsfcars" / "cars").glob("police.*")) if (game / "dsfcars" / "cars").is_dir() else False
+            any(not p.name.startswith("police.hp.") for p in (game / "dsfcars" / "cars").glob("police.*"))
+            if (game / "dsfcars" / "cars").is_dir()
+            else False
         )
         cars_dir = game / "dsfcars" / "cars"
         had_fm3 = cars_dir.is_dir() and any(cars_dir.glob("forza.fm3.*"))  # (the SFPD fork's FM3 build: put back below)
         had_gallardos = self.had_gallardos()
+        had_hot_pursuit = self.had_hot_pursuit()
         had_variants = (
             [v for v in ("supersnake", "jack") if any((game / "dsfcars" / "cars").glob(f"{v}.*"))]
             if (game / "dsfcars" / "cars").is_dir()
@@ -1686,6 +1747,11 @@ class Run:
                 f"install: the game had the custom Gallardos, and there is no build of them: run `{command_name()} --gallardos`"
             )
             extra += " (the custom Gallardos it had are gone: run it with --gallardos)"
+        extra += self.install_hot_pursuit(
+            game,
+            wanted=getattr(args, "hot_pursuit", False) or had_hot_pursuit,
+            police=bool(getattr(args, "police", False) or had_police),
+        )
         # the Super Snakes (--super-snakes), or the ones the game had before this install
         for variant_id in ("supersnake", "jack"):
             folder = (getattr(self, "variant_builds", {}) or {}).get(variant_id) or self.variant_dir(variant_id)
@@ -2061,6 +2127,12 @@ def build_parser() -> argparse.ArgumentParser:
         "Valentino Balboni with its stripe (dsfforza/custom/gallardo.py; needs the Forza Horizon disc)",
     )
     build.add_argument(
+        "--hot-pursuit",
+        action="store_true",
+        help="also build and install the cars of Need for Speed: Hot Pursuit (2010, found through Steam) that no Forza game has, the Carbon "
+        "Motors E7 among them (dsfforza/build/nfs_hp.py; needs the Forza Motorsport 4 discs for their figures and sounds)",
+    )
+    build.add_argument(
         "--agencies",
         action="store_true",
         help=argparse.SUPPRESS,  # disabled for now: the CHP/FBI liveries are not finished (every police car is SFPD)
@@ -2202,6 +2274,10 @@ MENU_MAIN = (
     (
         "--gallardos",
         "also build and install the Gallardo LP 560-4 and LP 550-2 Valentino Balboni, made from the game's own Gallardo",
+    ),
+    (
+        "--hot-pursuit",
+        "also build and install 19 cars from your own Need for Speed: Hot Pursuit (2010, Steam): the E7, 911 Turbo S Cabriolet, 918 and others",
     ),
     (
         "--felony-patches",
