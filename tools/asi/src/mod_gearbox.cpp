@@ -13,6 +13,11 @@
 // game's own McLaren its first six); the others are listed in dsfcars-gearbox.txt, and the player's car gets them back
 // through the sixth slot (g_top).
 // Nothing changes until the lever or a paddle has been used once, so a pad or keyboard player never notices.
+// A wheel that lacks something still drives every car (what is there is seen from its use, no setting needed):
+//   no lever:             the paddles shift manual cars too, as they do an automated manual
+//   no paddles:           the lever shifts the paddle cars; between the gears a dual clutch or automated manual shifts by itself
+//   neither:              the game's automatic in every car
+//   no clutch pedal:      the clutch works by itself; a pedal counts once it has been seen released and pressed
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <mmsystem.h>
@@ -227,6 +232,7 @@ Config g_cfg = {0x046D, 0xC24F, 4, 5, 12, 18, {1, 65535, 0}, {-1, 0, 0}, {-1, 0,
 
 volatile LONG g_lever = kNeutral;   // the lever's gear
 volatile LONG g_pedal = 0;          // clutch pedal, 0 up to 1000 down
+volatile LONG g_clutch_seen = 0;    // bits: the clutch pedal was seen released, then pressed; both: there is one
 volatile LONG g_requests = 0;       // paddle shifts not taken yet, + up
 volatile LONG g_lever_used = 0, g_paddle_used = 0;
 volatile LONG g_to_auto = 0;        // the right paddle was held: back to automatic
@@ -257,6 +263,16 @@ int pedal_position(int raw, const Axis& a, float play = 0.05f)  // 0 up to 1000 
     const float t = (static_cast<float>(raw) - a.up) / (a.down - a.up);
     const float v = (t - play) / (1 - 2 * play);
     return static_cast<int>(1000.0f * (v < 0 ? 0 : v > 1 ? 1 : v));
+}
+
+constexpr LONG kReleased = 1, kPressed = 2;
+
+// A pedal set without a clutch, or an axis that only stands still, must not keep the gears out or the clutch open.
+void clutch_input(int position)
+{
+    if (position < 100) InterlockedOr(&g_clutch_seen, kReleased);
+    if (position >= 500 && (g_clutch_seen & kReleased)) InterlockedOr(&g_clutch_seen, kPressed);
+    InterlockedExchange(&g_pedal, g_clutch_seen & kPressed ? position : 0);
 }
 
 void lever_input(uint32_t buttons)
@@ -364,6 +380,7 @@ DWORD WINAPI wheel_thread(void*)
             InterlockedExchange(&g_paddle_used, 0);
             InterlockedExchange(&g_lever, kNeutral);
             InterlockedExchange(&g_pedal, 0);
+            InterlockedExchange(&g_clutch_seen, 0);
             InterlockedExchange(&g_gas, 0);
             InterlockedExchange(&g_brake, 0);
             InterlockedExchange(&g_pulled, -1);
@@ -372,7 +389,7 @@ DWORD WINAPI wheel_thread(void*)
         }
         InterlockedExchange(&g_wheel, 1);
         if (!silent(j)) {
-            InterlockedExchange(&g_pedal, axis_position(j, g_cfg.clutch, 0.05f));
+            clutch_input(axis_position(j, g_cfg.clutch, 0.05f));
             InterlockedExchange(&g_gas, axis_position(j, g_cfg.gas, 0.01f));
             InterlockedExchange(&g_brake, axis_position(j, g_cfg.brake, 0.01f));
             if (lever_brake && !g_cfg.handbrake.vid) InterlockedExchange(&g_pulled, handbrake_position(j, g_cfg));
@@ -420,11 +437,13 @@ constexpr float kTipLimiter = 0.97f, kTipFloor = 0.98f;
 int g_tip_steps = 0;              // left until the box takes over again
 
 bool lever_mode() { return !g_off && g_lever_used && g_car_type == kManual; }
+bool paddles_shift_manual() { return g_car_type == kManual && g_paddle_used && !g_lever_used; }  // a wheel without a lever
+bool lever_is_paddles() { return g_lever_used && g_cfg.up < 0 && g_cfg.down < 0 && g_car_type != kManual && g_car_type != kAuto; }
 bool paddle_mode()
 {
-    if (g_off || !g_paddle_used) return false;
+    if (g_off || !(g_paddle_used || lever_is_paddles())) return false;
     const LONG t = g_car_type;
-    return t == kSeq || ((t == kDct || t == kAmt || t == kTip) && g_by_paddle);
+    return t == kSeq || ((t == kDct || t == kAmt || t == kTip || paddles_shift_manual()) && g_by_paddle);
 }
 
 int gears(Byte* box) { return at<int>(box, kGears) == kSlots ? kSlots + g_box.extra : at<int>(box, kGears); }
@@ -452,7 +471,7 @@ float rpm_in(Byte* box, int gear)
     return per_rpm == 0 ? 0 : fabsf(at<float>(box, kSpeed) / per_rpm);
 }
 
-// The gear the lever asks for goes in once the clutch is down (at once when no clutch pedal is set up).
+// The gear the lever asks for goes in once the clutch is down (at once without a clutch pedal: the clutch then closes by itself).
 void move_lever(Byte* box)
 {
     // A lever has six gates: a seventh and eighth gear are the paddles, with the lever in sixth.
@@ -473,7 +492,8 @@ void move_lever(Byte* box)
     g_in = kNeutral;  // a gear always comes out
     if (lever == kNeutral || lever > gears(box)) return;
     if (lever == kReverse && at<float>(box, kSpeed) > 3.0f) return;  // the lockout: not while rolling forward
-    if (g_cfg.clutch.index >= 0 && g_pedal < 500) return;
+    if (!(g_clutch_seen & kPressed)) at<float>(box, kClutch) = 0;
+    else if (g_pedal < 500) return;
     g_in = lever;
 }
 
@@ -485,11 +505,35 @@ void shift_to(Byte* box, int gear)  // as the automatic does it (0x008C31BC)
     at<Byte>(box, kClutchOpening) = 1;
 }
 
+// A wheel without paddles in a paddle car: the lever's gear goes in as a pull would put it, as soon as it does not over-rev. A second
+// between the gears gives a dual clutch, an automated manual or an automatic back to itself; a race car keeps its gear.
+constexpr int kRestSteps = 25;  // 1 s at 25 Hz
+int g_rest_steps = 0;
+
+void take_lever_as_paddles(Byte* box)
+{
+    const int lever = g_lever, gear = real_gear(box);
+    if (lever == g_held) return;
+    g_held = kNotHeld;
+    if (lever < 1) {  // reverse is on the brake pedal in these cars
+        if (g_car_type != kSeq && ++g_rest_steps >= kRestSteps) g_by_paddle = false;
+        return;
+    }
+    g_rest_steps = 0;
+    g_by_paddle = true;
+    g_tip_steps = kTipSteps;
+    // The lever has six gates: its sixth is every gear from there up, the box's own choice at the limiter (hook_shift).
+    if (gear < 1 || lever == gear || lever > gears(box) || (lever == kSlots && gear > kSlots) || at<Byte>(box, kShifting)) return;
+    if (lever < gear && rpm_in(box, lever) > at<float>(box, kRedline) * at<float>(box, kUpshiftAt)) return;
+    shift_to(box, lever);
+}
+
 void take_paddles(Byte* box)
 {
     const LONG request = InterlockedExchange(&g_requests, 0);
     const LONG type = g_car_type;
-    if (g_off || type == kManual || type == kAuto) return;
+    if (g_off || type == kAuto || (type == kManual && !paddles_shift_manual())) return;
+    if (lever_is_paddles()) { take_lever_as_paddles(box); return; }
     if (request && type != kSeq) { g_by_paddle = true; g_tip_steps = kTipSteps; }
     if (InterlockedExchange(&g_to_auto, 0)) g_by_paddle = false;
     if (type == kTip && g_by_paddle && !request && --g_tip_steps <= 0) g_by_paddle = false;
@@ -766,7 +810,7 @@ void gearbox_player_car(uint8_t* gv)
 char shift_mode()
 {
     const LONG t = g_car_type;
-    return t == kDct || t == kAmt || t == kTip ? (paddle_mode() ? 'M' : 'D') : 0;
+    return t == kDct || t == kAmt || t == kTip || paddles_shift_manual() ? (paddle_mode() ? 'M' : 'D') : 0;
 }
 
 bool gearbox_display(int* gear, float* revs, bool* handbrake, char* mode)
@@ -874,6 +918,8 @@ int mod_gearbox_selftest()
         g_lever = kNeutral;
         g_pedal = g_requests = g_to_auto = g_off = 0;
         g_lever_used = g_paddle_used = 1;
+        g_clutch_seen = kReleased | kPressed;
+        g_rest_steps = 0;
         g_cfg = c;
     };
     const auto step = [&](float speed, float throttle, float brake) {
@@ -985,6 +1031,66 @@ int mod_gearbox_selftest()
     g_to_auto = 1;
     step(40, 1, 0);
     GB(!g_by_paddle && shift_mode() == 'D');
+
+    // A wheel without a lever: a manual car is automatic until a paddle, then holds its gear, and needs no clutch pedal.
+    fresh(kManual);
+    g_lever_used = 0;
+    g_clutch_seen = 0;
+    for (int i = 0; i < 60; ++i) step(40, 1, 0);
+    const int by_itself = at<int>(box, kGear);
+    GB(by_itself > 2 && shift_mode() == 'D');
+    for (int i = 0; i < 60; ++i) step(20, 0.5f, 0);
+    const int slower = at<int>(box, kGear);
+    g_requests = 1;
+    for (int i = 0; i < 40; ++i) step(20, 0.5f, 0);
+    GB(at<int>(box, kGear) == slower + 1 && shift_mode() == 'M' && at<float>(box, kClutch) > 0.9f);
+    g_to_auto = 1;
+    step(20, 0.5f, 0);
+    GB(shift_mode() == 'D');
+    g_paddle_used = 0;  // neither lever nor paddles: the game's automatic
+    for (int i = 0; i < 60; ++i) step(40, 1, 0);
+    GB(at<int>(box, kGear) == by_itself && shift_mode() == 0);
+
+    // A wheel without paddles: the lever's gear goes into a dual clutch car, not when it would over-rev, and neutral gives it back.
+    fresh(kDct);
+    g_cfg.up = g_cfg.down = -1;
+    g_paddle_used = 0;
+    for (int i = 0; i < 60; ++i) step(40, 1, 0);
+    GB(at<int>(box, kGear) == by_itself && shift_mode() == 'D');
+    g_lever = 1;
+    for (int i = 0; i < 5; ++i) step(40, 0.5f, 0);
+    GB(at<int>(box, kGear) == by_itself);
+    g_lever = 2;
+    for (int i = 0; i < 40; ++i) step(20, 0.5f, 0);
+    GB(at<int>(box, kGear) == 2 && shift_mode() == 'M');
+    g_lever = kNeutral;
+    for (int i = 0; i < 10; ++i) step(20, 0.5f, 0);
+    GB(shift_mode() == 'M');  // only passing through
+    for (int i = 0; i < 20; ++i) step(20, 0.5f, 0);
+    GB(shift_mode() == 'D');
+    fresh(kSeq);  // a race car keeps the gear
+    g_cfg.up = g_cfg.down = -1;
+    step(20, 0.5f, 0);
+    g_lever = 2;
+    for (int i = 0; i < 40; ++i) step(20, 0.5f, 0);
+    g_lever = kNeutral;
+    for (int i = 0; i < 60; ++i) step(27, 1, 0);
+    GB(at<int>(box, kGear) == 2);
+    g_cfg = c;
+
+    // No clutch pedal: the lever's gear goes in at once and the clutch closes over some steps.
+    take_lever();
+    g_clutch_seen = 0;
+    g_lever = 1;
+    step(5, 0.3f, 0);
+    GB(g_in == 1 && at<float>(box, kClutch) < 0.5f);
+    for (int i = 0; i < 20; ++i) step(5, 0.8f, 0);
+    GB(at<float>(box, kClutch) > 0.98f);
+    clutch_input(1000);  // an axis that only stands at its end is no pedal
+    GB(g_pedal == 0);
+    clutch_input(0);
+    clutch_input(700);
+    GB(g_pedal == 700 && g_clutch_seen == (kReleased | kPressed));
 
     // An automatic with paddles: the pulled gear is held for 8 s, then it shifts by itself again; the floored pedal ends it at once.
     fresh(kTip);

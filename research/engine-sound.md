@@ -85,7 +85,7 @@ Run `wwise_bank.py tree out/sound/vanilla/227/SBAK.bin --curves`. The bank holds
 | +14..+2C | throttle-hysteresis events (threshold 0.1) |
 | +3C / +40 | gear up / down |
 | +4C | engine type → global switch `0x24B047F7` `sw_engine_type` (below) |
-| +60..+74, +84..+90 | backfire / pop events and their timer |
+| +60..+74, +84..+90 | backfire / pop events and their timer: `0x5517F0` (called at `0x552DB6` with the throttle's change and the revs) starts a series of pops when the throttle falls by more than 0.1 in a tick; set on all built cars but the three electric ones |
 | +94 / +98 | the bank's rpm range |
 
 All event IDs live in the vehicle's own bank, so a VSVH must stay paired with its SBAK.

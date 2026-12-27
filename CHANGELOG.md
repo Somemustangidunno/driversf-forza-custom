@@ -7,6 +7,8 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 - Steering wheel: a real gearbox per car. The lever and the clutch pedal in manual cars (with a true neutral), the paddles in race cars, dual clutch and
   automated manuals automatic until a paddle is pulled, the rest automatic; 7- and 8-speed cars have all their gears. Nothing changes without a
   wheel. A G29 works as it is; `wheel-setup.cmd` sets up any other one (pedals, paddles, lever, buttons), with a shifter or handbrake of its own too.
+- Wheels that lack something drive every car too: without a lever the paddles shift manual cars, without paddles the lever shifts the paddle cars, with
+  neither every car is automatic, and without a clutch pedal the clutch works by itself. The plugin sees what is there from its use.
 - Spike strips at some roadblocks from felony level 4: 35% damage and a spin.
 - Police EMPs: one interceptor in four and a rare sports car has one, a single shot each and 90 seconds between any two. It locks on for 5 seconds; a hit takes 25% health, shoves the car sideways and makes its
   headlights flicker. Out of its range or aim, or with the unit taken out, it misses. (Sounds of your own: `dsfcars\sounds\emp`.)
