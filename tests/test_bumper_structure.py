@@ -5,9 +5,11 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from dsfforza.convert.damage import hierarchy_gen
+from dsfforza.convert.damage.core import Box
 from dsfforza.convert.damage.plan import DamagePlan
 
-CHASSIS, REAR, WING = (0, 0), (9, 9), (21, 23)
+CHASSIS, FRONT, REAR, WING = (0, 0), (8, 8), (9, 9), (21, 23)
 
 
 class BumperStructure(unittest.TestCase):
@@ -26,6 +28,32 @@ class BumperStructure(unittest.TestCase):
 
     def test_a_moving_part_keeps_its_panel(self):
         self.assertEqual(self.panel(moving=True), WING)
+
+    def test_the_rear_bumpers_frame_is_no_front_bumper(self):
+        """bumperFrameR begins like bumperFa: with it the front bumper reached to the car's rear and took the doors (2026-12-28)."""
+
+        def section(name, z):
+            points = np.array([[-0.8, 0, z], [0.8, 0, z], [0, 0.6, z + 0.2]], float)
+            sub = SimpleNamespace(lod=1, exposed=None, tri_array=lambda: np.array([[0, 1, 2]]))
+            pool = [SimpleNamespace(position=tuple(p)) for p in points]
+            return SimpleNamespace(name=name, subsections=[sub], vertices_for=lambda _sub: pool), points
+
+        made = {
+            name: section(name, z)
+            for name, z in (("bumperFa", -2.2), ("body", 0.0), ("bumperRa", 2.0), ("bumperFrameR", 2.1))
+        }
+        plan = DamagePlan.__new__(DamagePlan)
+        plan.independent = None
+        plan._first = lambda roles: {(35,): FRONT, (36,): REAR}[roles]
+        door = made["body"][0].subsections[0]
+        out = {(id(door), 0): CHASSIS}
+        plan._bumper_structure([s for s, _ in made.values()], 1, out)
+        self.assertEqual(out[(id(door), 0)], CHASSIS)
+
+        tris = {name.lower(): points[None] for name, (_, points) in made.items()}
+        panels, _ = hierarchy_gen._detect_exterior_panels(tris, None, Box((-1, 0, -2.5), (1, 1.2, 2.5)))
+        self.assertLess(panels[35].hi[2], -1.5)
+        self.assertGreater(panels[36].lo[2], 1.5)
 
 
 if __name__ == "__main__":

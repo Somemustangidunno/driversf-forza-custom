@@ -34,7 +34,7 @@ from dsfforza.convert.cockpit.hierarchy import (
     seat_for_marker,
 )
 from dsfforza.convert.damage.core import MOUNT_REACH, MOUNT_TOUCH, NOT_MOVED, Box
-from dsfforza.convert.damage.exposed import engine_placement
+from dsfforza.convert.damage.exposed import engine_placement, front_bumper, rear_bumper
 from dsfforza.convert.damage.hull import (
     RootHullSpec,
     build_root_hull,
@@ -1010,9 +1010,9 @@ def _detect_exterior_panels(
             role_chunks[4].append(tris)
         elif name.startswith("trunk"):
             role_chunks[5].append(tris)
-        elif name.startswith(("bumperf", "bumperframef")):
+        elif front_bumper(name):
             role_chunks[35].append(tris)
-        elif name.startswith(("bumperr", "bumperframer")):
+        elif rear_bumper(name):
             role_chunks[36].append(tris)
         elif name.startswith("headlight") or name in ("glasslhl", "glassrhl"):
             _collect_headlights(tris, body_box, role_chunks)

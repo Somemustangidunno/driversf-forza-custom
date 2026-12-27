@@ -46,6 +46,8 @@ from dsfforza.convert.damage.exposed import (
     _kind_of,
     exposed_sky,
     exposed_zones,
+    front_bumper,
+    rear_bumper,
     smooth_labels,
     smooth_labels_arrays,
 )
@@ -2879,7 +2881,8 @@ class DamagePlan:
             sections = [s for s in sections if s.name not in self.independent.sections]
         bumpers = {"front": self._first((35,)), "rear": self._first((36,))}
         boxes = {}
-        for kind, test in (("front", lambda n: n.startswith("bumperf")), ("rear", lambda n: n.startswith("bumperr"))):
+        # (front_bumper, not "bumperf*": that is the rear bumper's frame too, bumperFrameR, and the box was the whole car's)
+        for kind, test in (("front", front_bumper), ("rear", rear_bumper)):
             if bumpers[kind] is None:
                 continue
             pts = [  # (Forza space: the box and the triangles are compared in one space)

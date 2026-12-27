@@ -79,11 +79,11 @@ RAY_CELL = 0.08  # m; 2D spatial-grid cell size for ray-triangle acceleration
 RAY_ELEVATIONS = (0, 18, 35, 65)
 
 
-def _rear_bumper(n: str) -> bool:
+def rear_bumper(n: str) -> bool:
     return n.startswith(("bumperr", "bumperframer"))
 
 
-def _front_bumper(n: str) -> bool:
+def front_bumper(n: str) -> bool:
     return n.startswith("bumperf") and not n.startswith("bumperframer")
 
 
@@ -107,8 +107,8 @@ def exposed_zones(engine: str | None = None) -> tuple:
     return (
         ("bay", front, 1, -1, "inner", None),
         ("boot", rear, 1, -1, "inner", None),
-        ("rear", _rear_bumper, 2, +1, "outer", BUMPER_DEPTH),
-        ("front", _front_bumper, 2, -1, "outer", BUMPER_DEPTH),
+        ("rear", rear_bumper, 2, +1, "outer", BUMPER_DEPTH),
+        ("front", front_bumper, 2, -1, "outer", BUMPER_DEPTH),
     )
 
 
