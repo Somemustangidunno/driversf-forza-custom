@@ -36,6 +36,14 @@ LODS = 6  # Forza's: 0 the driven car's, 1 to 5
 LAMP_LIT = 40  # of 255: a lamp map's texel that is one
 WINDOW_BELT = 0.62  # a glass whose middle is above this share of the car's height is a window
 
+BODY_LODS = (
+    0,
+    0,
+    1,
+    2,
+    3,
+    4,
+)  # Hot Pursuit's of the body for each of Forza's: 1 is what is drawn close by, from outside
 WHEEL_LODS = (0, 0, 0, 0, 2, 2)  # Hot Pursuit's of a wheel for each of Forza's: its second has a picture for the spokes
 PAINT = "paint"  # the sheet's patch for it: no stripe (alpha 0)
 OVERHANG = 0.3  # of the image: how far a triangle may reach past its edge
@@ -47,6 +55,7 @@ DASH_CLEAR, DASH_HALF, DASH_DEPTH = (
     0.75,
     0.35,
 )  # m: under the windscreen, from the middle, below the windscreen's foot
+HEADER = 0.04  # m: the windscreen's top frame reaches this far behind the glass
 RAIL_OVER_DOOR, RAIL_OUT = 0.1, 0.45  # m: over the windscreen's foot, from the middle (the head rests are nearer)
 ROOF_DEPTH = 0.06  # m: a roof lining hangs no lower than this under the windscreen's top
 COCKPIT_FILES = ("nodamage_lod0.xds", "interior_lod0.xds", "lights_lod0.xds", "carattribs.xml")
@@ -637,7 +646,7 @@ class Builder:
         for model, hanging in ((car.models[0], False), (car.models[1], True)):
             lods = car.lods(model)
             for lod in range(LODS):
-                for mesh in car.meshes(lods[min(lod, len(lods) - 1)]):
+                for mesh in car.meshes(lods[min(BODY_LODS[lod], len(lods) - 1)]):
                     self.body_mesh(mesh, lod, hanging=hanging)
         for lamp, lods in sorted(self.beacons.items()):
             name = f"police_siren{lamp}"
@@ -754,22 +763,53 @@ def _own_dash_inside(sections: dict[str, carbin.Section]) -> None:
     body.subsections[:] = kept
 
 
+def _split(corners: np.ndarray, axis: int, bound: float) -> tuple[np.ndarray, np.ndarray]:
+    """The triangles (n, 3, values) cut at `bound` of the value `axis`: (the parts under it, the parts over it)."""
+    sides = []
+    for sign in (-1, 1):
+        distance = sign * (corners[..., axis] - bound)
+        whole, crossing = (distance >= 0).all(1), (distance > 0).any(1) & (distance < 0).any(1)
+        out = [corners[whole]]
+        for polygon, far in zip(corners[crossing], distance[crossing], strict=True):
+            kept = []
+            for a, b, da, db in zip(polygon, np.roll(polygon, -1, 0), far, np.roll(far, -1), strict=True):
+                if da >= 0:
+                    kept.append(a)
+                if da * db < 0:
+                    kept.append(a + (b - a) * da / (da - db))
+            out += [np.array([[kept[0], kept[i], kept[i + 1]]]) for i in range(1, len(kept) - 1)]
+        sides.append(np.concatenate(out))
+    return sides[0], sides[1]
+
+
 def _roofless(section: carbin.Section, top: float, front: float, belt: float) -> carbin.Section:
     """The section without what is behind the windscreen's top edge (`front`): the lining above it, and at the
-    sides the roof's rails, pillars and window frames over the doors (`belt`)."""
-    kept = []
+    sides the roof's rails, pillars and window frames over the doors (`belt`). A panel that reaches behind it is cut there:
+    the windscreen's own frame stays whole."""
+    pool = section.lod0_vertices
+    if not pool:
+        return section
+    position, normal, uv0, uv1, _ = carbin.pool_arrays(pool)
+    values = np.concatenate([position, normal, uv0, uv1, np.arange(len(position))[:, None]], 1).astype(float)
+    vertices, kept = list(pool), []
     for sub in section.subsections:
         if sub.lod == 0 and len(triangles := carbin.sub_tri_array(sub)):
-            corners = carbin.pool_arrays(section.vertices_for(sub))[0][triangles]
-            low, far = corners[..., 1].min(1), corners[..., 2].max(1) > front
-            sides = (low > belt + RAIL_OVER_DOOR) & (np.abs(corners[..., 0]).min(1) > RAIL_OUT)
-            roof = far & ((low > top) | sides)
-            triangles = triangles[~roof]
-            if not len(triangles):
+            corners = position[triangles]
+            low, side = corners[..., 1].min(1), np.abs(corners[..., 0]).min(1) > RAIL_OUT
+            roof = (corners[..., 2].max(1) > front) & ((low > top) | (side & (low > belt + RAIL_OVER_DOOR)))
+            stays, _ = _split(values[triangles[roof]], 2, front)
+            flat, first = stays.reshape(-1, values.shape[1]), len(vertices)
+            extra = [pool[int(v)].extra for v in flat[:, 10].round()]  # (its baked shade: a corner's)
+            vertices += [
+                carbin.Vertex(tuple(v[:3]), tuple(v[6:8]), tuple(v[8:10]), tuple(v[3:6]), e)
+                for v, e in zip(flat.tolist(), extra, strict=True)
+            ]
+            indices = [*triangles[~roof].reshape(-1).tolist(), *range(first, len(vertices))]
+            if not indices:
                 continue
-            sub = replace(sub, index_type=4, indices=triangles.reshape(-1).tolist())
+            sub = replace(sub, index_type=4, indices=indices)
         kept.append(sub)
-    return replace(section, subsections=kept)
+    return replace(section, subsections=kept, lod0_vertices=vertices)
 
 
 def cabin_shift(source: Path, name: str, body: list) -> np.ndarray:
@@ -795,7 +835,7 @@ def cabin(source: Path, folder: Path, name: str, body: list, *, open_top: bool) 
         if path.name.lower() in COCKPIT_FILES:
             shutil.copyfile(path, folder / path.name.lower())
     sections = [transform_section_lod0(section, move) for section in sections]
-    return [_roofless(s, high[1] - ROOF_DEPTH, high[2], low[1]) for s in sections] if open_top else sections
+    return [_roofless(s, high[1] - ROOF_DEPTH, high[2] + HEADER, low[1]) for s in sections] if open_top else sections
 
 
 def read_car(

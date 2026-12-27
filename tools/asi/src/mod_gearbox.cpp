@@ -53,6 +53,7 @@ constexpr int kIdle = 0x04, kRedline = 0x08, kGears = 0x0C, kRatio = 0x10, kUpsh
 constexpr int kSlots = 6;    // forward gears E holds
 constexpr int kMaxExtra = 2;  // gears a car can have beyond them
 constexpr float kRadPerRpm = 0.10472f;
+constexpr float kPedalRest = 0.1f;  // a pedal pressed less than this is not pressed to the game (0x00EC8230)
 
 enum Type : uint8_t { kManual, kSeq, kDct, kAmt, kAuto, kTip };  // kTip: an automatic with paddles.  // kAuto: also CVT and single speed
 enum : int { kNeutral = -1, kReverse = 0 };
@@ -568,6 +569,8 @@ void __fastcall hook_pedals(Byte* car, void*, Byte* state)
     // The accelerator drives in the gear that is in, the brake only brakes.
     move_lever(car + kPGearbox);
     const float drive = at<float>(car, kPThrottle);
+    // No pedal and under 1 m/s: the game holds the car still with its brake (0x008BC99E). Without that a parked car trembles.
+    if (drive < kPedalRest && at<float>(car, kPBrake) < kPedalRest && at<float>(state, kSDrive) == 0 && at<float>(state, kSBrake) == 1) return;
     at<float>(state, kSDrive) = at<float>(car, kPDriveOut) = g_in == kReverse ? -drive : drive;
     at<float>(state, kSBrake) = at<float>(car, kPBrakeOut) = at<float>(car, kPBrake);
 }
@@ -917,6 +920,15 @@ int mod_gearbox_selftest()
     GB(at<float>(box, kClutch) == 0 && at<float>(box, kRpm) > 2000);
     step(0, 0, 1);
     GB(at<float>(state, kSDrive) == 0 && at<float>(state, kSBrake) == 1 && at<int>(box, kGear) == 1);
+    // Nearly still and no pedal pressed: the game's own hold stays, in neutral and in gear; the accelerator or some speed ends it.
+    const auto held = [&](float speed, float throttle) {
+        at<float>(car, 0x2C) = speed;  // the velocity along the car's axis (0x4C)
+        at<float>(car, 0x4C) = 1;
+        step(speed, throttle, 0);
+        at<float>(car, 0x2C) = at<float>(car, 0x4C) = 0;
+        return at<float>(state, kSDrive) == 0 && at<float>(state, kSBrake) == 1;
+    };
+    GB(held(0, 0) && held(0.5f, 0) && held(-0.5f, 0) && !held(0, 0.5f) && !held(5, 0));
     // A gear goes in with the clutch down only, and follows the pedal back up.
     g_lever = 1;
     step(0, 0.3f, 0);

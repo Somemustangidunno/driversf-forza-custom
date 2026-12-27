@@ -4009,6 +4009,14 @@ class Texturing:
             cover_emits=cover_emits or {},
         )
 
+    def _through(self) -> tuple[int, int, int, int]:
+        """What a paint-through body texel becomes: a race livery's own paint (the SFPD fork), else the plain texel. (The native copy
+        knew only the plain one: every white livery came out dark grey in the build of 2026-12-27.)"""
+        if self.paint_through is None:
+            return self.plain
+        r, g, b = self.paint_through
+        return r, g, b, max(0, min(255, int(((r + g + b) / 3 - CHASSIS_ALPHA_LUM) * CHASSIS_ALPHA_GAIN)))
+
     def _convert_texels_batch(self, family: str, rgba: np.ndarray) -> np.ndarray:
         """Vectorized exact equivalent of _convert_texel on an (..., 4) uint8/int array -> (..., 4) uint8."""
         if family in (fm.WHEEL_BLUR, fm.LIGHTS_FH4):
@@ -4046,18 +4054,7 @@ class Texturing:
         if is_nodamage:
             pt = (a < PAINT_THROUGH_ALPHA) & (np.minimum(np.minimum(r, g), b) > PAINT_THROUGH_MIN_RGB)
             if pt.any():
-                if (
-                    self.paint_through is not None
-                ):  # a livery's own colour, as _convert_texel (the fork's race liveries)
-                    pr, pg, pb = self.paint_through
-                    out[pt] = (
-                        pr,
-                        pg,
-                        pb,
-                        max(0, min(255, int(((pr + pg + pb) / 3 - CHASSIS_ALPHA_LUM) * CHASSIS_ALPHA_GAIN))),
-                    )
-                else:
-                    out[pt] = self.plain
+                out[pt] = self._through()
         return out
 
     def _convert_texel(self, family: str, r: int, g: int, b: int, a: int) -> tuple[int, int, int, int]:
@@ -4078,10 +4075,7 @@ class Texturing:
             grey = (r + g + b) / 3
             r, g, b = (max(0, min(255, int((grey + (c - grey) * sat) * k))) for c in (r, g, b))
         if _paint_through(family, r, g, b, a):
-            if self.paint_through is not None:
-                pr, pg, pb = self.paint_through
-                return pr, pg, pb, max(0, min(255, int(((pr + pg + pb) / 3 - CHASSIS_ALPHA_LUM) * CHASSIS_ALPHA_GAIN)))
-            return self.plain  # paint-through body texel
+            return self._through()
         lum = (r + g + b) / 3
         return r, g, b, max(0, min(255, int((lum - CHASSIS_ALPHA_LUM) * CHASSIS_ALPHA_GAIN)))
 
@@ -4177,7 +4171,7 @@ class Texturing:
             is_nodamage=is_nodamage,
             lift_floor=lift_floor,
             tone=tone,
-            plain_rgba=self.plain,
+            plain_rgba=self._through(),
             pwl_lut=pwl_lut,
             cutout_rgba=self.cutout_colour if cut else None,
             dst_out=out,
@@ -4205,7 +4199,7 @@ class Texturing:
             is_nodamage=is_nodamage,
             lift_floor=lift_floor,
             tone=tone,
-            plain_rgba=self.plain,
+            plain_rgba=self._through(),
             pwl_lut=pwl_lut,
             need_cut_mask=True,
         )

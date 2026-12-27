@@ -25,6 +25,8 @@ Driver.exe 1.04. The gearbox of a car is at vehicle physics `edi + 0xE0` (call s
 - The player's car: GameVehicle `+0x53C` -> `+8` (body) -> `+0x1150` = physics P; P `+0x1274` is the body again. Model ID: GameVehicle `+0x5B4` -> `+0x4850` -> `+0x14`.
 - Pedals: `FUN_008BC6E0(P, S)`, called once at `0x8C0EFC`, turns the accelerator (`P+0xC8`) and the brake (`P+0xCC`) into a signed drive (`S+0xD8`) and
   a brake (`S+0xDC`). At a standstill the brake becomes reverse there, so neutral and a lever's reverse need this call as well.
+  With no pedal pressed (under 0.1) and under 1 m/s it returns drive 0 and brake 1 (`0x8BC99E`): that is what holds a parked car still. The plugin wrote the
+  pedal's 0 over it until 2026-12-27, and manual cars trembled when parked (confirmed-static; the drive in the game is open).
 - E holds six forward ratios (`+0x14` to `+0x28`; `+0x2C` is the next field). `handling.dsf_gearbox` keeps a 7- or 8-speed car's first five and its top gear.
   The plugin puts the others back for the player's car by changing the sixth ratio; `tools/gearbox_ratios.py` writes them into `dsfcars-gearbox.txt`.
 - The wheel is read through winmm on a thread of its own. Which axis is the clutch differs per driver setting: `tools/wheel_setup.py` asks for the pedal once.

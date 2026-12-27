@@ -3374,6 +3374,14 @@ def compose_picture(car: Image, badge: Image | None, plate: Image | None, backdr
 MISPLACED_BADGES = frozenset({"LAMBORGHINI"})
 
 
+def stock_badge(maker: str) -> Image | None:
+    """DSF's own badge of `maker` (its key), where it has one in its place."""
+    if maker in MISPLACED_BADGES:
+        return None
+    makes, _ = vanilla_codes(read_strings())
+    return vanilla_glyph(*glyph_images(), makes[maker][0], "badge") if maker in makes else None
+
+
 def vanilla_glyph(sheet: Image, records: dict, code: int, kind: str) -> Image | None:
     """A vanilla vehicles_font glyph (glyph_images' sheet and records) as an Image that keeps
     its cell offsets (`cell`), or None when the font has no such glyph on page 0 (where every

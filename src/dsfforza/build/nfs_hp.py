@@ -112,6 +112,7 @@ CARS = {
             1275,
             166,
             COMMON,
+            stripes=True,
             cabin="POR_BoxsterS_10",
             open_top=True,
         ),
@@ -307,6 +308,7 @@ CARS = {
             1870,
             205,
             COMMON,
+            stripes=True,
             cabin="LAM_LP6704SV_10",
             open_top=True,
         ),
@@ -598,10 +600,11 @@ def images(archive: Path, spec: Spec, game: Path, isos: list[Path], backdrop, pn
     else:
         ui = gui.ForzaUI.of(isos)
         logo = gui.logo_image(ui, spec.make) or gui.maker_badge(spec.make)
+    stock = gui.stock_badge(spec.make.upper())  # DSF's own badge on the picture, as the other cars of the maker have
     badge = gui.badge_glyph(logo)
     plate = nfs_logos.nameplate(spec.media, spec.model) or gui.nameplate(spec.model)
     plate.kind = "plate"
-    picture = gui.finish_picture(gui.render_car(archive, SPOOL), badge, plate, backdrop, fh4.template(), png)
+    picture = gui.finish_picture(gui.render_car(archive, SPOOL), stock or badge, plate, backdrop, fh4.template(), png)
     images = {dsfcar.BADGE: dsfcar._png_bytes(badge), dsfcar.PLATE: dsfcar._png_bytes(plate), dsfcar.PICTURE: picture}
     emblem = game_emblem(game, spec)
     return images | {dsfcar.EMBLEM: emblem} if emblem is not None else images
