@@ -45,6 +45,15 @@ def read(device: int) -> tuple[tuple[int, ...], int] | None:
     return tuple(getattr(info, a) for a in AXES), info.buttons
 
 
+def silent(axes: tuple[int, ...]) -> bool:
+    """Windows gives the middle of every axis until the wheel has sent its first report."""
+    return set(axes[:4]) == {0x7FFF}
+
+
+def pressed_percent(value: int, released: int, pressed: int) -> int:
+    return round(100 * min(max((value - released) / (pressed - released), 0), 1))
+
+
 def find_wheel(vid: int, pid: int) -> int | None:
     caps = JoyCaps()
     for i in range(ctypes.windll.winmm.joyGetNumDevs()):
@@ -94,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
     end = time.monotonic() + 10
     while time.monotonic() < end:
         state = read(device)
-        if state:
+        if state and not silent(state[0]):
             samples.append(state[0])
         time.sleep(0.01)
     found = clutch_axis(samples) if samples else None
@@ -104,13 +113,13 @@ def main(argv: list[str] | None = None) -> int:
     target = Path(args.game) / "plugins" / "dsfcars-wheel.ini"
     target.write_text(ini_text(vid, pid, *found), encoding="ascii")
     print(f"Clutch: axis {AXES[found[0]]}, {found[1]} released, {found[2]} pressed. Written to {target}")
-    print("Now move the lever through its gears and pull the paddles. (20 seconds)", flush=True)
+    print("Now press the clutch again, move the lever through its gears and pull the paddles. (30 seconds)", flush=True)
     names = {FIRST_GEAR + i: f"gear {i + 1}" for i in range(6)} | {
         REVERSE: "reverse",
         UP: "paddle up",
         DOWN: "paddle down",
     }
-    last, end = 0, time.monotonic() + 20
+    last, clutch, end = 0, 0, time.monotonic() + 30
     while time.monotonic() < end:
         state = read(device)
         if state:
@@ -118,6 +127,10 @@ def main(argv: list[str] | None = None) -> int:
                 if state[1] & ~last & 1 << (button - 1):
                     print("  " + names.get(button, f"button {button} (not used)"), flush=True)
             last = state[1]
+            now = 0 if silent(state[0]) else pressed_percent(state[0][found[0]], found[1], found[2])
+            if abs(now - clutch) >= 25 or (now != clutch and now in (0, 100)):
+                clutch = now
+                print(f"  clutch {clutch}%", flush=True)
         time.sleep(0.01)
     print("Done.")
     return 0

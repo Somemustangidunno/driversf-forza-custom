@@ -29,6 +29,11 @@ class WheelSetup(unittest.TestCase):
             (2, 65535, 0),
         )
 
+    def test_percent_and_the_silent_wheel(self):
+        self.assertEqual([wheel_setup.pressed_percent(v, 65535, 0) for v in (65535, 32768, 0)], [0, 50, 100])
+        self.assertTrue(wheel_setup.silent((32767, 32767, 32767, 32767, 0, 0)))
+        self.assertFalse(wheel_setup.silent((32767, 65535, 65535, 65535, 0, 0)))
+
     def test_steering_is_never_the_clutch(self):
         self.assertIsNone(wheel_setup.clutch_axis([(0, 5, 5, 5, 0, 0), (65535, 5, 5, 5, 0, 0)]))
 

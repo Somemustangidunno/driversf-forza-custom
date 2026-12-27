@@ -270,6 +270,10 @@ DWORD WINAPI wheel_thread(void*)
             InterlockedExchange(&g_pedal, 0);
             continue;
         }
+        if (j.dwXpos == 0x7FFF && j.dwYpos == 0x7FFF && j.dwZpos == 0x7FFF && j.dwRpos == 0x7FFF) {
+            Sleep(5);  // the wheel has not reported yet: Windows gives the middle of every axis, half a clutch
+            continue;
+        }
         const DWORD axes[6] = {j.dwXpos, j.dwYpos, j.dwZpos, j.dwRpos, j.dwUpos, j.dwVpos};
         if (g_cfg.clutch_axis >= 0) InterlockedExchange(&g_pedal, pedal_position(static_cast<int>(axes[g_cfg.clutch_axis]), g_cfg));
         wheel_input(state, j.dwButtons, GetTickCount());
