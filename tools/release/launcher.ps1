@@ -99,5 +99,10 @@ if ($env:DSFF_LAUNCH -eq 'car_manager') {
     & $uv run --project $Root --frozen --no-dev dsff car_manager @command
     exit $LASTEXITCODE
 }
+# wheel-setup.cmd sets DSFF_LAUNCH=wheel_setup: the steering wheel's controls.
+if ($env:DSFF_LAUNCH -eq 'wheel_setup') {
+    & $uv run --project $Root --frozen --no-dev python (Join-Path $Root 'tools\wheel_setup.py') @Forward
+    exit $LASTEXITCODE
+}
 & $uv run --project $Root --frozen --no-dev dsff install @Forward
 exit $LASTEXITCODE

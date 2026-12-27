@@ -172,16 +172,26 @@ void load_types()
 
 // ---- the wheel ---------------------------------------------------------------
 // The game has no gear or clutch input, so a thread of ours reads the wheel through winmm, beside the
-// game's DirectInput. Buttons are the G29's own: 5 and 6 the paddles, 13 to 18 the gears, 19 reverse.
+// game's DirectInput. Buttons are the G29's own: 5 and 6 the paddles, 13 to 18 the gears, 19 reverse. The lever and the
+// handbrake may be devices of their own. dsfcars-wheel.ini (tools/wheel_setup.py) has all of it for another wheel.
 
+struct Axis {
+    int index;               // 0 to 5 (X Y Z R U V), -1 = there is none
+    int up, down;            // its value released and pressed
+};
+struct Device { int vid, pid; };  // vid 0: the wheel itself
 struct Config {
     int vid, pid;            // the wheel
-    int up, down;            // 0-based buttons
+    int up, down;            // 0-based buttons, -1 = there is none
     int first, reverse;
-    int clutch_axis;         // 0 to 5 (X Y Z R U V), -1 = no clutch pedal
-    int clutch_up, clutch_down;
+    Axis clutch;
+    Axis gas, brake;         // only for a wheel the game does not read right by itself (hook_device_state)
+    Device shifter, handbrake;
+    Axis lever;              // the handbrake's axis
+    int lever_button;        // or its button, -1 = none
 };
-Config g_cfg = {0x046D, 0xC24F, 4, 5, 12, 18, 1, 65535, 0};  // the G29: its clutch is Y (byte 8 of its report), 65535 released
+// the G29: its clutch is Y (byte 8 of its report), 65535 released
+Config g_cfg = {0x046D, 0xC24F, 4, 5, 12, 18, {1, 65535, 0}, {-1, 0, 0}, {-1, 0, 0}, {0, 0}, {0, 0}, {-1, 0, 0}, -1};
 
 volatile LONG g_lever = kNeutral;   // the lever's gear
 volatile LONG g_pedal = 0;          // clutch pedal, 0 up to 1000 down
@@ -189,6 +199,8 @@ volatile LONG g_requests = 0;       // paddle shifts not taken yet, + up
 volatile LONG g_lever_used = 0, g_paddle_used = 0;
 volatile LONG g_to_auto = 0;        // the right paddle was held: back to automatic
 volatile LONG g_wheel = 0;          // a wheel is connected
+volatile LONG g_gas = 0, g_brake = 0;  // the pedals, 0 up to 1000 down, when g_cfg has their axes
+volatile LONG g_pulled = -1;        // a real handbrake: 0 released to 1000, -1 without one
 volatile LONG g_off = 0;            // both paddles held for a second: the game's gearbox in every car
 
 struct Buttons {
@@ -197,32 +209,38 @@ struct Buttons {
     bool seen, up_done, both_done;
 };
 
+bool is_down(uint32_t buttons, int button) { return button >= 0 && (buttons >> button & 1); }
+
 int lever_gear(uint32_t buttons, const Config& c)
 {
-    if (buttons >> c.reverse & 1) return kReverse;
-    for (int g = 0; g < kSlots; ++g)
-        if (buttons >> (c.first + g) & 1) return g + 1;
+    if (is_down(buttons, c.reverse)) return kReverse;
+    for (int g = 0; c.first >= 0 && g < kSlots; ++g)
+        if (is_down(buttons, c.first + g)) return g + 1;
     return kNeutral;
 }
 
-int pedal_position(int raw, const Config& c)  // 0 up to 1000 down, with 5% of play at both ends
+int pedal_position(int raw, const Axis& a, float play = 0.05f)  // 0 up to 1000 down, with some play at both ends
 {
-    if (c.clutch_axis < 0 || c.clutch_up == c.clutch_down) return 0;
-    const float t = (static_cast<float>(raw) - c.clutch_up) / (c.clutch_down - c.clutch_up);
-    const float v = (t - 0.05f) / 0.90f;
+    if (a.index < 0 || a.up == a.down) return 0;
+    const float t = (static_cast<float>(raw) - a.up) / (a.down - a.up);
+    const float v = (t - play) / (1 - 2 * play);
     return static_cast<int>(1000.0f * (v < 0 ? 0 : v > 1 ? 1 : v));
 }
 
-void wheel_input(Buttons& s, uint32_t buttons, DWORD now)
+void lever_input(uint32_t buttons)
 {
     const int lever = lever_gear(buttons, g_cfg);
     InterlockedExchange(&g_lever, lever);
     if (lever != kNeutral) InterlockedExchange(&g_lever_used, 1);
-    const bool up = buttons >> g_cfg.up & 1, down = buttons >> g_cfg.down & 1;
+}
+
+void wheel_input(Buttons& s, uint32_t buttons, DWORD now)
+{
+    const bool up = is_down(buttons, g_cfg.up), down = is_down(buttons, g_cfg.down);
     const uint32_t pressed = s.seen ? buttons & ~s.prev : 0;  // a button held at the start is no press
-    if (pressed >> g_cfg.up & 1) { InterlockedIncrement(&g_requests); s.up_since = now; s.up_done = false; }
-    if (pressed >> g_cfg.down & 1) InterlockedDecrement(&g_requests);
-    if ((pressed >> g_cfg.up | pressed >> g_cfg.down) & 1) InterlockedExchange(&g_paddle_used, 1);
+    if (is_down(pressed, g_cfg.up)) { InterlockedIncrement(&g_requests); s.up_since = now; s.up_done = false; }
+    if (is_down(pressed, g_cfg.down)) InterlockedDecrement(&g_requests);
+    if (is_down(pressed, g_cfg.up) || is_down(pressed, g_cfg.down)) InterlockedExchange(&g_paddle_used, 1);
     if (up && down) {
         if (!s.both_since) { s.both_since = now ? now : 1; s.both_done = false; }
         if (!s.both_done && now - s.both_since >= 1000) {
@@ -244,46 +262,96 @@ void wheel_input(Buttons& s, uint32_t buttons, DWORD now)
     s.seen = true;
 }
 
+struct Joystick {  // one device, found again when it was unplugged
+    Device id;
+    const char* what;
+    int index = -1;
+    DWORD next = 0;  // when to look for it again
+};
+
+struct Winmm {
+    UINT(WINAPI* count)();
+    MMRESULT(WINAPI* caps)(UINT_PTR, LPJOYCAPSA, UINT);
+    MMRESULT(WINAPI* read)(UINT, LPJOYINFOEX);
+};
+
+bool poll(const Winmm& mm, Joystick& s, JOYINFOEX& j)
+{
+    const DWORD now = GetTickCount();
+    if (s.index < 0) {
+        if (s.next && static_cast<LONG>(now - s.next) < 0) return false;
+        s.next = now + 5000;
+        for (UINT i = 0; s.index < 0 && i < mm.count(); ++i) {
+            JOYCAPSA c = {};
+            if (mm.caps(i, &c, sizeof c) == 0 && c.wMid == s.id.vid && c.wPid == s.id.pid) s.index = static_cast<int>(i);
+        }
+        if (s.index < 0) return false;
+        dsf_log("gearbox: %s %04X:%04X is joystick %d", s.what, s.id.vid, s.id.pid, s.index);
+    }
+    j = {};
+    j.dwSize = sizeof j;
+    j.dwFlags = JOY_RETURNALL;
+    if (mm.read(static_cast<UINT>(s.index), &j) == 0) return true;
+    s.index = -1;
+    s.next = now + 1000;
+    return false;
+}
+
+// Windows gives the middle of every axis until a device has sent its first report: half a clutch.
+bool silent(const JOYINFOEX& j) { return j.dwXpos == 0x7FFF && j.dwYpos == 0x7FFF && j.dwZpos == 0x7FFF && j.dwRpos == 0x7FFF; }
+
+int axis_position(const JOYINFOEX& j, const Axis& a, float play)
+{
+    const DWORD axes[6] = {j.dwXpos, j.dwYpos, j.dwZpos, j.dwRpos, j.dwUpos, j.dwVpos};
+    return a.index < 0 ? 0 : pedal_position(static_cast<int>(axes[a.index]), a, play);
+}
+
+int handbrake_position(const JOYINFOEX& j, const Config& c)
+{
+    if (c.lever_button >= 0) return j.dwButtons >> c.lever_button & 1 ? 1000 : 0;
+    return axis_position(j, c.lever, 0.05f);
+}
+
 DWORD WINAPI wheel_thread(void*)
 {
-    const HMODULE mm = LoadLibraryA("winmm.dll");
-    if (!mm) return 0;
-    const auto count = reinterpret_cast<UINT(WINAPI*)()>(GetProcAddress(mm, "joyGetNumDevs"));
-    const auto caps = reinterpret_cast<MMRESULT(WINAPI*)(UINT_PTR, LPJOYCAPSA, UINT)>(GetProcAddress(mm, "joyGetDevCapsA"));
-    const auto read = reinterpret_cast<MMRESULT(WINAPI*)(UINT, LPJOYINFOEX)>(GetProcAddress(mm, "joyGetPosEx"));
-    if (!count || !caps || !read) return 0;
-    int device = -1;
+    const HMODULE dll = LoadLibraryA("winmm.dll");
+    if (!dll) return 0;
+    const Winmm mm = {reinterpret_cast<UINT(WINAPI*)()>(GetProcAddress(dll, "joyGetNumDevs")),
+                      reinterpret_cast<MMRESULT(WINAPI*)(UINT_PTR, LPJOYCAPSA, UINT)>(GetProcAddress(dll, "joyGetDevCapsA")),
+                      reinterpret_cast<MMRESULT(WINAPI*)(UINT, LPJOYINFOEX)>(GetProcAddress(dll, "joyGetPosEx"))};
+    if (!mm.count || !mm.caps || !mm.read) return 0;
+    Joystick wheel = {{g_cfg.vid, g_cfg.pid}, "wheel"}, shifter = {g_cfg.shifter, "shifter"}, handbrake = {g_cfg.handbrake, "handbrake"};
     Buttons state = {};
+    JOYINFOEX j = {}, other = {};
+    const bool lever_brake = g_cfg.lever.index >= 0 || g_cfg.lever_button >= 0;
     for (;;) {
-        if (device < 0) {
-            for (UINT i = 0; device < 0 && i < count(); ++i) {
-                JOYCAPSA c = {};
-                if (caps(i, &c, sizeof c) == 0 && c.wMid == g_cfg.vid && c.wPid == g_cfg.pid) device = static_cast<int>(i);
-            }
-            if (device < 0) { Sleep(5000); continue; }
+        if (!poll(mm, wheel, j)) {  // unplugged: the game's gearbox until the lever moves again
             state = {};
-            InterlockedExchange(&g_wheel, 1);
-            dsf_log("gearbox: wheel %04X:%04X is joystick %d", g_cfg.vid, g_cfg.pid, device);
-        }
-        JOYINFOEX j = {};
-        j.dwSize = sizeof j;
-        j.dwFlags = JOY_RETURNALL;
-        if (read(static_cast<UINT>(device), &j) != 0) {  // unplugged: the game's gearbox until the lever moves again
-            device = -1;
             InterlockedExchange(&g_wheel, 0);
             InterlockedExchange(&g_lever_used, 0);
             InterlockedExchange(&g_paddle_used, 0);
             InterlockedExchange(&g_lever, kNeutral);
             InterlockedExchange(&g_pedal, 0);
+            InterlockedExchange(&g_gas, 0);
+            InterlockedExchange(&g_brake, 0);
+            InterlockedExchange(&g_pulled, -1);
+            Sleep(200);
             continue;
         }
-        if (j.dwXpos == 0x7FFF && j.dwYpos == 0x7FFF && j.dwZpos == 0x7FFF && j.dwRpos == 0x7FFF) {
-            Sleep(5);  // the wheel has not reported yet: Windows gives the middle of every axis, half a clutch
-            continue;
+        InterlockedExchange(&g_wheel, 1);
+        if (!silent(j)) {
+            InterlockedExchange(&g_pedal, axis_position(j, g_cfg.clutch, 0.05f));
+            InterlockedExchange(&g_gas, axis_position(j, g_cfg.gas, 0.01f));
+            InterlockedExchange(&g_brake, axis_position(j, g_cfg.brake, 0.01f));
+            if (lever_brake && !g_cfg.handbrake.vid) InterlockedExchange(&g_pulled, handbrake_position(j, g_cfg));
+            wheel_input(state, j.dwButtons, GetTickCount());
+            if (!g_cfg.shifter.vid) lever_input(j.dwButtons);
         }
-        const DWORD axes[6] = {j.dwXpos, j.dwYpos, j.dwZpos, j.dwRpos, j.dwUpos, j.dwVpos};
-        if (g_cfg.clutch_axis >= 0) InterlockedExchange(&g_pedal, pedal_position(static_cast<int>(axes[g_cfg.clutch_axis]), g_cfg));
-        wheel_input(state, j.dwButtons, GetTickCount());
+        if (g_cfg.shifter.vid) lever_input(poll(mm, shifter, other) ? other.dwButtons : 0);
+        if (g_cfg.handbrake.vid) {
+            const bool there = poll(mm, handbrake, other);
+            if (!there || g_cfg.lever_button >= 0 || !silent(other)) InterlockedExchange(&g_pulled, there ? handbrake_position(other, g_cfg) : -1);
+        }
         Sleep(5);
     }
 }
@@ -368,7 +436,7 @@ void move_lever(Byte* box)
     g_in = kNeutral;  // a gear always comes out
     if (lever == kNeutral || lever > gears(box)) return;
     if (lever == kReverse && at<float>(box, kSpeed) > 3.0f) return;  // the lockout: not while rolling forward
-    if (g_cfg.clutch_axis >= 0 && g_pedal < 500) return;
+    if (g_cfg.clutch.index >= 0 && g_pedal < 500) return;
     g_in = lever;
 }
 
@@ -411,6 +479,15 @@ void publish(Byte* box, int gear)
 
 void __fastcall hook_controls(Byte* car, void*, Byte* controls)
 {
+    if (car == g_car && g_wheel && g_pulled >= 0) {  // a real handbrake: held, and the button holds it too
+        const Byte pressed = at<Byte>(controls, kInHandbrake);
+        const LONG on = pressed || g_pulled >= 500;
+        InterlockedExchange(&g_handbrake, on);
+        at<Byte>(controls, kInHandbrake) = static_cast<Byte>(on);
+        g_controls(car, controls);
+        at<Byte>(controls, kInHandbrake) = pressed;
+        return;
+    }
     if (car != g_car || !g_switch || !g_wheel) {
         g_controls(car, controls);
         return;
@@ -538,6 +615,72 @@ const Hook kHooks[4] = {
     {kStepCall, reinterpret_cast<void*>(hook_step), 5, {0xE8, 0x37, 0x4A, 0x00, 0x00}, true},
     {kShiftCall, reinterpret_cast<void*>(hook_shift), 5, {0xE8, 0xB0, 0xEE, 0xFF, 0xFF}, true},
 };
+
+// The game reads the wheel (IDirectInputDevice8::GetDeviceState, 0x008547D3) and takes the accelerator from Y and the brake from Rz,
+// both 1000 released and -1000 pressed, as a Logitech has them: with a pedal on another axis half its travel, or all of it, does nothing.
+// For a wheel whose pedals dsfcars-wheel.ini names they are put there.
+constexpr uint32_t kDeviceState = 0x008547D3;
+constexpr Byte kDeviceStateCode[8] = {0x68, 0x10, 0x01, 0x00, 0x00, 0x56, 0xFF, 0xD2};  // push 0x110; push esi; call edx
+constexpr int kStateY = 4, kStateRz = 20;
+
+void place_pedals(Byte* state)
+{
+    at<LONG>(state, kStateY) = 1000 - 2 * g_gas;
+    at<LONG>(state, kStateRz) = 1000 - 2 * g_brake;
+}
+
+HRESULT __stdcall hook_device_state(void* device, Byte* state)
+{
+    using GetState = HRESULT(__stdcall*)(void*, DWORD, void*);
+    const HRESULT result = reinterpret_cast<GetState>((*static_cast<void***>(device))[9])(device, 0x110, state);
+    if (SUCCEEDED(result)) place_pedals(state);
+    return result;
+}
+
+bool patch_device_state(uint32_t site)
+{
+    Byte code[8] = {0x56, 0xE8, 0, 0, 0, 0, 0x90, 0x90};  // push esi; call hook_device_state (it takes the state off the stack too)
+    const uint32_t to = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(hook_device_state)) - (site + 6);
+    memcpy(code + 2, &to, 4);
+    return patch_bytes(site, code, sizeof code, kDeviceStateCode);
+}
+
+// "VID:PID" in hex; vid 0 when it is not there.
+Device device_of(const char* text)
+{
+    unsigned vid = 0, pid = 0;
+    if (sscanf_s(text, "%x:%x", &vid, &pid) != 2) return {0, 0};
+    return {static_cast<int>(vid), static_cast<int>(pid)};
+}
+
+Config read_config(const char* path, Config c)
+{
+    const auto num = [&](const char* key, int def) { return static_cast<int>(GetPrivateProfileIntA("wheel", key, def, path)); };
+    const auto button = [&](const char* key, int def, int last) { const int v = num(key, def + 1) - 1; return v >= -1 && v <= last ? v : def; };  // 0: none
+    const auto device = [&](const char* key) { char text[32]; GetPrivateProfileStringA("wheel", key, "", text, sizeof text, path); return device_of(text); };
+    const auto axis = [&](const char* key, Axis def) {
+        char name[32];
+        const auto part = [&](const char* end, int d) { _snprintf_s(name, sizeof name, _TRUNCATE, "%s_%s", key, end); return num(name, d); };
+        Axis a = {part("axis", def.index + 1) - 1, part("up", def.up), part("down", def.down)};
+        if (a.index > 5) a.index = -1;
+        return a;
+    };
+    const Device wheel = device("device");
+    if (wheel.vid) { c.vid = wheel.vid; c.pid = wheel.pid; }
+    c.up = button("shift_up", c.up, 31);
+    c.down = button("shift_down", c.down, 31);
+    c.first = button("first_gear", c.first, 31 - kSlots);
+    c.reverse = button("reverse", c.reverse, 31);
+    c.clutch = axis("clutch", c.clutch);
+    c.gas = axis("gas", c.gas);
+    c.brake = axis("brake", c.brake);
+    c.shifter = device("shifter");
+    c.handbrake = device("handbrake");
+    c.lever = axis("handbrake", c.lever);
+    c.lever_button = button("handbrake_button", -1, 31);
+    return c;
+}
+
 bool g_active = false;
 volatile DWORD g_ticked = 0;       // when the simulation last ran: it stands still in the pause menu
 
@@ -577,7 +720,7 @@ void gearbox_player_car(uint8_t* gv)
 
 bool gearbox_display(int* gear, float* revs, bool* handbrake)
 {
-    *handbrake = g_switch && g_handbrake;
+    *handbrake = (g_switch || g_pulled >= 0) && g_handbrake;
     *gear = static_cast<int>(g_shown);
     *revs = g_revs;
     return g_active && g_wheel && g_car && *gear >= kNeutral && GetTickCount() - g_ticked < 200;
@@ -587,24 +730,14 @@ void mod_gearbox_init()
 {
     load_types();
     g_switch = cfg_bool("gearbox", "handbrake_toggle", true);
-    char wheel[MAX_PATH], device[32];  // written by tools/wheel_setup.py
+    char wheel[MAX_PATH];  // written by tools/wheel_setup.py
     _snprintf_s(wheel, sizeof wheel, _TRUNCATE, "%s\\dsfcars-wheel.ini", dsf_plugin_dir());
-    const auto num = [&](const char* key, int def) { return static_cast<int>(GetPrivateProfileIntA("wheel", key, def, wheel)); };
-    GetPrivateProfileStringA("wheel", "device", "046D:C24F", device, sizeof device, wheel);
-    unsigned vid = 0, pid = 0;
-    if (sscanf_s(device, "%x:%x", &vid, &pid) == 2) { g_cfg.vid = static_cast<int>(vid); g_cfg.pid = static_cast<int>(pid); }
-    const auto button = [&](const char* key, int def, int last) { const int v = num(key, def + 1) - 1; return v >= 0 && v <= last ? v : def; };
-    g_cfg.up = button("shift_up", g_cfg.up, 31);
-    g_cfg.down = button("shift_down", g_cfg.down, 31);
-    g_cfg.first = button("first_gear", g_cfg.first, 31 - kSlots);
-    g_cfg.reverse = button("reverse", g_cfg.reverse, 31);
-    g_cfg.clutch_axis = num("clutch_axis", g_cfg.clutch_axis + 1) - 1;
-    if (g_cfg.clutch_axis > 5) g_cfg.clutch_axis = -1;
-    g_cfg.clutch_up = num("clutch_up", g_cfg.clutch_up);
-    g_cfg.clutch_down = num("clutch_down", g_cfg.clutch_down);
+    g_cfg = read_config(wheel, g_cfg);
     if (!hooks_match("gearbox", kHooks, 4) || !apply_hooks("gearbox", kHooks, 4)) return;
     g_active = true;
-    dsf_log("gearbox: active (clutch pedal %s)", g_cfg.clutch_axis < 0 ? "not set up" : "on");
+    const bool pedals = g_cfg.gas.index >= 0 && g_cfg.brake.index >= 0 && patch_device_state(kDeviceState);
+    dsf_log("gearbox: active (clutch pedal %s%s%s%s)", g_cfg.clutch.index < 0 ? "not set up" : "on", pedals ? ", pedals placed" : "",
+            g_cfg.shifter.vid ? ", own shifter" : "", g_cfg.lever.index >= 0 || g_cfg.lever_button >= 0 ? ", real handbrake" : "");
 }
 
 #ifdef DSF_OFFLINE_TEST
@@ -632,8 +765,38 @@ int mod_gearbox_selftest()
 
     Config c = g_cfg;
     GB(lever_gear(0, c) == kNeutral && lever_gear(1u << 12, c) == 1 && lever_gear(1u << 17, c) == 6 && lever_gear(1u << 18, c) == kReverse);
-    c.clutch_axis = 1;
-    GB(pedal_position(65535, c) == 0 && pedal_position(0, c) == 1000 && abs(pedal_position(32768, c) - 500) < 2);
+    GB(pedal_position(65535, c.clutch) == 0 && pedal_position(0, c.clutch) == 1000 && abs(pedal_position(32768, c.clutch) - 500) < 2);
+
+    // Another wheel's file: pedals on Z and R that go up as they are pressed, a shifter and a handbrake of their own.
+    char ini[MAX_PATH];
+    GetTempPathA(sizeof ini, ini);
+    strcat_s(ini, "dsf-wheel-test.ini");
+    if (FILE* f = nullptr; !fopen_s(&f, ini, "w") && f) {
+        fputs("[wheel]\ndevice=044F:B66E\nclutch_axis=0\ngas_axis=3\ngas_up=0\ngas_down=65535\nbrake_axis=4\nbrake_up=0\nbrake_down=1000\n"
+              "shifter=044F:B660\nfirst_gear=1\nreverse=8\nshift_up=2\nshift_down=1\nhandbrake=1234:0001\nhandbrake_axis=1\nhandbrake_up=100\n"
+              "handbrake_down=900\n", f);
+        fclose(f);
+    }
+    const Config t = read_config(ini, g_cfg);
+    DeleteFileA(ini);
+    GB(t.vid == 0x044F && t.pid == 0xB66E && t.up == 1 && t.down == 0 && t.first == 0 && t.reverse == 7 && t.clutch.index == -1);
+    GB(t.gas.index == 2 && t.brake.index == 3 && t.brake.down == 1000 && t.shifter.pid == 0xB660 && t.handbrake.vid == 0x1234);
+    GB(t.lever.index == 0 && t.lever.down == 900 && t.lever_button == -1 && lever_gear(1u << 7, t) == kReverse);
+    Config none = t;
+    none.first = none.reverse = -1;
+    GB(lever_gear(~0u, none) == kNeutral && !is_down(~0u, -1));
+    GB(g_cfg.gas.index == -1 && g_cfg.shifter.vid == 0 && g_cfg.lever_button == -1);  // the G29 stays as it was
+    JOYINFOEX j = {};
+    j.dwZpos = 65535, j.dwRpos = 500, j.dwXpos = 500;
+    GB(axis_position(j, t.gas, 0.01f) == 1000 && axis_position(j, t.brake, 0.01f) == 500 && handbrake_position(j, t) == 500);
+
+    // The pedals where the game reads them: released 1000, down -1000, half in the middle.
+    LONG dev[68] = {};
+    g_gas = 1000; g_brake = 0;
+    place_pedals(reinterpret_cast<Byte*>(dev));
+    GB(dev[1] == -1000 && dev[5] == 1000 && dev[0] == 0 && dev[2] == 0);
+    g_gas = g_brake = 0;
+    GB(bytes_equal(kDeviceState, kDeviceStateCode, sizeof kDeviceStateCode));
 
     alignas(16) static Byte car[0x1400], state[0x100];
     Byte* const box = car + kPGearbox;
@@ -848,6 +1011,11 @@ int mod_gearbox_selftest()
     GB(brake(other, 1) == 1 && brake(other, 0) == 0);  // not the player's: as it was
     g_car = other;
     GB(brake(other, 0) == 0);
+    g_pulled = 900;
+    GB(brake(other, 0) == 1);  // a real handbrake is held, not switched
+    g_pulled = 100;
+    GB(brake(other, 0) == 0 && brake(other, 1) == 1 && brake(other, 0) == 0);
+    g_pulled = -1;
     g_wheel = 0;
     GB(brake(other, 1) == 1 && brake(other, 0) == 0);  // no wheel: held, as in the game
     g_controls = real;
@@ -872,7 +1040,6 @@ int mod_gearbox_selftest()
 
     g_car = nullptr;
     g_off = g_requests = g_lever_used = g_paddle_used = g_to_auto = 0;
-    g_cfg.clutch_axis = 1;
 #undef GB
     return errors;
 }
