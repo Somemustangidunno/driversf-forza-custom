@@ -31,7 +31,7 @@ class NameplateBadges(unittest.TestCase):
         table = ga.badge_table()
         self.assertGreater(len(table), 150)
         for media, (badge, _) in table.items():
-            self.assertTrue(badge in ("auto", "-") or badge.isdigit(), media)
+            self.assertTrue(badge in ("auto", "-") or badge.isdigit() or badge.startswith("lp:"), media)
 
 
 if __name__ == "__main__":

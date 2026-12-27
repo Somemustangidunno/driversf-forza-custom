@@ -1,5 +1,5 @@
 # The model logos of Need for Speed: Hot Pursuit (2010) on the nameplates (game/nfs_logos.py): media, the logo's texture (the last digits of its
-# id), the word under it ("-": nothing, not the generation either). Only for cars that would have plain lettering: a car's own badge and DSF's own logotypes stay. Chosen by eye 2026-12-28.
+# id; media@variant for a variant of the car), the word under it ("-": nothing, not the generation either). Only for cars that would have plain lettering: a car's own badge and DSF's own logotypes stay. Chosen by eye 2026-12-28.
 # Hot Pursuit's own cars (it has none for the R8 Spyder: its record has 0 there, in the Remastered too; so the R8's badge in Forza)
 AUD_R8Spyder_11	AUD_R8_08:Audi:R8	SPYDER
 AST_DBSVolante_09	50664	
@@ -28,7 +28,9 @@ CHE_CORVETTEGSC_10	50670	CONVERTIBLE
 CHE_CorvetteGS_10	50670	
 FOR_ShelbyGT500_10	50685	-
 FOR_ShelbyGT500Super_10	50685	
+FOR_ShelbyGT500_10@jack	50685	BAD ASP
 KOE_CCXR_09	50673	
+LAM_GallardoLP570_11	50649	
 LAM_Reventon_08	50682	
 LAM_ReventonRoadster_09	50681	
 MAS_Quattroporte_12	5067e	
@@ -37,6 +39,26 @@ NIS_GTRSpecV_10	5064a
 POR_997GT3RS_07	5064c	
 POR_CarreraGT_03	50659	
 POR_Panamera_10	50657	
+# Forza's whose own badge is faded, or leaves the model out (the user, 2026-12-28)
+DOD_ChargerSRT8_06	8b903	
+DOD_ChargerSRT8_12	8b903	
+SUB_WRXSTi_11	8b904	
+mit_lancerevoxgsr_08	8b905	
+MIT_LCELancerEvoXGSR_08	8b905	
+MAZ_RX8R3_11	8b906	
+ALF_8C_08	50656	
+POR_CaymanS_06	50658	
+DOD_ChallengerSRT8_09	5066d	
+MAS_GranTurismoS_10	5067f	
+AST_V12Vantage_10	50653	
+CHE_CorvetteZ06_06	5066a	
+DOD_ViperSRT10_03	5066b	
+DOD_ViperSRT10ACR_08	5066c	
+MER_SL65AMG_09	5067d	
+BEN_ContinentalSS_10	50686	
+KOE_Agera_11	5065f	
+NIS_370Z_10	8b8fb	
+BMW_Z4_11	8b8fd	
 # made from the game's own Gallardo (custom/gallardo.py)
 LAM_GallardoLP5502VB_09	50674	
 LAM_GallardoLP5604_08	50675	

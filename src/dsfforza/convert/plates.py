@@ -2191,6 +2191,9 @@ NO_FRONT_PLATE = frozenset(
         "mer_c63amg_12",  # the Black Series (the user, 2026-12-27)
         "chr_jeepgcsrt8_12",  # the Grand Cherokee SRT8 WK2 (the user, 2026-12-27)
         "aud_r8spyder_11",  # Hot Pursuit's (the user, 2026-12-27)
+        "jag_etype_61",  # these three: the user, 2026-12-28
+        "jag_xkrs_09",
+        "jag_xkrs_12",
         "bmw_2002turbo_73",  # these nine: the user, 2026-12-27
         "bmw_m3e92_08",
         "bow_nemesisexr_12",

@@ -2016,6 +2016,16 @@ def _emblem_plate_task(args: tuple) -> tuple[str, Image | None]:
         if int(badge) >= len(clusters):
             return media, None
         plate = Image.from_array(clusters[int(badge)]["img"]).fit(*EMBLEM_PLATE_BOX)
+    elif badge.startswith("lp:"):
+        from dsfforza.game import lp_badges
+
+        which, source, name = badge[3:], Path(car_dir), media
+        if which == "700":
+            source, name = source.parent / lp_badges.DONOR, lp_badges.DONOR
+        clusters = _extract_emblem_clusters(source, name, gamedbs=gamedbs) if source.is_dir() else []
+        if not clusters:
+            return media, None
+        plate, word = Image.from_array(lp_badges.plate(which, word, [c["img"] for c in clusters], EMBLEM_PLATE_BOX)), ""
     else:
         logo = Image(*logo_rgba) if logo_rgba is not None else None
         plate = emblem_nameplate(car_dir, media, make, base, family=family, logo=logo, gamedbs=gamedbs)
@@ -4834,9 +4844,13 @@ class Nameplate:
 
 def _plate_artwork(texts, models, font, emblems) -> dict[str, Nameplate]:
     """Stock art keeps its FNTD offsets. Only the full model can match here."""
+    from dsfforza.game import nfs_logos
+
     norm = normalized_models(models)
     resolved = {}
     for media, t in texts.items():
+        if badge_table().get(media.lower(), ("",))[0] == "-" and nfs_logos.nameplate(media, t["model"]) is not None:
+            continue  # the table prefers Hot Pursuit's logo to the car's badge and to DSF's logotype: _source_plates
         maker = t.get("dsf_make") or dsf_make(t["make"], t["model"])
         stock = stock_model(models, maker, t["model"], norm)
         vanilla = vanilla_glyph(*font, stock[0], "plate") if stock and font else None
@@ -4853,7 +4867,8 @@ def _source_plates(cars, texts, resolved, isos):
 
     for car in cars:  # a real logo before lettering (the SFPD fork)
         media = car["media"]
-        if media not in resolved and (logo := nfs_logos.nameplate(media, texts[media]["model"])) is not None:
+        variant = (car.get("variant") or {}).get("id")
+        if media not in resolved and (logo := nfs_logos.nameplate(media, texts[media]["model"], variant)) is not None:
             resolved[media] = Nameplate("emblem", logo)
     faces = {}
     rendered = {}

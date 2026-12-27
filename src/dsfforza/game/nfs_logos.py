@@ -126,12 +126,12 @@ def _forza_badge(car: str, make: str, model: str, under: str):
     return plate
 
 
-def nameplate(media: str, model: str):
+def nameplate(media: str, model: str, variant: str | None = None):
     """The car's nameplate with its real logo (a gui_assets.Image), what tells it from its namesakes under it; None without one."""
     from dsfforza.build import nfs_hp
     from dsfforza.game import gui_assets as gui
 
-    entry = table().get(media.lower())
+    entry = table().get(f"{media}@{variant}".lower()) or table().get(media.lower())
     if entry and isinstance(entry[0], str):
         return _forza_badge(*entry[0].split(":"), entry[1])
     game = nfs_hp.game_folder() if entry else None

@@ -1,5 +1,6 @@
 # The real badge on a car's nameplate (gui_assets.badge_table): media, which badge, the word under it. Chosen by eye 2026-12-27.
 # badge: auto (the extractor's), - (none: it names the maker or a part, not the car), or the number of the badge on the car.
+# badge: lp:... for the LP Lamborghinis (game/lp_badges.py). A car with "-" and a row in hp-nameplates.tsv has Hot Pursuit's logo (2026-12-28).
 # word: for a badge that is only a trim or engine name (SRT8, RS).
 ALF_Giulietta_11	0	
 ALF_Montreal_70	-	
@@ -11,7 +12,7 @@ AUD_LCESportQuattro_83	-
 AUD_R8GT_11	auto	R8
 AUD_S4_00	-	
 AUD_TT_07	auto	TT
-BEN_ContinentalSS_10	1	CONTINENTAL
+BEN_ContinentalSS_10	-	
 BMW_1M_11	auto	1 SERIES
 BMW_2002Turbo_73	auto	2002
 BMW_M3GTR_05	0	GTR
@@ -34,7 +35,7 @@ CHE_Cobalt_05	-
 CHE_CobaltSS_10	-	
 CHE_CorvetteGrandSport_96	0	CORVETTE
 CHE_CorvetteZ06_02	0	CORVETTE
-CHE_CorvetteZ06_06	0	CORVETTE
+CHE_CorvetteZ06_06	-	
 CHE_ElCaminoSS_70	0	EL CAMINO
 CHE_NovaSS_66	auto	NOVA
 CHE_NovaSS_69	-	
@@ -48,18 +49,18 @@ CHR_PTCruiser_04	auto	PT CRUISER
 CIT_C4VTS_09	auto	C4
 DOD_Challenger392_12	0	CHALLENGER
 DOD_ChallengerSRT8392_12	0	CHALLENGER
-DOD_ChallengerSRT8_09	auto	CHALLENGER
+DOD_ChallengerSRT8_09	-	
 DOD_ChargerRT_69	0	CHARGER
-DOD_ChargerSRT8_06	auto	CHARGER
-DOD_ChargerSRT8_12	auto	CHARGER
+DOD_ChargerSRT8_06	-	
+DOD_ChargerSRT8_12	-	
 DOD_Durango_99	auto	DURANGO
 DOD_LCEChargerSRT8_12	auto	CHARGER LCE
 DOD_RampageChallenger_11	auto	CHALLENGER
 DOD_RamSRT10_06	auto	RAM
 DOD_ViperCC_03	0	
 DOD_ViperGTSACR_99	0	
-DOD_ViperSRT10_03	0	
-DOD_ViperSRT10ACR_08	0	VIPER
+DOD_ViperSRT10_03	-	
+DOD_ViperSRT10ACR_08	-	
 EAG_Talon_98	auto	TALON
 FIA_500AbarthSS_10	0	ESSEESSE
 FIA_Coupe_00	-	
@@ -103,13 +104,14 @@ JAG_XKRS_09	auto	XKR-S
 JEE_Wrangler_12	0	WRANGLER
 JOS_JT1_10	-	
 KEN_T440_12	-	
-KOE_Agera_11	0	
+KOE_Agera_11	-	
 KOE_CCX_06	1	
 KOE_CCXR_09	-	
-LAM_GallardoLP570_11	0	GALLARDO
-LAM_GallardoLP570Spyder_12	0	GALLARDO
-LAM_Huracan_15	0	HURACAN
+LAM_GallardoLP570_11	-	
+LAM_GallardoLP570Spyder_12	lp:2+0	Gallardo
+LAM_Huracan_15	lp:0	Huracán
 LAM_LP6704SV_10	1	MURCIELAGO
+LAM_MiuraP400_67	1	
 LAN_Delta_92	auto	DELTA
 LAN_Stratos_74	0	
 LOT_2Eleven_09	2	
@@ -156,7 +158,7 @@ POR_997GT2_08	auto	911
 POR_997GT3_07	auto	911
 POR_BoxsterS_03	0	
 POR_Cayenne_12	0	
-POR_CaymanS_06	0	
+POR_CaymanS_06	-	
 REN_5Turbo_80	auto	5
 REN_AlpineA110_73	1	A110
 REN_MeganeRS250_10	auto	MEGANE
@@ -191,3 +193,14 @@ VW_KarmannGhia_67	0
 VW_SciroccoGT_09	auto	SCIROCCO
 CHE_Camaro35thAnniversary_02	auto	CAMARO
 MIT_LancerEvoIXMR_06	auto	LANCER EVO IX
+LAM_LP7004_12	lp:700	Aventador
+SUB_WRXSTi_11	-	
+mit_lancerevoxgsr_08	-	
+MIT_LCELancerEvoXGSR_08	-	
+MAZ_RX8R3_11	-	
+ALF_8C_08	-	
+MAS_GranTurismoS_10	-	
+AST_V12Vantage_10	-	
+MER_SL65AMG_09	-	
+NIS_370Z_10	-	
+BMW_Z4_11	-	
