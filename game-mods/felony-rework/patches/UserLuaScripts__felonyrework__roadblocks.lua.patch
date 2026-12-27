@@ -154,22 +154,24 @@ diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaS
    felonyRoadblockCleared = false
    felonyRoadblockSpawned = true
    felonyRoadblockReadyToSpawn = false
-@@ -545,4 +601,351 @@
+@@ -545,4 +601,372 @@
    end  
  end
  
 +-- Spike strips: from felony level 4 a roadblock can have one, in the lane next to its cars, or behind the gap when it closes the whole
-+-- road. The game has no strip model, so a row of cones marks it. Driving over it costs damage and spins the car for a few seconds;
++-- road. The game has no strip model, so a row of cones marks it. Driving over it costs damage, spins the car to a halt and holds it;
 +-- then it is over. "[Scanner] spikes laid side=left|middle", "spikes hit" and "spikes missed" are for the radio.
 +FelonyRework_spikesLevel = 4      -- the felony level they start at
 +FelonyRework_spikesChance = 0.5   -- how many of those roadblocks have them
 +FelonyRework_spikesDamage = 0.35  -- of the car's health; never the last of it (the strip alone does not wreck a car)
-+FelonyRework_spikesSpin = 2.5     -- s
-+FelonyRework_spikesYaw = 4        -- rad/s the spin is held at
++FelonyRework_spikesYaw = 5        -- rad/s the spin starts at
 +FelonyRework_spikesCone = "0x26d2f9f935591200"
 +FelonyRework_spikesPlanned = false  -- the roadblock that is coming has a strip (rolled with it, so a unit can ask for spikes)
 +FelonyRework_spikes = nil         -- the strip that is out: x, y, z, fx, fz (the way the suspect comes), half (its half width)
-+FelonyRework_spin = nil
++-- What spikes and an EMP do to the car: it slides to a halt and then stands, whatever the player presses.
++FelonyRework_stunSlide = 1.2      -- s until it stands
++FelonyRework_stunStand = 2.5      -- s it stands
++FelonyRework_stun = nil           -- { id, from, speed, rate, way }
 +
 +-- Where a strip fits: beside the two cars of a half roadblock (they stand in the outer and the inner lane, up to five lanes apart), or 14 m behind
 +-- the gap of a full one. With one lane our way both cars stand in it: a wide strip 14 m behind them. `nose`: the way a roadblock car points.
@@ -231,6 +233,15 @@ diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaS
 +  return level ~= nil and level >= FelonyRework_spikesLevel and math.random() <= FelonyRework_spikesChance
 +end
 +
++-- The height of the ground at a point near height y (the engine looks it up); y itself, less a car's middle, when there is none near.
++function FelonyRework_groundAt(x, y, z)
++  local ok, ground = pcall(function() return Atlas.GetGroundInfo(vec.vector(x, y + 1, z, 1)) end)
++  if ok and type(ground) == "number" and math.abs(ground - y) < 3 then
++    return ground
++  end
++  return y - 0.5
++end
++
 +function FelonyRework_laySpikes()
 +  local planned, felony = FelonyRework_spikesPlanned, localPlayer.primaryFelony
 +  FelonyRework_spikesPlanned = false
@@ -252,7 +263,8 @@ diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaS
 +  local steps = math.ceil(s.half)  -- a cone a metre
 +  for i = -steps, steps do
 +    local d = i * s.half / steps
-+    cones[#cones + 1] = { modelUID = FelonyRework_spikesCone, position = vec.vector(s.x + s.fz * d, s.y + 0.3, s.z - s.fx * d, 1) }
++    local x, z = s.x + s.fz * d, s.z - s.fx * d
++    cones[#cones + 1] = { modelUID = FelonyRework_spikesCone, position = vec.vector(x, FelonyRework_groundAt(x, s.y, z), z, 1) }  -- (its origin is its foot)
 +  end
 +  local ok, props = pcall(function() return PropSystem.CreateRuntimeProps(cones) end)
 +  if not ok or type(props) ~= "table" then
@@ -297,7 +309,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaS
 +  local car = felony and felony.getawayGameVehicle
 +  if not car or not Getaway.IsAGetawayActive() then
 +    FelonyRework_clearSpikes()
-+    FelonyRework_spin = nil
++    FelonyRework_stun = nil
 +  end
 +  local s = FelonyRework_spikes
 +  if s then
@@ -314,10 +326,14 @@ diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaS
 +      FelonyRework_clearSpikes()
 +    end
 +  end
-+  if FelonyRework_spin then
-+    FelonyRework_spinCar(car)
++  if FelonyRework_stun then
++    local ok, err = pcall(FelonyRework_stunCar, car)
++    if not ok then
++      print("STUN: " .. tostring(err))
++      FelonyRework_stun = nil
++    end
 +  end
-+  if not FelonyRework_spikes and not FelonyRework_spin then
++  if not FelonyRework_spikes and not FelonyRework_stun then
 +    removeUserUpdateFunction("FelonyRework_spikesUpdating")
 +  end
 +end
@@ -334,37 +350,41 @@ diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaS
 +end
 +
 +function FelonyRework_spikesHit(car)
++  FelonyRework_hitSay("YOU HIT A SPIKE STRIP")
 +  FelonyRework_techDamage(car, FelonyRework_spikesDamage)
-+  FelonyRework_startSpin(FelonyRework_spikesSpin, FelonyRework_spikesYaw)
++  FelonyRework_startStun(car, FelonyRework_spikesYaw)
 +end
 +
-+-- Turns the car one way or the other for `seconds`, at `rate` rad/s.
-+function FelonyRework_startSpin(seconds, rate)
-+  FelonyRework_spin = { till = g_NetworkTime + seconds, rate = rate, way = math.random(2) == 1 and 1 or -1 }
++-- The big line in the middle of the screen, in place of the one that is there.
++function FelonyRework_hitSay(text)
++  pcall(feedbackSystem.menusMaster.clearPrimaryTextPrompt)
++  pcall(feedbackSystem.menusMaster.primaryTextPromptParam, { prompt = text, priority = 1, overrideTime = 4, felony = true })
++end
++
++-- Takes the car from the player: it slides to a halt, turning at `rate` rad/s (less and less) one way or the other, and stands.
++function FelonyRework_startStun(car, rate)
++  local v = car.velocity
++  FelonyRework_stun = { id = scannerCarId(car), from = g_NetworkTime, speed = math.sqrt(v.x * v.x + v.z * v.z), rate = rate,
++    way = math.random(2) == 1 and 1 or -1 }
 +  removeUserUpdateFunction("FelonyRework_spikesUpdating")
 +  addUserUpdateFunction("FelonyRework_spikesUpdating", FelonyRework_spikesUpdate, 1)
 +end
 +
-+-- Pushes the nose one way and the tail the other, harder the further the car is from the wanted turn rate.
-+function FelonyRework_spinCar(car)
-+  local spin, now, heading = FelonyRework_spin, g_NetworkTime, car.heading
-+  if now >= spin.till or (car.speed or 0) < 3 then
-+    FelonyRework_spin = nil
++-- Sets the car's speed and turn itself: pushes (applyImpulseAtPoint) did nothing to be seen at 300 km/h (2026-12-28). Never faster than the
++-- car is (it may hit something), and its fall is left alone. The roll is damped, or a car thrown sideways at speed goes over.
++function FelonyRework_stunCar(car)
++  local stun = FelonyRework_stun
++  local since = g_NetworkTime - stun.from
++  if since >= FelonyRework_stunSlide + FelonyRework_stunStand or scannerCarId(car) ~= stun.id or (car.damage or 0) >= 1 then
++    FelonyRework_stun = nil
 +    return
 +  end
-+  if spin.at and now > spin.at then
-+    local turned = heading - spin.heading
-+    turned = math.abs(math.atan2(math.sin(turned), math.cos(turned)))
-+    spin.yaw = turned / (now - spin.at)
-+  end
-+  if not spin.at or now > spin.at then
-+    spin.at, spin.heading = now, heading
-+  end
-+  local push = math.max(0, math.min(900, 500 * (spin.rate - (spin.yaw or 0)))) * spin.way
-+  if push ~= 0 then
-+    GameVehicleResource.applyImpulseAtPoint({ gameVehicle = car, Impulse = vec.vector(push, 0, 0, 0), Point = vec.vector(0, 0, 1.5, 1) })
-+    GameVehicleResource.applyImpulseAtPoint({ gameVehicle = car, Impulse = vec.vector(-push, 0, 0, 0), Point = vec.vector(0, 0, -1.5, 1) })
-+  end
++  local left = math.max(0, 1 - since / FelonyRework_stunSlide)
++  local v, turn = car.velocity, car.angularVelocityLocal
++  local speed, wanted = math.sqrt(v.x * v.x + v.z * v.z), stun.speed * left
++  local keep = speed > wanted and wanted / speed or 1
++  car.velocity = vec.vector(v.x * keep, v.y, v.z * keep, 0)
++  car.angularVelocityLocal = vec.vector(turn.x * 0.3, stun.rate * stun.way * left, turn.z * 0.3, 0)
 +end
 +
 +-- EMPs, as in NFS Rivals: a unit that has one locks on to the suspect for a few seconds. When they are over it hits if the unit still is
@@ -376,7 +396,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaS
 +FelonyRework_empCone = 60         -- degrees the suspect may be off the unit's nose
 +FelonyRework_empLock = 5          -- s
 +FelonyRework_empDamage = 0.25     -- of the car's health; never the last of it
-+FelonyRework_empShove = { seconds = 0.4, rate = 1.4 }  -- about 45 degrees: a powerslide
++FelonyRework_empYaw = 1.4          -- rad/s the car starts to turn at: about 45 degrees until it stands
 +FelonyRework_empAmmo = 1          -- per unit
 +FelonyRework_empUnitPause = 30    -- s before the same unit fires again
 +FelonyRework_empPause = 90        -- s after one (hit or miss) before any unit locks on again
@@ -500,8 +520,9 @@ diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaS
 +  print("[Scanner] emp " .. (hit and "hit" or "missed") .. " id=" .. lock.id .. " model=" .. lock.model)
 +  FelonyRework_empSignal(hit and 3 or 4)
 +  if hit then
++    FelonyRework_hitSay("YOU WERE HIT BY AN EMP")
 +    FelonyRework_techDamage(car, FelonyRework_empDamage)
-+    FelonyRework_startSpin(FelonyRework_empShove.seconds, FelonyRework_empShove.rate)
++    FelonyRework_startStun(car, FelonyRework_empYaw)
 +  end
 +end
 +
