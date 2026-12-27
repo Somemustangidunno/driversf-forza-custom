@@ -148,6 +148,47 @@ CARS = {
             COMMON,
         ),
         Spec(
+            172321,
+            "LAM_GallardoLP5604_08",
+            "Lamborghini",
+            "Gallardo LP 560-4",
+            2008,
+            "LAM_GallardoLP570_11",
+            412,
+            540,
+            1500,
+            202,
+            COMMON,
+        ),
+        Spec(
+            380415,
+            "LAM_GallardoLP5502VB_09",
+            "Lamborghini",
+            "Gallardo LP 550-2 Valentino Balboni",
+            2009,
+            "LAM_GallardoLP570_11",
+            405,
+            540,
+            1380,
+            199,
+            COMMON,
+            stripes=True,
+        ),
+        Spec(
+            380329,
+            "FOR_ShelbyGT500Super_10",
+            "Ford",
+            "Shelby GT500 Super Snake",
+            2010,
+            "FOR_ShelbyGT500_10",
+            559,
+            881,
+            1789,
+            205,
+            COMMON,
+            stripes=True,
+        ),
+        Spec(
             383249,
             "LAM_GallardoLP560Spyder_09",
             "Lamborghini",
@@ -377,16 +418,18 @@ def convert(
         ), prep
 
 
-def images(archive: Path, spec: Spec, game: Path, backdrop, png: Path) -> dict[str, bytes]:
+def images(archive: Path, spec: Spec, game: Path, isos: list[Path], backdrop, png: Path) -> dict[str, bytes]:
     from dsfforza.game import gui_assets as gui
+    from dsfforza.game import nfs_logos
 
     emblem = nfs_hp.badge(game, spec)
     if emblem is not None:
         logo = gui.Image(*emblem.size, bytearray(emblem.tobytes()))
     else:
-        logo = gui.maker_badge(gui.dsf_make(spec.make, spec.model))
+        ui = gui.ForzaUI.of(isos)
+        logo = gui.logo_image(ui, spec.make) or gui.maker_badge(spec.make)
     badge = gui.badge_glyph(logo)
-    plate = gui.nameplate(spec.model)
+    plate = nfs_logos.nameplate(spec.media, spec.model) or gui.nameplate(spec.model)
     plate.kind = "plate"
     picture = gui.finish_picture(gui.render_car(archive, SPOOL), badge, plate, backdrop, fh4.template(), png)
     return {dsfcar.BADGE: dsfcar._png_bytes(badge), dsfcar.PLATE: dsfcar._png_bytes(plate), dsfcar.PICTURE: picture}
@@ -451,7 +494,9 @@ def build(dsf: Path, out: Path, game: Path, base_db: Path, isos: list[Path], nam
                 **({"police": kind} if kind else {}),
             }
             path = folder / f"{manifest['key']}{dsfcar.SUFFIX}"
-            path = dsfcar.write(path, manifest, car_sp, images(archive, spec, game, backdrop, here / "garage.png"))
+            path = dsfcar.write(
+                path, manifest, car_sp, images(archive, spec, game, isos, backdrop, here / "garage.png")
+            )
             if problems := dsfcar.validate(path):
                 raise ValueError(f"{path.name}: {problems}")
             sound = (report.get("forza_sound") or {}).get("ok")

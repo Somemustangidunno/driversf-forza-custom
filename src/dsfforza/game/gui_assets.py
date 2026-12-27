@@ -4836,6 +4836,12 @@ def _plate_artwork(texts, models, font, emblems) -> dict[str, Nameplate]:
 
 def _source_plates(cars, texts, resolved, isos):
     """Resolve UI lettering before PictureCache lookup. Leave only stroke work for prefetch."""
+    from dsfforza.game import nfs_logos
+
+    for car in cars:  # a real logo before lettering (the SFPD fork)
+        media = car["media"]
+        if media not in resolved and (logo := nfs_logos.nameplate(media, texts[media]["model"])) is not None:
+            resolved[media] = Nameplate("emblem", logo)
     faces = {}
     rendered = {}
     for car in cars:

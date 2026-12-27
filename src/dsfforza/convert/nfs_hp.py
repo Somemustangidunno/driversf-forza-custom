@@ -38,6 +38,7 @@ WINDOW_BELT = 0.62  # a glass whose middle is above this share of the car's heig
 WHEEL_LODS = (0, 0, 0, 0, 2, 2)  # Hot Pursuit's of a wheel for each of Forza's: its second has a picture for the spokes
 PAINT = "paint"  # the sheet's patch for it: no stripe (alpha 0)
 OVERHANG = 0.3  # of the image: how far a triangle may reach past its edge
+LIVERY_UV = 2  # the UV set of the livery layer
 LENS_SPLITS = 2  # how often a police light's triangle with two colours is cut
 LIGHTS_END = 1.4  # m from the middle: built-in lights past it are the front's or the rear's, the others the roof's and the sides'
 OVERLAY_LIFT = 0.0015  # m: an emblem over the paint it is drawn on
@@ -70,6 +71,7 @@ class Spec:
     badge: tuple[float, float, float, float] | None = (
         None  # where the maker's emblem is on the texture of the car's badges (a maker DSF lacks)
     )
+    stripes: bool = False  # its own livery layer is the car's stripes (a police car's is its county's: left out)
     built_in_lights: bool = False  # as a police car it flashes its own red and blue lights, and gets no roof bar
     # a police car's own roof bar: its box (low, high corner in Hot Pursuit's axes), measured on the mesh
     light_bar: tuple[tuple[float, float, float], tuple[float, float, float]] | None = None
@@ -183,6 +185,12 @@ class Source:
             return None
         rgba = np.asarray(image).reshape(-1, 4)
         return tuple(int(c) for c in rgba[:, :3].mean(0)) if rgba[:, 3].min() == 255 else None
+
+    def stripe(self, mesh: nfs_car.Mesh) -> int | None:
+        """The livery layer of the car's own on a paint mesh: laid over it by UV set LIVERY_UV, its alpha the mask."""
+        first = next(iter(self.textures(mesh.material)), None) if mesh.shader.endswith("_Livery") else None
+        own = first is not None and first not in self.shared and "PaintGloss" in mesh.shader
+        return first if own and mesh.uvs.shape[1] > LIVERY_UV and self.image(first) is not None else None
 
     def colour_texture(self, mesh: nfs_car.Mesh) -> int | None:
         textures = self.textures(mesh.material)
@@ -341,12 +349,38 @@ def _quartered(mesh: nfs_car.Mesh, which: np.ndarray) -> nfs_car.Mesh:
     return replace(mesh, triangles=np.concatenate([mesh.triangles[~which], *pieces]), **grown)
 
 
+def _within(corners: np.ndarray, axis: int) -> np.ndarray:
+    """The triangles (n, 3, values) cut to where the value `axis` is 0 to 1."""
+    out = []
+    for triangle in corners[(corners[..., axis].max(1) >= 0) & (corners[..., axis].min(1) <= 1)]:
+        polygon = list(triangle)
+        for bound, sign in ((0.0, 1), (1.0, -1)):
+            kept = []
+            for a, b in zip(polygon, polygon[1:] + polygon[:1], strict=True):
+                da, db = sign * (a[axis] - bound), sign * (b[axis] - bound)
+                if da >= 0:
+                    kept.append(a)
+                if da * db < 0:
+                    kept.append(a + (b - a) * da / (da - db))
+            polygon = kept
+        out += [(polygon[0], polygon[i], polygon[i + 1]) for i in range(1, len(polygon) - 1)]
+    return np.array(out).reshape(-1, 3, corners.shape[2])
+
+
 class Builder:
     def __init__(
-        self, source: Source, sheet: Sheet, *, police: bool = False, light_bar=None, built_in_lights=False
+        self,
+        source: Source,
+        sheet: Sheet,
+        *,
+        police: bool = False,
+        light_bar=None,
+        built_in_lights=False,
+        stripes=False,
     ) -> None:
         self.light_bar = light_bar  # Spec.light_bar
         self.built_in_lights = built_in_lights and police
+        self.stripes = stripes and not police
         self.beacons = defaultdict(
             lambda: defaultdict(lambda: defaultdict(list))
         )  # {siren lamp: {lod: {lens colour: triangles}}}
@@ -378,6 +412,11 @@ class Builder:
                         continue
                     if _wrapped(np.nan_to_num(mesh.uvs[:, 0]), mesh.triangles) is not None:
                         self.sheet.want(texture, self.source.image(texture))
+        if self.stripes:
+            for model in car.models:
+                for mesh in car.meshes(car.lods(model)[0]):
+                    if (stripe := self.source.stripe(mesh)) is not None:
+                        self.sheet.want(stripe, self.source.image(stripe))
         self.sheet.want(PAINT, Image.new("RGBA", (256, 256), (255, 255, 255, 0)))
         self.sheet.pack()
 
@@ -491,6 +530,20 @@ class Builder:
                 normals[k] = normals[k] @ matrix[:3, :3].T
         return replace(mesh, positions=positions, normals=normals)
 
+    def _stripe(self, mesh: nfs_car.Mesh, lod: int, texture: int, *, hanging: bool) -> None:
+        """The stripe's layer just over the paint, where its image is (the image's edge is not repeated past it)."""
+        parts = mesh.parts[mesh.triangles[:, 0]] if hanging else np.zeros(len(mesh.triangles), int)
+        values = np.concatenate([mesh.positions, mesh.normals, np.nan_to_num(mesh.uvs[:, LIVERY_UV])], 1).astype(float)
+        for number in np.unique(parts):
+            cut = _within(values[mesh.triangles[parts == number]], 7)
+            cut[..., 6] -= np.floor(cut[..., 6].mean(1))[:, None]
+            flat = cut.reshape(-1, 8)
+            normals = flat[:, 3:6] / np.maximum(np.linalg.norm(flat[:, 3:6], axis=1), 1e-9)[:, None]
+            positions = flat[:, :3] + OVERLAY_LIFT * normals
+            uv, index = self.sheet.uv(texture, flat[:, 6:]), np.arange(len(flat)).reshape(-1, 3)
+            name = self.parts.get(int(number), "body") if hanging else "body"
+            _add(self.sections, name, lod, "badge", positions * TURN, normals * TURN, uv, index)
+
     def _without_replaced(self, mesh: nfs_car.Mesh, lod: int) -> nfs_car.Mesh:
         """The mesh without what DSF puts its own of: a police car's roof bar, and the licence plates (LOD 0's are kept as places)."""
         if self.police and self.light_bar is not None:
@@ -532,6 +585,8 @@ class Builder:
         mesh = self._without_replaced(self._at_rest(mesh) if hanging else mesh, lod)
         if not len(mesh.triangles):
             return
+        if self.stripes and technique == "body_fh4" and (stripe := self.source.stripe(mesh)) is not None:
+            self._stripe(mesh, lod, stripe, hanging=hanging)
         positions, normals, uv, triangles = self.uv(mesh, technique)
         source_triangles = mesh.triangles
         kinds = self._lamps_of(mesh)
@@ -646,7 +701,14 @@ def badge(game: Path, spec: Spec) -> Image.Image | None:
 
 def read_car(game: Path, folder: Path, spec: Spec, *, police: bool = False) -> tuple[ForzaCar, CarDims, Sheet]:
     source, sheet = Source(Path(game), spec.car), Sheet()
-    build = Builder(source, sheet, police=police, light_bar=spec.light_bar, built_in_lights=spec.built_in_lights)
+    build = Builder(
+        source,
+        sheet,
+        police=police,
+        light_bar=spec.light_bar,
+        built_in_lights=spec.built_in_lights,
+        stripes=spec.stripes,
+    )
     build.plan()
     build.body()
     front, rear = build.wheel("FrontLeft"), build.wheel("RearLeft")

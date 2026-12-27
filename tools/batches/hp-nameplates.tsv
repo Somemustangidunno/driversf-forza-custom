@@ -1,0 +1,41 @@
+# The model logos of Need for Speed: Hot Pursuit (2010) on the nameplates (game/nfs_logos.py): media, the logo's texture (the last digits of its
+# id), the word under it ("-": nothing, not the generation either). Only for cars that would have plain lettering: a car's own badge and DSF's own logotypes stay. Chosen by eye 2026-12-28.
+# Hot Pursuit's own cars (it has none for the R8 Spyder)
+AST_DBSVolante_09	50664	
+BEN_SupersportsConv_10	104452	
+BMW_M6Convertible_07	50663	
+BUG_VeyronGrandSport_09	50671	
+CAR_E7_13	50677	
+DOD_ViperSRT10Conv_10	5066b	CONVERTIBLE
+FOR_InterceptorConcept_10	8b908	
+JAG_XKR_09	50661	
+LAM_GallardoLP560Spyder_09	50676	
+LAM_MurcielagoLP650_10	104457	
+MAS_GranCabrio_10	50680	
+MER_SLR722_06	5067c	
+NIS_370ZRoadster_10	5067a	
+PAG_ZondaCinqueRoadster_09	8b90a	
+POR_911Targa4S_10	5065b	
+POR_911TurboSCab_10	50679	
+POR_918Concept_10	5065a	
+POR_BoxsterSpyder_10	8b8ff	
+# Forza's
+ALF_8CSpider_10	50655	
+AST_One77_10	8b90b	
+BUG_Veyron_09	50672	
+CHE_CORVETTEGSC_10	50670	CONVERTIBLE
+CHE_CorvetteGS_10	50670	
+FOR_ShelbyGT500_10	50685	-
+FOR_ShelbyGT500Super_10	50685	
+KOE_CCXR_09	50673	
+LAM_Reventon_08	50682	
+LAM_ReventonRoadster_09	50681	
+MAS_Quattroporte_12	5067e	
+MER_SLRStirlingMoss_10	5067b	
+NIS_GTRSpecV_10	5064a	
+POR_997GT3RS_07	5064c	
+POR_CarreraGT_03	50659	
+POR_Panamera_10	50657	
+# made from the game's own Gallardo (custom/gallardo.py)
+LAM_GallardoLP5502VB_09	50674	
+LAM_GallardoLP5604_08	50675	

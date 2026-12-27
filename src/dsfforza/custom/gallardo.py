@@ -19,7 +19,7 @@ from dsfforza.convert import dsf_materials
 from dsfforza.custom import stripe
 from dsfforza.formats.chnk import child, find, read_chunk, write_chunk
 from dsfforza.formats.vo3d import VO3D
-from dsfforza.game import gui_assets
+from dsfforza.game import gui_assets, nfs_logos
 
 SOURCE = 212  # DSF's own LP 560-4
 BASE_MEDIA = (
@@ -267,7 +267,11 @@ def build(dsf: Path, out: Path, log=print) -> list[Path]:
     drawn = pictures(dsf, chunks, work)
     for media, spec in CARS.items():
         _, car_sp = car_package.make_bytes(chunks[media], None, SOURCE, dsf)
-        images = {dsfcar.PLATE: dsfcar._png_bytes(gui_assets.nameplate(spec["model"]))}
+        images = {
+            dsfcar.PLATE: dsfcar._png_bytes(
+                nfs_logos.nameplate(media, spec["model"]) or gui_assets.nameplate(spec["model"])
+            )
+        }
         if media in drawn:
             images[dsfcar.PICTURE] = drawn[media]
         manifest = {
