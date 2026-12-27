@@ -50,3 +50,13 @@ E7 383155, Police Interceptor Concept 380372; from Remastered the Carrera 4 GTS 
   car's panels hang. Sets of five (Veyron, SLR): 0 rest to raised, 1 rest to braking, 2 raised to braking, 3 and 4 between the others.
 - 45 of the 118 cars have a moving spoiler. Check: the SLR's flap goes to 15 degrees and to 65 as an air brake (the real car: 10 and 65), the
   Veyron's wing, struts and flap close onto each other in every pose (drawn from the side).
+
+## The spike strip, and DSF's props (2026-12-28, static only)
+
+- Hot Pursuit: `SEACREST/GLOBALRESOURCES.BNDL`, models 0x1fb78cf5 and 0x212d3a47 (two textures of one mesh; three LODs, 2030 triangles at the finest):
+  15.4 x 1.4 x 0.39 m, along x, on the ground at y 0. Stride 28: position 3 floats, normal, a half-float UV pair. Texture 512 x 512 (0xe0ccf35 / 0x296190d4).
+  The lit part (80 triangles, y 0.31 to 0.39) is the blue lamps. (`GLOBALEFFECTS.BNDL` is crash debris.)
+- DSF: a prop's UID is in three tables of `Install/san_francisco.dngc`, all under the first chunk `GEGR/NONR`: `MODL` (bounds, LODs), `PROP` (physics),
+  `ASRD`. The meshes are in `GEGR/MDXN/DRSP`. The cone 0x26d2f9f935591200 (`roadblocks.lua`): MODL +172016, PROP +10176, ASRD +2800.
+- Not known: which MDXN mesh a MODL row draws, the PROP row's fields, a turn for `PropSystem.CreateRuntimeProps` (the script gives a position only),
+  whether the game takes a changed `GEGR`. Plan: a prop that stands nowhere or hardly anywhere in the city, its rows and mesh written over in place.
