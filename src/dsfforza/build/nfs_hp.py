@@ -49,7 +49,18 @@ CARS = {
             built_in_lights=True,
         ),
         Spec(
-            321070, "POR_911Targa4S_10", "Porsche", "911 Targa 4S", 2010, "POR_997Turbo_07", 283, 420, 1555, 185, COMMON
+            321070,
+            "POR_911Targa4S_10",
+            "Porsche",
+            "911 Targa 4S",
+            2010,
+            "POR_997Turbo_07",
+            283,
+            420,
+            1555,
+            185,
+            COMMON,
+            cabin="POR_997Turbo_07",
         ),
         Spec(
             380845,
@@ -63,6 +74,8 @@ CARS = {
             1670,
             195,
             COMMON,
+            cabin="POR_997Turbo_07",
+            open_top=True,
         ),
         Spec(
             383432,
@@ -89,8 +102,23 @@ CARS = {
             1275,
             166,
             COMMON,
+            cabin="POR_BoxsterS_10",
         ),
-        Spec(118984, "AUD_R8Spyder_11", "Audi", "R8 Spyder 5.2 FSI", 2011, "aud_r8v10_10", 386, 530, 1720, 194, COMMON),
+        Spec(
+            118984,
+            "AUD_R8Spyder_11",
+            "Audi",
+            "R8 Spyder 5.2 FSI",
+            2011,
+            "aud_r8v10_10",
+            386,
+            530,
+            1720,
+            194,
+            COMMON,
+            cabin="aud_r8v10_10",
+            open_top=True,
+        ),
         Spec(
             1065045,
             "BEN_SupersportsConv_10",
@@ -103,8 +131,24 @@ CARS = {
             2395,
             202,
             COMMON,
+            cabin="BEN_ContinentalSS_10",
+            open_top=True,
         ),
-        Spec(172756, "BMW_M6Convertible_07", "BMW", "M6 Convertible", 2007, "BMW_M6_10", 373, 520, 2005, 190, COMMON),
+        Spec(
+            172756,
+            "BMW_M6Convertible_07",
+            "BMW",
+            "M6 Convertible",
+            2007,
+            "BMW_M6_10",
+            373,
+            520,
+            2005,
+            190,
+            COMMON,
+            cabin="BMW_M6_10",
+            open_top=True,
+        ),
         Spec(
             380071,
             "BUG_VeyronGrandSport_09",
@@ -117,6 +161,8 @@ CARS = {
             1990,
             253,
             COMMON,
+            cabin="BUG_Veyron_09",
+            open_top=True,
         ),
         Spec(
             380673,
@@ -130,9 +176,22 @@ CARS = {
             1260,
             217,
             COMMON,
+            cabin="PAG_ZondaCinque_09",
         ),
         Spec(
-            383026, "AST_DBSVolante_09", "Aston Martin", "DBS Volante", 2009, "AST_DBS_09", 380, 570, 1810, 191, COMMON
+            383026,
+            "AST_DBSVolante_09",
+            "Aston Martin",
+            "DBS Volante",
+            2009,
+            "AST_DBS_09",
+            380,
+            570,
+            1810,
+            191,
+            COMMON,
+            cabin="AST_DBS_09",
+            open_top=True,
         ),
         Spec(
             1065326,
@@ -146,6 +205,8 @@ CARS = {
             1556,
             202,
             COMMON,
+            cabin="DOD_ViperSRT10ACR_08",
+            open_top=True,
         ),
         Spec(
             172321,
@@ -159,6 +220,7 @@ CARS = {
             1500,
             202,
             COMMON,
+            cabin="LAM_GallardoLP570_11",
         ),
         Spec(
             380415,
@@ -172,6 +234,8 @@ CARS = {
             1380,
             199,
             COMMON,
+            cabin="LAM_GallardoLP570_11",
+            rear_drive=True,
             stripes=True,
         ),
         Spec(
@@ -186,6 +250,7 @@ CARS = {
             1789,
             205,
             COMMON,
+            cabin="FOR_ShelbyGT500_10",
             stripes=True,
         ),
         Spec(
@@ -200,6 +265,8 @@ CARS = {
             1550,
             201,
             COMMON,
+            cabin="LAM_GallardoLP570_11",
+            open_top=True,
         ),
         Spec(
             380544,
@@ -213,6 +280,8 @@ CARS = {
             1980,
             176,
             COMMON,
+            cabin="MAS_GranTurismoS_10",
+            open_top=True,
         ),
         Spec(
             1065371,
@@ -226,9 +295,23 @@ CARS = {
             1690,
             205,
             COMMON,
+            cabin="LAM_LP6704SV_10",
+            open_top=True,
         ),
         Spec(
-            380931, "NIS_370ZRoadster_10", "Nissan", "370Z Roadster", 2010, "NIS_370Z_10", 248, 366, 1586, 155, COMMON
+            380931,
+            "NIS_370ZRoadster_10",
+            "Nissan",
+            "370Z Roadster",
+            2010,
+            "NIS_370Z_10",
+            248,
+            366,
+            1586,
+            155,
+            COMMON,
+            cabin="NIS_370Z_10",
+            open_top=True,
         ),
         Spec(
             172502,
@@ -242,8 +325,11 @@ CARS = {
             1693,
             209,
             COMMON,
+            cabin="MER_SLR_05",
         ),
-        Spec(383198, "JAG_XKR_09", "Jaguar", "XKR", 2009, "JAG_XKRS_09", 375, 625, 1753, 174, COMMON),
+        Spec(
+            383198, "JAG_XKR_09", "Jaguar", "XKR", 2009, "JAG_XKRS_09", 375, 625, 1753, 174, COMMON, cabin="JAG_XKRS_12"
+        ),
         Spec(
             380372,
             "FOR_InterceptorConcept_10",
@@ -256,6 +342,7 @@ CARS = {
             1891,
             148,
             COMMON,
+            cabin="FOR_TaurusSHO_10",
             light_bar=((-0.65, 1.515, -0.32), (0.65, 1.7, 0.1)),
         ),
     )
@@ -269,7 +356,33 @@ POLICE_ONLY = frozenset(
 )  # a police car by design, and the Taurus it is made from is there already
 
 
-def car_database(base: Path, spec: Spec, dims, box, out: Path) -> Path:
+REAR_DRIVE = 2  # DriveTypeID, and the powertrain of a mid-engined car that drives its rear wheels (the 458 Italia's)
+
+
+def _set_eye(db: sqlite3.Connection, cid: int, spec: Spec, body: list) -> None:
+    """The place the cockpit camera hangs from (CarPartPositions 9, between the driver's hands): the cabin's car's, moved with the cabin.
+    With Hot Pursuit's own cabin there is none: the converter takes the steering wheel's middle."""
+    where = "FROM CarPartPositions WHERE PartId = 9 AND Ordinal = "
+    source, place = _cabin_folder(spec), None
+    if source is not None:
+        other = sqlite3.connect(f"file:{(source.parent / 'gamedb.slt').as_posix()}?mode=ro", uri=True)
+        try:
+            for one, media in ((db, spec.media if spec.cabin == spec.base else spec.cabin), (other, spec.cabin)):
+                query = f"SELECT PartPosX, PartPosY, PartPosZ {where}(SELECT Id FROM Data_Car WHERE lower(MediaName) = lower(?))"
+                place = place or one.execute(query, (media,)).fetchone()
+        finally:
+            other.close()
+    if place is None:
+        db.execute(f"DELETE {where}?", (cid,))
+        return
+    _, y, z = nfs_hp.cabin_shift(source, spec.cabin, body)
+    values = (place[0], place[1] + float(y), place[2] - float(z), cid)  # (the table's z points ahead, the body's back)
+    db.execute(
+        "UPDATE CarPartPositions SET PartPosX = ?, PartPosY = ?, PartPosZ = ? WHERE PartId = 9 AND Ordinal = ?", values
+    )
+
+
+def car_database(base: Path, spec: Spec, dims, box, sections: list, out: Path) -> Path:
     """A copy of the game database in which spec.base is this car."""
     shutil.copyfile(base, out)
     db = sqlite3.connect(out)
@@ -292,6 +405,15 @@ def car_database(base: Path, spec: Spec, dims, box, out: Path) -> Path:
             "BaseCost": car["BaseCost"] * ratio,
         }.items():
             db.execute(f'UPDATE Data_Car SET "{column}" = ? WHERE Id = ?', (value, cid))
+        _set_eye(db, cid, spec, sections)
+        if spec.rear_drive:
+            db.execute(
+                "UPDATE Data_Car SET DriveTypeID = ?, PowertrainID = ? WHERE Id = ?", (REAR_DRIVE, REAR_DRIVE, cid)
+            )
+            db.execute(
+                "UPDATE List_UpgradeDrivetrain SET PowertrainId = ? WHERE Ordinal = ? AND IsStock = 1",
+                (REAR_DRIVE, cid),
+            )
         body = db.execute(
             "SELECT CarBodyID FROM List_UpgradeCarBody WHERE Ordinal = ? AND IsStock = 1", (cid,)
         ).fetchone()[0]
@@ -334,14 +456,22 @@ def game_folder(given: Path | None = None) -> Path | None:
     return None
 
 
+def _cabin_folder(spec: Spec) -> Path | None:
+    """The base car's extracted Forza files, for its cockpit; None when it is not wanted or not here (Hot Pursuit's cabin stays)."""
+    if not spec.cabin:
+        return None
+    folders = (REPO / "out" / "cache" / game / spec.cabin for game in ("fm4", "fh1"))
+    return next((f for f in folders if (f / "nodamage_lod0.xds").is_file()), None)
+
+
 def prepare(args, spec: Spec, game: Path, base_db: Path, work: Path, log=print, *, police: bool = False):
     """(port_car.PreparedCar, the sheet its atlas is)"""
     folder = work / spec.media
     folder.mkdir(parents=True, exist_ok=True)
-    car, dims, sheet = nfs_hp.read_car(game, folder, spec, police=police)
+    car, dims, sheet = nfs_hp.read_car(game, folder, spec, police=police, cabin_from=_cabin_folder(spec))
     points = [v.position for s in car.body for v in s.lod0_vertices]
     box = [min(p[i] for p in points) for i in range(3)], [max(p[i] for p in points) for i in range(3)]
-    gamedb = car_database(base_db, spec, dims, box, folder / "gamedb.slt")
+    gamedb = car_database(base_db, spec, dims, box, car.body, folder / "gamedb.slt")
     path = game / "VEHICLES" / f"VEH_{spec.car}_MS.BIN"
     source = port_car.Source(GAME, "Hot Pursuit", str(path), path.stat().st_size, 1, "car")
     host, sound, choice, info = port_car._pick_hosts(

@@ -468,7 +468,10 @@ class Image:
 
     def fit(self, max_w: int, max_h: int) -> Image:
         scale = min(max_w / self.w, max_h / self.h)
-        return self.resize(max(1, round(self.w * scale)), max(1, round(self.h * scale)))
+        out = self.resize(max(1, round(self.w * scale)), max(1, round(self.h * scale)))
+        if hasattr(self, "kind"):  # a plate stays one: placed as a badge it stood 60 px too low (the Volt's)
+            out.kind = self.kind
+        return out
 
     def paste(self, other: Image, left: int, top: int) -> None:
         """Alpha-composite `other` over this image (both straight alpha)."""

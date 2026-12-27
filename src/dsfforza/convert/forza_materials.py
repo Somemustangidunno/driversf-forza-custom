@@ -1130,6 +1130,11 @@ def scene_atlas(folder: Path, width: int, height: int, rgba: bytes):
         _SCENE_ATLAS.reset(token)
 
 
+def has_cockpit_atlas(folder: Path) -> bool:
+    """A scene's folder that has a Forza cockpit's own textures (nfs_hp.cabin): they stay its cockpit's."""
+    return (Path(folder) / "nodamage_lod0.xds").is_file()
+
+
 def decoded_atlas(folder: Path):
     current = _SCENE_ATLAS.get()
     return current[1] if current is not None and current[0] == folder.resolve() else None
@@ -1181,8 +1186,10 @@ class AtlasCache:
                 self._cache[family] = grilles.block_image(
                     grilles.pattern_file(self.car_dir, family.split(grilles.SEP, 1)[1])
                 )
-            elif (atlas := decoded_atlas(self.car_dir)) is not None and (
-                family == LIGHTS_RAW or base_family(family) == family
+            elif (
+                (atlas := decoded_atlas(self.car_dir)) is not None
+                and (family == LIGHTS_RAW or base_family(family) == family)
+                and not (self.lod0 and has_cockpit_atlas(self.car_dir))
             ):
                 width, height, rgba = atlas
                 rgba = (

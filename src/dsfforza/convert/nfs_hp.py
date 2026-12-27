@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import io
 import math
+import shutil
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
 from functools import lru_cache, partial
@@ -41,6 +42,13 @@ OVERHANG = 0.3  # of the image: how far a triangle may reach past its edge
 LIVERY_UV = 2  # the UV set of the livery layer
 LENS_SPLITS = 2  # how often a police light's triangle with two colours is cut
 LIGHTS_END = 1.4  # m from the middle: built-in lights past it are the front's or the rear's, the others the roof's and the sides'
+DASH_CLEAR, DASH_HALF, DASH_DEPTH = (
+    0.02,
+    0.62,
+    0.35,
+)  # m: under the windscreen, from the middle, below the windscreen's foot
+ROOF_DEPTH = 0.06  # m: a roof lining hangs no lower than this under the windscreen's top
+COCKPIT_FILES = ("nodamage_lod0.xds", "interior_lod0.xds", "lights_lod0.xds", "carattribs.xml")
 OVERLAY_LIFT = 0.0015  # m: an emblem over the paint it is drawn on
 SMOKED = (20, 20, 22)  # a police light that is off
 
@@ -71,6 +79,9 @@ class Spec:
     badge: tuple[float, float, float, float] | None = (
         None  # where the maker's emblem is on the texture of the car's badges (a maker DSF lacks)
     )
+    cabin: str = ""  # the Forza car with the same dash and seats: its cockpit is this car's too
+    rear_drive: bool = False  # where `base` drives all four wheels
+    open_top: bool = False  # where `cabin` has a roof: its lining is left out
     stripes: bool = False  # its own livery layer is the car's stripes (a police car's is its county's: left out)
     built_in_lights: bool = False  # as a police car it flashes its own red and blue lights, and gets no roof bar
     # a police car's own roof bar: its box (low, high corner in Hot Pursuit's axes), measured on the mesh
@@ -699,7 +710,93 @@ def badge(game: Path, spec: Spec) -> Image.Image | None:
     return None
 
 
-def read_car(game: Path, folder: Path, spec: Spec, *, police: bool = False) -> tuple[ForzaCar, CarDims, Sheet]:
+def _windscreen(sections) -> tuple[np.ndarray, np.ndarray]:
+    """The corners of the windscreen's box."""
+    points = []
+    for section in sections:
+        if section.name.lower() == "glassf":
+            for sub in section.subsections:
+                if sub.lod == 1 and len(corners := carbin.sub_tri_array(sub)):
+                    points.append(carbin.pool_arrays(section.vertices_for(sub))[0][np.unique(corners)])
+    if not points:
+        raise ValueError("no windscreen")
+    points = np.concatenate(points)
+    return points.min(0), points.max(0)
+
+
+def _own_dash_inside(sections: dict[str, carbin.Section]) -> None:
+    """The dash's pieces that are not in the cabin's material (gauge faces, vents) from the body to the interior: drawn with the body they
+    would stand in front of a Forza cockpit's gauges."""
+    body, interior = sections["body"], sections["interior"]
+    low, high = _windscreen(list(sections.values()))
+    kept = []
+    for sub in body.subsections:
+        triangles = carbin.sub_tri_array(sub)
+        if len(triangles):
+            pool = body.vertices_for(sub)
+            corners = carbin.pool_arrays(pool)[0][triangles]
+            # behind the windscreen's slope (a line from its foot to its top edge) and before the seats
+            slope = low[1] + (corners[..., 2] - low[2]) * (high[1] - low[1]) / (high[2] - low[2])
+            inside = (corners[..., 1] < slope - DASH_CLEAR) & (np.abs(corners[..., 0]) < DASH_HALF)
+            inside &= (corners[..., 2] > low[2]) & (corners[..., 2] < high[2]) & (corners[..., 1] > low[1] - DASH_DEPTH)
+            inside = inside.all(1)
+            if inside.any():
+                first = interior.lod_vertices if sub.lod else interior.lod0_vertices
+                used, local = np.unique(triangles[inside], return_inverse=True)
+                indices = (local.reshape(-1) + len(first)).tolist()
+                first.extend(pool[i] for i in used.tolist())
+                interior.subsections.append(replace(sub, index_type=4, indices=indices))
+                if inside.all():
+                    continue
+                sub = replace(sub, index_type=4, indices=triangles[~inside].reshape(-1).tolist())
+        kept.append(sub)
+    body.subsections[:] = kept
+
+
+def _roofless(section: carbin.Section, top: float, front: float) -> carbin.Section:
+    """The section without what is above the windscreen and behind its top edge (`front`)."""
+    kept = []
+    for sub in section.subsections:
+        if sub.lod == 0 and len(triangles := carbin.sub_tri_array(sub)):
+            corners = carbin.pool_arrays(section.vertices_for(sub))[0][triangles]
+            roof = (corners[..., 1].min(1) > top) & (corners[..., 2].max(1) > front)
+            triangles = triangles[~roof]
+            if not len(triangles):
+                continue
+            sub = replace(sub, index_type=4, indices=triangles.reshape(-1).tolist())
+        kept.append(sub)
+    return replace(section, subsections=kept)
+
+
+def cabin_shift(source: Path, name: str, body: list) -> np.ndarray:
+    """How far the Forza car `name`'s cabin moves to stand under this car's windscreen (Forza's axes)."""
+    from dsfforza.convert.forza2dsf.car import load_car
+
+    (low, high), theirs = _windscreen(body), _windscreen(load_car(source, name).body)
+    return ((low + high) / 2 - (theirs[0] + theirs[1]) / 2) * (0.0, 1.0, 1.0)
+
+
+def cabin(source: Path, folder: Path, name: str, body: list, *, open_top: bool) -> list:
+    """The cockpit of the Forza car `name` in `source`, under this car's windscreen. Its textures go into `folder`, the converted car's."""
+    from dsfforza.convert.cockpit.geometry import load_cockpit
+    from dsfforza.convert.cockpit.visibility import transform_section_lod0
+
+    sections = load_cockpit(source, name)
+    if not sections:
+        raise ValueError(f"{name}: no cockpit")
+    high = _windscreen(body)[1]
+    move = np.eye(4)
+    move[:3, 3] = cabin_shift(source, name, body)
+    for path in source.iterdir():
+        if path.name.lower() in COCKPIT_FILES:
+            shutil.copyfile(path, folder / path.name.lower())
+    sections = [transform_section_lod0(section, move) for section in sections]
+    return [_roofless(s, high[1] - ROOF_DEPTH, high[2]) for s in sections] if open_top else sections
+
+
+def read_car(
+    game: Path, folder: Path, spec: Spec, *, police: bool = False, cabin_from: Path | None = None
+) -> tuple[ForzaCar, CarDims, Sheet]:
     source, sheet = Source(Path(game), spec.car), Sheet()
     build = Builder(
         source,
@@ -719,7 +816,11 @@ def read_car(game: Path, folder: Path, spec: Spec, *, police: bool = False) -> t
     place = {w.name: w.position for w in source.car.wheels}
     (radius, width, outer), (rear_radius, rear_width, rear_outer) = _tyre(front), _tyre(rear)
     colours = [paint.ForzaColour(i, rgb, True, "") for i, rgb in enumerate(spec.colours)]
-    scene = SceneInputs(list(build.cabin.values()), {}, colours)
+    cockpit = list(build.cabin.values())
+    if cabin_from is not None:
+        _own_dash_inside(build.sections)
+        cockpit = cabin(cabin_from, folder, spec.cabin, list(build.sections.values()), open_top=spec.open_top)
+    scene = SceneInputs(cockpit, {}, colours)
     scene.plate_locators = tuple(build.plates)
     scene.bare_front = not any("BumperF" in p.bone for p in build.plates)
     if build.spoiler is not None:

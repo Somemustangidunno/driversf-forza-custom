@@ -20,6 +20,13 @@ class NameplateBadges(unittest.TestCase):
         out = ga.badge_with_line(badge, "Grand Cherokee (WK2)")
         self.assertTrue(out.w <= 98 and out.h <= 34)
 
+    def test_a_plate_too_wide_for_its_cell_keeps_its_place(self):
+        for width in (98, 100):  # DSF's own logotypes are up to 100 wide
+            plate = ga.Image(width, 24, bytes([255] * width * 24 * 4))
+            plate.kind = "plate"
+            rows = ga._glyph_layer(None, plate).array()[..., 3].any(1).nonzero()[0]
+            self.assertLess(rows[-1], ga.PLATE_CELL[1] + 45)
+
     def test_table(self):
         table = ga.badge_table()
         self.assertGreater(len(table), 150)
