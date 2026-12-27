@@ -253,6 +253,7 @@ def _plan_entries(
             entry["Manufacturer"], entry["ManufacturerName"] = makes[group]
         else:
             entry["ManufacturerName"] = names.id_of(group)
+        if group not in makes or group in g.MISPLACED_BADGES:
             if group not in badge_codes and (folder / "badge.png").exists():
                 badge_codes[group], code = code, code + 1
                 glyph_paths[badge_codes[group]] = ("badge", folder / "badge.png")

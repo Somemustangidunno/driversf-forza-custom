@@ -446,26 +446,54 @@ def car_database(base: Path, spec: Spec, dims, box, sections: list, out: Path) -
     return out
 
 
-def game_folder(given: Path | None = None) -> Path | None:
-    """Hot Pursuit (2010): the given folder, else Steam's libraries."""
-    if given is not None:
-        return Path(given) if (Path(given) / "VEHICLES").is_dir() else None
+def _steam_libraries() -> list[Path]:
     import winreg
 
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as key:
             steam = Path(winreg.QueryValueEx(key, "SteamPath")[0])
     except OSError:
-        return None
+        return []
     text = ""
     for name in ("steamapps/libraryfolders.vdf", "config/libraryfolders.vdf"):
         if (steam / name).is_file():
             text += (steam / name).read_text(encoding="utf-8", errors="replace")
-    for library in [str(steam), *re.findall(r'"path"\s+"([^"]+)"', text)]:
-        folder = Path(library.replace("\\\\", "\\")) / "steamapps" / "common" / STEAM
-        if (folder / "VEHICLES").is_dir():
-            return folder
+    return [Path(p.replace("\\\\", "\\")) for p in [str(steam), *re.findall(r'"path"\s+"([^"]+)"', text)]]
+
+
+def game_folder(given: Path | None = None) -> Path | None:
+    """Hot Pursuit (2010): the given folder, else Steam's libraries."""
+    if given is not None:
+        return Path(given) if (Path(given) / "VEHICLES").is_dir() else None
+    folders = (library / "steamapps" / "common" / STEAM for library in _steam_libraries())
+    return next((f for f in folders if (f / "VEHICLES").is_dir()), None)
+
+
+def remastered_folder() -> Path | None:
+    """Hot Pursuit Remastered: in Steam's libraries, or a folder of a library's drive (another shop's copy)."""
+    libraries = _steam_libraries()
+    for place in [*(x / "steamapps" / "common" for x in libraries), *dict.fromkeys(Path(x.anchor) for x in libraries)]:
+        for folder in place.glob("*Hot Pursuit*Remastered*") if place.is_dir() else ():
+            if (folder / "VEHICLES").is_dir():
+                return folder
     return None
+
+
+def game_emblem(game: Path, spec: Spec) -> bytes | None:
+    """The garage card's logo of the game the car is from: the Remastered's where that has the car too (and the player has it), else
+    Hot Pursuit's (the E7 and the SLR 722 are only in the 2010 game)."""
+    from dsfforza.game import gui_assets as gui
+    from dsfforza.game import nfs_logos
+
+    again = remastered_folder()
+    logo = None
+    if again is not None and (again / "VEHICLES" / f"VEH_{spec.car}_MS.BIN").is_file():
+        logo = nfs_logos.game_logo(again, remastered=True)
+    if logo is None:
+        logo = nfs_logos.game_logo(game, remastered=False)
+    if logo is None:
+        return None
+    return gui.picture_dds(gui.forza_emblem_tile(gui.Image.from_array(logo)), fh4.template())
 
 
 def _cabin_folder(spec: Spec) -> Path | None:
@@ -574,7 +602,9 @@ def images(archive: Path, spec: Spec, game: Path, isos: list[Path], backdrop, pn
     plate = nfs_logos.nameplate(spec.media, spec.model) or gui.nameplate(spec.model)
     plate.kind = "plate"
     picture = gui.finish_picture(gui.render_car(archive, SPOOL), badge, plate, backdrop, fh4.template(), png)
-    return {dsfcar.BADGE: dsfcar._png_bytes(badge), dsfcar.PLATE: dsfcar._png_bytes(plate), dsfcar.PICTURE: picture}
+    images = {dsfcar.BADGE: dsfcar._png_bytes(badge), dsfcar.PLATE: dsfcar._png_bytes(plate), dsfcar.PICTURE: picture}
+    emblem = game_emblem(game, spec)
+    return images | {dsfcar.EMBLEM: emblem} if emblem is not None else images
 
 
 def build(dsf: Path, out: Path, game: Path, base_db: Path, isos: list[Path], names=None, log=print) -> list[Path]:

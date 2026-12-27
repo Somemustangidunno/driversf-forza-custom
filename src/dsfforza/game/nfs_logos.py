@@ -1,17 +1,19 @@
-"""The model logos of the player's own Need for Speed: Hot Pursuit (2010) for the nameplates (tools/batches/hp-nameplates.tsv).
+"""The model logos of the player's own Need for Speed: Hot Pursuit (2010) for the nameplates (tools/batches/hp-nameplates.tsv), and its and
+the Remastered's own logo for the garage cards.
 
 `UI/IMAGES` holds them as 512 x 128 textures, 32 bits a pixel, white on nothing. Without the game the cars keep their lettering.
 """
 
 from __future__ import annotations
 
+import struct
 from functools import cache
 from pathlib import Path
 
 import numpy as np
 
 from dsfforza import REPO
-from dsfforza.formats import nfs_car
+from dsfforza.formats import dds, nfs_car
 
 TABLE = REPO / "tools" / "batches" / "hp-nameplates.tsv"
 SIZE = (512, 128)
@@ -47,6 +49,39 @@ def _logos(game: Path) -> dict[int, np.ndarray]:
         if len(out) == len(wanted):
             break
     return out
+
+
+# The games' own logos, in UI/GROUPS: (bundle, the last digits of the texture's id)
+ORIGINAL, REMASTERED = ("623967.BNDL", 0x70E4656), ("1091124.BNDL", 0xE3C1B9E9)
+DXT5 = 0x4D  # DXGI's number for it, at +0x2C of a Remastered texture's header; the size is at +0x34
+
+
+@cache
+def game_logo(game: Path, *, remastered: bool) -> np.ndarray | None:
+    """RGBA of the logo of Hot Pursuit in the folder `game`, cut to what is drawn; None when it is not there."""
+    name, number = REMASTERED if remastered else ORIGINAL
+    path = Path(game) / "UI" / "GROUPS" / name
+    if not path.is_file():
+        return None
+    r = next((r for r in nfs_car.read(path) if r.id & 0xFFFFFFFF == number), None)
+    if r is None:
+        return None
+    if remastered:
+        (kind,), (w, h) = struct.unpack_from("<I", r.blocks[0], 0x2C), struct.unpack_from("<2H", r.blocks[0], 0x34)
+        if kind != DXT5:
+            return None
+        rgba = dds.decode_dds(dds.dds_header(w, h, 1, None, b"DXT5") + r.blocks[1][: w * h])[2]
+        rgba = np.frombuffer(bytes(rgba), np.uint8).reshape(h, w, 4)
+    else:
+        fourcc, w, h, data = nfs_car.texture(r)
+        if fourcc.encode("latin1") == BGRA:
+            rgba = np.frombuffer(data, np.uint8, w * h * 4).reshape(h, w, 4)[..., [2, 1, 0, 3]]
+        else:
+            size = w * h if fourcc == "DXT5" else w * h // 2
+            rgba = dds.decode_dds(dds.dds_header(w, h, 1, None, fourcc.encode()) + data[:size])[2]
+            rgba = np.frombuffer(bytes(rgba), np.uint8).reshape(h, w, 4)
+    ys, xs = np.nonzero(rgba[..., 3] >= SEEN)
+    return rgba[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1].copy()
 
 
 def _on_two_lines(rgba: np.ndarray) -> np.ndarray:

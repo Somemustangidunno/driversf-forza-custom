@@ -3369,6 +3369,11 @@ def compose_picture(car: Image, badge: Image | None, plate: Image | None, backdr
     return out
 
 
+# Makers whose badge in DSF's own font is not to be used: Lamborghini's is a third of the others' size and stands 31 px right of the
+# middle (the other 34: 1.5 at the most). Their cars show Forza's logo, on the cards and on the HUD (the SFPD fork).
+MISPLACED_BADGES = frozenset({"LAMBORGHINI"})
+
+
 def vanilla_glyph(sheet: Image, records: dict, code: int, kind: str) -> Image | None:
     """A vanilla vehicles_font glyph (glyph_images' sheet and records) as an Image that keeps
     its cell offsets (`cell`), or None when the font has no such glyph on page 0 (where every
@@ -5120,7 +5125,7 @@ def plan_wide_glyphs(
     for car in cars:
         media, t = car["media"], texts[car["media"]]
         key = t.get("dsf_make") or dsf_make(t["make"], t["model"])
-        if key not in makes:
+        if key not in makes or key in MISPLACED_BADGES:
             badge_cars.setdefault(key, []).append(media)
         if stock_model(models, key, t["model"], norm_models) is None:
             emblem = emblem_map.get(media)
@@ -5478,7 +5483,11 @@ def _build(
         media = car["media"]
         t = texts[media]
         key = t["dsf_make"]
-        badge = vanilla_glyph(font_sheet, font_records, makes[key][0], "badge") if key in makes else None
+        badge = (
+            vanilla_glyph(font_sheet, font_records, makes[key][0], "badge")
+            if key in makes and key not in MISPLACED_BADGES
+            else None
+        )
         if badge is None:
             badge = badge_glyph(logos(key) or logos(t["make"]) or maker_badge(key))
         return badge, resolved[media].image
