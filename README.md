@@ -5,7 +5,7 @@ also adds **77 new police cars!!!!!**, wow isn't that cool?! they're all built f
 
 !!! note: pls dont create a new game after installing, game won't load
 
-primarily AI assisted
+primarily AI made
 
 ## What the fork adds
 
