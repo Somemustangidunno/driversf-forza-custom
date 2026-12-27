@@ -35,6 +35,7 @@ int mod_emp_selftest();
 int mod_units_selftest();
 int mod_escape_selftest();
 int mod_ai_drivers_selftest();
+int mod_staged_chase_selftest();
 long mod_render_dropped();
 uint32_t mod_render_submodel_overflow_allocs();
 uint32_t mod_render_submodel_slabs();
@@ -350,7 +351,7 @@ int main(int argc, char** argv)
     CHECK(test(list, nullptr, 2200, 0) == 1 && test(list, nullptr, 2200, 1) == 1);
     CHECK(test(list, nullptr, 8000000 + 2, 0) == 0);           // [archive] packages=0: no car packages
     CHECK(test(list, nullptr, 8000000 + 0x4000 + 1, 0) == 0);  // nor a package of ID 1
-    CHECK(test(list, nullptr, 8000000 + 0x5010, 0) == 0);      // past the magic range: the flag list's answer
+    CHECK(test(list, nullptr, 8000000 + 0x8010, 0) == 0);      // past the magic range: the flag list's answer
     // Full vanilla list: a scratch slot instead of a NULL write.
     for (int i = 0; i < 0x130; i++) list[0x38 / 4 + 2 * i] = 1000 + i;
     int* d = slot(list, nullptr, 50);
@@ -716,6 +717,7 @@ int main(int argc, char** argv)
     CHECK(mod_units_selftest() == 0);
     CHECK(mod_escape_selftest() == 0);
     CHECK(mod_ai_drivers_selftest() == 0);
+    CHECK(mod_staged_chase_selftest() == 0);
     printf("%s (%d failures); log: %s\\dsfcars.log\n", failures ? "FAILED" : "ok", failures, dsf_plugin_dir());
     return failures ? 1 : 0;
 }

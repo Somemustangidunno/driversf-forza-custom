@@ -1,7 +1,7 @@
 diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 --- a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 +++ b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-@@ -4,8 +4,1326 @@
+@@ -4,8 +4,1188 @@
    addUserUpdateFunction("FelonyRework_managingFelonyBackup", FelonyRework_felonyBackupManagerChecks, 120)
  end
  
@@ -335,67 +335,20 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  return level
 +end
 +
-+-- The mod menu's "Chase: Copy of Current Car": one of the game's own staged chases, with a copy of the car you drive as the suspect and a police
-+-- car of its class after it. No pursuit starts by itself: shift into the suspect or into the police car and it does, by the functions the
-+-- engine calls for its own (StartGetawayFromTrafficEvent, StartChaseFromTrafficEvent). The roles and behaviours are the engine's names.
-+FelonyRework_stagedDistance = { suspect = 200, cop = 165 }  -- m ahead of you (they stand for a second or two before they go)
-+FelonyRework_stagedLeave = 700  -- m from you at which the two are let go
++-- The mod menu's "Chase: Copy of Current Car": one of the game's own police chases (its traffic events), now, with a copy of the car you drive as
++-- the suspect and police cars of its class. The game spawns, drives and clears the cars; the plugin (dsfcars.asi, mod_staged_chase) only answers its
++-- questions. No pursuit starts by itself: shift into the suspect or into a police car, as with any chase the game stages.
++FelonyRework_stagedWait = 60  -- s until it is called off (the game looks for a place near you as you drive)
 +stagedChase = nil
 +
-+local function stagedCar(model, distance, player)
-+  local cars = Spawn.Spawn({ type = "InFrontOfVehicle", distanceInFront = distance, vehicle = player, direction = "with", position = "randomLane",
-+    heading = player.heading, desiredSpeed = 0, vehicles = { { modelID = model } } })
-+  return cars and cars[1] and vehicleManager.registerVehicle({ gameVehicle = cars[1] })
++local function stagedAsk(signal)
++  local ok, answer = pcall(function() return ProfileSettings.GetVehicleUnlocked(8000000 + 0x6000 + signal) end)
++  return ok and (answer == true or (tonumber(answer) or 0) ~= 0)
 +end
 +
-+-- registerVehicle calls a spawned car "Script" at once, but the game's Orphanage takes it a moment later, unless it is a scripted one, and gives it
-+-- a driver of its own (the engine stopped at a second driver: int3 0x40E434) or clears it away (the crash in the chase, both 2026-12-28).
-+-- So: scripted from the start, taken back whenever the Orphanage has it, and no driver of ours before both have been ours for a while.
-+FelonyRework_stagedSettle = 1    -- s both cars have to stay ours
-+FelonyRework_stagedGiveUp = 6    -- s after which the chase is called off
-+local function stagedOwn(car)
-+  local gameVehicle = car.gameVehicle
-+  SNV.CreateSNVFromGV(gameVehicle)
-+  SNV.setScriptedState(SNV.getSNVFromGameVehicle(gameVehicle), true)
-+  if gameVehicle.owner ~= "Script" then
-+    gameVehicle.owner = "Script"
-+  end
-+  car:setDebugRequiredVehicles(true)
-+  PatrollingVehicleManager.RemovePatrollingVehicle(gameVehicle)
-+end
-+
-+local function stagedOwners(suspect, cop)
-+  local function owner(car)
-+    local ok, name = pcall(function() return car.gameVehicle.owner end)
-+    return ok and tostring(name) or "gone"
-+  end
-+  return "owners: suspect " .. owner(suspect) .. ", police car " .. owner(cop)
-+end
-+
-+-- Each step on its own, so the log says which one the engine did not take.
-+local function stagedStep(what, fn, ...)
-+  local ok, result = pcall(fn, ...)
-+  if not ok then
-+    print("[Staged chase] " .. what .. " failed: " .. tostring(result))
-+  end
-+  return ok
-+end
-+
-+-- As parkedvehicles.lua deletes its own.
-+local function stagedDelete(car)
-+  SNV.canBeDeleted((SNV.getSNVFromGameVehicle(car.gameVehicle)))
-+  local agent = vehicleManager.vehiclesByGameVehicle[car.gameVehicle]
-+  if agent then
-+    agent:delete()
-+  else
-+    GameVehicleResource.destroy(car.gameVehicle)
-+  end
-+end
-+
-+local function stagedAI(car, role, ...)
-+  stagedStep(role .. " stop", ActiveLifeAI.stopActiveLife, car)
-+  stagedStep(role .. " role", ActiveLifeAI.createActiveLife, car, role)
-+  stagedStep(role .. " behaviour", ActiveLifeAI.setBehaviour, car, ...)
++local function stagedSay(text)
++  print("[Staged chase] " .. text)
++  pcall(feedbackSystem.menusMaster.primaryTextPromptParam, { prompt = text, priority = 1, overrideTime = 6, felony = true })
 +end
 +
 +function FelonyRework_stageChase()
@@ -411,122 +364,31 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    print("[Staged chase] no police car of the " .. bracket.kind .. " class is loaded")
 +    return false
 +  end
-+  local suspect = stagedCar(player.model_id, FelonyRework_stagedDistance.suspect, player)
-+  local cop = suspect and stagedCar(units[math.random(#units)], FelonyRework_stagedDistance.cop, player)
-+  if not cop then
-+    print("[Staged chase] no room for the cars here")
-+    if suspect then stagedStep("delete", stagedDelete, suspect) end
++  local unit = units[math.random(#units)]
++  pcall(TrafficEventsManager.SetEnable, true)
++  stagedAsk(player.model_id)
++  if not stagedAsk(0x1000 + unit) then
++    stagedSay("ANOTHER CHASE IS NEARBY")
 +    return false
 +  end
-+  stagedChase = { suspect = suspect, cop = cop, from = g_NetworkTime, class = bracket.kind }
-+  stagedStep("claim", stagedOwn, suspect)
-+  stagedStep("claim", stagedOwn, cop)
-+  addUserUpdateFunction("FelonyRework_stagedChase", FelonyRework_stagedWait, 1)
++  stagedChase = { from = g_NetworkTime }
++  print(string.format("[Staged chase] asked for: suspect %s, police cars %s (%s class)", tostring(player.model_id), tostring(unit), bracket.kind))
++  addUserUpdateFunction("FelonyRework_stagedChase", FelonyRework_stagedStep, 15)
 +  return true
 +end
 +
-+-- Until both cars have been ours for a while; then the chase goes.
-+function FelonyRework_stagedWait()
-+  local staged, now = stagedChase, g_NetworkTime
-+  local ok, ours = pcall(function()
-+    local both = true
-+    for _, car in ipairs({ staged.suspect, staged.cop }) do
-+      if car.gameVehicle.owner ~= "Script" then
-+        print("[Staged chase] a car was taken by " .. tostring(car.gameVehicle.owner) .. " after " .. string.format("%.1f", now - staged.from) .. " s, taken back")
-+        stagedOwn(car)
-+        both = false
-+      end
-+    end
-+    return both
-+  end)
-+  if not ok or now - staged.from > FelonyRework_stagedGiveUp then
-+    print("[Staged chase] called off: " .. (ok and "the cars do not stay ours, " .. stagedOwners(staged.suspect, staged.cop) or tostring(ours)))
-+    stagedStep("delete", stagedDelete, staged.suspect)
-+    stagedStep("delete", stagedDelete, staged.cop)
-+    return FelonyRework_stagedEnd("not started")
-+  end
-+  staged.ours = ours and (staged.ours or now) or nil
-+  if staged.ours and now - staged.ours >= FelonyRework_stagedSettle then
-+    removeUserUpdateFunction("FelonyRework_stagedChase")
-+    FelonyRework_stagedGo()
-+  end
-+end
-+
-+function FelonyRework_stagedGo()
-+  local suspect, cop = stagedChase.suspect, stagedChase.cop
-+  stagedAI(suspect.gameVehicle, "getaway", "Getaway")
-+  stagedAI(cop.gameVehicle, "getawayCop", "Chase", suspect.gameVehicle)
-+  stagedStep("lights", GameVehicleResource.setLights, { gameVehicle = cop.gameVehicle, LightType = "Siren", State = true })
-+  stagedStep("siren", GameVehicleResource.setSiren, cop.gameVehicle, true)
-+  FelonyRework_copDriver(cop.gameVehicle)
-+  addUserUpdateFunction("FelonyRework_stagedChase", FelonyRework_stagedStep, 6)
-+  print(string.format("[Staged chase] suspect %s, police car %s (%s class): shift into either; %s", tostring(suspect.gameVehicle.model_id),
-+    tostring(cop.gameVehicle.model_id), stagedChase.class, stagedOwners(suspect, cop)))
-+end
-+
-+-- For the log: whose the cars are in the first seconds after you joined.
-+local function stagedWatch(suspect, cop)
-+  local from, at = g_NetworkTime, 0
-+  addUserUpdateFunction("FelonyRework_stagedWatch", function()
-+    if g_NetworkTime - from >= at then
-+      print("[Staged chase] " .. at .. " s after you joined, " .. stagedOwners(suspect, cop))
-+      at = at + 2
-+      if at > 10 then removeUserUpdateFunction("FelonyRework_stagedWatch") end
-+    end
-+  end, 6)
-+end
-+
-+function FelonyRework_stagedEnd(why)
-+  print("[Staged chase] over: " .. why)
-+  removeUserUpdateFunction("FelonyRework_stagedChase")
-+  stagedChase = nil
-+end
-+
 +function FelonyRework_stagedStep()
-+  local suspect, cop = stagedChase.suspect, stagedChase.cop
-+  local ok, near, wrecked = pcall(function()
-+    local at = localPlayer.position or localPlayer.currentVehicle.gameVehicle.position
-+    local function reach(car)
-+      local dx, dz = car.gameVehicle.position.x - at.x, car.gameVehicle.position.z - at.z
-+      return math.sqrt(dx * dx + dz * dz)
-+    end
-+    return math.min(reach(suspect), reach(cop)), suspect.gameVehicle.damage >= 1 or cop.gameVehicle.damage >= 1
-+  end)
-+  if not ok then
-+    return FelonyRework_stagedEnd("a car is gone")
++  local over
++  if stagedAsk(0x2001) then
++    over = "POLICE CHASE NEARBY"
++  elseif Getaway.IsAGetawayActive() or Chase.IsAChaseActive() or g_NetworkTime - stagedChase.from > FelonyRework_stagedWait then
++    over = "NO CHASE COULD BE STAGED HERE"
 +  end
-+  if near > FelonyRework_stagedLeave then  -- (a script's cars stay for good unless they are deleted)
-+    for _, car in ipairs({ suspect, cop }) do
-+      pcall(function() car:setDebugRequiredVehicles(false) end)
-+      stagedStep("delete", stagedDelete, car)
-+    end
-+    return FelonyRework_stagedEnd("out of reach")
-+  end
-+  if stagedChase.quiet then
-+    return
-+  end
-+  local driven = not localPlayer.inZap and not localPlayer.zapTransition and localPlayer.currentVehicle and localPlayer.currentVehicle.gameVehicle
-+  if driven == suspect.gameVehicle and not Getaway.IsAGetawayActive() then
-+    FelonyRework_stagedEnd("you are the suspect")
-+    stagedWatch(suspect, cop)
-+    local from = g_NetworkTime
-+    felony_getaway.StartGetawayFromTrafficEvent(suspect.gameVehicle)
-+    addUserUpdateFunction("FelonyRework_stagedJoin", function()  -- the police car is its first chaser once the pursuit runs
-+      if Getaway.IsAGetawayActive() then
-+        stagedStep("chaser", felony_getaway.addChaser, suspect.gameVehicle, cop.gameVehicle)
-+      elseif g_NetworkTime - from < 10 then
-+        return
-+      end
-+      removeUserUpdateFunction("FelonyRework_stagedJoin")
-+    end, 1)
-+  elseif driven == cop.gameVehicle and not Chase.IsAChaseActive() then
-+    FelonyRework_stagedEnd("you are the police")
-+    stagedWatch(suspect, cop)
-+    felony_chase.StartChaseFromTrafficEvent(suspect.gameVehicle, cop.gameVehicle)
-+  elseif wrecked or Getaway.IsAGetawayActive() or Chase.IsAChaseActive() then
-+    pcall(GameVehicleResource.setSiren, cop.gameVehicle, false)
-+    print("[Staged chase] nothing to join any more: " .. (wrecked and "a car is wrecked" or "another pursuit started"))
-+    stagedChase.quiet = true  -- until you are away from them
++  if over then
++    stagedAsk(0x2002)
++    removeUserUpdateFunction("FelonyRework_stagedChase")
++    stagedChase = nil
++    stagedSay(over)
 +  end
 +end
 +
@@ -1328,7 +1190,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
      if localPlayer.primaryFelony.getawayGameVehicle then
  	  if localPlayer.primaryFelony.settings.getawayMode == "Cop" or localPlayer.primaryFelony.settings.chaseMode == "Cop" then
  	    FelonyRework_felonyBackupManager()
-@@ -21,6 +1339,21 @@
+@@ -21,6 +1201,21 @@
  	  felonyChaseBackupEnable = false
  	  felonyChaseCurrentVehicleOrEvader = nil
  	  forceUpdateSpooledPoliceVehicles = false
@@ -1350,7 +1212,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
  	  getawayFastVehicle = false
  	  getawayHeavyVehicle = false
  	  InterceptorBackup = false
-@@ -61,6 +1394,7 @@
+@@ -61,6 +1256,7 @@
  	  SWATBackupCheckComplete = true
  	end
    end
@@ -1358,7 +1220,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if Chase.IsAChaseActive() then
      if task then
  	  if not felonyChaseBackupMissionCheck then
-@@ -106,102 +1440,89 @@
+@@ -106,102 +1302,89 @@
  
  getawayFastVehicle = false
  interceptorBackupInvalid = false
@@ -1535,7 +1397,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    end
  end
  
-@@ -209,82 +1530,1067 @@
+@@ -209,82 +1392,1067 @@
  SWATBackup = false
  SWATBackupInvalid = false
  function FelonyRework_felonySWATBackup()
@@ -2668,7 +2530,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if SWATBackupCheckComplete then
      SWATBackupCheckComplete = false
    end
-@@ -394,7 +2700,7 @@
+@@ -394,7 +2562,7 @@
      felonyChaseBackupValid = false
    end
    if validCopModelSet and felonyChaseBackupValid and validCopModelsChecked then
