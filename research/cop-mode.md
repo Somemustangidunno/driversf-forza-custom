@@ -43,6 +43,11 @@ regular cars from 3, Cross, the fast-car rule, the 175 mph rule).
 `felonyTimer` (started by `FelonyRework_felonyTime`). It does not use willpower. It feeds the backup model and the Corvette rates. It
 is not shown anywhere: the HUD counter in a cop pursuit shows the number of chasers (`no_of_cops`), not a level.
 
+**2026-12-27:** the suspect's car sets the level (`FelonyRework_copStep`): 11 to 22 s into the chase it goes to the car's row of
+`FelonyRework_takeoverTiers` (its top speed, as the player's car as the suspect), the four minutes a level add to it from there, and
+the first backup of that level comes 8 s later whatever the cooldown. The scanner announces the state units and the feds from it.
+Simulated (`luacop`), not yet driven.
+
 ## What the scanner does not get in a cop pursuit
 
 - No `[Scanner] state`, `unit`, `cutscene` or `stunt` lines: the Lua that prints them runs only for `Getaway`.

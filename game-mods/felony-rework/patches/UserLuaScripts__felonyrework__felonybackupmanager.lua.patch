@@ -1,7 +1,7 @@
 diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 --- a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 +++ b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-@@ -4,8 +4,1067 @@
+@@ -4,8 +4,1093 @@
    addUserUpdateFunction("FelonyRework_managingFelonyBackup", FelonyRework_felonyBackupManagerChecks, 120)
  end
  
@@ -255,11 +255,15 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +copLevelMax = 1
 +copWrecks = 0
 +copLastLevel = nil
++copBase = 1            -- the level the suspect's car set (FelonyRework_copStep)
++copRaiseAt = nil       -- when it sets it
++copBackupAt = nil      -- when the first unit of that level is sent
 +function FelonyRework_copStart()
 +  if not scannerCopMode() then
 +    return
 +  end
 +  copLevelMax, copWrecks, copLastLevel = 1, 0, nil
++  copBase, copRaiseAt, copBackupAt = 1, nil, nil
 +  scannerUnitsSeen, scannerCarsSeen, wreckedCops = {}, {}, {}
 +  print("[Scanner] cop start")
 +end
@@ -270,6 +274,27 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  end
 +  print("[Scanner] cop end how=" .. tostring(how))
 +  copLevelMax, copWrecks, copLastLevel = 1, 0, nil
++end
++
++-- In a pursuit where you are the cop the suspect's car sets the level as yours does when you are the suspect: a while into the chase it goes
++-- to the car's row of FelonyRework_takeoverTiers, and the time he has been on the run adds to it from there (FelonyRework_pursuitLevel).
++FelonyRework_copBackupDelay = 8  -- s from the new level to its first unit (its cars are loaded in between), whatever the backup's cooldown
++function FelonyRework_copStep()
++  if not scannerCopMode() or not felonyTimerActive or copBase > 1 then
++    return
++  end
++  local tier = FelonyRework_playerTier()  -- (the pursued car's)
++  if not tier then
++    return
++  end
++  if not copRaiseAt then
++    local delay = tier.kind == "feds" and FelonyRework_takeoverDelay or FelonyRework_stateDelay
++    copRaiseAt = g_NetworkTime + delay[1] + math.random() * (delay[2] - delay[1])
++  elseif g_NetworkTime >= copRaiseAt then
++    copBase, copBackupAt = tier.level, g_NetworkTime + FelonyRework_copBackupDelay
++    print(string.format("[Scanner] %s raises the cop pursuit to level %d",
++      tier.kind == "feds" and "takeover" or tier.kind == "state" and "state rule" or "level rule", tier.level))
++  end
 +end
 +
 +-- "[Scanner] state ..." every 1.5 s of a pursuit: the player's speed (m/s), damage, how many cops chase and how far the
@@ -823,6 +848,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +
 +function FelonyRework_scannerStep()
 +  pcall(FelonyRework_crossStep)
++  pcall(FelonyRework_copStep)
 +  pcall(scannerCutsceneStep)
 +  if scannerPursuitOn() and (scannerStateAt == nil or g_NetworkTime - scannerStateAt >= 1.5 or g_NetworkTime < scannerStateAt) then
 +    scannerStateAt = g_NetworkTime
@@ -1069,7 +1095,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
      if localPlayer.primaryFelony.getawayGameVehicle then
  	  if localPlayer.primaryFelony.settings.getawayMode == "Cop" or localPlayer.primaryFelony.settings.chaseMode == "Cop" then
  	    FelonyRework_felonyBackupManager()
-@@ -21,6 +1080,21 @@
+@@ -21,6 +1106,21 @@
  	  felonyChaseBackupEnable = false
  	  felonyChaseCurrentVehicleOrEvader = nil
  	  forceUpdateSpooledPoliceVehicles = false
@@ -1091,18 +1117,107 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
  	  getawayFastVehicle = false
  	  getawayHeavyVehicle = false
  	  InterceptorBackup = false
-@@ -61,6 +1135,7 @@
- 	  SWATBackupCheckComplete = true
- 	end
+@@ -35,256 +1135,1225 @@
    end
-+  FelonyRework_felonyCorvetteHeatBackup()
-   if Chase.IsAChaseActive() then
-     if task then
- 	  if not felonyChaseBackupMissionCheck then
-@@ -106,102 +1181,89 @@
+ end
  
- getawayFastVehicle = false
- interceptorBackupInvalid = false
+-interceptorBackupCheckComplete = false
+-SWATBackupCheckComplete = false
+-felonyBackupCheckComplete = false
+-felonyChaseBackupMissionCheck = false
+-felonyChaseBackupEnable = false
+-forceFelonyTableUpdate = false
+-forceSWATBackup = false
+-FelonyRework_invalidChaseMissionTable = {
+-  "Exposition 06 Law Breaker (cop)",
+-  "E3Chase",
+-  "ClassicChase1"
+-}
+-function FelonyRework_felonyBackupManager()
+-  local task = localPlayer.getTaskObject()
+-  if not interceptorBackupCheckComplete and interceptorBackupInvalid ~= true then
+-    FelonyRework_felonyInterceptorBackup()
+-	if InterceptorBackup then
+-	  interceptorBackupCheckComplete = true
+-	end
+-  end	
+-  if not SWATBackupCheckComplete and SWATBackupInvalid ~= true then
+-	FelonyRework_felonySWATBackup()
+-	if SWATBackup then
+-	  SWATBackupCheckComplete = true
+-	end
++interceptorBackupCheckComplete = false
++SWATBackupCheckComplete = false
++felonyBackupCheckComplete = false
++felonyChaseBackupMissionCheck = false
++felonyChaseBackupEnable = false
++forceFelonyTableUpdate = false
++forceSWATBackup = false
++FelonyRework_invalidChaseMissionTable = {
++  "Exposition 06 Law Breaker (cop)",
++  "E3Chase",
++  "ClassicChase1"
++}
++function FelonyRework_felonyBackupManager()
++  local task = localPlayer.getTaskObject()
++  if not interceptorBackupCheckComplete and interceptorBackupInvalid ~= true then
++    FelonyRework_felonyInterceptorBackup()
++	if InterceptorBackup then
++	  interceptorBackupCheckComplete = true
++	end
++  end	
++  if not SWATBackupCheckComplete and SWATBackupInvalid ~= true then
++	FelonyRework_felonySWATBackup()
++	if SWATBackup then
++	  SWATBackupCheckComplete = true
++	end
++  end
++  FelonyRework_felonyCorvetteHeatBackup()
++  if Chase.IsAChaseActive() then
++    if task then
++	  if not felonyChaseBackupMissionCheck then
++        for index, missionName in pairs(FelonyRework_invalidChaseMissionTable) do
++	      if (task.coreData.instance.challenge.name) == missionName then
++	        felonyChaseBackupEnable = false
++	        felonyChaseBackupMissionCheck = true
++	        print("Felony chase backup disabled for mission " .. tostring(missionName))
++		    break
++          else
++		    felonyChaseBackupEnable = true
++		    felonyChaseBackupMissionCheck = true
++          end
++	    end
++      end
++    else
++      felonyChaseBackupEnable = true
++	end
++  end
++  if felonyChaseBackupEnable and Chase.IsAChaseActive() then
++    if not delayFelonyChaseBackup then
++	  delayFelonyChaseBackupTimer = g_NetworkTime
++	  delayFelonyChaseBackup = true
++	end
++	if delayFelonyChaseBackup then
++	  if g_NetworkTime - delayFelonyChaseBackupTimer >= 5 then
++	    if not localPlayer.inZap then
++          FelonyRework_felonyChaseBackupManager()
++		end
++	  end
++	end
++  end
++  if not felonyBackupCheckComplete then
++    if SWATBackup or InterceptorBackup then
++	  if SWATBackup and not FelonyRework_tableContainsValue(FelonyRework_spooledPoliceVehicles, 118) then
++        table.insert(FelonyRework_spooledPoliceVehicles, 118)
++	    print("ADDED MODEL ID: " .. tostring(118))
++	  end
++      felonyBackupCheckComplete = true
++    end
++  end
++end
++
++getawayFastVehicle = false
++interceptorBackupInvalid = false
 +-- The speed the HUD shows for a world speed in mph: up to 22 m/s as it is, above that
 +-- x (1 + ((v - 22) * 0.00995) ^ 1.7), at most x 1.3 (FUN_008994F0, as dsfcars' handling).
 +function FelonyRework_hudMph(worldMph)
@@ -1158,200 +1273,61 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  end
 +end
 +
- function FelonyRework_felonyInterceptorBackup()
--  local interceptorVehicles = {
--	134,
--	135,
--	162,
--	163,
--	182,
--	189,
--	207,
--	210,
--	211,
--	212,
--	214,
--	216,
--	221,
--	224,
--	225,
--	226,
--	232,
--	240,
--	241,
--	242,
--	243,
--	244,
--	125,
--	126,
--	133,
--	255,
--	119,
--	139,
--	143,
--	142,
--	142,
--	300,
--	279,
--	151,
--	181,
--	189,
--	193,
--	194,
--	195,
--	206,
--	213,
--	227,
--	299,
--	228,
--	229,
--	278,
--	275
--  }
--  local MissionTable = {
++function FelonyRework_felonyInterceptorBackup()
 +  local allowed = missionAllows({
-     "Tanner & Jones Mission 1",
--	"Tanner and Jones 6",
--	"Breaking news",
++    "Tanner & Jones Mission 1",
 +    "Tanner and Jones 6",
 +    "Breaking news",
-     "Breaking news 2",
-     "Felony lure",
-     "Mass Chase",
-     "Race away"
--  }
--  local modelIDs = interceptorVehicles
--  for i = 1, #modelIDs do
--    local modelID = modelIDs[i] 
--    if localPlayer.primaryFelony.getawayGameVehicle.model_id == (modelIDs[i]) then
--	  getawayFastVehicle = true
--      local task = localPlayer.getTaskObject()
--      if task then
--	    for index, missionName in pairs(MissionTable) do
--	      if (task.coreData.instance.challenge.name) == missionName then
--            interceptorBackupValid = true
--			break
--		  else
--		    interceptorBackupValid = false
--          end
--	    end
--	  else
--	   if Chase.IsAChaseActive() then
--		  interceptorBackupValid = true
--		  break
--        end
--	  end
--	end
++    "Breaking news 2",
++    "Felony lure",
++    "Mass Chase",
++    "Race away"
 +  })
 +  if allowed == nil then
 +    allowed = Chase.IsAChaseActive() or Getaway.IsAGetawayActive()
-   end
--  if interceptorBackupValid and not InterceptorBackup then
++  end
 +  interceptorBackupValid = allowed
 +  -- the Corvette (the interceptor) is in the pursuit from felony level 5 on
 +  local interceptorHeat = FelonyRework_pursuitLevel and FelonyRework_pursuitLevel() or 0
 +  if interceptorBackupValid and not InterceptorBackup and interceptorHeat >= FelonyRework_interceptorLevel() then
-     if not TrafficSpooler.IsMissionVehicleLoaded(265) then
--	  TrafficSpooler.SetAsPlayerVehicle(265)
--	  FelonyVehicleSpawnManager.AddModelType(265, 1, nil)
--	  InterceptorBackup = true
--	  print("Interceptor was not spooled has been added")
++    if not TrafficSpooler.IsMissionVehicleLoaded(265) then
 +      -- a model in the spawn tables that is not loaded makes the game spawn Tanner's car: request it, add it once it is in
 +      FelonyRework_requestSpecial(265)
-     elseif TrafficSpooler.IsMissionVehicleLoaded(265) then
--      FelonyVehicleSpawnManager.AddModelType(265, 1, nil)
--	  InterceptorBackup = true
--	  print("Interceptor was added")
++    elseif TrafficSpooler.IsMissionVehicleLoaded(265) then
 +      FelonyRework_addInterceptorModel()
 +      InterceptorBackup = true
 +      print("Interceptor was added")
-     else
--	  InterceptorBackup = false
--	  print("Interceptor backup was valid but couldn't add; something may have failed")
--	end
++    else
 +      InterceptorBackup = false
 +      print("Interceptor backup was valid but couldn't add; something may have failed")
 +    end
-   end
- end
- 
-@@ -209,82 +1271,1062 @@
- SWATBackup = false
- SWATBackupInvalid = false
- function FelonyRework_felonySWATBackup()
--  local heavyVehicles = {
--	246,
--	197,
--	167,
--	201,
--	152,
--	290,
--	284,
--	298,
--	291,
--	285,
--	286,
--	301
--  }
--  local MissionTable = {
++  end
++end
++
++getawayHeavyVehicle = false
++SWATBackup = false
++SWATBackupInvalid = false
++function FelonyRework_felonySWATBackup()
 +  local allowed = missionAllows({
-     "Breaking news",
-     "Breaking news 2",
-     "Felony lure",
-     "Smash tv"
--  }
--  local modelIDs = heavyVehicles
--  for i = 1, #modelIDs do
--    local modelID = modelIDs[i]
--    if localPlayer.primaryFelony.getawayGameVehicle.model_id == (modelIDs[i]) then
--	  getawayHeavyVehicle = true
--      local task = localPlayer.getTaskObject()
--      if task then
--	    for index, missionName in pairs(MissionTable) do
--	      if (task.coreData.instance.challenge.name) == missionName then
--			SWATBackupValid = true
--			break
--		  else
--			SWATBackupValid = false
--          end
--	    end
--	  else
--	    if Getaway.IsAGetawayActive() and not felony_getaway.getCurrentHeatLevel() == nil then
--		  if felony_getaway.getCurrentHeatLevel >= 4 then
--		    SWATBackupValid = true
--		  end
--		end  
--		if Chase.IsAChaseActive() then
--		  SWATBackupValid = true
--		end
--	  end
--	end
++    "Breaking news",
++    "Breaking news 2",
++    "Felony lure",
++    "Smash tv"
 +  })
 +  if allowed == nil then
 +    -- free roam: the SWAT truck comes with felony level 5, with the Corvette
 +    local heat = FelonyRework_pursuitLevel and FelonyRework_pursuitLevel() or 0
 +    allowed = (Chase.IsAChaseActive() or Getaway.IsAGetawayActive()) and heat >= FelonyRework_corvetteFromLevel
-   end
++  end
 +  SWATBackupValid = allowed
-   if SWATBackupValid and not SWATBackup then
--    if not TrafficSpooler.IsMissionVehicleLoaded(118) then 
--	  TrafficSpooler.SetAsPlayerVehicle(118)
--	  FelonyVehicleSpawnManager.AddModelType(118, 1, nil)
--	  SWATBackup = true
--	  print("Fake SWAT were not spooled but have been added")
--	elseif TrafficSpooler.IsMissionVehicleLoaded(118) then
++  if SWATBackupValid and not SWATBackup then
 +    if not TrafficSpooler.IsMissionVehicleLoaded(118) then
 +      FelonyRework_requestSpecial(118)
 +    elseif TrafficSpooler.IsMissionVehicleLoaded(118) then
-       FelonyVehicleSpawnManager.AddModelType(118, 1, nil)
--	  SWATBackup = true
--	  print("Fake SWAT have been added")
++      FelonyVehicleSpawnManager.AddModelType(118, 1, nil)
 +      SWATBackup = true
 +      print("Fake SWAT have been added")
-     else
--	  SWATBackup = false
--	  print("We didn't add fake SWAT; something has likely failed")
--	end
++    else
 +      SWATBackup = false
 +      print("We didn't add fake SWAT; something has likely failed")
 +    end
@@ -1632,7 +1608,8 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +-- The pursuit's felony level (the Corvette rates use it): the
 +-- getaway's own, or, in a pursuit where you are the cop, one per minute the suspect has been on
 +-- the run (1 to 6).
-+-- In a pursuit where you are the cop there is no willpower to give a level, so it is counted: a point a minute the suspect has been on the run,
++-- In a pursuit where you are the cop there is no willpower to give a level: the suspect's car sets one (FelonyRework_copStep), and it goes up
++-- from there by the points below (as first made: a point a minute the suspect has been on the run,
 +-- half a point per chaser wrecked, half a point for a suspect who drives a normal route and a point for a hard one (felony_chase's
 +-- routeDifficulty). A level is a point (1 to 6) and never goes down while the pursuit lasts. Not shown on the HUD.
 +FelonyRework_copLevelPerMinute = 0.25  -- a level every 4 minutes the suspect has been on the run (was 1 a minute)
@@ -1653,7 +1630,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    if not felonyTimerActive then
 +      return nil
 +    end
-+    copLevelMax = math.max(copLevelMax, math.min(6, math.floor(FelonyRework_copLevelPoints()) + 1))
++    copLevelMax = math.max(copLevelMax, math.min(6, math.floor(FelonyRework_copLevelPoints()) + copBase))
 +    return copLevelMax
 +  end
 +  return felony_getaway.getCurrentHeatLevel()
@@ -1664,7 +1641,21 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +function FelonyRework_addInterceptorModel()
 +  if not FelonyRework_corvetteRateActive() then
 +    FelonyVehicleSpawnManager.AddModelType(265, 1, nil)
-+  end
+   end
+-  if Chase.IsAChaseActive() then
+-    if task then
+-	  if not felonyChaseBackupMissionCheck then
+-        for index, missionName in pairs(FelonyRework_invalidChaseMissionTable) do
+-	      if (task.coreData.instance.challenge.name) == missionName then
+-	        felonyChaseBackupEnable = false
+-	        felonyChaseBackupMissionCheck = true
+-	        print("Felony chase backup disabled for mission " .. tostring(missionName))
+-		    break
+-          else
+-		    felonyChaseBackupEnable = true
+-		    felonyChaseBackupMissionCheck = true
+-          end
+-	    end
 +end
 +
 +-- The police versions of Forza cars (dsfcars register.lua publishes their IDs as dsfcarsPolice.regular (everyday cars, felony 1 to 4),
@@ -1778,17 +1769,39 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    for id in pairs(registry and registry.cars or {}) do
 +      if not skip[id] and (not FelonyRework_forzaSuspectLoadedOnly or TrafficSpooler.IsMissionVehicleLoaded(id)) then
 +        table.insert(list, id)
-+      end
+       end
+-    else
+-      felonyChaseBackupEnable = true
+-	end
 +    end
 +  end)
 +  if not ok then
 +    return {}
-+  end
+   end
+-  if felonyChaseBackupEnable and Chase.IsAChaseActive() then
+-    if not delayFelonyChaseBackup then
+-	  delayFelonyChaseBackupTimer = g_NetworkTime
+-	  delayFelonyChaseBackup = true
+-	end
+-	if delayFelonyChaseBackup then
+-	  if g_NetworkTime - delayFelonyChaseBackupTimer >= 5 then
+-	    if not localPlayer.inZap then
+-          FelonyRework_felonyChaseBackupManager()
+-		end
+-	  end
+-	end
 +  table.sort(list)
 +  for i = #list, 2, -1 do  -- shuffled, then the first few
 +    local j = math.random(i)
 +    list[i], list[j] = list[j], list[i]
-+  end
+   end
+-  if not felonyBackupCheckComplete then
+-    if SWATBackup or InterceptorBackup then
+-	  if SWATBackup and not FelonyRework_tableContainsValue(FelonyRework_spooledPoliceVehicles, 118) then
+-        table.insert(FelonyRework_spooledPoliceVehicles, 118)
+-	    print("ADDED MODEL ID: " .. tostring(118))
+-	  end
+-      felonyBackupCheckComplete = true
 +  while #list > FelonyRework_forzaSuspectSample do
 +    table.remove(list)
 +  end
@@ -1888,7 +1901,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  local ok, err = pcall(function()
 +    if not gameVehicle or not FelonyRework_isForzaPoliceModel(gameVehicle.model_id) then
 +      return
-+    end
+     end
 +    if localPlayer.currentVehicle and localPlayer.currentVehicle.gameVehicle == gameVehicle then
 +      return  -- the player's own car keeps the player
 +    end
@@ -1904,9 +1917,83 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  end)
 +  if not ok then
 +    print("Forza cop driver failed: " .. tostring(err))
-+  end
-+end
-+
+   end
+ end
+ 
+-getawayFastVehicle = false
+-interceptorBackupInvalid = false
+-function FelonyRework_felonyInterceptorBackup()
+-  local interceptorVehicles = {
+-	134,
+-	135,
+-	162,
+-	163,
+-	182,
+-	189,
+-	207,
+-	210,
+-	211,
+-	212,
+-	214,
+-	216,
+-	221,
+-	224,
+-	225,
+-	226,
+-	232,
+-	240,
+-	241,
+-	242,
+-	243,
+-	244,
+-	125,
+-	126,
+-	133,
+-	255,
+-	119,
+-	139,
+-	143,
+-	142,
+-	142,
+-	300,
+-	279,
+-	151,
+-	181,
+-	189,
+-	193,
+-	194,
+-	195,
+-	206,
+-	213,
+-	227,
+-	299,
+-	228,
+-	229,
+-	278,
+-	275
+-  }
+-  local MissionTable = {
+-    "Tanner & Jones Mission 1",
+-	"Tanner and Jones 6",
+-	"Breaking news",
+-    "Breaking news 2",
+-    "Felony lure",
+-    "Mass Chase",
+-    "Race away"
+-  }
+-  local modelIDs = interceptorVehicles
+-  for i = 1, #modelIDs do
+-    local modelID = modelIDs[i] 
+-    if localPlayer.primaryFelony.getawayGameVehicle.model_id == (modelIDs[i]) then
+-	  getawayFastVehicle = true
+-      local task = localPlayer.getTaskObject()
+-      if task then
+-	    for index, missionName in pairs(MissionTable) do
+-	      if (task.coreData.instance.challenge.name) == missionName then
+-            interceptorBackupValid = true
+-			break
+-		  else
+-		    interceptorBackupValid = false
 +-- Street patrols: the Forza regular cars (the everyday ones, pool.regular; the sports and interceptor cars are for pursuits) are in the
 +-- spawn tables outside pursuits too (they were only dealt in a felony, heat 1 or more), and every Forza police car that vehicleManager
 +-- knows gets its cop driver.
@@ -2132,9 +2219,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +function FelonyRework_policeReplace(heat)
 +  if not validCopModelSet then
 +    FelonyRework_getSpooledPoliceVehicles()
-   end
--  if not getawayHeavyVehicle == true then
--	SWATBackupCheckComplete = true
++  end
 +  if policeBaseList == nil and validCopModelSet then
 +    policeBaseList = {}
 +    for _, id in ipairs(FelonyRework_spooledPoliceVehicles) do
@@ -2227,13 +2312,34 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +          if #added < room then
 +            FelonyVehicleSpawnManager.AddModelType(id, 1, nil)
 +            table.insert(added, id)
-+          end
+           end
+-	    end
+-	  else
+-	   if Chase.IsAChaseActive() then
+-		  interceptorBackupValid = true
+-		  break
 +        else
 +          table.insert(waiting, id)
-+        end
+         end
+-	  end
+-	end
 +      end
 +    end
-+  end
+   end
+-  if interceptorBackupValid and not InterceptorBackup then
+-    if not TrafficSpooler.IsMissionVehicleLoaded(265) then
+-	  TrafficSpooler.SetAsPlayerVehicle(265)
+-	  FelonyVehicleSpawnManager.AddModelType(265, 1, nil)
+-	  InterceptorBackup = true
+-	  print("Interceptor was not spooled has been added")
+-    elseif TrafficSpooler.IsMissionVehicleLoaded(265) then
+-      FelonyVehicleSpawnManager.AddModelType(265, 1, nil)
+-	  InterceptorBackup = true
+-	  print("Interceptor was added")
+-    else
+-	  InterceptorBackup = false
+-	  print("Interceptor backup was valid but couldn't add; something may have failed")
+-	end
 +  -- what the pool holds, in the log when it changes (and every minute)
 +  local summary = "game's own " .. table.concat(policeActive.vanilla, ",") .. "; Forza regular added " ..
 +    table.concat(added, ",") .. "; not loaded yet " .. table.concat(waiting, ",") .. "; heat " .. tostring(heat)
@@ -2241,9 +2347,59 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    policePoolLast = summary
 +    policePoolLogAt = g_NetworkTime
 +    print("Forza police pool: " .. summary)
-+  end
-+end
-+
+   end
+ end
+ 
+-getawayHeavyVehicle = false
+-SWATBackup = false
+-SWATBackupInvalid = false
+-function FelonyRework_felonySWATBackup()
+-  local heavyVehicles = {
+-	246,
+-	197,
+-	167,
+-	201,
+-	152,
+-	290,
+-	284,
+-	298,
+-	291,
+-	285,
+-	286,
+-	301
+-  }
+-  local MissionTable = {
+-    "Breaking news",
+-    "Breaking news 2",
+-    "Felony lure",
+-    "Smash tv"
+-  }
+-  local modelIDs = heavyVehicles
+-  for i = 1, #modelIDs do
+-    local modelID = modelIDs[i]
+-    if localPlayer.primaryFelony.getawayGameVehicle.model_id == (modelIDs[i]) then
+-	  getawayHeavyVehicle = true
+-      local task = localPlayer.getTaskObject()
+-      if task then
+-	    for index, missionName in pairs(MissionTable) do
+-	      if (task.coreData.instance.challenge.name) == missionName then
+-			SWATBackupValid = true
+-			break
+-		  else
+-			SWATBackupValid = false
+-          end
+-	    end
+-	  else
+-	    if Getaway.IsAGetawayActive() and not felony_getaway.getCurrentHeatLevel() == nil then
+-		  if felony_getaway.getCurrentHeatLevel >= 4 then
+-		    SWATBackupValid = true
+-		  end
+-		end  
+-		if Chase.IsAChaseActive() then
+-		  SWATBackupValid = true
+-		end
+-	  end
+-	end
 +-- One pool for every cop car, whatever its kind: the game's own patrol cars and the Forza regular cars, from the
 +-- Corvette's level (5) only the interceptor class (Forza interceptors, the Corvette, the SWAT truck), all equal. Every FelonyRework_policePoolSeconds the spawn tables
 +-- (and the list the backup and the roadblocks draw from) hold FelonyRework_policeTypeCap models picked at random from
@@ -2266,7 +2422,21 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +    if not FelonyRework_tableContainsValue(candidates, id) and FelonyRework_policeIsLoaded(id) then
 +      table.insert(candidates, id)
 +    end
-+  end
+   end
+-  if SWATBackupValid and not SWATBackup then
+-    if not TrafficSpooler.IsMissionVehicleLoaded(118) then 
+-	  TrafficSpooler.SetAsPlayerVehicle(118)
+-	  FelonyVehicleSpawnManager.AddModelType(118, 1, nil)
+-	  SWATBackup = true
+-	  print("Fake SWAT were not spooled but have been added")
+-	elseif TrafficSpooler.IsMissionVehicleLoaded(118) then
+-      FelonyVehicleSpawnManager.AddModelType(118, 1, nil)
+-	  SWATBackup = true
+-	  print("Fake SWAT have been added")
+-    else
+-	  SWATBackup = false
+-	  print("We didn't add fake SWAT; something has likely failed")
+-	end
 +  if heat >= FelonyRework_interceptorLevel() then
 +    for _, id in ipairs(policeActive.interceptor) do consider(id) end
 +    consider(265)  -- other Corvettes may join while Cross is in the chase (level 5 and up)
@@ -2345,7 +2515,9 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  if summary ~= unifiedPoolLast then
 +    unifiedPoolLast = summary
 +    print("Cop pool at felony level " .. tostring(heat) .. ": " .. summary)
-+  end
+   end
+-  if not getawayHeavyVehicle == true then
+-	SWATBackupCheckComplete = true
 +end
 +
 +function FelonyRework_felonyCorvetteHeatBackup()
@@ -2400,7 +2572,18 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if SWATBackupCheckComplete then
      SWATBackupCheckComplete = false
    end
-@@ -394,7 +2436,7 @@
+@@ -383,6 +2452,10 @@
+       felonyChaseBackupCooldown = false
+ 	end
+   end
++  if copBackupAt and g_NetworkTime >= copBackupAt and #FelonyRework_poolCandidates(FelonyRework_pursuitLevel() or 1) > 0 then
++    copBackupAt = nil
++    felonyChaseBackupCooldown = false  -- the first unit of the level the suspect's car set
++  end
+   if FelonyRework_chaseIsRoomToAddAChaser() and not felonyChaseBackupCooldown then
+     -- if FelonyRework_chaseCurrentAmountOfChasers() < 10 then
+ 	  -- felonyChaseBackupValid = true
+@@ -394,7 +2467,7 @@
      felonyChaseBackupValid = false
    end
    if validCopModelSet and felonyChaseBackupValid and validCopModelsChecked then
