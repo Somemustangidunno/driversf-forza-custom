@@ -32,8 +32,8 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
   again after the static); a roadblock's hit or miss is said as he passes it; the "being spotted" bar goes when the cop does. The feds line
   was not cut off in 12 of the last 14 takeovers in scanner.log, but for escapes (the other 2 not read; fix of 2026-12-10).
 
-- Full chatter-transcript analysis against the 10-codes list the user gave: compare with the said logs (`dsf-scanner/logs/said-*.tsv`,
-  every session since 2026-12-26).
+- **Done 2026-12-27, to be heard**: the transcripts against the user's ten codes (`tools/tag_lines.py`): no manoeuvres the game has not, "again" only after a first
+  ram, falling back only when the cops hold back, lost and found no longer five times in 26 s, no clip twice before the others.
 
 ## Cars
 
@@ -50,7 +50,8 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
 - [rebuild] Police liveries may look broken because they load at a lower LOD: right, the installed police cars are LOD 3 to 5.
 - [rebuild] **Done 2026-12-27**: nameplates from the cars' real badges (`tools/batches/nameplate-badges.tsv`), prices for the two Gallardos, the Leaf's
   motor sound and single gear.
-- Shift invincibility (a probe is installed: `[Scanner] shiftprobe` lines).
+- Shift invincibility: no kept log has a shift back into a car that was hit (looked 2026-12-27; the probe works: a car left has no panel state). Needs one run of the
+  user's: shift out of a car, hit it, shift back, hit something.
 - FG Falcon: test the FM4 #5 on host 162.
 
 - [on hold] New police cars (Hot Pursuit's, the Gumpert Apollo, the Toyota Aygo): Hot Pursuit's liveries are Seacrest County's, only to draw ideas
