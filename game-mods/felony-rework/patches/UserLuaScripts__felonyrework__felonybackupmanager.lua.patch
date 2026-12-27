@@ -1275,7 +1275,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    end
  end
  
-@@ -209,82 +1271,1061 @@
+@@ -209,82 +1271,1062 @@
  SWATBackup = false
  SWATBackupInvalid = false
  function FelonyRework_felonySWATBackup()
@@ -1441,10 +1441,11 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +
 +-- The row of FelonyRework_takeoverTiers the player's car falls in, nil for a car slower than all of them. A car with no top speed on record
 +-- that the speed stat calls fast (FelonyRework_playerIsFast) is the feds' (level 5).
-+function FelonyRework_playerTier()
++-- `reported`: the car of a crime report, for which no pursuit runs yet; without it the car of the running pursuit.
++function FelonyRework_playerTier(reported)
 +  local fast = FelonyRework_playerIsFast()
 +  local ok, tier = pcall(function()
-+    local vehicle = localPlayer.primaryFelony.getawayGameVehicle
++    local vehicle = reported or localPlayer.primaryFelony.getawayGameVehicle
 +    local mph = vehicle and FelonyRework_topSpeedMph(vehicle.model_id)
 +    for _, row in ipairs(FelonyRework_takeoverTiers) do
 +      local from = row.mph or ((FelonyRework_fastMph or 195) + row.margin)
@@ -2399,7 +2400,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if SWATBackupCheckComplete then
      SWATBackupCheckComplete = false
    end
-@@ -394,7 +2435,7 @@
+@@ -394,7 +2436,7 @@
      felonyChaseBackupValid = false
    end
    if validCopModelSet and felonyChaseBackupValid and validCopModelsChecked then

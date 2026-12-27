@@ -37,7 +37,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
    reasonPrompt()
 +  -- dispatch calls it out (the scanner), and the patrols that come out from now on are the cars of the level the chase would reach
 +  -- (FelonyRework_policePatrols): the car's takeover level by its top speed, FelonyRework_reportBaseLevel for a slower car
-+  local ok, tier = pcall(FelonyRework_playerTier)
++  local ok, tier = pcall(FelonyRework_playerTier, storedOffenderGameVehicle or localPlayer.currentVehicle.gameVehicle)
 +  FelonyRework_reportLevel = ok and tier and tier.level or FelonyRework_reportBaseLevel
 +  policePoolAt = nil
 +  print(string.format("[Scanner] crime reported level=%d reason=%s", FelonyRework_reportLevel, tostring(reportReason)))
