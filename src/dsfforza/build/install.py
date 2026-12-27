@@ -1382,7 +1382,19 @@ class Run:
             if error.code not in (None, 0):
                 log(f"install: the Hot Pursuit cars were not installed: {error}")
                 return f" (the Hot Pursuit cars NOT installed: {error})"
+        self.drop_stand_ins(game)
         return f" and {len(packages)} Hot Pursuit cars"
+
+    def drop_stand_ins(self, game: Path) -> None:
+        """Hot Pursuit's Gallardos and Super Snake take the place of the ones made from the game's own Gallardo and Forza's GT500."""
+        from dsfforza.build import car_manager
+
+        cars = game / "dsfcars" / "cars"
+        new = {d.name.split(".", 2)[2].lower() for d in cars.glob("forza.hp.*")}
+        old = [d.name for kind in ("forza.dsf.*", "supersnake.*") for d in cars.glob(kind)]
+        old = sorted(key for key in old if key.split(".", 2)[2].lower() in new)
+        if old:
+            car_manager.main(["remove", "--game", str(game), *old])
 
     def fm3_dir(self) -> Path:
         """The FM3 build's folder, beside the main build (out/build-fm3)."""
@@ -1747,11 +1759,6 @@ class Run:
                 f"install: the game had the custom Gallardos, and there is no build of them: run `{command_name()} --gallardos`"
             )
             extra += " (the custom Gallardos it had are gone: run it with --gallardos)"
-        extra += self.install_hot_pursuit(
-            game,
-            wanted=getattr(args, "hot_pursuit", False) or had_hot_pursuit,
-            police=bool(getattr(args, "police", False) or had_police),
-        )
         # the Super Snakes (--super-snakes), or the ones the game had before this install
         for variant_id in ("supersnake", "jack"):
             folder = (getattr(self, "variant_builds", {}) or {}).get(variant_id) or self.variant_dir(variant_id)
@@ -1782,6 +1789,11 @@ class Run:
                     f"install: the game had the {variant_id} car, and there is no build of it to put it back from: run `{command_name()} --super-snakes`"
                 )
                 extra += f" (the {variant_id} car it had is gone: run it with --super-snakes)"
+        extra += self.install_hot_pursuit(
+            game,
+            wanted=getattr(args, "hot_pursuit", False) or had_hot_pursuit,
+            police=bool(getattr(args, "police", False) or had_police),
+        )
         try:  # after every car is in: the ratings on the garage pictures (they are there without them too)
             from dsfforza.build import card_rating
 
@@ -2277,7 +2289,7 @@ MENU_MAIN = (
     ),
     (
         "--hot-pursuit",
-        "also build and install 19 cars from your own Need for Speed: Hot Pursuit (2010, Steam): the E7, 911 Turbo S Cabriolet, 918 and others",
+        "also build and install the cars of your own Need for Speed: Hot Pursuit (2010, Steam) that Forza lacks: the E7, 918, Super Snake and others",
     ),
     (
         "--felony-patches",

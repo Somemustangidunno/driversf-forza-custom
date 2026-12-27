@@ -43,10 +43,11 @@ LIVERY_UV = 2  # the UV set of the livery layer
 LENS_SPLITS = 2  # how often a police light's triangle with two colours is cut
 LIGHTS_END = 1.4  # m from the middle: built-in lights past it are the front's or the rear's, the others the roof's and the sides'
 DASH_CLEAR, DASH_HALF, DASH_DEPTH = (
-    0.02,
-    0.62,
+    0.0,
+    0.75,
     0.35,
 )  # m: under the windscreen, from the middle, below the windscreen's foot
+RAIL_OVER_DOOR, RAIL_OUT = 0.1, 0.45  # m: over the windscreen's foot, from the middle (the head rests are nearer)
 ROOF_DEPTH = 0.06  # m: a roof lining hangs no lower than this under the windscreen's top
 COCKPIT_FILES = ("nodamage_lod0.xds", "interior_lod0.xds", "lights_lod0.xds", "carattribs.xml")
 OVERLAY_LIFT = 0.0015  # m: an emblem over the paint it is drawn on
@@ -753,13 +754,16 @@ def _own_dash_inside(sections: dict[str, carbin.Section]) -> None:
     body.subsections[:] = kept
 
 
-def _roofless(section: carbin.Section, top: float, front: float) -> carbin.Section:
-    """The section without what is above the windscreen and behind its top edge (`front`)."""
+def _roofless(section: carbin.Section, top: float, front: float, belt: float) -> carbin.Section:
+    """The section without what is behind the windscreen's top edge (`front`): the lining above it, and at the
+    sides the roof's rails, pillars and window frames over the doors (`belt`)."""
     kept = []
     for sub in section.subsections:
         if sub.lod == 0 and len(triangles := carbin.sub_tri_array(sub)):
             corners = carbin.pool_arrays(section.vertices_for(sub))[0][triangles]
-            roof = (corners[..., 1].min(1) > top) & (corners[..., 2].max(1) > front)
+            low, far = corners[..., 1].min(1), corners[..., 2].max(1) > front
+            sides = (low > belt + RAIL_OVER_DOOR) & (np.abs(corners[..., 0]).min(1) > RAIL_OUT)
+            roof = far & ((low > top) | sides)
             triangles = triangles[~roof]
             if not len(triangles):
                 continue
@@ -784,14 +788,14 @@ def cabin(source: Path, folder: Path, name: str, body: list, *, open_top: bool) 
     sections = load_cockpit(source, name)
     if not sections:
         raise ValueError(f"{name}: no cockpit")
-    high = _windscreen(body)[1]
+    low, high = _windscreen(body)
     move = np.eye(4)
     move[:3, 3] = cabin_shift(source, name, body)
     for path in source.iterdir():
         if path.name.lower() in COCKPIT_FILES:
             shutil.copyfile(path, folder / path.name.lower())
     sections = [transform_section_lod0(section, move) for section in sections]
-    return [_roofless(s, high[1] - ROOF_DEPTH, high[2]) for s in sections] if open_top else sections
+    return [_roofless(s, high[1] - ROOF_DEPTH, high[2], low[1]) for s in sections] if open_top else sections
 
 
 def read_car(

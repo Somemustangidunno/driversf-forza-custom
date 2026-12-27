@@ -42,6 +42,18 @@ class HotPursuit(unittest.TestCase):
             self.assertEqual(said, f" and {count} Hot Pursuit cars")
             self.assertEqual(len([a for a in manager.call_args[0][0] if a.endswith(".dsfcar")]), count)
 
+    def test_the_stand_ins_go(self):
+        cars = self.game / "dsfcars" / "cars"
+        for key in (
+            "forza.hp.FOR_ShelbyGT500Super_10",
+            "supersnake.fm4.FOR_ShelbyGT500Super_10",
+            "jack.fm4.FOR_ShelbyGT500SuperASP_10",
+        ):
+            (cars / key).mkdir(parents=True)
+        with mock.patch.object(car_manager, "main") as manager:
+            self.run_.drop_stand_ins(self.game)
+        self.assertEqual(manager.call_args[0][0][3:], ["supersnake.fm4.FOR_ShelbyGT500Super_10"])
+
     def test_not_wanted_or_not_built(self):
         self.assertEqual(self.run_.install_hot_pursuit(self.game, wanted=False, police=True), "")
         self.assertIn("NOT", self.run_.install_hot_pursuit(self.game, wanted=True, police=True))

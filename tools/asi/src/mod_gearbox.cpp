@@ -170,6 +170,37 @@ void load_types()
     dsf_log("gearbox: %d names listed, %d installed cars", count, cars);
 }
 
+// ---- the driver's hand at a gear change ----------------------------------------
+// FUN_005743E0 picks the driver's shift animations from the car's VSCT record (research/vsct.md: +0x18 up, +0x19 down, +0x1A automatic:
+// none between the forward gears). A converted car's says (0, 0): the floor stick, whatever it has. Here it gets its real gearbox's:
+// the paddles of the game's own Gallardo LP560 and Zonda, or an automatic's still hand. The cars with an animation of their own keep it.
+constexpr uint32_t kRecordCall = 0x0057454A;  // call FUN_0086C5B0(model ID): the record
+constexpr int kVsctUp = 0x18, kVsctDown = 0x19, kVsctAuto = 0x1A, kVsctSize = 0x1C;
+constexpr Byte kPaddleUp = 5, kPaddleDown = 3;
+using RecordFn = Byte*(__thiscall*)(void*, uint32_t);
+
+// `out`: a copy to change; returns it, or the record itself where nothing is to change.
+Byte* shift_record(Byte* record, int type, Byte* out)
+{
+    if (!record || type == kManual || record[kVsctUp] || record[kVsctDown]) return record;
+    memcpy(out, record, kVsctSize);
+    if (type == kAuto || type == kTip) {
+        out[kVsctAuto] = 1;
+    } else {
+        out[kVsctUp] = kPaddleUp;
+        out[kVsctDown] = kPaddleDown;
+        out[kVsctAuto] = 0;
+    }
+    return out;
+}
+
+Byte* __fastcall hook_record(void* self, void*, uint32_t model)
+{
+    static thread_local Byte copy[kVsctSize];
+    Byte* const record = reinterpret_cast<RecordFn>(0x0086C5B0)(self, model);
+    return shift_record(record, model < kModelCount ? g_boxes[model].type : kManual, copy);
+}
+
 // ---- the wheel ---------------------------------------------------------------
 // The game has no gear or clutch input, so a thread of ours reads the wheel through winmm, beside the
 // game's DirectInput. Buttons are the G29's own: 5 and 6 the paddles, 13 to 18 the gears, 19 reverse. The lever and the
@@ -739,6 +770,8 @@ bool gearbox_display(int* gear, float* revs, bool* handbrake)
 void mod_gearbox_init()
 {
     load_types();
+    static const Byte kRecordBytes[5] = {0xE8, 0x61, 0x80, 0x2F, 0x00};
+    if (!patch_call(kRecordCall, reinterpret_cast<void*>(&hook_record), kRecordBytes)) dsf_log("gearbox: the shift animations stay the stick's");
     g_switch = cfg_bool("gearbox", "handbrake_toggle", true);
     char wheel[MAX_PATH];  // written by tools/wheel_setup.py
     _snprintf_s(wheel, sizeof wheel, _TRUNCATE, "%s\\dsfcars-wheel.ini", dsf_plugin_dir());
@@ -1013,6 +1046,18 @@ int mod_gearbox_selftest()
     at<float>(box, 0x28) = .98f;
     GB(settle(64) == 6 && fabsf(at<float>(box, kRpm) - 64 / (.98f * .35f * .2392f * kRadPerRpm)) < 150);
     GB(settle(80) == 7 && fabsf(at<float>(box, kRpm) - 80 / (1.3f * .35f * .2392f * kRadPerRpm)) < 150 && at<float>(box, 0x28) == .98f);
+
+    // The driver's hand: paddles for the boxes that have them, still in an automatic, and an animation of the car's own stays.
+    Byte record[kVsctSize] = {}, copy[kVsctSize];
+    GB(shift_record(record, kManual, copy) == record && shift_record(nullptr, kAmt, copy) == nullptr);
+    static const int kPaddled[] = {kSeq, kDct, kAmt}, kStill[] = {kAuto, kTip};
+    for (const int type : kPaddled) {
+        Byte* const got = shift_record(record, type, copy);
+        GB(got == copy && got[kVsctUp] == 5 && got[kVsctDown] == 3 && got[kVsctAuto] == 0);
+    }
+    for (const int type : kStill) GB(shift_record(record, type, copy)[kVsctAuto] == 1 && copy[kVsctUp] == 0);
+    record[kVsctUp] = record[kVsctDown] = 6;
+    GB(shift_record(record, kAmt, copy) == record);
 
     // Switched off, and another car: the game's own.
     fresh(kManual);

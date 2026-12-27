@@ -103,6 +103,7 @@ CARS = {
             166,
             COMMON,
             cabin="POR_BoxsterS_10",
+            open_top=True,
         ),
         Spec(
             118984,
@@ -177,6 +178,7 @@ CARS = {
             217,
             COMMON,
             cabin="PAG_ZondaCinque_09",
+            open_top=True,
         ),
         Spec(
             383026,

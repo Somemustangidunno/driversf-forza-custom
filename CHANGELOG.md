@@ -13,7 +13,10 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 - Garage cards show each car's class and performance index on Forza Motorsport 4's scale, whatever game it is from, the felony level it draws and its
   transmission (blue arrows: an automatic with paddles).
 - Automatics that have paddles take them, as the real ones do in D: a pulled gear is held for 8 seconds, with a kickdown on the floored pedal.
-- `--hot-pursuit`: 18 cars from Need for Speed: Hot Pursuit (2010) that no Forza game has, eight of them with their moving spoilers, and two SFPD cars: the
+- The driver's hands match the gearbox: paddles in race cars, dual clutch and automated manuals, no stick shifting in automatics.
+- Nameplates: Hot Pursuit's model logos for cars that had plain lettering; nine logos that stood far too low (Chevrolet Volt, Alfa 8C, Taurus SHO ...) are in place.
+- The SLRs are SLR McLarens; the C63 AMG Black Series has no front plate.
+- `--hot-pursuit`: 21 cars from Need for Speed: Hot Pursuit (2010) that no Forza game has, 18 with the cockpit of their Forza sister, eight with their moving spoilers, and two SFPD cars: the
   Carbon Motors E7, whose own lights are its sirens, and the Ford Police Interceptor Concept.
 - As the cop, the class of the suspect's car (traffic, sports, interceptor) sets the felony levels and the units that come.
 - The gear beside the damage bar, and the speedometer in mph or km/h (`[units]` in `dsfcars.ini`).
