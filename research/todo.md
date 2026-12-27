@@ -20,8 +20,9 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
   and Cross; a federal check-in at felony 4. `[Patrol] car added` lines show the patrols.
 - Rubberbanding: none in free roam pursuits (`FelonyReworkConfig_Rubberbanding = false`; the 9999 values are missions'). The cars that slide in front: see
   how the halved police torque of the rebuild drives.
-- [big] Spike strips and EMPs: reconsider them (the scanner blocks their lines now: `line_blacklist`). Spike strips need chatter work too:
-  the units must say a roadblock's position correctly.
+- [big] Spike strips and EMPs: possible with what the game's scripts have (2026-12-28): the player's position against a line at the roadblock, his tyre
+  grip through vedit (`maxLateralTyreForce`), `CreateRuntimeProps` for the strip, `lockEmergencyBrakes` and `setLights` for an EMP. No tyre damage of
+  its own was found. Needs the chatter to say a roadblock's position correctly; the scanner blocks the lines now (`line_blacklist`).
 - [ask] Cop mode: look into ways to improve it (playing as the cop: `research/cop-mode.md` holds the ideas).
 - **Fixed 2026-12-26, to be seen in the game**: cop cars spawned as Tanner's car or a Solstice. The game's spawn list holds five models and does not
   check it (Driver.exe 0x8026f0); the pool is five now, drawn again every 3 s, and AddModelType is capped.
@@ -68,11 +69,11 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
 
 ## Other
 
-- Garage pictures with the performance index and the felony level (a mock-up was drawn 2026-12-28: a class and number box with six level bars, top
-  right). Forza stores the index as 0 to 1 (`Data_Car.PerformanceIndex`): the number it shows is not decoded. Needs no rebuild (pictures can be redrawn).
-- [big] More memory (a 64-bit build would be a big task).
-- [big] Logitech G29 SE: the game has no gears or clutch among its inputs, only a handbrake (`Vehicle_HandBrake`): a shifter needs a gearbox plugin. A
-  handbrake that is a button of the wheel can be set in `Input/0x046d/0xc24f/Simulation3.txt`.
+- Garage pictures with the performance index and the felony level (a mock-up was drawn 2026-12-28, top right). The number: `CarClasses` has each class's
+  `MaxPerformanceIndex` (the stored 0 to 1) and `MaxDisplayPerformanceIndex` (200 to 999), linear in between, and `ClassColor`: the FM4 Enzo is S 700.
+  Needs no rebuild (pictures can be redrawn). To ask: the look.
+- More memory: nothing to gain. Driver.exe already is large address aware (4 GB) and uses 1.4 GB with all cars.
+- [big] Logitech G29 SE: shifter and clutch are possible with a plugin (`research/gearbox-plugin.md`). The handbrake is on X (`BUTTON_DI_01`) already.
 - The game reads the wheel's buttons from `Input/0x046d/0xc24f/*.txt` at every start, so the ones set in its menu are lost: write the user's own there.
 
 ## The v1.0.2 merge
