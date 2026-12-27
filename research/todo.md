@@ -20,9 +20,7 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
   and Cross; a federal check-in at felony 4. `[Patrol] car added` lines show the patrols.
 - Rubberbanding: none in free roam pursuits (`FelonyReworkConfig_Rubberbanding = false`; the 9999 values are missions'). The cars that slide in front: see
   how the halved police torque of the rebuild drives.
-- [big] Spike strips and EMPs: possible with what the game's scripts have (2026-12-28): the player's position against a line at the roadblock, his tyre
-  grip through vedit (`maxLateralTyreForce`), `CreateRuntimeProps` for the strip, `lockEmergencyBrakes` and `setLights` for an EMP. No tyre damage of
-  its own was found. Needs the chatter to say a roadblock's position correctly; the scanner blocks the lines now (`line_blacklist`).
+- **Spike strips in the game since 2026-12-27, to be tried** (`FelonyRework_spikes*` in roadblocks.lua). [big] EMPs: `lockEmergencyBrakes` and `setLights` could do one.
 - [ask] Cop mode: look into ways to improve it (playing as the cop: `research/cop-mode.md` holds the ideas).
 - **Fixed 2026-12-26, to be seen in the game**: cop cars spawned as Tanner's car or a Solstice. The game's spawn list holds five models and does not
   check it (Driver.exe 0x8026f0); the pool is five now, drawn again every 3 s, and AddModelType is capped.
@@ -64,8 +62,7 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
 ## Installer and releases
 
 - Not every FH1 and FM4 (with DLC) car appears for one player.
-- The big rebuild: patch logs 019 to 024 (and the FM3 set), once the user has checked the cars. Don't install through
-  `install --update-cars` without `--fm3-ultimate` (its main build would drop the FM3 cars).
+- **The big rebuild is installed (2026-12-27)**: everything marked [rebuild] here is in the game, to be looked at. Don't install through
 
 ## Other
 
@@ -73,7 +70,7 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
   `MaxPerformanceIndex` (the stored 0 to 1) and `MaxDisplayPerformanceIndex` (200 to 999), linear in between, and `ClassColor`: the FM4 Enzo is S 700.
   Needs no rebuild (pictures can be redrawn). To ask: the look.
 - More memory: nothing to gain. Driver.exe already is large address aware (4 GB) and uses 1.4 GB with all cars.
-- [big] Logitech G29 SE: shifter and clutch are possible with a plugin (`research/gearbox-plugin.md`). The handbrake is on X (`BUTTON_DI_01`) already.
+- **Gearboxes for the G29 in the game since 2026-12-27** (`mod_gearbox`, `mod_gearhud`, `[units]`): the GT500 driven, the other types to be tried.
 - The game reads the wheel's buttons from `Input/0x046d/0xc24f/*.txt` at every start, so the ones set in its menu are lost: write the user's own there.
 
 ## The v1.0.2 merge
