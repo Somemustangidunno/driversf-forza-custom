@@ -759,8 +759,16 @@ void gearbox_player_car(uint8_t* gv)
     g_car = car;
 }
 
-bool gearbox_display(int* gear, float* revs, bool* handbrake)
+// 'D' while a car that takes paddles shifts by itself, 'M' while the driver does; 0 for a car that is only the one or the other.
+char shift_mode()
 {
+    const LONG t = g_car_type;
+    return t == kDct || t == kAmt || t == kTip ? (paddle_mode() ? 'M' : 'D') : 0;
+}
+
+bool gearbox_display(int* gear, float* revs, bool* handbrake, char* mode)
+{
+    *mode = shift_mode();
     *handbrake = (g_switch || g_pulled >= 0) && g_handbrake;
     *gear = static_cast<int>(g_shown);
     *revs = g_revs;
@@ -961,10 +969,10 @@ int mod_gearbox_selftest()
     GB(automatic > 2);
     g_requests = 1;
     step(40, 1, 0);
-    GB(g_by_paddle && at<int>(box, kGear) == automatic + 1);
+    GB(g_by_paddle && at<int>(box, kGear) == automatic + 1 && shift_mode() == 'M');
     g_to_auto = 1;
     step(40, 1, 0);
-    GB(!g_by_paddle);
+    GB(!g_by_paddle && shift_mode() == 'D');
 
     // An automatic with paddles: the pulled gear is held for 8 s, then it shifts by itself again; the floored pedal ends it at once.
     fresh(kTip);

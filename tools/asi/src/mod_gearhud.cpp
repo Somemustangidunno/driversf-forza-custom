@@ -1,5 +1,5 @@
 // The gear the player's car is in, drawn left of the HUD's damage bar: 1 to 8, N or R. White, turning green towards the best
-// point to shift up, red at the limiter.
+// point to shift up, red at the limiter. Before a forward gear a D (the car shifts) or an M (the driver does) where it can be both.
 // Only while a steering wheel is connected and the player drives (mod_gearbox publishes both; pause, Shift, cutscenes: nothing).
 //
 // Drawn over the finished frame just before Driver.exe's one IDirect3DDevice9::Present call (0x00BB2950 to 0x00BB2959), which
@@ -50,7 +50,7 @@ const uint8_t kPresentBytes[10] = {0x8B, 0x51, 0x44, 0x53, 0x53, 0x53, 0x53, 0x5
 // On the HUD's 1280 x 720 canvas the damage bar (2d_cardamage_front) starts at x 977.5 and spans y 629 to 655
 // (research/cockpit.md, "Exact driving HUD keep-out"). The letter stands on the bar's lower edge, left of it.
 // Shaped as the HUD's speed digits (a seven segment display, the unlit segments faintly there), and as large.
-constexpr float kRight = 970.0f, kBottom = 654.0f, kWidth = 20.0f, kHeight = 37.0f, kStroke = 5.0f, kGap = 0.5f, kSlant = 0.148f;
+constexpr float kRight = 970.0f, kBottom = 654.0f, kWidth = 20.0f, kHeight = 37.0f, kStroke = 5.0f, kGap = 0.5f, kSlant = 0.148f, kModeGap = 7.0f;
 constexpr uint8_t kLit = 0xE6, kUnlit = 0x26;
 
 // Shares of the redline, chosen (the user, 2026-12-27: from 65 to 70%, red at the most): the colour starts to change, is green (the
@@ -70,7 +70,8 @@ bool g_gear = false;  // the gear is shown ([gearhud] show, and [gearbox] is on)
 using Vertex = OverlayVertex;
 constexpr DWORD kFormat = D3DFVF_XYZRHW | D3DFVF_DIFFUSE;
 constexpr int kMaxCorners = kOverlayCorners;
-constexpr int kMaxVertices = 8 * kOverlayShapeVertices;  // the segments and the handbrake's line
+constexpr int kModeShapes = 6;
+constexpr int kMaxVertices = (8 + kModeShapes) * kOverlayShapeVertices;  // the segments, the handbrake's line and the letter
 
 // The corners of segment 0 to 6 in a digit w wide and h high with strokes t thick; returns how many.
 int segment(int which, float w, float h, float t, float g, float (*p)[2])
@@ -90,6 +91,31 @@ int segment(int which, float w, float h, float t, float g, float (*p)[2])
     return corners;
 }
 
+// The letter D or M in the digits' size and strokes, as pieces of four corners; returns how many.
+int letter(char which, float w, float h, float t, float (*p)[4][2])
+{
+    const float c = 0.4f * w, k = 0.41f * t;           // D: its cut corners, and how much shorter they are inside
+    const float m = w / 2, y = 0.5f * h, d = 1.7f * t, e = 0.04f * h;  // M: where its slopes meet, how high they are cut, where they start
+    const float dee[6][4][2] = {
+        {{0, 0}, {t, 0}, {t, h}, {0, h}},
+        {{t, 0}, {w - c, 0}, {w - c - k, t}, {t, t}},
+        {{w - c, 0}, {w, c}, {w - t, c + k}, {w - c - k, t}},
+        {{w, c}, {w, h - c}, {w - t, h - c - k}, {w - t, c + k}},
+        {{w, h - c}, {w - c, h}, {w - c - k, h - t}, {w - t, h - c - k}},
+        {{w - c, h}, {t, h}, {t, h - t}, {w - c - k, h - t}},
+    };
+    const float em[4][4][2] = {
+        {{0, 0}, {t, 0}, {t, h}, {0, h}},
+        {{t, e}, {m, y - d / 2}, {m, y + d / 2}, {t, d}},
+        {{m, y - d / 2}, {w - t, e}, {w - t, d}, {m, y + d / 2}},
+        {{w - t, 0}, {w, 0}, {w, h}, {w - t, h}},
+    };
+    if (which != 'D' && which != 'M') return 0;
+    const int count = which == 'D' ? 6 : 4;
+    memcpy(p, which == 'D' ? dee : em, sizeof(float) * 8 * count);
+    return count;
+}
+
 D3DCOLOR colour_at(float revs)
 {
     if (revs >= kRedAt) return kRed;
@@ -105,7 +131,7 @@ D3DCOLOR colour_at(float revs)
 
 // The sign for a back buffer of this size, with a red line under it while the handbrake is on.
 // gear: 0 reverse, 1 to 8, -1 neutral.
-int build_sign(Vertex* out, int gear, float revs, bool handbrake, float width, float height)
+int build_sign(Vertex* out, int gear, float revs, bool handbrake, char mode, float width, float height)
 {
     if (gear < -1 || gear > 8) return 0;
     const float s = height / 720.0f, w = kWidth * s, h = kHeight * s;
@@ -123,6 +149,15 @@ int build_sign(Vertex* out, int gear, float revs, bool handbrake, float width, f
         n += overlay_shape(out + n, p, corners, lit >> i & 1 ? colour | static_cast<D3DCOLOR>(kLit) << 24
                                                      : (kWhite & 0x00FFFFFF) | static_cast<D3DCOLOR>(kUnlit) << 24);
     }
+    float pieces[kModeShapes][4][2];
+    const int count = gear > 0 ? letter(mode, w, h, kStroke * s, pieces) : 0;
+    for (int i = 0; i < count; ++i) {
+        for (auto& corner : pieces[i]) {
+            corner[0] += left - w - kModeGap * s + (h - corner[1]) * kSlant;
+            corner[1] += top;
+        }
+        n += overlay_shape(out + n, pieces[i], 4, (kWhite & 0x00FFFFFF) | static_cast<D3DCOLOR>(kLit) << 24);
+    }
     if (handbrake) {
         const float y = (kBottom + 3.0f) * s;
         const float line[4][2] = {{left, y}, {left + w, y}, {left + w, y + 2.5f * s}, {left, y + 2.5f * s}};
@@ -136,7 +171,8 @@ void draw(IDirect3DDevice9* device)
     int gear = -2;
     float revs = 0;
     bool handbrake = false;
-    const bool gearbox = g_gear && gearbox_display(&gear, &revs, &handbrake);
+    char mode = 0;
+    const bool gearbox = g_gear && gearbox_display(&gear, &revs, &handbrake, &mode);
     static Vertex vertices[kMaxVertices + kEmpShapes * kOverlayShapeVertices];
     if (!gearbox && !emp_overlay(vertices, 1280, 720)) return;  // nothing to show: most frames
     IDirect3DSurface9 *back = nullptr, *target = nullptr, *depth = nullptr;
@@ -145,7 +181,7 @@ void draw(IDirect3DDevice9* device)
     D3DSURFACE_DESC size = {};
     back->GetDesc(&size);
     const float width = static_cast<float>(size.Width), height = static_cast<float>(size.Height);
-    int n = gearbox ? build_sign(vertices, gear, revs, handbrake, width, height) : 0;
+    int n = gearbox ? build_sign(vertices, gear, revs, handbrake, mode, width, height) : 0;
     n += emp_overlay(vertices + n, width, height);
     if (n && SUCCEEDED(device->CreateStateBlock(D3DSBT_ALL, &state)) && state) {
         device->GetRenderTarget(0, &target);
@@ -213,7 +249,7 @@ int mod_gearhud_selftest()
     static Vertex v[kMaxVertices + 1];
     for (int gear = -1; gear <= 8; ++gear) {
         const float s = 1440 / 720.0f;
-        const int n = build_sign(v, gear, 0.5f, true, 2560, 1440);
+        const int n = build_sign(v, gear, 0.5f, true, 0, 2560, 1440);
         if (n != 2 * 30 + 4 * 39 + 48 + 30) ++errors;  // segments of four, five and six corners, and the line
         for (int i = 0; i < n; ++i)                    // left of the bar, about on the digit's box
             if (v[i].x < (kRight - kWidth - 8) * s || v[i].x > 975.0f * s || v[i].y < (kBottom - kHeight - 2) * s || v[i].y > (kBottom + 8) * s) {
@@ -221,9 +257,23 @@ int mod_gearhud_selftest()
                 break;
             }
     }
-    if (build_sign(v, 9, 0, false, 2560, 1440) || build_sign(v, -2, 0, false, 2560, 1440)) ++errors;
+    if (build_sign(v, 9, 0, false, 0, 2560, 1440) || build_sign(v, -2, 0, false, 0, 2560, 1440)) ++errors;
+    // The letter: before a forward gear only, left of the digit and clear of it.
+    const int digit = build_sign(v, 3, 0.5f, false, 0, 2560, 1440);
+    for (const char* mode = "DM"; *mode; ++mode) {
+        const int n = build_sign(v, 3, 0.5f, false, *mode, 2560, 1440);
+        if (n != digit + (*mode == 'D' ? 6 : 4) * 30 || n > kMaxVertices) ++errors;
+        for (int i = digit; i < n; ++i) {
+            const float x = v[i].x / 2, y = v[i].y / 2, slant = (kBottom - y) * kSlant;
+            if (x < 910 || x - slant > kRight - kHeight * kSlant - kWidth - 4 || y < kBottom - kHeight - 2 || y > kBottom + 2) {
+                ++errors;
+                break;
+            }
+        }
+        if (build_sign(v, -1, 0, false, *mode, 2560, 1440) != digit || build_sign(v, 0, 0, false, *mode, 2560, 1440) != digit) ++errors;
+    }
     // The upper right segment (the second one: after the top's 30 vertices) is lit in 1 to 4, 7 and 8.
-    const auto shown = [&](int gear, float revs) { build_sign(v, gear, revs, false, 1920, 1080); return v[30].colour; };
+    const auto shown = [&](int gear, float revs) { build_sign(v, gear, revs, false, 0, 1920, 1080); return v[30].colour; };
     const auto opaque = [](D3DCOLOR c) { return (c & 0x00FFFFFF) | static_cast<D3DCOLOR>(kLit) << 24; };
     if (shown(3, 0.3f) != opaque(kWhite) || shown(3, 0.65f) != opaque(kWhite) || shown(3, 0.95f) != opaque(kGreen) || shown(3, 1.0f) != opaque(kRed)) ++errors;
     if (shown(5, 1.0f) >> 24 != kUnlit || shown(6, 1.0f) >> 24 != kUnlit) ++errors;

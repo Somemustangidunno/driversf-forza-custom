@@ -19,6 +19,7 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 - `--hot-pursuit`: 21 cars from Need for Speed: Hot Pursuit (2010) that no Forza game has, 18 with the cockpit of their Forza sister, eight with their moving spoilers, and two SFPD cars: the
   Carbon Motors E7, whose own lights are its sirens, and the Ford Police Interceptor Concept.
 - As the cop, the class of the suspect's car (traffic, sports, interceptor) sets the felony levels and the units that come.
+- A D (the car shifts) or an M (you do) before the gear in cars that can be both: dual clutch, automated manuals, automatics with paddles.
 - The gear beside the damage bar, and the speedometer in mph or km/h (`[units]` in `dsfcars.ini`).
 - Pursuits: no police chase of another driver near you while your escape waits for its repair; a crime reported on you is called out by dispatch, and the
   patrols are then the cars of the felony level your chase would reach; more patrol cars in free roam; cop drivers in every patrolling Forza police car.
