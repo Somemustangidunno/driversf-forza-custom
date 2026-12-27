@@ -1632,7 +1632,9 @@ class Run:
         try:  # the top speeds of the cars, for the felony rework's fast-car rule (a car that reaches 190 mph)
             from dsfforza.build import topspeeds
 
-            builds = [build] + [b for b in (getattr(self, "police_build", None), getattr(self, "fm3_build", None)) if b]
+            police_build = getattr(self, "police_build", None) or self.police_dir()
+            fm3_build = getattr(self, "fm3_build", None) or self.fm3_dir()  # (--install-only builds neither)
+            builds = [build] + [b for b in (police_build, fm3_build) if (b / "work").is_dir()]
             log(f"install: top speeds written to {topspeeds.write(game, builds, self.vanilla_archive)}")
         except Exception as error:  # the rule falls back to the speed stat
             log(f"install: no top speed table ({error})")
@@ -1714,6 +1716,13 @@ class Run:
                     f"install: the game had the {variant_id} car, and there is no build of it to put it back from: run `{command_name()} --super-snakes`"
                 )
                 extra += f" (the {variant_id} car it had is gone: run it with --super-snakes)"
+        try:  # after every car is in: the ratings on the garage pictures (they are there without them too)
+            from dsfforza.build import card_rating
+
+            done, without = card_rating.stamp_installed(game)
+            log(f"install: {done} garage pictures carry their rating, {len(without)} have none")
+        except Exception as error:
+            log(f"install: no ratings on the garage pictures ({error})")
         if args.felony_patches:
             self.reporter.stage("install", "running", "the Felony Rework patches")
             changed = felonypatch.apply(game)
