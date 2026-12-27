@@ -20,6 +20,9 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
   and Cross; a federal check-in at felony 4. `[Patrol] car added` lines show the patrols.
 - Rubberbanding: none in free roam pursuits (`FelonyReworkConfig_Rubberbanding = false`; the 9999 values are missions'). The cars that slide in front: see
   how the halved police torque of the rebuild drives.
+- **2026-12-28, to be tried again**: no spike strip was ever laid (planned once in six roadblocks, then dropped without a word: only roads with two lanes our way fitted);
+  now 1 to 5 lanes, and "SPIKES: NO STRIP, why" in Driver.log otherwise. The mod menu's "Chase: Copy of Current Car" stopped the engine (int3 0x40E434: a second driver from the
+  Orphanage in an unclaimed car); the cars are claimed first now.
 - **Spike strips in the game since 2026-12-27, to be tried** (`FelonyRework_spikes*` in roadblocks.lua). [big] EMPs: `lockEmergencyBrakes` and `setLights` could do one.
 - [ask] Cop mode: look into ways to improve it (playing as the cop: `research/cop-mode.md` holds the ideas).
 - **Fixed 2026-12-26, to be seen in the game**: cop cars spawned as Tanner's car or a Solstice. The game's spawn list holds five models and does not

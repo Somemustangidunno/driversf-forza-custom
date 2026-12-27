@@ -143,15 +143,18 @@ diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaS
  	if felony_getaway.getCurrentHeatLevel() == nil or Chase.IsAChaseActive() then
  	  if spawnChance == 1 then
          spawnroadblockCarRight1(1, FelonyRework_spooledPoliceVehicles[math.random(#FelonyRework_spooledPoliceVehicles)])
-@@ -351,6 +403,7 @@
+@@ -351,6 +403,10 @@
  	addUserUpdateFunction("FelonyRework_clearingRoadblock", FelonyRework_clearFelonyRoadblock, 1)
    end
    spawnRoadblockCars()
-+  pcall(FelonyRework_laySpikes)
++  local ok, err = pcall(FelonyRework_laySpikes)
++  if not ok then
++    print("SPIKES: NO STRIP, " .. tostring(err))
++  end
    felonyRoadblockCleared = false
    felonyRoadblockSpawned = true
    felonyRoadblockReadyToSpawn = false
-@@ -545,4 +598,326 @@
+@@ -545,4 +601,351 @@
    end  
  end
  
@@ -168,26 +171,47 @@ diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaS
 +FelonyRework_spikes = nil         -- the strip that is out: x, y, z, fx, fz (the way the suspect comes), half (its half width)
 +FelonyRework_spin = nil
 +
-+-- Where a strip fits: beside the two cars of a half roadblock, or 14 m behind the gap of a full one. nil when the lanes are not known.
-+function FelonyRework_spikesPlace(right1, right2, left2, suspect)
++-- Where a strip fits: beside the two cars of a half roadblock (they stand in the outer and the inner lane, up to five lanes apart), or 14 m behind
++-- the gap of a full one. With one lane our way both cars stand in it: a wide strip 14 m behind them. `nose`: the way a roadblock car points.
++-- nil and why when it cannot be told.
++function FelonyRework_spikesPlace(right1, right2, left2, suspect, nose)
 +  if not right1 or not right2 then
-+    return nil
++    return nil, "no cars"
 +  end
-+  local wx, wz = right2.x - right1.x, right2.z - right1.z  -- one lane towards the middle of the road
-+  local lane = math.sqrt(wx * wx + wz * wz)
-+  if lane < 2 or lane > 6 then
-+    return nil
++  local wx, wz = right2.x - right1.x, right2.z - right1.z  -- towards the middle of the road
++  local apart = math.sqrt(wx * wx + wz * wz)
++  local oneLane = apart < 2
++  if apart > 25 then
++    return nil, "the cars are " .. math.floor(apart) .. " m apart"
 +  end
-+  wx, wz = wx / lane, wz / lane
++  if oneLane and left2 then
++    wx, wz = left2.x - right2.x, left2.z - right2.z
++  elseif oneLane and nose then  -- the cars stand across the road, unless they have not been turned yet
++    local tx, tz = right2.x - suspect.x, right2.z - suspect.z
++    wx, wz = nose.x, nose.z
++    if math.abs(wx * tx + wz * tz) > 0.7 * math.sqrt((wx * wx + wz * wz) * (tx * tx + tz * tz)) then
++      wx, wz = wz, -wx
++    end
++  end
++  local length = math.sqrt(wx * wx + wz * wz)
++  if length < 0.1 then
++    return nil, "the road's direction is not known"
++  end
++  wx, wz = wx / length, wz / length
 +  local fx, fz = wz, -wx
 +  if fx * (right2.x - suspect.x) + fz * (right2.z - suspect.z) < 0 then
 +    fx, fz = -fx, -fz
 +  end
 +  local s = { y = right2.y, fx = fx, fz = fz, half = 2 }
 +  if left2 then
++    local gx, gz = left2.x - right2.x, left2.z - right2.z
++    s.half = math.max(2, math.min(5, math.sqrt(gx * gx + gz * gz) / 2 - 2))  -- (a wide median: a wider strip)
 +    s.x, s.z, s.side = (right2.x + left2.x) / 2 + fx * 14, (right2.z + left2.z) / 2 + fz * 14, "middle"
++  elseif oneLane then
++    s.half = 5
++    s.x, s.z, s.side = right2.x + fx * 14, right2.z + fz * 14, "middle"
 +  else
-+    s.x, s.z, s.side = right2.x + wx * lane, right2.z + wz * lane, "left"  -- the cars stand in the right lanes
++    s.x, s.z, s.side = right2.x + wx * 4.5, right2.z + wz * 4.5, "left"  -- the cars stand in the right lanes; from the end of the inner one
 +  end
 +  return s
 +end
@@ -216,14 +240,18 @@ diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaS
 +  local function at(car)
 +    return car and car.position
 +  end
-+  local s = FelonyRework_spikesPlace(at(roadblockCarRight1), at(roadblockCarRight2), at(roadblockCarLeft2), felony.getawayGameVehicle.position)
++  local _, nose = pcall(function() return roadblockCarRight2.matrix[2] end)
++  local s, why = FelonyRework_spikesPlace(at(roadblockCarRight1), at(roadblockCarRight2), at(roadblockCarLeft2), felony.getawayGameVehicle.position,
++    type(nose) ~= "string" and nose or nil)
 +  if not s then
++    print("SPIKES: NO STRIP, " .. tostring(why))
 +    return
 +  end
 +  FelonyRework_clearSpikes()
 +  local cones = {}
-+  for i = -2, 2 do
-+    local d = i * s.half / 2
++  local steps = math.ceil(s.half)  -- a cone a metre
++  for i = -steps, steps do
++    local d = i * s.half / steps
 +    cones[#cones + 1] = { modelUID = FelonyRework_spikesCone, position = vec.vector(s.x + s.fz * d, s.y + 0.3, s.z - s.fx * d, 1) }
 +  end
 +  local ok, props = pcall(function() return PropSystem.CreateRuntimeProps(cones) end)
@@ -478,4 +506,3 @@ diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaS
 +end
 +
  FelonyRework_initRoadblocks()
-\ No newline at end of file
