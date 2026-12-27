@@ -271,7 +271,10 @@ def fit(
             if p is not None:
                 parked_params[f] = p
     faces = 0
-    if lod0:  # the face maps into interior_LOD0; main-carbin cabins have no digital_gauge
+    # The face maps into interior_LOD0; main-carbin cabins have no digital_gauge. Forza's shader draws the dash scene alone (DISPLAY_COLOUR's
+    # note): without one the display is dark, and its second transform no picture (the Charger SRT8's is four atlases wide).
+    scene_from = dash_folder or folder
+    if lod0 and (scene_from is None or (Path(scene_from) / "digitalgauge").is_dir()):
         for n, s in static.items():
             static[n], k = with_display_faces(s)
             faces += k
@@ -284,7 +287,7 @@ def fit(
         digital_plan, digital_report, extra = digital_displays(
             static,
             eye,
-            dash_folder or folder,
+            scene_from,
             forza,
             wheel,
             gauges,

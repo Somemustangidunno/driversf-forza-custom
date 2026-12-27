@@ -25,6 +25,7 @@ SOURCE = 212  # DSF's own LP 560-4
 BASE_MEDIA = (
     "LAM_GallardoLP570_11"  # FH1's Superleggera: the same V10 and chassis family, its data set to each car's figures
 )
+HOLDER_ROOM = 0.04  # m
 CARS = {
     "LAM_GallardoLP5604_08": {
         "spool": 926,
@@ -32,6 +33,16 @@ CARS = {
         "model": "GALLARDO LP 560-4",
         "display": "Lamborghini Gallardo LP 560-4 (2008)",
         "handling": {"kw": 412.0, "mass": 1560.0, "drive": "AWD", "mph": 210.0, "grip": 1.0},
+        # its records in Hot Pursuit, as the Balboni's
+        "colours": [
+            ((235, 235, 235), True, None),  # the one the game shows it in
+            ((52, 93, 151), True, None),
+            ((108, 111, 114), True, None),
+            ((234, 234, 226), True, None),
+            ((207, 129, 0), True, None),
+            ((9, 9, 9), True, None),
+            ((235, 171, 2), True, None),
+        ],
     },
     "LAM_GallardoLP5502VB_09": {
         "spool": 927,
@@ -39,18 +50,18 @@ CARS = {
         "model": "GALLARDO LP 550-2 VALENTINO BALBONI",
         "display": "Lamborghini Gallardo LP 550-2 Valentino Balboni (2009)",
         "handling": {"kw": 404.0, "mass": 1540.0, "drive": "RWD", "mph": 207.0, "grip": 1.03},
-        # Its own colours for the vanilla six: (paint, metallic, the stripe's narrow band). Paints and bands measured in the user's
-        # video of the car in Need for Speed: Hot Pursuit (2026-12-27; the band against the white beside it, in the same light),
-        # and the purple the user asked for before.
+        # Its own colours for the vanilla six: (paint, metallic, the stripe's narrow band). The paints are the car's records in Need for
+        # Speed: Hot Pursuit (game/nfs_paints.py), and the purple the user asked for. The bands were measured in the user's video of the
+        # car in that game (2026-12-27; the band against the white beside it, in the same light).
         "colours": [
-            ((217, 122, 0), True, (202, 176, 157)),  # Arancio Borealis
-            ((220, 188, 1), True, (211, 192, 173)),  # Yellow Midas
-            ((4, 38, 130), True, (205, 180, 161)),  # Blu Caelum
-            ((182, 226, 56), True, (219, 204, 191)),  # Verde Ithaca
-            ((6, 6, 6), False, (243, 238, 237)),  # Nero Noctis
-            ((242, 242, 242), False, (202, 177, 161)),  # Bianco Monocerus
-            ((164, 167, 169), True, (214, 210, 213)),  # Grigio Thalasso
-            ((74, 76, 80), True, (211, 199, 192)),  # Grigio Telesto
+            ((235, 171, 2), True, (211, 192, 173)),  # Yellow Midas, the one the game shows it in
+            ((142, 176, 51), True, (219, 204, 191)),  # Verde Ithaca
+            ((45, 66, 136), True, (205, 180, 161)),  # Blu Caelum
+            ((9, 9, 9), True, (243, 238, 237)),  # Nero Noctis
+            ((127, 131, 134), True, (214, 210, 213)),  # Grigio Thalasso
+            ((234, 234, 226), True, (202, 177, 161)),  # Balloon White
+            ((207, 129, 0), True, (202, 176, 157)),  # Arancio Borealis
+            ((235, 235, 235), True, (202, 177, 161)),  # Bianco Monocerus
             ((84, 30, 112), True, (205, 180, 161)),  # purple
         ],
         "stripe": True,  # the white centre stripe (stripe.py)
@@ -103,7 +114,7 @@ def set_colours(stream, full, colours) -> int:
     from dsfforza.convert import paint
 
     rows = [
-        paint.ForzaColour(i, rgb, metallic, "custom", {}, striped=True, stripe=band)
+        paint.ForzaColour(i, rgb, metallic, "custom", {}, striped=band is not None, stripe=band)
         for i, (rgb, metallic, band) in enumerate(colours, 1)
     ]
     return paint.install(stream, full, rows)["installed"] if rows else 0
@@ -171,6 +182,9 @@ def remove_front_plate(stream, vehc) -> int:
             )
             if z > 0:  # the front
                 picked.setdefault(vb_uid, set()).update(int(i) for i in tri)
+    holder = _plate_holder(vbs, ibs, subs, picked, stream)
+    for vb_uid, verts in holder.items():
+        picked.setdefault(vb_uid, set()).update(verts)
     moved = 0
     for vb_uid, verts in picked.items():
         elements, stride, _, data_entry = vbs[vb_uid]
@@ -193,6 +207,61 @@ def remove_front_plate(stream, vehc) -> int:
         data_entry.payload = bytes(buf)
         moved += len(verts)
     return moved
+
+
+def _plate_holder(vbs, ibs, subs, plate: dict[bytes, set], stream) -> dict[bytes, set]:
+    """The board behind the plate, black with the bumper's edge through it once the plate is gone: every connected piece of mesh that lies
+    wholly in the plate's own box (HOLDER_ROOM wider). {vertex buffer: its vertices}"""
+    import struct
+
+    import numpy as np
+
+    from dsfforza.formats import vehicle_mesh as vm
+
+    def positions(vb_uid) -> np.ndarray:
+        elements, stride, count, data_entry = vbs[vb_uid]
+        fmt, _ = vm.COMPONENT_TYPES[elements[0].type]
+        data = clone_vehicle.read_leaf(stream, data_entry)
+        return (
+            np.array(
+                [struct.unpack_from(f"<3{fmt}", data, i * stride + elements[0].offset) for i in range(count)], float
+            )
+            / 4096
+        )
+
+    if not plate:
+        return {}
+    places = {uid: positions(uid) for uid in {vb for _, vb, *_ in subs if vb in vbs}}
+    corners = np.concatenate([places[uid][sorted(verts)] for uid, verts in plate.items()])
+    low, high = corners.min(0) - HOLDER_ROOM, corners.max(0) + HOLDER_ROOM
+    out: dict[bytes, set] = {}
+    for _, vb_uid, base, ib_uid, first, count in subs:
+        if vb_uid not in vbs or ib_uid not in ibs:
+            continue
+        at = places[vb_uid]
+        tris = np.frombuffer(ibs[ib_uid], "<u2", count, first * 2).astype(np.int64).reshape(-1, 3) + base
+        # pieces by place: a mesh's corners are doubled where its normals break
+        spot = np.unique(at[np.unique(tris)].round(4), axis=0, return_inverse=True)[1].reshape(-1)
+        name = dict(zip(np.unique(tris).tolist(), spot.tolist(), strict=True))
+        piece = list(range(len(spot)))
+
+        def root(i: int, piece=piece) -> int:
+            while piece[i] != i:
+                piece[i] = piece[piece[i]]
+                i = piece[i]
+            return i
+
+        for a, b, c in tris.tolist():
+            piece[root(name[a])] = root(name[b])
+            piece[root(name[b])] = root(name[c])
+        members: dict[int, set] = {}
+        for i, n in name.items():
+            members.setdefault(root(n), set()).add(i)
+        for verts in members.values():
+            points = at[sorted(verts)]
+            if (points > low).all() and (points < high).all():
+                out.setdefault(vb_uid, set()).update(verts)
+    return out
 
 
 def chunk(dsf: Path, media: str, spec: dict, params: dict, path: Path) -> dict:

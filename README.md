@@ -18,7 +18,6 @@ primarily AI assisted
 **Custom cars**
 - `install.cmd --super-snakes`: the Shelby GT500 Super Snake and Jack Rourke's Super Snake, built from the 2010 GT500 with updated performance, badging and liveries.
 - `install.cmd --gallardos`: the Gallardo LP 560-4 and LP 550-2 Valentino Balboni, made from the game's own Gallardo with their own handling (needs the Forza Horizon disc).
-- `install.cmd --hot-pursuit`: 21 cars from your own Need for Speed: Hot Pursuit (2010, on Steam) that no Forza game has, with their moving spoilers and, where Forza has the coupe, its cockpit (its Gallardo LP 560-4, Balboni and Super Snake replace the ones of `--gallardos` and `--super-snakes`); with `--police` also the Carbon Motors E7 and Ford's Interceptor Concept as SFPD cars (needs the Forza Motorsport 4 discs).
 
 **Forza Motorsport 3 cars** (`install.cmd --fm3-ultimate`): 86 cars the other games don't have, race liveries included. Needs both discs of the Ultimate Collection.
 

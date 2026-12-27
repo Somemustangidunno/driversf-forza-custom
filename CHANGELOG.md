@@ -23,12 +23,9 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 - The SLRs are SLR McLarens; the C63 AMG Black Series has no front plate.
 - Factory liveries on white cars are white again (the Audi Sport Quattro LCE, the CCGT, the Mugen Civic ...): they came out dark grey in the first v1.1.0 builds.
 - A manual car stands still when it is parked with a wheel connected: the game's own hold at a standstill stays on.
-- Hot Pursuit cars: the game's finest models, sharper textures, real mesh grilles, lamps where the game lights them, plates of Forza's size in their
-  places, and the factory colours of the game's own lists; the Veyron Grand Sport also in two-tone. Panels the game paints black are black (diffusers, side blades), the
-  headlights shine from their lenses and the tail lights from their LEDs, the open cars have a windscreen frame and a dash without holes, and the displays
-  in the dash of their Forza sister work.
-- `--hot-pursuit`: 21 cars from Need for Speed: Hot Pursuit (2010) that no Forza game has, 18 with the cockpit of their Forza sister, eight with their moving spoilers, and two SFPD cars: the
-  Carbon Motors E7, whose own lights are its sirens, and the Ford Police Interceptor Concept.
+- `--hot-pursuit` (unfinished, not in the menu): cars of Need for Speed: Hot Pursuit (2010) that no Forza game has. On hold until their damage is right.
+- The custom Gallardos have Hot Pursuit's factory paints, and no black board where the front plate was.
+- The Charger SRT8's dash display is dark, as Forza's shader leaves it, not a piece of another texture.
 - As the cop, the class of the suspect's car (traffic, sports, interceptor) sets the felony levels and the units that come.
 - A D (the car shifts) or an M (you do) before the gear in cars that can be both: dual clutch, automated manuals, automatics with paddles.
 - The gear beside the damage bar, and the speedometer in mph or km/h (`[units]` in `dsfcars.ini`).

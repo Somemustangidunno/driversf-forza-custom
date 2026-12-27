@@ -2141,7 +2141,7 @@ def build_parser() -> argparse.ArgumentParser:
     build.add_argument(
         "--hot-pursuit",
         action="store_true",
-        help="also build and install the cars of Need for Speed: Hot Pursuit (2010, found through Steam) that no Forza game has, the Carbon "
+        help="unfinished (their damage; not in the menu): the cars of Need for Speed: Hot Pursuit (2010, found through Steam) that no Forza game has, the Carbon "
         "Motors E7 among them (dsfforza/build/nfs_hp.py; needs the Forza Motorsport 4 discs for their figures and sounds)",
     )
     build.add_argument(
@@ -2286,10 +2286,6 @@ MENU_MAIN = (
     (
         "--gallardos",
         "also build and install the Gallardo LP 560-4 and LP 550-2 Valentino Balboni, made from the game's own Gallardo",
-    ),
-    (
-        "--hot-pursuit",
-        "also build and install the cars of your own Need for Speed: Hot Pursuit (2010, Steam) that Forza lacks: the E7, 918, Super Snake and others",
     ),
     (
         "--felony-patches",

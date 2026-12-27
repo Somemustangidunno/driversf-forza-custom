@@ -70,7 +70,8 @@ TRIM_REACH, TRIM_OVER, MIRROR_REACH = (
 LIP_REACH = 0.24  # m: how far behind the glass the header of an open car ends at most
 BACK_DEPTH = 0.004  # m: behind the panel it is the back of
 DARK = (14, 14, 15)
-POINT_UP = 0.015  # m
+MIRROR_FRAME = 0.02  # m
+POINT_UP, SPLINTER, POINTS_OVER = 0.015, 0.02, 3  # m; m across; one held by another
 FOOT, FRAME_DEPTH = 0.03, 0.02  # m: over the windscreen's foot; behind the glass
 HEADREST = 0.26
 RAIL_OVER_DOOR, RAIL_OUT = 0.1, 0.45  # m: over the windscreen's foot, from the middle (the head rests are nearer)
@@ -955,6 +956,16 @@ def _split(corners: np.ndarray, axis: int, bound: float) -> tuple[np.ndarray, np
     return sides[0], sides[1]
 
 
+def _of_mirror(corners: np.ndarray, mirror: np.ndarray) -> np.ndarray:
+    """Which triangles are the inside mirror's: by it, in one piece with what is right at its glass (not the console over it)."""
+    near = _near(corners.reshape(-1, 3), mirror, MIRROR_REACH).reshape(-1, 3).all(1)
+    places = np.unique(corners.reshape(-1, 3).round(4), axis=0, return_inverse=True)[1].reshape(-1, 3)
+    held = near & _near(corners.reshape(-1, 3), mirror, MIRROR_FRAME).reshape(-1, 3).any(1)
+    while (more := near & ~held & np.isin(places, places[held]).any(1)).any():
+        held |= more
+    return held
+
+
 def _roofless(
     section: carbin.Section, top: float, front: float, belt: float, rim: np.ndarray, mirror: np.ndarray
 ) -> carbin.Section:
@@ -980,15 +991,18 @@ def _roofless(
             high = corners[..., 1] > belt + TRIM_OVER
             near = _near(corners.reshape(-1, 3), rim, TRIM_REACH).reshape(-1, 3)
             by_rim = near & high
-            trim = (
-                by_rim.any(1)
-                & ~_near(corners.reshape(-1, 3), mirror, MIRROR_REACH).reshape(-1, 3).all(1)
-                & (corners[..., 2].max(1) <= front + TRIM_REACH)
-            )
+            trim = by_rim.any(1) & ~_of_mirror(corners, mirror) & (corners[..., 2].max(1) <= front + TRIM_REACH)
             # and what it leaves standing at its foot: points up from the dash, of the triangles that held it
             places = np.unique(corners.reshape(-1, 3).round(4), axis=0, return_inverse=True)[1].reshape(-1, 3)
-            points_up = np.ptp(corners[..., 1], axis=1) > POINT_UP
-            trim |= np.isin(places, places[trim]).any(1) & near.any(1) & points_up & (low > belt - POINT_UP)
+            rise = np.ptp(corners[..., 1], axis=1)
+            sides = np.linalg.norm(corners - np.roll(corners, 1, 1), axis=2).max(1)
+            across = np.linalg.norm(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), axis=1)
+            splinter = (across < SPLINTER * sides) & (
+                corners[..., 1].max(1) > belt + POINT_UP
+            )  # one from under the dash's edge
+            point = near.any(1) & (rise > POINT_UP) & (splinter | (low > belt - POINT_UP))
+            for _ in range(POINTS_OVER):
+                trim |= np.isin(places, places[trim]).any(1) & point
             triangles, roof = triangles[~trim], roof[~trim]
             stays, _ = _split(values[triangles[roof]], 2, front)
             flat, first = stays.reshape(-1, values.shape[1]), len(vertices)

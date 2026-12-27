@@ -79,3 +79,12 @@ E7 383155, Police Interceptor Concept 380372; from Remastered the Carrera 4 GTS 
 - `GAMEPLAY.BNDL`'s car record holds the logo and the nameplate (+0x38; the R8 Spyder's is 0, also in Remastered).
 - A borrowed Forza cockpit needs its Forza car's `digitalgauge` folder too (`SceneInputs.dash_folder`): without it a display in the dash samples the
   cockpit's texture and shows pieces of its gauges.
+
+## On hold (the user, 2026-12-27, after driving them)
+
+Out of the game and of the installer's menu; `--hot-pursuit` still builds them. The custom Gallardos and the Super Snake are back in their place. Open:
+
+- **Damage** (all cars): it looks weak and buggy. The 918 hardly deforms; its windscreen's frame reaches past the car when it is damaged. The Super Snake's
+  front wing tears into spikes at the door and the wheel arch, and shows black behind the bonnet's gap (no engine bay).
+- **R8 Spyder**: the side blades lost their own colour (they were in a second colour before the panels' two-colour rule).
+- **Cabins**: the coupe's door window seals still stand beside some windscreen frames (Gallardo Spyder, GranCabrio, R8 Spyder).

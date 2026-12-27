@@ -9,7 +9,8 @@ import numpy as np
 
 from dsfforza.convert import decals, dsf_materials, nfs_hp, nfs_lamps
 from dsfforza.convert import forza_materials as fm
-from dsfforza.formats import nfs_car
+from dsfforza.custom import gallardo
+from dsfforza.formats import nfs_car, vehicle_mesh
 
 
 class PaintThrough(unittest.TestCase):
@@ -102,6 +103,23 @@ class PoliceInk(unittest.TestCase):
             out = decals._without_light_ink(image, [SimpleNamespace(subsections=[sub])], {0})
         self.assertFalse(out[4:8, 2:-2, 3].any())
         self.assertTrue(out[12:16, :, 3].all() and out[24:28, :, 3].all())
+
+
+class PlateHolder(unittest.TestCase):
+    def test_only_what_lies_in_the_plates_box(self):
+        """The board behind the plate goes with it; the bumper round it, which reaches further, stays."""
+        plate = [(-0.15, 0.4, 2.0), (0.15, 0.4, 2.0), (0.15, 0.5, 2.0)]
+        board = [(-0.16, 0.39, 1.99), (0.16, 0.39, 1.99), (0.16, 0.51, 1.99)]
+        bumper = [(-0.9, 0.3, 1.98), (0.1, 0.45, 1.98), (0.1, 0.5, 1.98)]
+        data = (np.array(plate + board + bumper) * 4096).round().astype("<i2").tobytes()
+        code = next(c for c, (fmt, _) in vehicle_mesh.COMPONENT_TYPES.items() if fmt == "h")
+        buffers = {b"v": ([SimpleNamespace(type=code, offset=0)], 6, 9, None)}
+        subs = [(b"m", b"v", 0, b"i", 3 * k, 3) for k in range(3)]
+        with mock.patch.object(gallardo.clone_vehicle, "read_leaf", return_value=data):
+            holder = gallardo._plate_holder(
+                buffers, {b"i": np.arange(9, dtype="<u2").tobytes()}, subs, {b"v": {0, 1, 2}}, None
+            )
+        self.assertEqual(holder, {b"v": {0, 1, 2, 3, 4, 5}})
 
 
 if __name__ == "__main__":
