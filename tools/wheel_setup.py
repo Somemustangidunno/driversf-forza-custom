@@ -1,7 +1,8 @@
 """Set up a steering wheel's clutch pedal and lever for the plugin's [gearbox] (tools/asi/src/mod_gearbox.cpp).
 
-Press the clutch when it asks: it finds which axis moved and writes <game>\\plugins\\dsfcars-wheel.ini. Then it shows
-the gears and paddles as you use them, to check them. No questions to answer; Windows only.
+A Logitech G29 needs no setup: this only shows its pedals, gears and paddles as you use them, to check them. For another
+wheel it first finds the clutch (press it when it asks). It writes dsfcars-wheel.ini in the game's plugins folder, and what
+it showed beside it as dsfcars-wheel.log. No questions to answer; Windows only.
 
     python tools/wheel_setup.py --game "E:\\Driver San Francisco"
 """
@@ -99,43 +100,54 @@ def main(argv: list[str] | None = None) -> int:
     if device is None:
         print(f"No wheel {args.device} found. Is it plugged in?")
         return 1
-    print(
-        "Press the clutch pedal ALL the way down and let go, a few times. Touch nothing else. (10 seconds)", flush=True
-    )
-    samples = []
-    end = time.monotonic() + 10
+    target = Path(args.game) / "plugins" / "dsfcars-wheel.ini"
+    with target.with_suffix(".log").open("w", encoding="utf-8") as log:
+
+        def say(text: str) -> None:
+            print(text, flush=True)
+            log.write(text + "
+")
+            log.flush()
+
+        return setup(device, vid, pid, target, say)
+
+
+def setup(device: int, vid: int, pid: int, target: Path, say) -> int:
+    if (vid, pid) == G29:
+        found, pedals = (G29_PEDALS["clutch"], RELEASED, PRESSED), G29_PEDALS
+    else:
+        say("Press the clutch ALL the way down and let go, a few times. Nothing else, and end with it released. (10 seconds)")
+        samples = []
+        end = time.monotonic() + 10
+        while time.monotonic() < end:
+            state = read(device)
+            if state and not silent(state[0]):
+                samples.append(state[0])
+            time.sleep(0.01)
+        found = clutch_axis(samples) if samples else None
+        if found is None:
+            say("No pedal moved. Nothing was written; run this again.")
+            return 1
+        pedals = {"clutch": found[0]}
+    target.write_text(ini_text(vid, pid, *found), encoding="ascii")
+    say(f"Written to {target}")
+    say(f"Press each pedal ({', '.join(pedals)}), move the lever through its gears and pull the paddles. (40 seconds)")
+    names = {FIRST_GEAR + i: f"gear {i + 1}" for i in range(6)} | {REVERSE: "reverse", UP: "paddle up", DOWN: "paddle down"}
+    last, shown, end = 0, dict.fromkeys(pedals, 0), time.monotonic() + 40
     while time.monotonic() < end:
         state = read(device)
         if state and not silent(state[0]):
-            samples.append(state[0])
-        time.sleep(0.01)
-    found = clutch_axis(samples) if samples else None
-    if found is None:
-        print("No pedal moved. Nothing was written; run this again.")
-        return 1
-    target = Path(args.game) / "plugins" / "dsfcars-wheel.ini"
-    target.write_text(ini_text(vid, pid, *found), encoding="ascii")
-    print(f"Clutch: axis {AXES[found[0]]}, {found[1]} released, {found[2]} pressed. Written to {target}")
-    print("Now press the clutch again, move the lever through its gears and pull the paddles. (30 seconds)", flush=True)
-    names = {FIRST_GEAR + i: f"gear {i + 1}" for i in range(6)} | {
-        REVERSE: "reverse",
-        UP: "paddle up",
-        DOWN: "paddle down",
-    }
-    last, clutch, end = 0, 0, time.monotonic() + 30
-    while time.monotonic() < end:
-        state = read(device)
-        if state:
             for button in range(1, 33):
                 if state[1] & ~last & 1 << (button - 1):
-                    print("  " + names.get(button, f"button {button} (not used)"), flush=True)
+                    say("  " + names.get(button, f"button {button} (not used)"))
             last = state[1]
-            now = 0 if silent(state[0]) else pressed_percent(state[0][found[0]], found[1], found[2])
-            if abs(now - clutch) >= 25 or (now != clutch and now in (0, 100)):
-                clutch = now
-                print(f"  clutch {clutch}%", flush=True)
+            for pedal, axis in pedals.items():
+                now = pressed_percent(state[0][axis], found[1], found[2])
+                if abs(now - shown[pedal]) >= 25 or (now != shown[pedal] and now in (0, 100)):
+                    shown[pedal] = now
+                    say(f"  {pedal} {now}%")
         time.sleep(0.01)
-    print("Done.")
+    say("Done.")
     return 0
 
 
