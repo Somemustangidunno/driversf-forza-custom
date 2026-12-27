@@ -1648,6 +1648,8 @@ SIREN_SPECS = (
 )
 
 
+# built-in lights (own_lights): the end each lamp's lenses are at, its way along z in Forza space (0: the roof and the sides)
+OWN_LIGHT_ENDS = {0: 0.0, 1: 1.0, 2: -1.0, 3: -1.0, 4: 1.0, 5: 0.0}
 SIREN_ORDER = (1, 4, 0, 5, 2, 3)  # which modules get a light entry first: one of each colour, then the ends
 
 
@@ -1900,6 +1902,29 @@ def lightbar(sections, lods, frame, assets, bar_forward=BAR_FORWARD, bar_lift=0.
             }
         )
     return (out, sirens) if out else None
+
+
+def own_lights(sections):
+    """A police car's built-in lights as its sirens: the sections police_siren0..5 it came with (nfs_hp.Builder.beacons), one a siren
+    lamp. Same return as lightbar's, but no new sections; None for a car without."""
+    sirens = []
+    for section in sections:
+        if not section.name.startswith("police_siren"):
+            continue
+        module = int(section.name[len("police_siren") :])
+        x, y, z = np.mean([v.position for v in section.lod_vertices], axis=0)
+        end = OWN_LIGHT_ENDS[module]
+        direction = (0.0, 0.0, end) if end else (math.copysign(1.0, x), 0.0, 0.0)
+        flags = SIREN_SPECS[module][1]
+        sirens.append(
+            {
+                "section": section.name,
+                "position": (float(x), float(y), float(z)),
+                "direction": direction,
+                "flags": flags,
+            }
+        )
+    return ([], sirens) if sirens else None
 
 
 def _centre_component(mask):
@@ -2346,7 +2371,10 @@ def apply(sections, archive=None, kind="regular", tweaks=None, agency=None):
         for sub in s_.subsections:
             if sub.material == "dsf_paintpanel":
                 white_by_lod[sub.lod] = white_by_lod.get(sub.lod, 0) + len(sub.indices) // 3
-    if agency == "fbi":
+    bar = own_lights(sections)
+    if bar is not None:
+        pass
+    elif agency == "fbi":
         bar = police_agency.slicktop(sections, lods, frame)
     else:
         bar = lightbar(

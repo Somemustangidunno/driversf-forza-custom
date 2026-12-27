@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from dsfforza.convert import nfs_aero, paint
+from dsfforza.convert import nfs_aero, paint, police, police_agency
 from dsfforza.convert.forza2dsf.car import CarDims, ForzaCar, PlateLocator, SceneInputs, tyre_centre
 from dsfforza.formats import carbin, nfs_animation, nfs_car
 from dsfforza.formats import dds as dds_fmt
@@ -38,6 +38,8 @@ WINDOW_BELT = 0.62  # a glass whose middle is above this share of the car's heig
 WHEEL_LODS = (0, 0, 0, 0, 2, 2)  # Hot Pursuit's of a wheel for each of Forza's: its second has a picture for the spokes
 PAINT = "paint"  # the sheet's patch for it: no stripe (alpha 0)
 OVERHANG = 0.3  # of the image: how far a triangle may reach past its edge
+LENS_SPLITS = 2  # how often a police light's triangle with two colours is cut
+LIGHTS_END = 1.4  # m from the middle: built-in lights past it are the front's or the rear's, the others the roof's and the sides'
 OVERLAY_LIFT = 0.0015  # m: an emblem over the paint it is drawn on
 SMOKED = (20, 20, 22)  # a police light that is off
 
@@ -68,6 +70,7 @@ class Spec:
     badge: tuple[float, float, float, float] | None = (
         None  # where the maker's emblem is on the texture of the car's badges (a maker DSF lacks)
     )
+    built_in_lights: bool = False  # as a police car it flashes its own red and blue lights, and gets no roof bar
     # a police car's own roof bar: its box (low, high corner in Hot Pursuit's axes), measured on the mesh
     light_bar: tuple[tuple[float, float, float], tuple[float, float, float]] | None = None
 
@@ -321,9 +324,32 @@ def _split_corners(positions, normals, triangles, corners):
     return positions[flat], normals[flat], corners.reshape(-1, 2), np.arange(len(flat)).reshape(-1, 3)
 
 
+def _quartered(mesh: nfs_car.Mesh, which: np.ndarray) -> nfs_car.Mesh:
+    """The mesh with the triangles of `which` each cut into four at the middles of their edges."""
+    a, b, c = mesh.triangles[which].T
+    if not len(a):
+        return mesh
+    first, n = len(mesh.positions), len(a)
+    ends = np.concatenate([np.stack(e, 1) for e in ((a, b), (b, c), (c, a))])
+    ab, bc, ca = (first + n * i + np.arange(n) for i in range(3))
+    pieces = [np.stack(t, 1) for t in ((a, ab, ca), (ab, b, bc), (ca, bc, c), (ab, bc, ca))]
+    grown = {}
+    for name in ("positions", "normals", "uvs", "bones", "weights", "parts", "looseness"):
+        values = getattr(mesh, name)
+        middle = values[ends].mean(1) if values.dtype.kind == "f" else values[ends[:, 0]]
+        grown[name] = np.concatenate([values, middle.astype(values.dtype)])
+    return replace(mesh, triangles=np.concatenate([mesh.triangles[~which], *pieces]), **grown)
+
+
 class Builder:
-    def __init__(self, source: Source, sheet: Sheet, *, police: bool = False, light_bar=None) -> None:
+    def __init__(
+        self, source: Source, sheet: Sheet, *, police: bool = False, light_bar=None, built_in_lights=False
+    ) -> None:
         self.light_bar = light_bar  # Spec.light_bar
+        self.built_in_lights = built_in_lights and police
+        self.beacons = defaultdict(
+            lambda: defaultdict(lambda: defaultdict(list))
+        )  # {siren lamp: {lod: {lens colour: triangles}}}
         self.source, self.sheet, self.police = source, sheet, police  # police: its own red and blue lights stay
         self.lamps = source.lamp_map()
         self.parts = part_sections(source.car)
@@ -417,6 +443,43 @@ class Builder:
             rgb = (150, 150, 152)
         return mesh.positions, mesh.normals, self.sheet.solid(rgb or (24, 24, 25), len(mesh.positions)), mesh.triangles
 
+    def _without_beacons(self, mesh: nfs_car.Mesh, lod: int) -> nfs_car.Mesh:
+        """The mesh without the police lights' lenses, which go to the siren lamps: the red and the blue texels of its lights, by the end
+        of the car they are at. Their tinted covers are not drawn (a siren lamp's lens glows itself)."""
+        if "Glass" in mesh.shader:
+            return replace(mesh, triangles=mesh.triangles[:0])
+        texture = self.source.colour_texture(mesh)
+        if texture is None:
+            return mesh
+        image = np.asarray(self.source.image(texture)).astype(int)
+
+        def lens(uv: np.ndarray) -> np.ndarray:
+            """0 none, 1 red, 2 blue"""
+            h, w = image.shape[:2]
+            r, g, b = np.moveaxis(
+                image[(uv[..., 1] % 1 * h).astype(int) % h, (uv[..., 0] % 1 * w).astype(int) % w, :3], -1, 0
+            )
+            lit = np.maximum(r, b) > police.LENS_MIN
+            return np.where(lit & (r > 1.5 * np.maximum(g, b)), 1, np.where(lit & (b > 1.5 * np.maximum(r, g)), 2, 0))
+
+        for _ in range(
+            LENS_SPLITS if lod < 2 else 0
+        ):  # a triangle across the border of two colours is halved both ways
+            uv = np.nan_to_num(mesh.uvs[:, 0])[mesh.triangles]
+            middle = uv.mean(1)
+            points = lens(np.concatenate([middle[:, None], uv * 0.8 + middle[:, None] * 0.2], 1))
+            mesh = _quartered(mesh, (points != points[:, :1]).any(1))
+        colour = lens(np.nan_to_num(mesh.uvs[:, 0])[mesh.triangles].mean(1))
+        corners = mesh.positions[mesh.triangles] * TURN
+        normals = (mesh.normals[mesh.triangles] * TURN).mean(1)
+        for i in np.flatnonzero(colour):
+            z = corners[i, :, 2].mean()
+            ends = (0, 2, 1) if colour[i] == 1 else (5, 3, 4)  # police.OWN_LIGHT_ENDS: roof and sides, front, rear
+            lamp = ends[0 if abs(z) < LIGHTS_END else 1 if z < 0 else 2]
+            glow = ("siren", police_agency.RED if colour[i] == 1 else police_agency.BLUE)
+            self.beacons[lamp][lod][glow].append((tuple(map(tuple, corners[i].tolist())), normals[i]))
+        return replace(mesh, triangles=mesh.triangles[colour == 0])
+
     def _at_rest(self, mesh: nfs_car.Mesh) -> nfs_car.Mesh:
         """The mesh with its spoiler down, where the clips start."""
         positions, normals = mesh.positions, mesh.normals
@@ -456,6 +519,8 @@ class Builder:
         return np.where(kinds == "", "tail", kinds) if "Rearlights" in mesh.shader else kinds
 
     def body_mesh(self, mesh: nfs_car.Mesh, lod: int, *, hanging: bool, technique: str | None = None) -> None:
+        if self.built_in_lights and "LocalEmissive" in mesh.shader:
+            mesh = self._without_beacons(mesh, lod)
         if technique is None:
             technique = self.technique(mesh)
             if technique == "badge" and "Greyscale" in mesh.shader:
@@ -507,6 +572,9 @@ class Builder:
             for lod in range(LODS):
                 for mesh in car.meshes(lods[min(lod, len(lods) - 1)]):
                     self.body_mesh(mesh, lod, hanging=hanging)
+        for lamp, lods in sorted(self.beacons.items()):
+            name = f"police_siren{lamp}"
+            self.sections[name] = police._grouped_by_lod(name, lods, list(self.sections.values()))
 
     def wheel(self, corner: str) -> carbin.Section:
         """The left wheel of an axle, centred on its hub."""
@@ -578,7 +646,7 @@ def badge(game: Path, spec: Spec) -> Image.Image | None:
 
 def read_car(game: Path, folder: Path, spec: Spec, *, police: bool = False) -> tuple[ForzaCar, CarDims, Sheet]:
     source, sheet = Source(Path(game), spec.car), Sheet()
-    build = Builder(source, sheet, police=police, light_bar=spec.light_bar)
+    build = Builder(source, sheet, police=police, light_bar=spec.light_bar, built_in_lights=spec.built_in_lights)
     build.plan()
     build.body()
     front, rear = build.wheel("FrontLeft"), build.wheel("RearLeft")

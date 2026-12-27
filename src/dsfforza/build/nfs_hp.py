@@ -46,6 +46,7 @@ CARS = {
             155,
             SOBER,
             (0, 0, 0.47, 0.98),
+            built_in_lights=True,
         ),
         Spec(
             321070, "POR_911Targa4S_10", "Porsche", "911 Targa 4S", 2010, "POR_997Turbo_07", 283, 420, 1555, 185, COMMON
