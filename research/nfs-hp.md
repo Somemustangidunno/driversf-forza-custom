@@ -11,5 +11,30 @@ Read from the user's own Steam installs. Confirmed by decoding: the same 14,238-
 - Vertex: position 3 x i16 / 4096 m (DSF's own unit), then normals and half-float UVs. Stride 36 to 60: vertex size // vertex count, down to 4.
 - Bumpers are renderables of their own. `SHADERS.BNDL` names the materials (Vehicle_Opaque_PaintGloss_Textured, Vehicle_Glass_*, Vehicle_Wheel_*_Blur, Vehicle_Tyre).
 - 134 vehicle ids in 2010, 148 in Remastered. Only in 2010: 383155 (Carbon Motors E7), 172502 (SLR), 172544 (SLR Stirling Moss), 383375 (police SLR).
-- Not looked at: engine sounds (`_EN.BIN`), physics (`_AT`/attributes in `_MS`), which id is which car (`VEHICLELIST.BUNDLE`, names in `UI/LANGUAGE/0001.BNDL`),
-  the police cars' lightbars and liveries. No cockpit was seen, only the interior visible from outside.
+- `formats/nfs_car.py` reads the 2010 game's cars (all 118, checked). Vertex: position (8 bytes), normal and 0 to 2 tangents (floats), then on the
+  car's own meshes 4 bytes of bones and 4 of weights, then a half-float pair a UV set. Bones: byte 2 and 3 with weights 2 and 3 (they add up to
+  255) are the deformation's; byte 0 is the **hanging part** the vertex belongs to and weight 0 how far it follows it.
+- The graphics spec has two models of the car's own. The second holds what hangs off: on the E7 part 2 rear bumper, 4 boot lid, 6 bonnet, 8 front
+  bumper (9 is a small piece on the bonnet's left). Wheels are four named nodes with their places.
+- A material's first import is its shader; `SHADERS.BNDL` names it. The cars use 34: `Vehicle_Opaque_PaintGloss_*` is the body paint,
+  `*_Livery` has a livery texture as its next import, laid over the paint by UV set 1 (alpha is the mask): a car without its livery is the
+  paint alone. `*Emissive*`, `Rearlights` are the lamps, `*_Blur*` the turning wheels'.
+- `VEHICLELIST.BUNDLE`: per car the id, string ids of its name, make, drive and engine, then price, hp, redline, year, kg, 2 = racer / 3 = police. The
+  strings are `UI/LANGUAGE/0001.BNDL`: ids, then (position, length) pairs, UTF-16. 2010: 96 bytes a car from 0x20.
+
+## The set (the user, 2026-12-27)
+
+A support package like FM3's: only the cars no Forza game here has, as much like the Forza cars as can be (damage, parts that come off, lamps, plates).
+Police cars only where there is no racer version; the E7 as a police car and as a civilian one. Euro plates on a car are replaced.
+
+911 Targa 4S 321070, 911 Turbo S Cabriolet 380845, 918 Spyder concept 383432, Boxster Spyder 118196, R8 Spyder 5.2 118984, Continental Supersports
+Convertible 1065045, M6 Convertible 172756, Veyron Grand Sport 380071, Zonda Cinque Roadster 380673, DBS Volante 383026, Viper SRT10 Convertible
+1065326, Gallardo LP 560-4 Spyder 383249, GranCabrio 380544, Murcielago LP 650-4 Roadster 1065371, 370Z Roadster 380931, SLR 722 172502, XKR 383198,
+E7 383155, Police Interceptor Concept 380372; from Remastered the Carrera 4 GTS 1111494. (Not: Crown Victoria, the game has it.)
+
+## Next
+
+1. A source for the converter as fh4.py is one: these meshes as its sections, the shaders as its material roles, the parts as its damage panels.
+2. The E7 through it as the pilot, police and civilian; then plates, lamps, handling from the list's figures, engine sound, names, IDs and the installer option.
+3. Not looked at: engine sounds (`_EN.BIN`), physics. No cockpit was seen, only the interior visible from outside. Remastered's list and vertices
+   differ (112 bytes a car).
