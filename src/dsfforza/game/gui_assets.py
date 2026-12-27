@@ -4741,15 +4741,12 @@ FORZA_MAKE_NAMES = {"BMW MOTORSPORT": "BMW"}
 
 def dsf_make(make: str, model: str = "") -> str:
     """Forza maker -> DSF maker key (upper-case, as DSF's strings). DSF has no
-    Mercedes-Benz or Chrysler badge (its SLR is under McLaren, "mercades" in
-    Picture1), so those stay their own makers except where DSF files the model
-    under another badge: SLR McLaren -> MCLAREN, Range Rover -> RANGE ROVER,
-    SRT (Viper) -> DODGE."""
+    Mercedes-Benz or Chrysler badge, so those stay their own makers (the SLR McLarens too, which
+    DSF files under McLaren: the user wants Mercedes' star); DSF's own where it files the model
+    under another badge: Range Rover -> RANGE ROVER, SRT (Viper) -> DODGE."""
     key = make.upper().strip()
     key = MAKE_ALIASES.get(key.replace(" ", ""), MAKE_ALIASES.get(key, key))
     m = model.upper()
-    if key == "MERCEDES-BENZ" and "MCLAREN" in m:
-        return "MCLAREN"
     if key == "LAND ROVER" and "RANGE ROVER" in m:
         return "RANGE ROVER"
     return key

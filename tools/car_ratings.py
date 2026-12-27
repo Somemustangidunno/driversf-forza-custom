@@ -119,9 +119,12 @@ def ratings() -> tuple[dict[str, tuple[int, str]], np.ndarray, float]:
     for (
         spec
     ) in CARS.values():  # Hot Pursuit's cars, from the Forza car their figures come from; 0-60 mph by weight and power
+        if spec.media in CUSTOM:
+            continue
         base = fm4[spec.base.lower()]
         kw, kg, mph, seconds = _figures(base)
-        own = (spec.kw, spec.kg, spec.mph, seconds * ((spec.kg / spec.kw) / (kg / kw)) ** 0.6)
+        # its top speed from the base car's, by the power (drag grows with its cube): Forza's figures and Hot Pursuit's do not compare
+        own = (spec.kw, spec.kg, mph * (spec.kw / kw) ** (1 / 3), seconds * ((spec.kg / spec.kw) / (kg / kw)) ** 0.6)
         out[spec.media] = (base["pi"] + from_figures(fit, *own) - from_figures(fit, kw, kg, mph, seconds), "figures")
     from dsfforza.convert import variants
 

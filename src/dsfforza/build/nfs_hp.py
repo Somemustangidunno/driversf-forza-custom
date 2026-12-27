@@ -18,6 +18,7 @@ from dsfforza.build import car_package, dsfcar, fh4, port_batch, port_car
 from dsfforza.convert import engine_sound, nfs_hp
 from dsfforza.convert import forza_materials as fm
 from dsfforza.convert.nfs_hp import Spec
+from dsfforza.custom import gallardo
 
 GAME = "HP"
 SPOOL = 1  # the car's ID in its package; the car manager gives it its own
@@ -27,6 +28,15 @@ BLACK, WHITE, SILVER, GREY = (12, 12, 14), (236, 236, 236), (168, 171, 175), (74
 RED, BLUE, YELLOW, ORANGE, GREEN = (170, 12, 16), (18, 52, 128), (236, 184, 12), (222, 84, 12), (24, 84, 40)
 COMMON = (SILVER, BLACK, WHITE, GREY, RED, BLUE, YELLOW, ORANGE, GREEN, (92, 14, 22), (16, 28, 54), (112, 96, 72))
 SOBER = (BLACK, WHITE, SILVER, GREY, (16, 28, 54), (92, 14, 22), (112, 96, 72), (54, 66, 58))
+# the Balboni's own, measured on it in Hot Pursuit (custom/gallardo.py)
+BALBONI = tuple(rgb for rgb, _, _ in gallardo.CARS["LAM_GallardoLP5502VB_09"]["colours"])
+SUPER_SNAKE = (
+    (250, 250, 250),
+    (194, 198, 198),
+    (5, 5, 5),
+    (88, 89, 89),
+    (220, 1, 1),
+)  # FM4's of the GT500 (2010) but the blues: its stripes are blue
 
 # hp id, media, make, model, year, the Forza car its other figures are of, kW, Nm, kg, mph
 CARS = {
@@ -219,7 +229,7 @@ CARS = {
             "LAM_GallardoLP570_11",
             412,
             540,
-            1500,
+            1560,
             202,
             COMMON,
             cabin="LAM_GallardoLP570_11",
@@ -233,9 +243,9 @@ CARS = {
             "LAM_GallardoLP570_11",
             405,
             540,
-            1380,
+            1530,
             199,
-            COMMON,
+            BALBONI,
             cabin="LAM_GallardoLP570_11",
             rear_drive=True,
             stripes=True,
@@ -251,7 +261,7 @@ CARS = {
             881,
             1789,
             205,
-            COMMON,
+            SUPER_SNAKE,
             cabin="FOR_ShelbyGT500_10",
             stripes=True,
         ),
@@ -264,7 +274,7 @@ CARS = {
             "LAM_GallardoLP570_11",
             412,
             540,
-            1550,
+            1700,
             201,
             COMMON,
             cabin="LAM_GallardoLP570_11",
@@ -294,7 +304,7 @@ CARS = {
             "LAM_LP6704SV_10",
             478,
             660,
-            1690,
+            1870,
             205,
             COMMON,
             cabin="LAM_LP6704SV_10",
