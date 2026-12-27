@@ -1,6 +1,18 @@
 --- a/Common/UserLuaScripts/mo_mods.lua
 +++ b/Common/UserLuaScripts/mo_mods.lua
-@@ -2949,6 +2949,7 @@
+@@ -1571,6 +1571,11 @@
+         tostring(modelID)
+       )
+ 
++      -- No vedit handling file for this model (added cars): remember it so
++      -- this is not retried (and the stats reloaded + GC run) every frame.
++      self.appliedVehicle = vehicle
++      self.appliedModel = modelID
++
+       return false
+     end
+ 
+@@ -2944,6 +2949,7 @@
  	
  	local vehicle = vehicleManager.spawnVehicle(params)
  	vehicle.owner = "Script"
@@ -8,7 +20,7 @@
  	
  	if characters then
  	  for i = 1, #characters do
-@@ -3018,6 +3019,84 @@
+@@ -3013,6 +3019,84 @@
    end
  end
  
@@ -93,7 +105,18 @@
  local function zapSwapVehicleEx(modelID)
    local function spawn()
      zapWeaponSupport.enableZapWeapons(true)
-@@ -4829,6 +4908,32 @@
+@@ -3473,8 +3557,8 @@
+           }, 
+           { actualName = "Set Shader/Color",
+             description = "Sets shader (aka color) for the spawned vehicle",
+-            currentValue = 0, valueMin = 0, valueMax = 8, valueStep = 1, 
+-            shaderTable = {[0] = "Random", [1] = "Color 1", [2] = "Color 2", [3] = "Color 3", [4] = "Color 4", [5] = "Color 5", [6] = "Color 6", [7] = "Color 7", [8] = "Color 8"},
++            currentValue = 0, valueMin = 0, valueMax = 40, valueStep = 1, 
++            shaderTable = setmetatable({[0] = "Random"}, {__index = function(_, k) return "Color " .. tostring(k) end}), -- the converted Forza cars carry up to 33 paints
+             horizontalNav = function(self, direction)
+               mods.snoopiiMenu.utilNavigation(self, direction or 1)
+               mods.shaderSet = self.currentValue
+@@ -4824,6 +4908,41 @@
            self.name = self.originalName .. " < "..self.moodsList[self.currentValue].." >"
          end
        }, 
@@ -101,6 +124,15 @@
 +        description = "Spawns a random Forza car as a suspicious vehicle: hit it with your police car to start the chase",
 +        callback = function()
 +          spawnRandomSuspect()
++        end
++      },
++      { name = "Chase: Copy of Current Car",
++        description = "A police car of its class chases a copy of the car you drive, ahead of you: shift into either to join (free roam)",
++        callback = function()
++          local rework = rawget(_G, "felony_rework")
++          if rework and rework.FelonyRework_stageChase then
++            rework.FelonyRework_stageChase()
++          end
 +        end
 +      },
 +      { originalName = "Suspect by ID",

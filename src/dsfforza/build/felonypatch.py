@@ -3,7 +3,7 @@
 Felony Rework is a third-party mod this repository does not contain: the game must already have it (the original,
 unchanged release). `apply` changes only the files the patches name, after copying each to
 `<game>/dsfcars-backup/felony-patches/<same path>`; `restore` puts them back. A pure-Python unified-diff reader, so
-the player needs no git. Line endings of the game's files are kept (the patches carry LF; the game's files are CRLF).
+the player needs no git. `Mod` names the mod the functions work on: Felony Rework, or another one (menupatch). Line endings of the game's files are kept (the patches carry LF; the game's files are CRLF).
 
     uv run dsff install --police --felony-patches     # through the installer
 """
@@ -25,6 +25,20 @@ HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 class PatchError(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class Mod:
+    """A third-party mod this fork patches in the game folder."""
+
+    name: str
+    option: str  # the installer's option that patches it
+    patches: Path  # the folder with its *.patch
+    backup: Path  # where its original files go, under the game folder
+    marker: Path  # the file that says it is installed
+
+
+FELONY = Mod("Felony Rework", "--felony-patches", PATCHES, BACKUP, MARKER)
 
 
 @dataclass
@@ -105,7 +119,7 @@ def _write(path: Path, lines: list[str], eol: str) -> None:
     path.write_bytes(eol.join(lines).encode("utf-8", errors="surrogateescape"))
 
 
-def patches(folder: Path = PATCHES) -> list[FilePatch]:
+def patches(folder: Path) -> list[FilePatch]:
     return [parse(p.read_text(encoding="utf-8")) for p in sorted(folder.glob("*.patch"))]
 
 
@@ -113,12 +127,12 @@ def _same(a: list[str], b: list[str]) -> bool:
     return len(a) == len(b) and all(x.rstrip() == y.rstrip() for x, y in zip(a, b, strict=True))
 
 
-def _original(game: Path, fp: FilePatch) -> list[str] | None:
+def _original(game: Path, fp: FilePatch, mod: Mod) -> list[str] | None:
     """The original release's lines of a patched file: the installer's backup (the first install's copy), else the
     game's file when it is the original, else the game's file with this patch taken back off it; None when none of
-    them is (a file edited by hand, or another Felony Rework release). With the backup, a file an older version of
+    them is (a file edited by hand, or another release of the mod). With the backup, a file an older version of
     the patches changed is patched again from the original, so a new release's patches replace the old ones."""
-    backup = game / BACKUP / fp.path
+    backup = game / mod.backup / fp.path
     if backup.is_file():
         lines, _ = _read(backup)
         if _apply_hunks(lines, fp.hunks) is not None:
@@ -129,16 +143,16 @@ def _original(game: Path, fp: FilePatch) -> list[str] | None:
     return _apply_hunks(lines, fp.hunks, reverse=True)
 
 
-def state(game: Path, folder: Path = PATCHES) -> dict[str, str]:
+def state(game: Path, mod: Mod = FELONY) -> dict[str, str]:
     """{file: 'applied' | 'ready' | 'missing' | 'changed'}: whether the game's file is the patched one, can be patched
     (from the original: the backup, or the file itself), or the file is not there / not known."""
     result = {}
-    for fp in patches(folder):
+    for fp in patches(mod.patches):
         target = game / fp.path
         if not target.is_file():
             result[fp.path] = "missing"
             continue
-        original = _original(game, fp)
+        original = _original(game, fp, mod)
         if original is None:
             result[fp.path] = "changed"
         elif _same(_read(target)[0], _apply_hunks(original, fp.hunks)):
@@ -148,38 +162,38 @@ def state(game: Path, folder: Path = PATCHES) -> dict[str, str]:
     return result
 
 
-def problems(game: Path, folder: Path = PATCHES) -> list[str]:
-    """What stops --felony-patches: Felony Rework not installed, or a file it patches changed by hand."""
-    if not (game / MARKER).is_file():
+def problems(game: Path, mod: Mod = FELONY) -> list[str]:
+    """What stops the patches: the mod not installed, or a file it patches changed by hand."""
+    if not (game / mod.marker).is_file():
         return [
-            f"Felony Rework is not installed ({game / MARKER} is missing): --felony-patches patches the original "
-            "mod, which this fork does not include. Install the Felony Rework release first."
+            f"{mod.name} is not installed ({game / mod.marker} is missing): {mod.option} patches the original "
+            f"mod, which this fork does not include. Install the {mod.name} release first."
         ]
     found = []
-    for path, st in state(game, folder).items():
+    for path, st in state(game, mod).items():
         if st == "missing":
-            found.append(f"{game / path} is missing: it is not the Felony Rework release the patches are for.")
+            found.append(f"{game / path} is missing: it is not the {mod.name} release the patches are for.")
         elif st == "changed":
             found.append(
-                f"{game / path} is not the original Felony Rework file (edited, or another version): "
+                f"{game / path} is not the original {mod.name} file (edited, or another version): "
                 "put the original back, or apply that patch by hand."
             )
     return found
 
 
-def apply(game: Path, folder: Path = PATCHES) -> list[str]:
-    """Patch the game's Felony Rework files from their originals; returns the files changed (one already patched with
+def apply(game: Path, mod: Mod = FELONY) -> list[str]:
+    """Patch the game's files of the mod from their originals; returns the files changed (one already patched with
     these patches is left alone; one patched with an older version is patched again). The original is kept in the
     backup (made from the file with the patch taken off when the game was patched without the installer). Raises
     PatchError, with nothing changed, when a file does not fit."""
-    if found := problems(game, folder):
+    if found := problems(game, mod):
         raise PatchError("\n".join(found))
     done = []
-    for fp in patches(folder):
+    for fp in patches(mod.patches):
         target = game / fp.path
         lines, eol = _read(target)
-        original = _original(game, fp)
-        backup = game / BACKUP / fp.path
+        original = _original(game, fp, mod)
+        backup = game / mod.backup / fp.path
         if not backup.is_file():  # the original (the first install's copy, or rebuilt): --uninstall puts it back
             backup.parent.mkdir(parents=True, exist_ok=True)
             _write(backup, original, eol)
@@ -191,9 +205,9 @@ def apply(game: Path, folder: Path = PATCHES) -> list[str]:
     return done
 
 
-def restore(game: Path) -> list[str]:
+def restore(game: Path, mod: Mod = FELONY) -> list[str]:
     """Put the original files back from the backups (--uninstall); returns the files restored."""
-    root = game / BACKUP
+    root = game / mod.backup
     if not root.is_dir():
         return []
     restored = []

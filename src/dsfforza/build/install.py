@@ -69,7 +69,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from dsfforza import REPO, _accel
-from dsfforza.build import car_compression, felonypatch, fh4_install, gentle, install_ops, patchlog, speedpatch
+from dsfforza.build import (
+    car_compression,
+    felonypatch,
+    fh4_install,
+    gentle,
+    install_ops,
+    menupatch,
+    patchlog,
+    speedpatch,
+)
 from dsfforza.build.install_display import (
     GIB,
     MIB,
@@ -1385,6 +1394,20 @@ class Run:
         self.drop_stand_ins(game)
         return f" and {len(packages)} Hot Pursuit cars"
 
+    def menu_extras(self, game: Path) -> str:
+        """--menu-extras, or a menu that has them (its list of cars is written anew). A menu that is not there or is another version is told and left."""
+        if not self.args.menu_extras and not (game / menupatch.MENU.backup).is_dir():
+            return ""
+        self.reporter.stage("install", "running", "the mod menu's extras")
+        try:
+            changed = menupatch.apply(game)
+        except (felonypatch.PatchError, OSError, SystemExit) as error:
+            log(f"install: the mod menu's extras were not added: {error}")
+            self.summary.notes.append(f"the mod menu's extras were not added: {error}")
+            return " (the mod menu's extras NOT added)"
+        log(f"install: mod menu: {'extras added' if changed else 'has the extras already'}")
+        return " and the mod menu's extras" if changed else ""
+
     def drop_stand_ins(self, game: Path) -> None:
         """Hot Pursuit's Gallardos and Super Snake take the place of the ones made from the game's own Gallardo and Forza's GT500."""
         from dsfforza.build import car_manager
@@ -1808,6 +1831,7 @@ class Run:
             extra += (
                 f" and {len(changed)} Felony Rework files patched" if changed else " (Felony Rework already patched)"
             )
+        extra += self.menu_extras(game)
         if args.uncap_speed:
             self.reporter.stage("install", "running", "the speed uncap (Driver.exe)")
             changed = speedpatch.apply(game)
@@ -1984,7 +2008,7 @@ def build_parser() -> argparse.ArgumentParser:
     mode.add_argument(
         "--patches-only",
         action="store_true",
-        help="only the latest patches: the Felony Rework patches, the speed uncap (Driver.exe) and the crash guard; no car is built or changed",
+        help="only the latest patches: the Felony Rework patches, the mod menu's extras (if you have the menu), the speed uncap (Driver.exe) and the crash guard; no car is built or changed",
     )
     mode.add_argument(
         "--migrate",
@@ -2157,6 +2181,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--uninstall puts its files back",
     )
     build.add_argument(
+        "--menu-extras",
+        action="store_true",
+        help="add to WhiteSnoop's mod menu, if you have it: Random Suspect, Suspect by ID and a staged chase (these need --felony-patches), every "
+        "paint of a car in Spawn Car, and no RealismMod retries on the added cars; --uninstall puts the menu's file back (game-mods/mod-menu-extras)",
+    )
+    build.add_argument(
         "--uncap-speed",
         action="store_true",
         help="patch the game's Driver.exe (a copy is kept; --uninstall puts it back): lifts the player's boost cap (207 on the speedometer) and "
@@ -2201,6 +2231,8 @@ def passthrough(args) -> int:
         else:
             if not args.dry_run and (restored := felonypatch.restore(Path(game))):
                 print(f"Felony Rework: {len(restored)} files put back.")
+            if not args.dry_run and menupatch.restore(Path(game)):
+                print("The mod menu's own file put back.")
             if not args.dry_run and speedpatch.restore(Path(game)):
                 print("Driver.exe put back (the speed uncap is gone).")
             install_ops.uninstall_game(game_path, keep_backup=args.keep_backup, dry_run=args.dry_run)
@@ -2225,7 +2257,12 @@ def patches_only(args) -> int:
         print("Driver.exe is running from this folder; close the game first.", file=sys.stderr)
         return 1
     failed = False
-    for name, module in (("Felony Rework patches", felonypatch), ("speed uncap (Driver.exe)", speedpatch)):
+    steps = [("Felony Rework patches", felonypatch), ("speed uncap (Driver.exe)", speedpatch)]
+    if menupatch.installed(game):
+        steps.append(("mod menu's extras", menupatch))
+    else:
+        print("mod menu's extras: skipped, the mod menu is not installed")
+    for name, module in steps:
         if problems := module.problems(game):
             failed = True
             print(f"{name}: not applied")
@@ -2290,6 +2327,10 @@ MENU_MAIN = (
     (
         "--felony-patches",
         "with --police: patch the original Felony Rework with the SFPD pursuit system (needs it installed)",
+    ),
+    (
+        "--menu-extras",
+        "add our options to WhiteSnoop's mod menu (needs the menu; the suspect and chase options need --felony-patches too)",
     ),
     (
         "--uncap-speed",
@@ -2357,7 +2398,7 @@ def choose_options(parser) -> list[str]:
         "update only the cars the patch logs list (since the build's patch level)",
         "update only the cars I name (advanced)",
         "install exactly one patch log (advanced)",
-        "only the latest patches (Felony Rework, Driver.exe, the crash guard): no cars, the options below are not used",
+        "only the latest patches (Felony Rework, the mod menu, Driver.exe, the crash guard): no cars, the options below are not used",
     )
     on: set[str] = set()
     jobs = ""

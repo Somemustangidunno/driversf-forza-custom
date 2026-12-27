@@ -40,6 +40,7 @@ built. Everything the tools print goes to `out\logs\install-<date-time>.log`.
 | `--no-write-profile` | don't mark the new garage cars owned in the save (below) |
 | `--police` | also builds and installs the SFPD police cars (77) |
 | `--felony-patches` | with `--police`: patches your Felony Rework with the SFPD pursuit system ([game-mods/felony-rework](game-mods/felony-rework/README.md)). It needs the original mod installed first; `--uninstall` puts the files back |
+| `--menu-extras` | adds our options to WhiteSnoop's mod menu, if you have it: suspects to chase, a staged chase, every paint in Spawn Car ([game-mods/mod-menu-extras](game-mods/mod-menu-extras/README.md)); the suspects and the chase need `--felony-patches`. `--uninstall` puts the menu's file back |
 | `--super-snakes` | also the Shelby GT500 Super Snake and Jack Rourke's Super Snake |
 | `--gallardos` | also the Gallardo LP 560-4 and LP 550-2 Valentino Balboni, made from the game's own Gallardo; needs the Forza Horizon disc. A game that has them keeps them without the option |
 | `--fm3-ultimate` | also the 86 cars only Forza Motorsport 3 has; needs both Ultimate Collection discs in `assets` |

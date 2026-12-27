@@ -12,7 +12,7 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 - Escaping the police takes the time the countdown shows: at a high felony level it was over after the 20 seconds of the level the pursuit started at.
 - The gear on the HUD stays white in the last gear (there is none to shift up to) and is crimson at the limiter there.
 - No stripes on police cars: the F430 Scuderia, the GSX and the Zonda Cinque had theirs back in the first v1.1.0 builds.
-- Spike strips at some roadblocks from felony level 4: 35% damage and a spin.
+- Spike strips at some roadblocks from felony level 4: 35% damage, and the car spins to a halt and stands for 2.5 seconds. A line on the screen says so; an EMP does the same.
 - Police EMPs: one interceptor in four and a rare sports car has one, a single shot each and 90 seconds between any two. It locks on for 5 seconds; a hit takes 25% health, shoves the car sideways and makes its
   headlights flicker. Out of its range or aim, or with the unit taken out, it misses. (Sounds of your own: `dsfcars\sounds\emp`.)
 - Garage cards show each car's class and performance index on Forza Motorsport 4's scale, whatever game it is from, the felony level it draws and its
@@ -31,7 +31,9 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 - The gear beside the damage bar, and the speedometer in mph or km/h (`[units]` in `dsfcars.ini`).
 - Pursuits: no police chase of another driver near you while your escape waits for its repair; a crime reported on you is called out by dispatch, and the
   patrols are then the cars of the felony level your chase would reach; more patrol cars in free roam; cop drivers in every patrolling Forza police car.
-- Installer: `--patches-only` (also in the menu) puts only the latest patches into the game: Felony Rework, the speed uncap and the crash guard.
+- Installer: `--menu-extras` adds our options to WhiteSnoop's mod menu if you have it (Random Suspect, Suspect by ID, a staged chase, every paint in Spawn Car) and stops its
+  RealismMod from trying every frame on the added cars. They were patches to apply by hand. The Moods Weather option is gone.
+- Installer: `--patches-only` (also in the menu) puts only the latest patches into the game: Felony Rework, the mod menu, the speed uncap and the crash guard.
 - Balboni Gallardo with its own colours and stripe; nameplates with the cars' real badges; a stripe colour per paint; electric cars with their motor's sound.
 
 - **Upstream v1.0.2** and its newer commits merged, with everything of this fork on top. Upstream's cars no longer borrow a base car of the

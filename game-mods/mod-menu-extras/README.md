@@ -1,10 +1,15 @@
 # Mod menu extras
 
-Three diffs for WhiteSnoop's mod menu (`Common/UserLuaScripts/mo_mods.lua`), which is not ours and not in the release: a player gets it from its author.
-Apply them by hand, in the order below; the installer does not. The menu's file has Windows line ends, the diffs may not: `patch` wants them alike.
+Additions to WhiteSnoop's mod menu (`Common/UserLuaScripts/mo_mods.lua`). The menu is not ours and not in the release: a player installs it first, then runs
+`install.cmd --menu-extras` (or ticks it in the installer's menu). `--patches-only` adds them too when the menu is there. The installer keeps the menu's own
+file in `dsfcars-backup/mod-menu`, and `--uninstall` puts it back. A menu that is another version, or edited by hand, is told and left alone
+(`src/dsfforza/build/menupatch.py`).
 
-`mo_mods.random-suspect.diff` (World Tools): **Random Suspect** (a random Forza civilian car) and **Suspect by ID** (steps through the drivable cars; the names are in `suspect_ids.txt`, made by `tools/car_id_table.py`). The spawner hands the car to the game's suspicious vehicle logic. Not tested in the game.
+- World Tools, **Random Suspect** (a random Forza civilian car) and **Suspect by ID** (steps through the drivable cars): the car is handed to the game's suspicious
+  vehicle logic, hit it with your police car to start the chase. The installer writes the IDs and names to `suspect_ids.txt` beside the menu.
+- World Tools, **Chase: Copy of Current Car**: a police car of its class after a copy of the car you drive, ahead of you; a pursuit starts when you shift into either.
+- Spawn Car, **Set Shader/Color** goes to 40 (it stopped at Color 8; the converted cars have up to 33 paints).
+- **RealismMod** needs `vedit/model_<id>.lua` for a car. The added cars have none, and it tried again every frame (the stats loaded again, a full garbage collection,
+  thousands of log lines); now it tries once a car.
 
-`mo_mods.shader-colours.diff`: the Set Shader/Color option of the spawn menu goes to 40 (it stopped at Color 8; the converted Forza cars have up to 33 paints, so black and the later colours could not be picked).
-
-`mo_mods.staged-chase.diff`: **Chase: Copy of Current Car** stages one of the game's own chases ahead of you, a police car of its class after a copy of the car you drive; a pursuit starts when you shift into either (`FelonyRework_stageChase`, in the Felony Rework patches). Not tested in the game.
+The suspect and chase options need the Felony Rework patches (`--felony-patches`). None of the World Tools options has been tested in the game.

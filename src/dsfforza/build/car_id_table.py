@@ -1,14 +1,14 @@
 """The table of car IDs for the mod menu's "Suspect by ID": `<game>/Common/UserLuaScripts/suspect_ids.txt`, one car per line, from the dsfcars car list
-(packages.lua: the Forza cars, their police versions, the Super Snakes) and the base game's vehicle list (vehiclestats.lua).
-
-    uv run python tools/car_id_table.py [--game "E:/Driver San Francisco"]
-"""
+(packages.lua: the Forza cars, their police versions, the Super Snakes) and the base game's vehicle list (vehiclestats.lua: a mod's loose one, else the game's packed one). Written by menupatch."""
 
 from __future__ import annotations
 
-import argparse
 import re
 from pathlib import Path
+
+from dsfforza.game import game_data
+
+TABLE = Path("Common") / "UserLuaScripts" / "suspect_ids.txt"
 
 
 def read(path: Path) -> str:
@@ -17,7 +17,8 @@ def read(path: Path) -> str:
 
 def table(game: Path) -> list[str]:
     rows: dict[int, tuple[str, str]] = {}
-    stats = read(game / "Common" / "LuaScripts" / "vehiclestats" / "vehiclestats.lua")
+    loose = game / "Common" / "LuaScripts" / "vehiclestats" / "vehiclestats.lua"
+    stats = read(loose) if loose.is_file() else game_data.vehiclestats_text(game / "media" / "ScriptsLuaScripts.fchunk")
     for block in re.finditer(r"\[(\d+)\] = \{(.*?)\n  \}", stats, re.S):
         body = block.group(2)
         picture = re.search(r'Picture1 = "([^"]*)"', body)
@@ -27,7 +28,8 @@ def table(game: Path) -> list[str]:
                 "base game",
                 f"{picture.group(1).replace('_', ' ').upper()} ({year.group(1) if year else '?'})",
             )
-    packages = read(game / "Common" / "UserLuaScripts" / "dsfcars" / "packages.lua")
+    added = game / "Common" / "UserLuaScripts" / "dsfcars" / "packages.lua"
+    packages = read(added) if added.is_file() else ""
     for m in re.finditer(r'\[(\d+)\] = \{ host = \d+, key = "([^"]+)", media = "[^"]*", name = "([^"]*)"', packages):
         key = m.group(2)
         kind = {"police": "police", "forza": "Forza"}.get(key.split(".")[0], "garage car")
@@ -35,20 +37,9 @@ def table(game: Path) -> list[str]:
     return [f"{i:4d}  {kind:<9} {name}" for i, (kind, name) in sorted(rows.items())]
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--game", default="E:/Driver San Francisco")
-    game = Path(ap.parse_args().game)
+def write(game: Path) -> int:
+    """The table beside the menu; how many cars it lists."""
     lines = table(game)
-    out = game / "Common" / "UserLuaScripts" / "suspect_ids.txt"
-    out.write_text(
-        "ID    kind      car (not every base game ID is a drivable car: the menu skips those)\r\n"
-        + "\r\n".join(lines)
-        + "\r\n",
-        encoding="utf-8",
-    )
-    print(f"{len(lines)} cars written to {out}")
-
-
-if __name__ == "__main__":
-    main()
+    head = "ID    kind      car (not every base game ID is a drivable car: the menu skips those)"
+    (game / TABLE).write_bytes("".join(f"{line}\r\n" for line in (head, *lines)).encode("utf-8"))
+    return len(lines)
