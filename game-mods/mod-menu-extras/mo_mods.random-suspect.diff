@@ -1,8 +1,6 @@
-diff --git a/E:/Claude/scratch-cover/mo_mods.before-suspect.lua b/E:/Driver San Francisco/Common/UserLuaScripts/mo_mods.lua
-index 68db11d..71de5c8 100644
---- a/E:/Claude/scratch-cover/mo_mods.before-suspect.lua
-+++ b/E:/Driver San Francisco/Common/UserLuaScripts/mo_mods.lua	
-@@ -2949,6 +2949,7 @@ function spawnVehicleAtZapCursor(modelID, vehicleParams, characters)
+--- a/Common/UserLuaScripts/mo_mods.lua
++++ b/Common/UserLuaScripts/mo_mods.lua
+@@ -2949,6 +2949,7 @@
  	
  	local vehicle = vehicleManager.spawnVehicle(params)
  	vehicle.owner = "Script"
@@ -10,11 +8,11 @@ index 68db11d..71de5c8 100644
  	
  	if characters then
  	  for i = 1, #characters do
-@@ -3018,6 +3019,94 @@ function spawnVehicleAtZapCursor(modelID, vehicleParams, characters)
+@@ -3018,6 +3019,84 @@
    end
  end
  
-+-- ===== Suspect spawner and Moods Rework weather (menu: World Tools) =====
++-- ===== Suspect spawner (menu: World Tools) =====
 +-- A car spawned at the zap cursor by the menu's own spawnVehicleAtZapCursor (a car that is not loaded is spooled in the way its Spawn Car does)
 +-- and handed to the game's suspicious vehicle logic: hitting it with the police car you drive (cop mode) starts the chase, as with a suspect
 +-- the game picked. Random Suspect picks a Forza civilian car; Suspect by ID any drivable car of the id list (the table is suspect_ids.txt).
@@ -92,41 +90,13 @@ index 68db11d..71de5c8 100644
 +  return spawnSuspectById(id)
 +end
 +
-+-- The ambient moods of the Moods Rework, in the order a weather change goes through them.
-+MOODS_WEATHER = { "ClearDay", "Day1", "Day2", "Day3", "Dusk1", "Dusk2", "Dusk3", "Fog", "Coma", "Frozen" }
-+function moodsWeatherList()
-+  local list = {}
-+  for _, name in ipairs(MOODS_WEATHER) do
-+    if moodSystem.moodGroups and moodSystem.moodGroups[name] then list[#list + 1] = name end
-+  end
-+  return list
-+end
-+
  local function zapSwapVehicleEx(modelID)
    local function spawn()
      zapWeaponSupport.enableZapWeapons(true)
-@@ -4829,6 +4918,50 @@ mods.snoopiiCheatMenu = { -- the actual snoopii/helicopter menu table
+@@ -4829,6 +4908,32 @@
            self.name = self.originalName .. " < "..self.moodsList[self.currentValue].." >"
          end
        }, 
-+      { originalName = "Moods Weather",
-+        description = "Switch the Moods Rework's weather: clear day, the three days and dusks, fog, coma, frozen",
-+        currentValue = 1, valueMin = 1, valueMax = 1, valueStep = 1,
-+        callback = function(self)
-+          local list = moodsWeatherList()
-+          if #list == 0 then return end
-+          moodSystem.clearMoods()
-+          moodSystem.applyMood(list[math.min(self.currentValue, #list)])
-+        end,
-+        horizontalNav = function(self, direction)
-+          self.valueMax = math.max(#moodsWeatherList(), 1)
-+          mods.snoopiiMenu.utilNavigation(self, direction or 1)
-+        end,
-+        update = function(self)
-+          local list = moodsWeatherList()
-+          self.name = self.originalName .. " < " .. (list[math.min(self.currentValue, math.max(#list, 1))] or "none") .. " >"
-+        end
-+      },
 +      { name = "Random Suspect",
 +        description = "Spawns a random Forza car as a suspicious vehicle: hit it with your police car to start the chase",
 +        callback = function()
