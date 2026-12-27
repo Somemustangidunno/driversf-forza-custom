@@ -62,7 +62,8 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
 ## Installer and releases
 
 - Not every FH1 and FM4 (with DLC) car appears for one player.
-- **The big rebuild is installed (2026-12-27)**: everything marked [rebuild] here is in the game, to be looked at. Don't install through
+- **The big rebuild is installed (2026-12-27)**: everything marked [rebuild] here is in the game, to be looked at. Don't install
+  `--update-cars` without `--fm3-ultimate`: the FM3 cars would go. An install writes dsfcars.ini afresh (the user's is `speed=kmh`).
 
 ## Other
 
