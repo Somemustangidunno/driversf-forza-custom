@@ -343,15 +343,15 @@ diff --git a/Common/UserLuaScripts/felonyrework/roadblocks.lua b/Common/UserLuaS
 +-- near enough, faces him roughly and has not been taken out, else it misses. A hit costs damage and shoves the car sideways; the plugin
 +-- (dsfcars.asi, mod_emp) draws the lock-on, plays the sounds and makes the headlights flicker. Most interceptors have one, few sports cars.
 +-- "[Scanner] emp lock|hit|missed id=ID model=N" is for the radio (the unit that fires).
-+FelonyRework_empShare = { interceptor = 0.6, sports = 0.15 }  -- how many of the units of a kind have one
++FelonyRework_empShare = { interceptor = 0.25, sports = 0.05 }  -- how many of the units of a kind have one
 +FelonyRework_empRange = 45        -- m
 +FelonyRework_empCone = 60         -- degrees the suspect may be off the unit's nose
 +FelonyRework_empLock = 5          -- s
 +FelonyRework_empDamage = 0.25     -- of the car's health; never the last of it
 +FelonyRework_empShove = { seconds = 0.4, rate = 1.4 }  -- about 45 degrees: a powerslide
-+FelonyRework_empAmmo = 2          -- per unit
++FelonyRework_empAmmo = 1          -- per unit
 +FelonyRework_empUnitPause = 30    -- s before the same unit fires again
-+FelonyRework_empPause = 20        -- s between any two
++FelonyRework_empPause = 90        -- s after one (hit or miss) before any unit locks on again
 +FelonyRework_empMinSpeed = 10     -- m/s: not on a suspect who stands
 +FelonyRework_empUnits = {}        -- the chase's cars that were looked at: { ammo, nextAt } or false (has none)
 +FelonyRework_empLockOn = nil      -- { unit, model, id, from }

@@ -8,7 +8,7 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
   automated manuals automatic until a paddle is pulled, the rest automatic; 7- and 8-speed cars have all their gears. Set up the clutch with
   `tools/wheel_setup.py`. Nothing changes without a wheel.
 - Spike strips at some roadblocks from felony level 4: 35% damage and a spin.
-- Police EMPs: most interceptors and a few sports cars lock on for 5 seconds; a hit takes 25% health, shoves the car sideways and makes its
+- Police EMPs: one interceptor in four and a rare sports car has one, a single shot each and 90 seconds between any two. It locks on for 5 seconds; a hit takes 25% health, shoves the car sideways and makes its
   headlights flicker. Out of its range or aim, or with the unit taken out, it misses. (Its sounds are not included: `dsfcars\sounds\emp`.)
 - Garage cards show each car's class and performance index on Forza Motorsport 4's scale, whatever game it is from, and the felony level it draws.
 - As the cop, the suspect's car sets the felony level and the units that come.
