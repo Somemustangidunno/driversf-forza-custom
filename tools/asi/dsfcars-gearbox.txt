@@ -9,7 +9,6 @@ ACU_66_ARX01b_08	seq
 ACU_66_ARX02a_09	seq
 ACU_66_JHARX02a_09	seq
 ACU_ForzaNSX_05	seq
-ALF_155_92	seq
 AST_007_AMRLola_09	seq
 AST_007_DBR9_06	seq
 AST_008_DBR9_08	seq
@@ -41,7 +40,6 @@ AUD_R8LMS_09	seq
 BEN_7_Speed8_03	seq
 BMW_15_LMR_99	seq
 BMW_2_M3GTR_05	seq
-BMW_507_59	seq
 BMW_6_M3GTR_01	seq
 BMW_79_M3GT2_10	seq
 BMW_92_M3GTR_09	seq
@@ -71,7 +69,6 @@ DOD_91_ViperGTSR_00	seq
 FER_11_550Maranello_05	seq
 FER_12_333SP_98	seq
 FER_30_333SP_98	seq
-FER_575_02	seq
 FER_599XX_10	seq
 FER_599XXEvolution_12	seq
 FER_62_F430GT_06	seq
@@ -84,7 +81,6 @@ FER_89_F430GT_10	seq
 FER_90_F430GT_08	seq
 FER_F50GT_96	seq
 fer_fxx_05	seq
-FIA_595_68	seq
 FOR_01_Falcon_09	seq
 FOR_10_Mustang_04	seq
 FOR_17_FGFalcon_11	seq
@@ -127,7 +123,6 @@ MAS_GranTurismoMC_10	seq
 MAS_MC12Corsa_08	seq
 MAZ_16_B09_09	seq
 MAZ_16_B09_10	seq
-MAZ_2_11	seq
 MAZ_Furai_08	seq
 MCL_41_McLarenF1GTR_97	seq
 MCL_41_McLarenF1GTR_98	seq
@@ -148,7 +143,6 @@ NIS_32_R390GT1_98	seq
 NIS_3_FairladyZ_03	seq
 NIS_3_GTR_08	seq
 NIS_46_FairladyZ_05	seq
-NIS_510_70	seq
 NIS_ForzaFairladyZ_03	seq
 NIS_R390_98	seq
 OPE_5_AstraV8_03	seq
@@ -159,7 +153,6 @@ PAN_11_LMP_03	seq
 PAN_50_LMP01_02	seq
 PAN_51_Esperante_05	seq
 PAN_81_EsperanteGTLM_06	seq
-PEU_107_11	seq
 PEU_10_908_11	seq
 PEU_1_207_DLC	seq
 PEU_207Super2000_07	seq
@@ -183,15 +176,12 @@ POR_66_911GT3Cup_05	seq
 POR_7_RSSpyder_08	seq
 POR_80_GT3RSR_07	seq
 POR_82_911GT3Cup_06	seq
-POR_914_70	seq
-POR_959_87	seq
 RAD_SR8LM_10	seq
 REN_Clio200Cup_10	seq
 SAL_11_S7R_02	seq
 SAL_26_S7R_01	seq
 SAL_2_S7_03	seq
 SEA_LeonSupercup_07	seq
-SHE_1000_12	seq
 SUB_77_Impreza_03	seq
 SUZ_1_SX4_11	seq
 TOY_25_SC430_08	seq
@@ -205,7 +195,6 @@ TOY_6_Supra_05	seq
 VIP_91_Viper_13	seq
 VIP_93_Viper_13	seq
 VOL_24_S60R_04	seq
-VOL_850_97	seq
 #274	seq
 #275	seq
 AUD_R8Plus_13	dct	0.97155
