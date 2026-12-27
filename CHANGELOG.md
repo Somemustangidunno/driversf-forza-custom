@@ -11,7 +11,7 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 - Police EMPs: one interceptor in four and a rare sports car has one, a single shot each and 90 seconds between any two. It locks on for 5 seconds; a hit takes 25% health, shoves the car sideways and makes its
   headlights flicker. Out of its range or aim, or with the unit taken out, it misses. (Its sounds are not included: `dsfcars\sounds\emp`.)
 - Garage cards show each car's class and performance index on Forza Motorsport 4's scale, whatever game it is from, and the felony level it draws.
-- As the cop, the suspect's car sets the felony level and the units that come.
+- As the cop, the class of the suspect's car (traffic, sports, interceptor) sets the felony levels and the units that come.
 - The gear beside the damage bar, and the speedometer in mph or km/h (`[units]` in `dsfcars.ini`).
 - Pursuits: no police chase of another driver near you while your escape waits for its repair; a crime reported on you is called out by dispatch, and the
   patrols are then the cars of the felony level your chase would reach; more patrol cars in free roam; cop drivers in every patrolling Forza police car.

@@ -1,0 +1,18 @@
+--- a/Common/UserLuaScripts/mo_mods.lua
++++ b/Common/UserLuaScripts/mo_mods.lua
+@@ -4942,6 +4942,15 @@
+           spawnRandomSuspect()
+         end
+       },
++      { name = "Pursuit: Current Car",
++        description = "Starts a pursuit of the car you drive, with police cars of its class behind you (free roam, a civilian car)",
++        callback = function()
++          local rework = rawget(_G, "felony_rework")
++          if rework and rework.FelonyRework_startPursuitWithCurrentCar then
++            rework.FelonyRework_startPursuitWithCurrentCar()
++          end
++        end
++      },
+       { originalName = "Suspect by ID",
+         description = "Spawns the car with this ID as a suspicious vehicle (IDs: suspect_ids.txt; left and right step through the cars, R1 for six at a time)",
+         currentValue = 1, valueMin = 1, valueMax = 1, valueStep = 1,

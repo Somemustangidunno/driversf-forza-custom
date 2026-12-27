@@ -14,7 +14,7 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
   under a line. Is `patrollerRadius` the police's vision as it feels in the game, and do `radius` and `outsideRadiusTime` take effect mid-chase?
 
 - **In the game since 2026-12-28, to be tried** (backup `E:/Claude/backup-lua-2026-12-28`): no police chase of another driver while an escape waits
-  for its repair (the game's traffic events, `Dynamic_Vehicle_Chase`; `FelonyRework_trafficEvents`); a crime report is called out by dispatch and the
+  for its repair (the game's traffic events, the engine's `TrafficEventsManager`; `FelonyRework_trafficEvents`); a crime report is called out by dispatch and the
   patrols are the cars of the level the chase would reach (`FelonyRework_reportLevel`); more patrols (`FelonyRework_patrolCounts`), the everyday cars
   at 0.7 / 0.4 of the draw at felony 3 / 4; cop drivers in patrolling Forza cars (`patrollerAdded`); units report a new level as often as dispatch
   and Cross; a federal check-in at felony 4. `[Patrol] car added` lines show the patrols.
@@ -72,6 +72,7 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
   Needs no rebuild (pictures can be redrawn). To ask: the look.
 - More memory: nothing to gain. Driver.exe already is large address aware (4 GB) and uses 1.4 GB with all cars.
 - **Gearboxes for the G29 in the game since 2026-12-27** (`mod_gearbox`, `mod_gearhud`, `[units]`): the GT500 driven, the other types to be tried.
+- **2026-12-27**: G29 ram on L2, boost on R2, the minimap's zoom on L3 (`Input/0x046d/0xc24f/ControlSet3.txt`), off the gear paddles; to be tried.
 - The game reads the wheel's buttons from `Input/0x046d/0xc24f/*.txt` at every start, so the ones set in its menu are lost: write the user's own there.
 
 ## The v1.0.2 merge

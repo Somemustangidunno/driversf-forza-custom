@@ -99,7 +99,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 \ No newline at end of file
 +FelonyRework_initCrimeWatcher()
 +
-+-- The game's own traffic events: one of them is a police chase of another driver (Dynamic_Vehicle_Chase), and it can come straight at a
++-- The game's own traffic events (the engine's TrafficEventsManager): one of them is a police chase of another driver, and it can come straight at a
 +-- player who has just escaped, whom its cops then spot. None starts until the escape is complete.
 +function FelonyRework_trafficEvents(on)
 +  local ok, err = pcall(progressionSystem.setTrafficEvents, on)
