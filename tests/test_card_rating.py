@@ -37,6 +37,29 @@ class CardRating(unittest.TestCase):
             self.assertEqual(a[row:left], b[row:left])
             self.assertEqual(a[right : row + R.WIDTH * 4], b[right : row + R.WIDTH * 4])
 
+    def test_the_gearbox_table_and_its_corner(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertIsNone(R.gearboxes(Path(folder)))
+            table = Path(folder) / R.GEARBOX_TABLE
+            table.parent.mkdir()
+            table.write_text("# car\ttype\nMER_C63AMG_12\ttip\nBMW_M6_10\tamt\t0.8\n", encoding="utf-8")
+            self.assertEqual(R.gearboxes(Path(folder)), {"mer_c63amg_12": "tip", "bmw_m6_10": "amt"})
+        plain = dds.decode_dds(R.stamp(self.picture(), 497, 3))[2]
+        x0, y0, x1, y1 = R.GEARBOX_BOX
+        drawn = set()
+        for kind in R.GEARBOXES:
+            new = dds.decode_dds(R.stamp(self.picture(), 497, 3, kind))[2]
+            changed = [i // 4 for i in range(0, len(new), 4) if new[i : i + 4] != plain[i : i + 4]]
+            self.assertTrue(changed)
+            self.assertTrue(all(x0 <= i % R.WIDTH < x1 and y0 <= i // R.WIDTH < y1 for i in changed))
+            drawn.add(bytes(new))
+        self.assertEqual(len(drawn), len(R.GEARBOXES))
+
+    def test_every_type_of_the_table_has_a_name(self):
+        repo = Path(__file__).resolve().parents[1]
+        rows = (repo / "tools" / "asi" / "dsfcars-gearbox.txt").read_text(encoding="utf-8").splitlines()
+        self.assertLessEqual({row.split("\t")[1] for row in rows if row and row[0] != "#"}, set(R.GEARBOXES))
+
     def test_installed_pictures_and_hard_links(self):
         with tempfile.TemporaryDirectory() as folder:
             game = Path(folder)

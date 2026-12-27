@@ -1,10 +1,10 @@
 """The garage card's rating: Forza Motorsport 4's class and performance index, and under them the felony level a chase of the car
-goes to (six bars), drawn into the top right corner of the installed cars' picture.dds.
+goes to (six bars), drawn into the top right corner of the installed cars' picture.dds; in the top left one its transmission.
 
     python -m dsfforza.build.card_rating [--game <game folder>]
 
 The install does it last: the numbers come from tools/batches/car-ratings.tsv (tools/car_ratings.py), the levels from the
-topspeeds.lua it wrote. Only the corner's DXT5 blocks are replaced, so the rest of a picture keeps its quality and a second run
+topspeeds.lua it wrote, the transmissions from the plugin's dsfcars-gearbox.txt (none without that file). Only the corners' DXT5 blocks are replaced, so the rest of a picture keeps its quality and a second run
 draws over the first.
 """
 
@@ -24,6 +24,18 @@ TABLE = Path(__file__).resolve().parents[3] / "tools" / "batches" / "car-ratings
 FONT = Path(__file__).resolve().parents[1] / "game" / "fonts" / "SairaCondensed-Bold.ttf"
 WIDTH, HEIGHT = 512, 256  # picture.dds
 BOX = (368, 12, 460, 56)  # what is replaced: whole 4 x 4 blocks, inside the card's panel (gui_assets.PANEL)
+GEARBOX_BOX = (8, 12, 60, 32)  # the transmission's: no car of the 934 reaches it (2 % of it at most)
+GEARBOX_TABLE = Path("plugins") / "dsfcars-gearbox.txt"
+GEARBOXES = {  # mod_gearbox.cpp's types: (what the card says, whether it is an automatic that has paddles)
+    "manual": ("MANUAL", False),
+    "seq": ("SEQ", False),
+    "dct": ("DCT", False),
+    "amt": ("AMT", False),
+    "auto": ("AUTO", False),
+    "tip": ("AUTO", True),
+    "cvt": ("CVT", False),
+    "single": ("1 SPEED", False),
+}
 SCALE = 8  # drawn this much larger, then reduced
 
 # FM4's CarClasses: (the class's highest number, its letter, its colour)
@@ -66,6 +78,39 @@ def top_speeds(game: Path) -> dict[str, float]:
     return {media.lower(): float(mph) for media, mph in re.findall(r'\["([^"]+)"\] = ([\d.]+)', text)}
 
 
+def gearboxes(game: Path) -> dict[str, str] | None:
+    """{media, lower case: type} of the installed table (a car that is not in it has a manual); None without the table."""
+    path = Path(game) / GEARBOX_TABLE
+    if not path.is_file():
+        return None
+    rows = (
+        line.split("\t") for line in path.read_text(encoding="utf-8").splitlines() if line.strip() and line[0] != "#"
+    )
+    return {row[0].lower(): row[1].strip().lower() for row in rows if len(row) > 1}
+
+
+@cache
+def _gearbox(kind: str):
+    from PIL import Image, ImageDraw, ImageFont
+
+    k = SCALE
+    w, h = GEARBOX_BOX[2] - GEARBOX_BOX[0], GEARBOX_BOX[3] - GEARBOX_BOX[1]
+    text, paddles = GEARBOXES[kind]
+    image = Image.new("RGBA", (w * k, h * k), (*INK, 0))
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle((k, k, (w - 1) * k - 1, (h - 1) * k - 1), 4 * k, fill=(*INK, 255))
+    middle = h * k / 2
+    font = ImageFont.truetype(str(FONT), 14 * k)
+    draw.text((w * k / 2, middle), text, font=font, fill=(255, 255, 255), anchor="mm")
+    if paddles:  # an arrow on each side, as the paddles sit on the wheel
+        for x, way in ((9, -1), (w - 9, 1)):
+            tip = (x + 2.5 * way) * k
+            draw.polygon(
+                (tip, middle, (x - 2.5 * way) * k, middle - 4 * k, (x - 2.5 * way) * k, middle + 4 * k), fill=(*ON, 255)
+            )
+    return image.resize((w, h), Image.Resampling.BOX)
+
+
 @cache
 def _drawn(rating: int, level: int):
     from PIL import Image, ImageDraw, ImageFont
@@ -89,27 +134,32 @@ def _drawn(rating: int, level: int):
     return image.resize((BOX[2] - BOX[0], BOX[3] - BOX[1]), Image.Resampling.BOX)
 
 
-def stamp(picture: bytes, rating: int, level: int) -> bytes:
-    """The picture.dds with the rating in its corner."""
+def stamp(picture: bytes, rating: int, level: int, gearbox: str | None = None) -> bytes:
+    """The picture.dds with the rating in one corner and the transmission in the other."""
     from PIL import Image
 
     w, h, pixels = dds.decode_dds(picture)
     if (w, h) != (WIDTH, HEIGHT) or picture[84:88] != b"DXT5":
         raise ValueError(f"not a {WIDTH} x {HEIGHT} DXT5 picture")
-    corner = Image.frombytes("RGBA", (w, h), bytes(pixels)).crop(BOX)
-    corner.alpha_composite(_drawn(rating, level))
-    new = np.frombuffer(dds.encode_dxt5(corner.tobytes(), *corner.size), np.uint8)
+    whole = Image.frombytes("RGBA", (w, h), bytes(pixels))
     out = bytearray(picture)
     size = w * h  # DXT5: a byte a pixel
     blocks = np.frombuffer(out, np.uint8, size, dds.DDS_HEADER_SIZE).reshape(h // 4, w // 4, 16)
-    x0, y0, x1, y1 = (v // 4 for v in BOX)
-    blocks[y0:y1, x0:x1] = new.reshape(y1 - y0, x1 - x0, 16)
+    tags = [(BOX, _drawn(rating, level))]
+    if gearbox in GEARBOXES:
+        tags.append((GEARBOX_BOX, _gearbox(gearbox)))
+    for box, tag in tags:
+        corner = whole.crop(box)
+        corner.alpha_composite(tag)
+        x0, y0, x1, y1 = (v // 4 for v in box)
+        new = np.frombuffer(dds.encode_dxt5(corner.tobytes(), *corner.size), np.uint8)
+        blocks[y0:y1, x0:x1] = new.reshape(y1 - y0, x1 - x0, 16)
     return bytes(out)
 
 
 def stamp_installed(game: Path) -> tuple[int, list[str]]:
     """(the pictures that carry a rating now, the cars that have no number or no top speed)"""
-    rated, speeds = ratings(), top_speeds(game)
+    rated, speeds, boxes = ratings(), top_speeds(game), gearboxes(game)
     done, without = 0, []
     for path in sorted((Path(game) / "dsfcars" / "cars").glob("*/picture.dds")):
         media = path.parent.name.split(".", 2)[-1].lower()
@@ -117,7 +167,9 @@ def stamp_installed(game: Path) -> tuple[int, list[str]]:
             without.append(path.parent.name)
             continue
         old = path.read_bytes()
-        new = stamp(old, rated[media], felony_level(speeds[media]))
+        new = stamp(
+            old, rated[media], felony_level(speeds[media]), boxes.get(media, "manual") if boxes is not None else None
+        )
         if new != old:
             temporary = path.with_suffix(".tmp")
             temporary.write_bytes(new)
