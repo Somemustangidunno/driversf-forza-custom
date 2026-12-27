@@ -20,6 +20,8 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 - The SLRs are SLR McLarens; the C63 AMG Black Series has no front plate.
 - Factory liveries on white cars are white again (the Audi Sport Quattro LCE, the CCGT, the Mugen Civic ...): they came out dark grey in the first v1.1.0 builds.
 - A manual car stands still when it is parked with a wheel connected: the game's own hold at a standstill stays on.
+- Hot Pursuit cars: the game's finest models, sharper textures, real mesh grilles, lamps where the game lights them, plates of Forza's size in their
+  places, and factory colours only (the one Hot Pursuit shows the car in, then its Forza sister's); the Veyron Grand Sport also in two-tone.
 - `--hot-pursuit`: 21 cars from Need for Speed: Hot Pursuit (2010) that no Forza game has, 18 with the cockpit of their Forza sister, eight with their moving spoilers, and two SFPD cars: the
   Carbon Motors E7, whose own lights are its sirens, and the Ford Police Interceptor Concept.
 - As the cop, the class of the suspect's car (traffic, sports, interceptor) sets the felony levels and the units that come.

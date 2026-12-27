@@ -2565,6 +2565,8 @@ PLATE_PLACEMENT: dict = {
     "nis_topsecretsilvia_00": {"rear": {"at": [0.0, 0.3569]}},
     "peu_207rc_07": {"rear": {"at": [0.0, 0.5632]}},
     "peu_308gti_11": {"front": {"at": [0.0, 0.1043]}},
+    # Hot Pursuit gives the concept none; the recess taken for its place is 22 cm wide
+    "por_918concept_10": {"rear": {"at": [0.0, 0.475]}},
     "ruf_rgt8_11": {"rear": {"at": [0.0, 0.2978]}},
     "saa_93aero_02": {"rear": {"at": [0.0, 0.5996]}},
     "saa_93turbox_08": {"rear": {"at": [0.0, 0.6502]}},

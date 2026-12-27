@@ -8,14 +8,16 @@ weight, top speed and measures (`car_database`), so handling, stats, price and r
 from __future__ import annotations
 
 import argparse
+import math
 import re
 import shutil
 import sqlite3
+from dataclasses import replace
 from pathlib import Path
 
 from dsfforza import REPO
 from dsfforza.build import car_package, dsfcar, fh4, port_batch, port_car
-from dsfforza.convert import engine_sound, nfs_hp
+from dsfforza.convert import engine_sound, nfs_hp, paint
 from dsfforza.convert import forza_materials as fm
 from dsfforza.convert.nfs_hp import Spec
 from dsfforza.custom import gallardo
@@ -25,10 +27,11 @@ SPOOL = 1  # the car's ID in its package; the car manager gives it its own
 STEAM = "Need for Speed Hot Pursuit"
 
 BLACK, WHITE, SILVER, GREY = (12, 12, 14), (236, 236, 236), (168, 171, 175), (74, 78, 84)
-RED, BLUE, YELLOW, ORANGE, GREEN = (170, 12, 16), (18, 52, 128), (236, 184, 12), (222, 84, 12), (24, 84, 40)
-COMMON = (SILVER, BLACK, WHITE, GREY, RED, BLUE, YELLOW, ORANGE, GREEN, (92, 14, 22), (16, 28, 54), (112, 96, 72))
 SOBER = (BLACK, WHITE, SILVER, GREY, (16, 28, 54), (92, 14, 22), (112, 96, 72), (54, 66, 58))
 # the Balboni's own, measured on it in Hot Pursuit (custom/gallardo.py)
+# Hot Pursuit's many small textures share one sheet: on 1024 x 1024 most of its artwork was drawn as flat colours (ART_MIN_SCALE_SHARE)
+ATLAS_SIZE = (2048, 1024)
+SAME_COLOUR = 16  # two paints this near (of 255 a channel) are one
 BALBONI = tuple(rgb for rgb, _, _ in gallardo.CARS["LAM_GallardoLP5502VB_09"]["colours"])
 SUPER_SNAKE = (
     (250, 250, 250),
@@ -57,6 +60,7 @@ CARS = {
             SOBER,
             (0, 0, 0.47, 0.98),
             built_in_lights=True,
+            paints_of="",
         ),
         Spec(
             321070,
@@ -69,7 +73,7 @@ CARS = {
             420,
             1555,
             185,
-            COMMON,
+            ((173, 174, 178),),
             cabin="POR_997Turbo_07",
         ),
         Spec(
@@ -83,7 +87,7 @@ CARS = {
             700,
             1670,
             195,
-            COMMON,
+            ((74, 56, 48),),
             cabin="POR_997Turbo_07",
             open_top=True,
         ),
@@ -98,7 +102,8 @@ CARS = {
             750,
             1490,
             199,
-            COMMON,
+            ((178, 179, 176),),
+            paints_of="",
         ),
         Spec(
             118196,
@@ -111,7 +116,7 @@ CARS = {
             370,
             1275,
             166,
-            COMMON,
+            ((183, 186, 181),),
             stripes=True,
             cabin="POR_BoxsterS_10",
             open_top=True,
@@ -127,7 +132,7 @@ CARS = {
             530,
             1720,
             194,
-            COMMON,
+            ((92, 62, 44),),
             cabin="aud_r8v10_10",
             open_top=True,
         ),
@@ -142,7 +147,7 @@ CARS = {
             800,
             2395,
             202,
-            COMMON,
+            ((204, 5, 26),),
             cabin="BEN_ContinentalSS_10",
             open_top=True,
         ),
@@ -157,7 +162,7 @@ CARS = {
             520,
             2005,
             190,
-            COMMON,
+            ((112, 23, 23),),
             cabin="BMW_M6_10",
             open_top=True,
         ),
@@ -172,9 +177,10 @@ CARS = {
             1250,
             1990,
             253,
-            COMMON,
+            ((245, 242, 236),),
             cabin="BUG_Veyron_09",
             open_top=True,
+            second=(frozenset({0x9BC23677, 0x62E26F08, 0xEF359DDC}), (14, 14, 15)),
         ),
         Spec(
             380673,
@@ -187,7 +193,7 @@ CARS = {
             780,
             1260,
             217,
-            COMMON,
+            ((247, 244, 227),),
             cabin="PAG_ZondaCinque_09",
             open_top=True,
         ),
@@ -202,7 +208,7 @@ CARS = {
             570,
             1810,
             191,
-            COMMON,
+            ((185, 185, 177),),
             cabin="AST_DBS_09",
             open_top=True,
         ),
@@ -217,7 +223,7 @@ CARS = {
             760,
             1556,
             202,
-            COMMON,
+            ((96, 98, 102),),
             cabin="DOD_ViperSRT10ACR_08",
             open_top=True,
         ),
@@ -232,7 +238,7 @@ CARS = {
             540,
             1560,
             202,
-            COMMON,
+            ((252, 253, 255),),
             cabin="LAM_GallardoLP570_11",
         ),
         Spec(
@@ -265,6 +271,7 @@ CARS = {
             SUPER_SNAKE,
             cabin="FOR_ShelbyGT500_10",
             stripes=True,
+            paints_of="",
         ),
         Spec(
             383249,
@@ -277,7 +284,7 @@ CARS = {
             540,
             1700,
             201,
-            COMMON,
+            ((252, 253, 255),),
             cabin="LAM_GallardoLP570_11",
             open_top=True,
         ),
@@ -292,7 +299,7 @@ CARS = {
             490,
             1980,
             176,
-            COMMON,
+            ((104, 112, 122),),
             cabin="MAS_GranTurismoS_10",
             open_top=True,
         ),
@@ -307,10 +314,11 @@ CARS = {
             660,
             1870,
             205,
-            COMMON,
+            ((84, 88, 94),),
             stripes=True,
             cabin="LAM_LP6704SV_10",
             open_top=True,
+            paints_of="",
         ),
         Spec(
             380931,
@@ -323,7 +331,7 @@ CARS = {
             366,
             1586,
             155,
-            COMMON,
+            ((44, 20, 28),),
             cabin="NIS_370Z_10",
             open_top=True,
         ),
@@ -338,11 +346,22 @@ CARS = {
             820,
             1693,
             209,
-            COMMON,
+            ((92, 96, 102),),
             cabin="MER_SLR_05",
         ),
         Spec(
-            383198, "JAG_XKR_09", "Jaguar", "XKR", 2009, "JAG_XKRS_09", 375, 625, 1753, 174, COMMON, cabin="JAG_XKRS_12"
+            383198,
+            "JAG_XKR_09",
+            "Jaguar",
+            "XKR",
+            2009,
+            "JAG_XKRS_09",
+            375,
+            625,
+            1753,
+            174,
+            ((10, 10, 10),),
+            cabin="JAG_XKRS_12",
         ),
         Spec(
             380372,
@@ -355,9 +374,10 @@ CARS = {
             475,
             1891,
             148,
-            COMMON,
+            ((12, 12, 14),),
             cabin="FOR_TaurusSHO_10",
             light_bar=((-0.65, 1.515, -0.32), (0.65, 1.7, 0.1)),
+            paints_of="",
         ),
     )
 }
@@ -498,6 +518,32 @@ def game_emblem(game: Path, spec: Spec) -> bytes | None:
     return gui.picture_dds(gui.forza_emblem_tile(gui.Image.from_array(logo)), fh4.template())
 
 
+def factory_colours(spec: Spec) -> list[paint.ForzaColour]:
+    """The colour Hot Pursuit shows the car in, then the factory colours of its Forza sister (Spec.paints_of): none is made up, and none is
+    from Hot Pursuit's "custom colour". Of a two-tone car (Spec.second) the first is plain; the sister's have the second colour."""
+    media = spec.paints_of if spec.paints_of is not None else spec.cabin or spec.base
+    sister = []
+    for game in ("fm4", "fh1") if media else ():
+        folder = REPO / "out" / "cache" / game / media
+        if folder.is_dir() and (gamedb := paint.find_gamedb(folder)):
+            sister = sister or paint.forza_colours(gamedb, media)
+    first = []
+    for rgb in spec.colours:
+        near = min(sister, key=lambda c: math.dist(c.rgb, rgb), default=None)
+        if near is not None and math.dist(near.rgb, rgb) < SAME_COLOUR:
+            sister.remove(near)
+            first.append(near)
+        else:
+            first.append(paint.ForzaColour(0, rgb, metallic=True, colour_class=""))
+    if spec.second is not None:
+        second = spec.second[1]
+        first = [replace(c, striped=True) for c in first]
+        sister = [
+            replace(c, striped=True, stripe=second if math.dist(c.rgb, second) >= SAME_COLOUR else None) for c in sister
+        ]
+    return [replace(c, sequence=i) for i, c in enumerate(first + sister)]
+
+
 def _cabin_folder(spec: Spec) -> Path | None:
     """The base car's extracted Forza files, for its cockpit; None when it is not wanted or not here (Hot Pursuit's cabin stays)."""
     if not spec.cabin:
@@ -510,7 +556,9 @@ def prepare(args, spec: Spec, game: Path, base_db: Path, work: Path, log=print, 
     """(port_car.PreparedCar, the sheet its atlas is)"""
     folder = work / spec.media
     folder.mkdir(parents=True, exist_ok=True)
-    car, dims, sheet = nfs_hp.read_car(game, folder, spec, police=police, cabin_from=_cabin_folder(spec))
+    car, dims, sheet = nfs_hp.read_car(
+        game, folder, spec, police=police, cabin_from=_cabin_folder(spec), colours=factory_colours(spec)
+    )
     points = [v.position for s in car.body for v in s.lod0_vertices]
     box = [min(p[i] for p in points) for i in range(3)], [max(p[i] for p in points) for i in range(3)]
     gamedb = car_database(base_db, spec, dims, box, car.body, folder / "gamedb.slt")
@@ -551,6 +599,7 @@ def convert(
     options += ["--vehicle-buffer", "--damage", "hull", "--glass-links", "--no-chase-cabin"]
     args = port_car.build_parser().parse_args(options)
     args.police = kind
+    args.plain_atlas_size = ATLAS_SIZE
     prep, sheet = prepare(args, spec, game, base_db, work, log, police=kind is not None)
     plan, why = port_car.forza_sound_plan(
         args,

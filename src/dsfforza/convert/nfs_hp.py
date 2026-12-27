@@ -33,7 +33,8 @@ SOLID_ROWS = 256  # its last rows: one cell a flat colour
 CELL = 32
 TURN = np.array([-1.0, 1.0, -1.0])
 LODS = 6  # Forza's: 0 the driven car's, 1 to 5
-LAMP_LIT = 40  # of 255: a lamp map's texel that is one
+# a place on a lamp map shines from this on (of 255), and from this share of the brightest at that end of the mesh: the 918's maps reach 66
+LAMP_LIT, LAMP_SHARE, LAMP_MAP_DARK = 20, 0.35, 25
 WINDOW_BELT = 0.62  # a glass whose middle is above this share of the car's height is a window
 
 BODY_LODS = (
@@ -45,6 +46,7 @@ BODY_LODS = (
     4,
 )  # Hot Pursuit's of the body for each of Forza's: 1 is what is drawn close by, from outside
 WHEEL_LODS = (0, 0, 0, 0, 2, 2)  # Hot Pursuit's of a wheel for each of Forza's: its second has a picture for the spokes
+SECOND = "second"  # its patch for the panels in a two-tone paint's second colour (alpha 1: paint.stripe_slot)
 PAINT = "paint"  # the sheet's patch for it: no stripe (alpha 0)
 OVERHANG = 0.3  # of the image: how far a triangle may reach past its edge
 LIVERY_UV = 2  # the UV set of the livery layer
@@ -61,6 +63,19 @@ HEADREST = 0.26
 RAIL_OVER_DOOR, RAIL_OUT = 0.1, 0.45  # m: over the windscreen's foot, from the middle (the head rests are nearer)
 ROOF_DEPTH = 0.06  # m: a roof lining hangs no lower than this under the windscreen's top
 COCKPIT_FILES = ("nodamage_lod0.xds", "interior_lod0.xds", "lights_lod0.xds", "carattribs.xml")
+# The UV set of the lamp map. Measured over the 22 cars: of the covers' lit area by set 0 20518 cm2 are where such a lamp is and 39 are not,
+# by set 1 1323 and 2419.
+LAMP_UV = 0
+LAMPS_FROM = 1.3  # m from the middle: no lamp of the cars is nearer, only the lit dials and noise of the map
+COVER_DEPTH, COVER_REACH = (
+    0.25,
+    0.03,
+)  # m: a lamp's body is at most this far behind its cover, and this near beside the lit spot
+REPEATED = 1.5  # a pattern's texture is laid over its mesh more than this often
+# repeats of the pattern each way on the sheet; the LODs that have it (the coarser are its mean colour)
+GRILLE_BLOCK, GRILLE_LODS = 2, 3
+GRILLE_HOLE = (8, 8, 9)
+SAME_PLACE = 0.006  # m: two layers of one overlay
 OVERLAY_LIFT = 0.0015  # m: an emblem over the paint it is drawn on
 SMOKED = (20, 20, 22)  # a police light that is off
 
@@ -87,11 +102,16 @@ class Spec:
     nm: float
     kg: float
     mph: float
-    colours: tuple[tuple[int, int, int], ...] = ()
+    colours: tuple[tuple[int, int, int], ...] = ()  # what Hot Pursuit shows it in; `paints_of` has the others
     badge: tuple[float, float, float, float] | None = (
         None  # where the maker's emblem is on the texture of the car's badges (a maker DSF lacks)
     )
     cabin: str = ""  # the Forza car with the same dash and seats: its cockpit is this car's too
+    paints_of: str | None = (
+        None  # the Forza car whose factory colours are its too: None: `cabin`, else `base`; "": no other colours
+    )
+    # two-tone paints: the paint materials in the second colour, and that colour (with every paint of `paints_of`)
+    second: tuple[frozenset[int], tuple[int, int, int]] | None = None
     rear_drive: bool = False  # where `base` drives all four wheels
     open_top: bool = False  # where `cabin` has a roof: its lining is left out
     stripes: bool = False  # its own livery layer is the car's stripes (a police car's is its county's: left out)
@@ -209,6 +229,23 @@ class Source:
         rgba = np.asarray(image).reshape(-1, 4)
         return tuple(int(c) for c in rgba[:, :3].mean(0)) if rgba[:, 3].min() == 255 else None
 
+    def uv_set(self, mesh: nfs_car.Mesh) -> int:
+        """The UV set the mesh's colour texture is laid by: a "_Livery" shader's texture has a set of its own, but for the paint's livery."""
+        return (
+            LIVERY_UV
+            if mesh.shader.endswith("_Livery") and "Paint" not in mesh.shader and mesh.uvs.shape[1] > LIVERY_UV
+            else 0
+        )
+
+    def pattern(self, mesh: nfs_car.Mesh) -> int | None:
+        """The texture of a mesh it is repeated over and that has holes: a grille's."""
+        texture = self.colour_texture(mesh) if "Textured" in mesh.shader else None
+        if texture is None or not len(mesh.triangles):
+            return None
+        uv = np.nan_to_num(mesh.uvs[:, self.uv_set(mesh)])[np.unique(mesh.triangles)]
+        holes = (np.asarray(self.image(texture))[..., 3] < 128).mean()
+        return texture if np.ptp(uv, axis=0).max() > REPEATED and 0.05 < holes < 0.95 else None
+
     def stripe(self, mesh: nfs_car.Mesh) -> int | None:
         """The livery layer of the car's own on a paint mesh: laid over it by UV set LIVERY_UV, its alpha the mask."""
         first = next(iter(self.textures(mesh.material)), None) if mesh.shader.endswith("_Livery") else None
@@ -222,25 +259,13 @@ class Source:
             return None
         return textures[index]
 
-    @lru_cache(maxsize=1)  # noqa: B019 (one car, read once)
-    def lamp_map(self) -> np.ndarray | None:
-        """The car's lamp map: of the textures its painted and glass meshes share, the one that is dark but for a few lit spots."""
-        votes: dict[int, int] = defaultdict(int)
-        for model in self.car.models:
-            for mesh in self.car.meshes(self.car.lods(model)[0]):
-                if "Glass_Emissive" in mesh.shader or "LightmappedLights" in mesh.shader:
-                    for t in self.textures(mesh.material):
-                        votes[t] += 1
-        best = None
-        for t, count in votes.items():
-            image = self.image(t)
-            if image is None or t in self.shared:
-                continue
-            rgb = np.asarray(image)[..., :3]
-            lit = (rgb.max(2) >= LAMP_LIT).mean()
-            if 0.0005 < lit < 0.2 and rgb.mean() < 20 and (best is None or count > best[0]):
-                best = (count, rgb)
-        return best[1] if best else None
+    def lamp_map(self, mesh: nfs_car.Mesh) -> np.ndarray | None:
+        """The mesh's lamp map: the last texture of the car's own in its material, dark but for what shines."""
+        own = [t for t in self.textures(mesh.material) if t not in self.shared and self.image(t) is not None]
+        if not own:
+            return None
+        rgb = np.asarray(self.image(own[-1]))[..., :3]
+        return rgb.astype(int) if rgb.mean() < LAMP_MAP_DARK else None
 
 
 def _wrapped(uv: np.ndarray, triangles: np.ndarray) -> np.ndarray | None:
@@ -254,23 +279,23 @@ def _wrapped(uv: np.ndarray, triangles: np.ndarray) -> np.ndarray | None:
     return corners if over.mean() <= 0.1 else None
 
 
-def lamp_kinds(lamps: np.ndarray, uv: np.ndarray, triangles: np.ndarray, front: np.ndarray) -> np.ndarray:
-    """What each triangle is on the lamp map: "" unlit, else indicator, tail, head or reverse. The brightest texel under it decides."""
-    h, w = lamps.shape[:2]
-    out = np.full(len(triangles), "", dtype="U10")
-    corners = np.nan_to_num(uv[triangles])
-    steps = [(a / 6, b / 6) for a in range(7) for b in range(7 - a)]
-    lit = np.zeros((len(triangles), 3), dtype=int)
-    for a, b in steps:
-        at = corners[:, 0] * (1 - a - b) + corners[:, 1] * a + corners[:, 2] * b
-        texel = lamps[(at[:, 1] % 1 * h).astype(int) % h, (at[:, 0] % 1 * w).astype(int) % w].astype(int)
-        lit = np.maximum(lit, texel)
-    red, green, _ = lit.T
-    on = lit.max(1) >= LAMP_LIT
-    out[on & (green > red)] = "head"
-    out[on & (green > red) & ~front] = "reverse"
-    out[on & (red >= green)] = "tail"
-    out[on & (red >= green) & (green > 0.3 * red)] = "indicator"
+def _samples(mesh: nfs_car.Mesh) -> tuple[np.ndarray, np.ndarray]:
+    """(places, UVs on the lamp map) of 28 points all over each triangle: (m, 28, 3), (m, 28, 2)."""
+    steps = np.array([(a / 6, b / 6) for a in range(7) for b in range(7 - a)])
+    weights = np.stack([1 - steps.sum(1), steps[:, 0], steps[:, 1]], 1)
+    uv = np.nan_to_num(mesh.uvs[:, LAMP_UV].astype(float))[mesh.triangles]
+    return np.einsum("sc,tcx->tsx", weights, mesh.positions[mesh.triangles]), np.einsum("sc,tcx->tsx", weights, uv) % 1
+
+
+def lamp_kinds(lit: np.ndarray, z: np.ndarray) -> np.ndarray:
+    """The lamp of each place on a lamp map, by its colour there and which end of the car it is at. The map's channels are lamps: green the
+    running lights, red the brakes (a tail lamp that is both is yellow), blue the reversing light. At the front it is green alone, on all 22 cars."""
+    out = np.full(len(lit), "", dtype="U10")
+    front, rear = z > LAMPS_FROM, z < -LAMPS_FROM
+    for end, found in ((front, lit[:, 1]), (rear, lit.max(1))):
+        if end.any():
+            out[end & (found >= max(LAMP_LIT, LAMP_SHARE * found[end].max()))] = "head" if end is front else "tail"
+    out[(out == "tail") & (lit[:, 2] > lit[:, :2].max(1))] = "reverse"
     return out
 
 
@@ -349,6 +374,47 @@ def _add(sections: dict, name: str, lod: int, technique: str, positions, normals
     section.subsections.append(carbin.SubSection(technique, lod, 4, (0.0, 1.0, 0.0, 1.0) * 2, indices))
 
 
+def _grille(image: Image.Image) -> Image.Image:
+    """GRILLE_BLOCK by GRILLE_BLOCK repeats of a pattern, on black where it has holes."""
+    ground = Image.new("RGBA", image.size, (*GRILLE_HOLE, 255))
+    ground.alpha_composite(image)
+    w, h = image.size
+    block = Image.new("RGBA", (w * GRILLE_BLOCK, h * GRILLE_BLOCK))
+    for x in range(GRILLE_BLOCK):
+        for y in range(GRILLE_BLOCK):
+            block.paste(ground, (x * w, y * h))
+    return block
+
+
+def _in_blocks(mesh: nfs_car.Mesh, uv_set: int) -> nfs_car.Mesh:
+    """The mesh cut where its pattern's block (_grille) starts again, so each triangle has its place on one block."""
+    n, sets = len(mesh.positions), mesh.uvs.shape[1]
+    uvs = np.nan_to_num(mesh.uvs.astype(float))
+    values = np.concatenate([mesh.positions, mesh.normals, uvs.reshape(n, -1)], 1).astype(float)
+    first = mesh.triangles[:, :1].repeat(3, 1)[..., None]  # (what is not blended is the first corner's)
+    rest = np.concatenate([values[mesh.triangles], first], 2)
+    for axis in (6 + 2 * uv_set, 7 + 2 * uv_set):
+        pieces, line = [], np.floor(rest[..., axis].min() / GRILLE_BLOCK) + 1
+        while len(rest) and rest[..., axis].max() > line * GRILLE_BLOCK:
+            under, rest = _split(rest, axis, line * GRILLE_BLOCK)
+            pieces.append(under)
+            line += 1
+        rest = np.concatenate([*pieces, rest])
+    flat = rest.reshape(-1, rest.shape[2])
+    source = flat[:, -1].round().astype(int)
+    return replace(
+        mesh,
+        positions=flat[:, :3].astype(mesh.positions.dtype),
+        normals=flat[:, 3:6].astype(mesh.normals.dtype),
+        uvs=flat[:, 6:-1].reshape(-1, sets, 2),
+        bones=mesh.bones[source],
+        weights=mesh.weights[source],
+        parts=mesh.parts[source],
+        looseness=mesh.looseness[source],
+        triangles=np.arange(len(flat)).reshape(-1, 3),
+    )
+
+
 def _split_corners(positions, normals, triangles, corners):
     """The mesh with a vertex a corner, where moving UVs by whole images gave one vertex two of them."""
     flat = triangles.reshape(-1)
@@ -400,6 +466,7 @@ class Builder:
         light_bar=None,
         built_in_lights=False,
         stripes=False,
+        second: frozenset[int] = frozenset(),
     ) -> None:
         self.light_bar = light_bar  # Spec.light_bar
         self.built_in_lights = built_in_lights and police
@@ -408,7 +475,6 @@ class Builder:
             lambda: defaultdict(lambda: defaultdict(list))
         )  # {siren lamp: {lod: {lens colour: triangles}}}
         self.source, self.sheet, self.police = source, sheet, police  # police: its own red and blue lights stay
-        self.lamps = source.lamp_map()
         self.parts = part_sections(source.car)
         self.spoiler = nfs_animation.spoiler(source.car)
         self.resting = nfs_aero.rest(self.spoiler) if self.spoiler else {}
@@ -420,6 +486,8 @@ class Builder:
             -(place["FrontLeft"] + place["RearLeft"]) / 2
         )  # the middle of the wheelbase: where a B-pillar is
         self.plates: list[PlateLocator] = []
+        self.second, self.cut_out = second, np.zeros((0, 3))
+        self.shining, self.painted = (np.zeros((0, 3)), np.zeros(0, dtype="U10")), []
         self.sections: dict[str, carbin.Section] = {}
         self.cabin: dict[str, carbin.Section] = {}
 
@@ -433,7 +501,10 @@ class Builder:
                     texture = self.source.colour_texture(mesh)
                     if texture is None or self.technique(mesh) in ("body_fh4", "window", None):
                         continue
-                    if _wrapped(np.nan_to_num(mesh.uvs[:, 0]), mesh.triangles) is not None:
+                    if self.source.pattern(mesh) is not None:
+                        self.sheet.want((texture, "grille"), _grille(self.source.image(texture)))
+                        continue
+                    if _wrapped(np.nan_to_num(mesh.uvs[:, self.source.uv_set(mesh)]), mesh.triangles) is not None:
                         self.sheet.want(texture, self.source.image(texture))
         if self.stripes:
             for model in car.models:
@@ -441,6 +512,8 @@ class Builder:
                     if (stripe := self.source.stripe(mesh)) is not None:
                         self.sheet.want(stripe, self.source.image(stripe))
         self.sheet.want(PAINT, Image.new("RGBA", (256, 256), (255, 255, 255, 0)))
+        if self.second:
+            self.sheet.want(SECOND, Image.new("RGBA", (256, 256), (255, 255, 255, 255)))
         self.sheet.pack()
 
     def technique(self, mesh: nfs_car.Mesh) -> str | None:
@@ -474,15 +547,18 @@ class Builder:
         """(positions, normals, UVs on the sheet, triangles)"""
         off = "LocalEmissive" in mesh.shader and not self.police
         texture = None if off else self.source.colour_texture(mesh)
-        uv = np.nan_to_num(mesh.uvs[:, 0].astype(float))
-        if (
-            technique == "body_fh4"
+        uv = np.nan_to_num(mesh.uvs[:, self.source.uv_set(mesh)].astype(float))
+        if self.source.pattern(mesh) is not None:
+            texture, uv = (texture, "grille"), uv / GRILLE_BLOCK
+        if technique in (
+            "body_fh4",
+            "body",
         ):  # spread over a plain patch: paint on one texel would count as a flat trim (forza_materials' swatch)
             low, high = np.percentile(uv, (0, 100), axis=0)
             return (
                 mesh.positions,
                 mesh.normals,
-                self.sheet.uv(PAINT, (uv - low) / np.maximum(high - low, 1e-6)),
+                self.sheet.uv(PAINT if technique == "body_fh4" else SECOND, (uv - low) / np.maximum(high - low, 1e-6)),
                 mesh.triangles,
             )
         if technique not in ("body_fh4", "window") and texture in self.sheet.places:
@@ -492,7 +568,8 @@ class Builder:
                 return p, n, self.sheet.uv(texture, t), tri
         rgb = self.source.constant(mesh.material)
         if texture is not None:
-            rgb = tuple(np.asarray(self.source.image(texture))[..., :3].reshape(-1, 3).mean(0).astype(int))
+            image = self.sheet.images[texture] if isinstance(texture, tuple) else self.source.image(texture)
+            rgb = tuple(np.asarray(image)[..., :3].reshape(-1, 3).mean(0).astype(int))
         if off:
             rgb = SMOKED
         if technique in ("window", "glass"):
@@ -567,6 +644,22 @@ class Builder:
             name = self.parts.get(int(number), "body") if hanging else "body"
             _add(self.sections, name, lod, "badge", positions * TURN, normals * TURN, uv, index)
 
+    def _drawn_cut_out(self, mesh: nfs_car.Mesh) -> np.ndarray:
+        """Which triangles of a soft-edged overlay ("Greyscale") Hot Pursuit draws a second time with its edge cut ("1Bit"): an emblem that
+        needs nothing under it, on a grille too. The paint patch of the others (a fuel flap's) would show as a box around it."""
+        centres = mesh.positions[mesh.triangles].mean(1)
+        if not len(self.cut_out) or not len(centres):
+            return np.zeros(len(centres), bool)
+        return np.linalg.norm(centres[:, None] - self.cut_out[None], axis=2).min(1) < SAME_PLACE
+
+    def _over_second(self, mesh: nfs_car.Mesh) -> np.ndarray:
+        """Which triangles of an overlay are on a two-tone car's panels in the second colour: the nearest paint's."""
+        if not self.painted:
+            return np.zeros(len(mesh.triangles), bool)
+        centres = mesh.positions[mesh.triangles].mean(1)
+        away = [np.linalg.norm(centres[:, None] - points[None], axis=2).min(1) for points, _ in self.painted]
+        return np.array([second for _, second in self.painted])[np.argmin(away, 0)]
+
     def _without_replaced(self, mesh: nfs_car.Mesh, lod: int) -> nfs_car.Mesh:
         """The mesh without what DSF puts its own of: a police car's roof bar, and the licence plates (LOD 0's are kept as places)."""
         if self.police and self.light_bar is not None:
@@ -583,25 +676,85 @@ class Builder:
                     self.plates.append(PlateLocator(p, n, bone))
         return replace(mesh, triangles=mesh.triangles[~plate])
 
+    def _lit_covers(self, meshes) -> None:
+        """Hot Pursuit lights a lamp through its clear cover: where the lamp map is lit on the glass is what shines. Drawn as lamps, the covers'
+        few lit triangles are shards in the glass; so points all over the covers, with the lamp each is, for the lamp bodies behind them."""
+        points, kinds = [np.zeros((0, 3))], [np.zeros(0, dtype="U10")]
+        for mesh in meshes:
+            if (
+                "Glass_Emissive" not in mesh.shader
+                or not len(mesh.triangles)
+                or (lamps := self.source.lamp_map(mesh)) is None
+            ):
+                continue
+            where, at = (v.reshape(-1, v.shape[2]) for v in _samples(mesh))
+            h, w = lamps.shape[:2]
+            found = lamp_kinds(lamps[(at[:, 1] * h).astype(int) % h, (at[:, 0] * w).astype(int) % w], where[:, 2])
+            for side in (1, -1):  # (its two sides are not lit alike)
+                points.append(where[found != ""] * (side, 1, 1))
+                kinds.append(found[found != ""])
+        self.shining = np.concatenate(points), np.concatenate(kinds)
+
     def _lamps_of(self, mesh: nfs_car.Mesh) -> np.ndarray:
-        """Which lamp each triangle is ("" for none; lamp_kinds)."""
+        """Which lamp each triangle is ("" for none): a lamp body by its own lamp map, else by the lit cover over it (_lit_covers); an amber one
+        is an indicator, which the maps do not have."""
         kinds = np.full(len(mesh.triangles), "", dtype="U10")
-        lit = "missive" in mesh.shader or "Rearlights" in mesh.shader
-        if self.lamps is not None and lit and "Paint" not in mesh.shader:
-            middle = mesh.positions[mesh.triangles].mean(1)
-            lamp_uv = mesh.uvs[:, min(1, mesh.uvs.shape[1] - 1)]
-            outside = np.abs(middle[:, 2]) > 0.9  # not the dash's own lit dials
-            kinds = np.where(outside, lamp_kinds(self.lamps, lamp_uv, mesh.triangles, middle[:, 2] > 0), "")
-        return np.where(kinds == "", "tail", kinds) if "Rearlights" in mesh.shader else kinds
+        if not len(kinds) or (self.police and "LocalEmissive" in mesh.shader):
+            return kinds
+        if "Rearlights" in mesh.shader:
+            kinds[:] = "tail"
+        elif (
+            "missive" not in mesh.shader
+            or "Paint" in mesh.shader
+            or "Glass" in mesh.shader
+            or self.source.pattern(mesh) is not None
+        ):
+            return kinds  # (a grille is no lamp)
+        middle = mesh.positions[mesh.triangles].mean(1)
+        if (lamps := self.source.lamp_map(mesh)) is not None:
+            h, w = lamps.shape[:2]
+            _, at = _samples(mesh)
+            lit = lamps[(at[..., 1] * h).astype(int) % h, (at[..., 0] * w).astype(int) % w].mean(1)
+            own = lamp_kinds(lit, middle[:, 2])
+            kinds = np.where(own == "", kinds, own)
+        texture = self.source.colour_texture(mesh)
+        points, shining = self.shining
+        if len(points) and texture is not None:
+            for n in np.flatnonzero((kinds == "") & (np.abs(middle[:, 2]) > LAMPS_FROM)):
+                away = np.abs(points - middle[n])
+                near = np.hypot(away[:, 0], away[:, 1]) + 1e3 * (away[:, 2] > COVER_DEPTH)
+                if near[best := int(near.argmin())] < COVER_REACH:
+                    kinds[n] = shining[best]
+        if texture is not None:
+            image = np.asarray(self.source.image(texture))[..., :3].astype(float)
+            h, w = image.shape[:2]
+            at = np.nan_to_num(mesh.uvs[:, self.source.uv_set(mesh)].astype(float))[mesh.triangles].mean(1) % 1
+            tint = np.array(self.source.constant(mesh.material) or (255, 255, 255)) / 255
+            red, green, blue = (image[(at[:, 1] * h).astype(int) % h, (at[:, 0] * w).astype(int) % w] * tint).T
+            amber = (red > 110) & (green > 0.25 * red) & (green < 0.72 * red) & (blue < 0.4 * red)
+            kinds[amber & (np.abs(middle[:, 2]) > LAMPS_FROM)] = "indicator"
+        return kinds
 
     def body_mesh(self, mesh: nfs_car.Mesh, lod: int, *, hanging: bool, technique: str | None = None) -> None:
         if self.built_in_lights and "LocalEmissive" in mesh.shader:
             mesh = self._without_beacons(mesh, lod)
         if technique is None:
             technique = self.technique(mesh)
+            if technique == "body_fh4" and mesh.material in self.second:
+                technique = "body"
+            if self.source.pattern(mesh) is not None:
+                technique = "dsf_trim_art"  # as Forza's grille1: the pattern on black, no holes
+                if lod < GRILLE_LODS:
+                    mesh = _in_blocks(mesh, self.source.uv_set(mesh))
             if technique == "badge" and "Greyscale" in mesh.shader:
+                mesh = replace(mesh, triangles=mesh.triangles[~self._drawn_cut_out(mesh)])
                 # the paint with the overlay's shading: a handle's recess or a fuel flap is a hole in the body without it
-                self.body_mesh(mesh, lod, hanging=hanging, technique="body_fh4")
+                over = self._over_second(mesh)
+                for under, which in (("body_fh4", ~over), ("body", over)):
+                    if which.any():
+                        self.body_mesh(
+                            replace(mesh, triangles=mesh.triangles[which]), lod, hanging=hanging, technique=under
+                        )
                 mesh = replace(mesh, positions=mesh.positions + OVERLAY_LIFT * mesh.normals)
         if technique is None:
             return
@@ -648,7 +801,16 @@ class Builder:
         for model, hanging in ((car.models[0], False), (car.models[1], True)):
             lods = car.lods(model)
             for lod in range(LODS):
-                for mesh in car.meshes(lods[min(BODY_LODS[lod], len(lods) - 1)]):
+                meshes = car.meshes(lods[min(BODY_LODS[lod], len(lods) - 1)])
+                cut = [m.positions[m.triangles].mean(1) for m in meshes if "1Bit" in m.shader]
+                self.cut_out = np.concatenate(cut) if cut else np.zeros((0, 3))
+                self._lit_covers(meshes)
+                self.painted = [
+                    (m.positions[m.triangles].mean(1), m.material in self.second)
+                    for m in meshes
+                    if self.second and "Paint" in m.shader
+                ]
+                for mesh in meshes:
                     self.body_mesh(mesh, lod, hanging=hanging)
         for lamp, lods in sorted(self.beacons.items()):
             name = f"police_siren{lamp}"
@@ -682,7 +844,8 @@ def _plate_triangles(mesh: nfs_car.Mesh) -> np.ndarray:
         there = (corners[..., 2] * end).min(1) > 1.3
         if there.any():
             size = np.ptp(corners[there].reshape(-1, 3), axis=0)
-            if 0.22 < size[0] < 0.6 and 0.07 < size[1] < 0.2 and size[2] < 0.12:
+            # (twice as wide as high, or a European one: the Veyron's exhaust pipe is 23 by 17 cm)
+            if 0.22 < size[0] < 0.6 and 0.07 < size[1] < min(0.2, size[0] / 1.7) and size[2] < 0.12:
                 out |= there
     return out
 
@@ -843,7 +1006,13 @@ def cabin(source: Path, folder: Path, name: str, body: list, *, open_top: bool) 
 
 
 def read_car(
-    game: Path, folder: Path, spec: Spec, *, police: bool = False, cabin_from: Path | None = None
+    game: Path,
+    folder: Path,
+    spec: Spec,
+    *,
+    police: bool = False,
+    cabin_from: Path | None = None,
+    colours: list | None = None,
 ) -> tuple[ForzaCar, CarDims, Sheet]:
     source, sheet = Source(Path(game), spec.car), Sheet()
     build = Builder(
@@ -853,6 +1022,7 @@ def read_car(
         light_bar=spec.light_bar,
         built_in_lights=spec.built_in_lights,
         stripes=spec.stripes,
+        second=frozenset() if police or spec.second is None else spec.second[0],
     )
     build.plan()
     build.body()
@@ -863,7 +1033,9 @@ def read_car(
         raise ValueError(f"{spec.media}: no {sorted(missing)}")
     place = {w.name: w.position for w in source.car.wheels}
     (radius, width, outer), (rear_radius, rear_width, rear_outer) = _tyre(front), _tyre(rear)
-    colours = [paint.ForzaColour(i, rgb, True, "") for i, rgb in enumerate(spec.colours)]
+    colours = colours or [
+        paint.ForzaColour(i, rgb, metallic=True, colour_class="") for i, rgb in enumerate(spec.colours)
+    ]
     cockpit = list(build.cabin.values())
     if cabin_from is not None:
         _own_dash_inside(build.sections)

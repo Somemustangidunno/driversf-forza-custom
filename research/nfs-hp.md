@@ -60,3 +60,13 @@ E7 383155, Police Interceptor Concept 380372; from Remastered the Carrera 4 GTS 
   `ASRD`. The meshes are in `GEGR/MDXN/DRSP`. The cone 0x26d2f9f935591200 (`roadblocks.lua`): MODL +172016, PROP +10176, ASRD +2800.
 - **Dropped by the user 2026-12-28: the cones stay.** Not known: which MDXN mesh a MODL row draws, the PROP row's fields, a turn for `PropSystem.CreateRuntimeProps` (the script gives a position only),
   whether the game takes a changed `GEGR`. Plan: a prop that stands nowhere or hardly anywhere in the city, its rows and mesh written over in place.
+
+## UV sets, lamp maps, patterns (confirmed-static, 2026-12-27)
+
+- UV set 0 is the lamp map's (the car's own last texture in the material). Over 22 cars the clear covers' lit area by set 0 is 20518 cm2 where such a
+  lamp is and 39 elsewhere; by set 1 1323 and 2419.
+- The lamp map's channels are lamps: green running lights and head lamps, red brakes (yellow: a tail lamp that is both), blue reversing. Every front
+  cover of the 22 cars is lit in green alone. There is no indicator in it: amber lamp bodies are taken for those.
+- A `_Livery` shader that is no paint lays its colour texture by UV set 2; grilles repeat it there (their colour is flat, the pattern is the alpha).
+- A `Greyscale` overlay with a `1Bit` copy in the same place is an emblem drawn twice (cut out, then soft).
+- The per-car list of paints was not found. The cars' default colours are read off the pictures in `UI/IMAGES/CARSELECT`.

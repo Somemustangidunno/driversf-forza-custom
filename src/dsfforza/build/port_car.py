@@ -1867,7 +1867,7 @@ def build_car(
             keep_host_materials=True,
             textures=None if args.textures == "none" else args.textures,
             atlas_size=atlas_size,
-            plain_atlas_size=PLAIN_ATLAS_SIZE if atlas_size else None,
+            plain_atlas_size=getattr(args, "plain_atlas_size", PLAIN_ATLAS_SIZE) if atlas_size else None,
             merge_submodels=True,
             uid_seed=uid_prefix("geometry", uid_key),
             cockpit=use_cockpit,

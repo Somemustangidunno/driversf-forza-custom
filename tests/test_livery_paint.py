@@ -7,6 +7,7 @@ import numpy as np
 
 from dsfforza.convert import dsf_materials, nfs_hp
 from dsfforza.convert import forza_materials as fm
+from dsfforza.formats import nfs_car
 
 
 class PaintThrough(unittest.TestCase):
@@ -35,6 +36,38 @@ class Split(unittest.TestCase):
         self.assertGreaterEqual(over[..., 2].min(), 0.5 - 1e-9)
         self.assertAlmostEqual(area(under) + area(over), area(triangles))
         self.assertTrue(any(np.array_equal(t, triangles[1]) for t in over))
+
+
+class HotPursuit(unittest.TestCase):
+    def test_lamps_by_the_maps_channels(self):
+        """Green shines at the front, red and yellow at the back, blue reverses, and nothing is a lamp in the middle of the car."""
+        lit = np.array([[0, 200, 0], [200, 190, 0], [180, 0, 0], [20, 20, 200], [0, 200, 0], [0, 5, 0]])
+        z = np.array([1.9, -2.0, -2.0, -2.0, 0.2, 1.9])
+        self.assertEqual(nfs_hp.lamp_kinds(lit, z).tolist(), ["head", "tail", "tail", "reverse", "", ""])
+
+    def test_a_grille_is_cut_at_its_blocks(self):
+        """Every piece of a repeated pattern lies on one block, and the pieces have the mesh's area."""
+        uvs = np.array([[[0, 0]], [[7, 0]], [[0, 5]]], float)
+        places = np.array([[0, 0, 0], [7, 0, 0], [0, 5, 0]], float)
+        zeros = np.zeros((3, 2))
+        mesh = nfs_car.Mesh(
+            1,
+            "",
+            places,
+            np.tile([0.0, 0, 1], (3, 1)),
+            uvs,
+            zeros,
+            zeros,
+            np.zeros(3, int),
+            np.zeros(3),
+            np.array([[0, 1, 2]]),
+        )
+        cut = nfs_hp._in_blocks(mesh, 0)
+        block = cut.uvs[:, 0][cut.triangles] / nfs_hp.GRILLE_BLOCK
+        block = block - np.floor(block.mean(1))[:, None]
+        self.assertTrue((block > -1e-9).all() and (block < 1 + 1e-9).all())
+        p = cut.positions[cut.triangles]
+        self.assertAlmostEqual(np.linalg.norm(np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]), axis=1).sum() / 2, 17.5)
 
 
 if __name__ == "__main__":
