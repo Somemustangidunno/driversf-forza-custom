@@ -1,0 +1,16 @@
+diff --git a/Common/LuaScripts/gamelogic/felony/felony_patrollingvehiclemanager.lua b/Common/LuaScripts/gamelogic/felony/felony_patrollingvehiclemanager.lua
+--- a/Common/LuaScripts/gamelogic/felony/felony_patrollingvehiclemanager.lua
++++ b/Common/LuaScripts/gamelogic/felony/felony_patrollingvehiclemanager.lua
+@@ -230,6 +230,12 @@
+   end
+ end
+ function patrollerAdded(patrollerGameVehicle)
++  -- a Forza police car on patrol gets its cop driver here: vehicleManager does not know the patrols, so FelonyRework_policeDrivers never saw
++  -- them and they drove with a civilian until they joined a chase
++  if felony_rework.FelonyRework_copDriver then
++    felony_rework.FelonyRework_copDriver(patrollerGameVehicle)
++    print("[Patrol] car added: model " .. tostring(patrollerGameVehicle and patrollerGameVehicle.model_id))
++  end
+   collision_system.RegisterCollisionCallback(patrollerGameVehicle, collisionCallback)
+ end
+ function patrollerRemoved(patrollerGameVehicle)

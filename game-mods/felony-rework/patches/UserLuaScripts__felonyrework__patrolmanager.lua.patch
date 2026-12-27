@@ -1,0 +1,36 @@
+diff --git a/Common/UserLuaScripts/felonyrework/patrolmanager.lua b/Common/UserLuaScripts/felonyrework/patrolmanager.lua
+--- a/Common/UserLuaScripts/felonyrework/patrolmanager.lua
++++ b/Common/UserLuaScripts/felonyrework/patrolmanager.lua
+@@ -17,6 +17,11 @@
+ currentPatrollingVehicleCount = nil
+ patrollingManagerVolumeUpdateOnCooldown = false
+ patrollingManagerIgnore = false
++-- How many patrol cars are out (0 to 3) and how long the number stays. It was an even draw, and after a 0 or a 1 the next one came 110 to 230 s
++-- later: free roam was without police for minutes. FelonyRework_wantedPatrols: the least while the player is looked for (a crime report, or
++-- an escape that waits for its repair).
++FelonyRework_patrolCounts = { 0, 1, 1, 2, 2, 2, 3, 3 }
++FelonyRework_wantedPatrols = 2
+ function FelonyRework_patrolManager()
+   if ProfileSettings.GetProgression() <= 8 then
+     -- print("DONT DO PATROLS COPS")
+@@ -42,7 +47,10 @@
+ 	  patrollingManagerVolumeUpdateOnCooldown = false
+ 	end
+ 	if patrollingManagerVolumeUpdating and g_NetworkTime - patrollingManagerVolumeUpdateTimer >= 5 then
+-	  currentPatrollingVehicleCount = math.random(0,3)
++	  currentPatrollingVehicleCount = FelonyRework_patrolCounts[math.random(#FelonyRework_patrolCounts)]
++	  if FelonyRework_repairPending or FelonyRework_reportLevel then
++	    currentPatrollingVehicleCount = math.max(currentPatrollingVehicleCount, FelonyRework_wantedPatrols)
++	  end
+ 	  PatrollingVehicleManager.SetRequiredVehicleCount(currentPatrollingVehicleCount)
+ 	  patrollingManagerVolumeUpdated = true
+ 	  patrollingManagerVolumeUpdating = false
+@@ -63,7 +71,7 @@
+ 	      patrollingManagerVolumeUpdated = false
+ 		end
+ 	  else
+-	    if g_NetworkTime - patrollingManagerVolumeUpdateCooldown >= math.random(110,230) then
++	    if g_NetworkTime - patrollingManagerVolumeUpdateCooldown >= math.random(40,80) then
+ 	      patrollingManagerVolumeUpdated = false
+ 		end
+ 	  end

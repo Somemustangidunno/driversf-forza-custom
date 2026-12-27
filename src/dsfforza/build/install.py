@@ -1886,6 +1886,11 @@ def build_parser() -> argparse.ArgumentParser:
     mode.add_argument("--status", action="store_true", help="show what is installed")
     mode.add_argument("--uninstall", action="store_true", help="restore the game's files")
     mode.add_argument(
+        "--patches-only",
+        action="store_true",
+        help="only the latest patches: the Felony Rework patches, the speed uncap (Driver.exe) and the crash guard; no car is built or changed",
+    )
+    mode.add_argument(
         "--migrate",
         action="store_true",
         help="move an install from before the rename to dsfcars to the new names, every car on its ID",
@@ -2103,6 +2108,46 @@ def passthrough(args) -> int:
     return 0
 
 
+def patches_only(args) -> int:
+    """--patches-only: what a release changes besides the cars and their plugin, into a game that is set up already. Every step is tried; one
+    that can't be done is told and the others go on (exit code 1)."""
+    game = args.game or os.environ.get("DSF_GAME_DIR")
+    if not game:
+        print("Set DSF_GAME_DIR to the game folder, or pass --game.", file=sys.stderr)
+        return 2
+    game = Path(game)
+    if not (game / "Driver.exe").is_file():
+        print(f"{game} is not the game folder: it has no Driver.exe.", file=sys.stderr)
+        return 1
+    if install_ops.game_running(game):
+        print("Driver.exe is running from this folder; close the game first.", file=sys.stderr)
+        return 1
+    failed = False
+    for name, module in (("Felony Rework patches", felonypatch), ("speed uncap (Driver.exe)", speedpatch)):
+        if problems := module.problems(game):
+            failed = True
+            print(f"{name}: not applied")
+            for problem in problems:
+                print(f"  - {problem}")
+        elif args.dry_run:
+            print(f"{name}: can be applied")
+        else:
+            changed = module.apply(game)
+            print(f"{name}: {', '.join(map(str, changed)) or 'already the latest'}")
+    guard = None if args.no_crash_guard else install_ops.crash_guard_file()
+    if guard is not None:
+        target = game / "plugins" / "dsf_replayguard.asi"
+        if target.is_file() and target.read_bytes() == guard.read_bytes():
+            print("crash guard: already the latest")
+        elif args.dry_run:
+            print("crash guard: can be installed")
+        else:
+            target.parent.mkdir(exist_ok=True)
+            shutil.copyfile(guard, target)
+            print(f"crash guard: {target}")
+    return int(failed)
+
+
 def _fm3_count() -> str:
     """How many cars tools/batches/fm3.txt lists (the --fm3-ultimate help and menu say so)."""
     try:
@@ -2210,6 +2255,7 @@ def choose_options(parser) -> list[str]:
         "update only the cars the patch logs list (since the build's patch level)",
         "update only the cars I name (advanced)",
         "install exactly one patch log (advanced)",
+        "only the latest patches (Felony Rework, Driver.exe, the crash guard): no cars, the options below are not used",
     )
     on: set[str] = set()
     jobs = ""
@@ -2258,6 +2304,8 @@ def choose_options(parser) -> list[str]:
             for word in answer.replace(",", " ").split():
                 if word.isdigit() and 1 <= int(word) <= len(MENU_FLAGS):
                     on ^= {MENU_FLAGS[int(word) - 1][0]}
+    if mode == 4:
+        return ["--patches-only"]
     argv = sorted(on)
     if jobs:
         argv += ["--jobs", jobs]
@@ -2295,6 +2343,8 @@ def main(argv: list[str] | None = None) -> int:
         build_parser().error("--fh4 and --fh4-db are build options")
     if args.status or args.uninstall or args.migrate:
         return passthrough(args)
+    if args.patches_only:
+        return patches_only(args)
     if args.report:
         from dsfforza.build import report
 

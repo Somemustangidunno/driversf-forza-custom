@@ -21,7 +21,30 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
    if offenderGameVehicleReported == true and patrollingCopInRadiusReported == false then
      FelonyRework_spottingCopMarkerCleanUp()
    end
-@@ -497,6 +503,8 @@
+@@ -318,6 +324,9 @@
+   end
+ end
+ 
++-- the level of the patrols while a crime report is out on the player, nil without one
++FelonyRework_reportLevel = nil
++FelonyRework_reportBaseLevel = 2  -- (a chase that starts from a report opens at a random felony score of 500 to 5500: level 1 or 2)
+ function FelonyRework_crimeReport()
+   local function reasonPrompt()
+     reportParams = {
+@@ -331,6 +340,12 @@
+   OneShotSound.Play("HUD_Fel_Gained")
+   end
+   reasonPrompt()
++  -- dispatch calls it out (the scanner), and the patrols that come out from now on are the cars of the level the chase would reach
++  -- (FelonyRework_policePatrols): the car's takeover level by its top speed, FelonyRework_reportBaseLevel for a slower car
++  local ok, tier = pcall(FelonyRework_playerTier)
++  FelonyRework_reportLevel = ok and tier and tier.level or FelonyRework_reportBaseLevel
++  policePoolAt = nil
++  print(string.format("[Scanner] crime reported level=%d reason=%s", FelonyRework_reportLevel, tostring(reportReason)))
+   offenderGameVehicleReported = true
+   reportTime = 0
+   reportInProgress = false
+@@ -497,6 +512,8 @@
  
  function FelonyRework_reportedOffenderCopRadiusCheck()
    local vehEmergencyType = GameVehicleResource.getEmergencyType(localPlayer.currentVehicle.gameVehicle)
@@ -30,7 +53,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
  
    if not Getaway.IsAGetawayActive() and not Chase.IsAChaseActive() then
      -- if offenderGameVehicleSet == true then
-@@ -511,10 +519,6 @@
+@@ -511,10 +528,6 @@
          if GameVehicleResource.getEmergencyType(vehicle) == 2 and not SNV.getSNVFromGameVehicle(vehicle) or GameVehicleResource.getEmergencyType(vehicle) == 2 and SNV.getSNVFromGameVehicle(vehicle) and GameVehicleResource.getCharacterSpoolingEntityIndex(vehicle, 0) ~= 65535 then
  	      if GameVehicleResource.withinRadius(reportedOffenderGameVehicle.position, vehicle.position, 80) and vehEmergencyType == 0 or GameVehicleResource.withinRadius(reportedOffenderGameVehicle.position, vehicle.position, 80) and vehEmergencyType == 4 then
  		    patrollingCopInRadiusReported = true
@@ -41,7 +64,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
  		    if not spottingEyeMarker and not offenderSpotted then
  		      copSpottingMarker = Marker:create({
  			  type = "World",
-@@ -557,6 +561,7 @@
+@@ -557,6 +570,7 @@
  			  if vehEmergencyType ~= 2 or vehEmergencyType ~= 4 then
  	            FelonyRework_startReportedOffenderFelonyGetaway()
  		        print("SHOULD START GETAWAY FROM SPOTTING REPORTED VEHICLE")
@@ -49,7 +72,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
  			  end
  			end
  		  end
-@@ -564,6 +569,7 @@
+@@ -564,6 +578,7 @@
  		if GameVehicleResource.withinRadius(reportedOffenderGameVehicle.position, vehicle.position, 80) and vehEmergencyType == 2 and not localPlayer.inZap then
  		    FelonyRework_startReportedOffenderFelonyChase()
  		    print("SHOULD START CHASE")
@@ -57,10 +80,31 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
          end
  	  end
  	end
-@@ -853,3 +859,186 @@
+@@ -711,6 +726,10 @@
+   reportedOffenderGameVehicle = nil
+   reportedOffenderGameVehicleSet = false
+   print("CLEARED REPORTED OFFENDER VEHICLE")
++  if FelonyRework_reportLevel then
++    FelonyRework_reportLevel = nil
++    policePoolAt = nil  -- the patrols go back to the everyday cars at the next deal
++  end
+   crimeCommitted = false
+   reportInProgress = false
+   reportReason = nil
+@@ -852,4 +871,195 @@
+   reportTime = 0
  end
  
- FelonyRework_initCrimeWatcher()
+-FelonyRework_initCrimeWatcher()
+\ No newline at end of file
++FelonyRework_initCrimeWatcher()
++
++-- The game's own traffic events: one of them is a police chase of another driver (Dynamic_Vehicle_Chase), and it can come straight at a
++-- player who has just escaped, whom its cops then spot. None starts until the escape is complete.
++function FelonyRework_trafficEvents(on)
++  local ok, err = pcall(progressionSystem.setTrafficEvents, on)
++  print("[Traffic events] " .. (on and "on" or "off until the escape is complete") .. (ok and "" or (" failed: " .. tostring(err))))
++end
 +
 +-- After an escape the car has to be repaired to fully escape. Until then it is the reported vehicle (the crime-report
 +-- machinery above): a patrol cop that sees it starts a getaway again. The scanner is told with "[Scanner] repair needed",
@@ -104,6 +148,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +  FelonyRework_preReward = math.floor(payout * (FelonyRework_partialEscapeShare or 1))
 +  FelonyRework_fullBonus = math.floor(payout * (FelonyRework_fullEscapeBonus or 0))
 +  FelonyRework_repairPending = true
++  FelonyRework_trafficEvents(false)
 +  -- the level the suspect got away at: the patrols that come out while the car waits for its repair are that level's cars
 +  -- (FelonyRework_policePatrols); the pool is dealt again at once
 +  local ok, level = pcall(felony_getaway.getCurrentHeatLevel)
@@ -156,6 +201,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +
 +function FelonyRework_repairDone(how)
 +  FelonyRework_repairPending = false
++  FelonyRework_trafficEvents(true)
 +  FelonyRework_repairHeat = nil
 +  policePoolAt = nil  -- the patrols go back to the everyday cars at the next deal
 +  FelonyRework_repairVehicle = nil
@@ -243,4 +289,3 @@ diff --git a/Common/UserLuaScripts/felonyrework/crimewatch.lua b/Common/UserLuaS
 +    FelonyRework_repairDone("repaired")
 +  end
 +end
-+

@@ -4,6 +4,11 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 
 ## v1.1.0 (not released yet)
 
+- Pursuits: no police chase of another driver near you while your escape waits for its repair; a crime reported on you is called out by dispatch, and the
+  patrols are then the cars of the felony level your chase would reach; more patrol cars in free roam; cop drivers in every patrolling Forza police car.
+- Installer: `--patches-only` (also in the menu) puts only the latest patches into the game: Felony Rework, the speed uncap and the crash guard.
+- Balboni Gallardo with its own colours and stripe; nameplates with the cars' real badges; a stripe colour per paint; electric cars with their motor's sound.
+
 - **Upstream v1.0.2** and its newer commits merged, with everything of this fork on top. Upstream's cars no longer borrow a base car of the
   game, they convert faster, and the active rear wings (R8, Veyron, SL65, Aventador and others) rise and tilt as in Forza.
 - **Custom Gallardos**: `--gallardos` builds the LP 560-4 and the LP 550-2 Valentino Balboni; a game that has them keeps them.

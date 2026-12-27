@@ -26,7 +26,7 @@ DriverNGHook (the installer fetches or takes `--hook-archive`) and the Felony Re
 
 1. Install Driver: San Francisco 1.04, DriverNGHook and the Felony Rework release (its own readme), then this
    fork's cars (`install.cmd --police`).
-2. Back up the five files below.
+2. Back up the files below.
 3. From the game folder (the one with `Driver.exe`), with [git](https://git-scm.com/) installed:
 
    ```
@@ -40,12 +40,14 @@ DriverNGHook (the installer fetches or takes `--hook-archive`) and the Felony Re
 |---|---|
 | `UserLuaScripts__felonyrework__felonybackupmanager.lua.patch` | the pools, dismissal, fast-car rule, scanner lines |
 | `UserLuaScripts__felonyrework__crimewatch.lua.patch` | after an escape the damaged car is a reported vehicle until it is repaired ("Repair your car to fully escape!") |
+| `UserLuaScripts__felonyrework__patrolmanager.lua.patch` | more patrol cars in free roam, at least two while the player is looked for |
 | (`topspeeds.lua`, written by `dsff topspeeds` / the installer) | the top speed of every car: the fast-car rule is a car that reaches 220 mph (the state units: 190 mph) |
 | `UserLuaScripts__felonyrework__roadblocks.lua.patch` | cop drivers in roadblock cars |
 | `UserLuaScripts__felonyrework__felonymusic.lua.patch` | the in-game pursuit music rotation |
 | `UserLuaScripts__felonyrework.lua.patch` | the optional dynamic-chatter hook, HUD values |
 | `LuaScripts__gamelogic__felony__data__felonygetawaydata.lua.patch` | out of sight for 20 s (was 30) to escape when you are the suspect |
 | `LuaScripts__gamelogic__felony__data__felonychasedata.lua.patch` | out of sight for 15 s (was 25) for the AI suspects when you are the cop |
+| `LuaScripts__gamelogic__felony__felony_patrollingvehiclemanager.lua.patch` | a Forza police car on patrol gets its cop driver |
 | `LuaScripts__gamelogic__felony__felony_getaway.lua.patch` | extra log lines (the game's own script, patched) |
 
 Settings are the `FelonyRework_*` variables at the top of `felonybackupmanager.lua` (the pool sizes, the dismissal

@@ -13,18 +13,19 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
   cooldown by level; busted (5 s) by units up to 45 m away and only below 13 mph; the state takeover also when felony 3 is reached naturally; more of Cross; Rivals' music louder
   under a line. Is `patrollerRadius` the police's vision as it feels in the game, and do `radius` and `outsideRadiusTime` take effect mid-chase?
 
+- **In the game since 2026-12-28, to be tried** (backup `E:/Claude/backup-lua-2026-12-28`): no police chase of another driver while an escape waits
+  for its repair (the game's traffic events, `Dynamic_Vehicle_Chase`; `FelonyRework_trafficEvents`); a crime report is called out by dispatch and the
+  patrols are the cars of the level the chase would reach (`FelonyRework_reportLevel`); more patrols (`FelonyRework_patrolCounts`), the everyday cars
+  at 0.7 / 0.4 of the draw at felony 3 / 4; cop drivers in patrolling Forza cars (`patrollerAdded`); units report a new level as often as dispatch
+  and Cross; a federal check-in at felony 4. `[Patrol] car added` lines show the patrols.
+- Rubberbanding: none in free roam pursuits (`FelonyReworkConfig_Rubberbanding = false`; the 9999 values are missions'). The cars that slide in front: see
+  how the halved police torque of the rebuild drives.
 - [big] Spike strips and EMPs: reconsider them (the scanner blocks their lines now: `line_blacklist`). Spike strips need chatter work too:
   the units must say a roadblock's position correctly.
 - [ask] Cop mode: look into ways to improve it (playing as the cop: `research/cop-mode.md` holds the ideas).
 - **Fixed 2026-12-26, to be seen in the game**: cop cars spawned as Tanner's car or a Solstice. The game's spawn list holds five models and does not
   check it (Driver.exe 0x8026f0); the pool is five now, drawn again every 3 s, and AddModelType is capped.
 - Unit hit and wreck reactions feel delayed.
-- On a partial escape, the pursuing units spawn heading straight at the player (a Felony Rework feature): move that to the full escape.
-- Traffic police don't patrol in free roam; their spawn rate during pursuits is low.
-- A Chrysler 300C cop car was driven by a female NPC (Driver - Copy (3).log).
-- Check for AI rubberbanding.
-- Fed damage check-ins on Cross when he's hit, even at felony 4 without feds; feds occasionally checking in at felony 4.
-- Regular units should announce heat changes more often.
 
 ## Scanner and chatter
 
@@ -54,22 +55,25 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
 - Shift invincibility (a probe is installed: `[Scanner] shiftprobe` lines).
 - FG Falcon: test the FM4 #5 on host 162.
 - VW Beetle (1963, FH2): Forza files it as a supercar (FamilyBodyID 11), so its garage/online group is the exotics'.
-- [big] New police cars: the Gumpert Apollo and the Toyota Aygo (both are in the game as civilian cars already); interceptor and sports cars with easy livery copying; lower-tier traffic cars.
+
+- [on hold] New police cars (Hot Pursuit's, the Gumpert Apollo, the Toyota Aygo): Hot Pursuit's liveries are Seacrest County's, only to draw ideas
+  from later; the Carbon Motors E7 needs its livery taken off and one of ours. Lower-tier traffic cars.
+- Paints: 16 per car is the engine's (fixed records, Driver.exe 0x88c1e0). 33 cars have more choices in Forza (19 of them more paints).
 
 ## Installer and releases
 
 - Not every FH1 and FM4 (with DLC) car appears for one player.
-- An installer option that installs only the latest patches (the Felony Rework patches, the modded exe, ...).
 - The big rebuild: patch logs 019 to 024 (and the FM3 set), once the user has checked the cars. Don't install through
   `install --update-cars` without `--fm3-ultimate` (its main build would drop the FM3 cars).
 
 ## Other
 
-- Garage Forza logo with the performance index, the felony level and maybe the year.
-- A longer colour list.
+- Garage pictures with the performance index and the felony level (a mock-up was drawn 2026-12-28: a class and number box with six level bars, top
+  right). Forza stores the index as 0 to 1 (`Data_Car.PerformanceIndex`): the number it shows is not decoded. Needs no rebuild (pictures can be redrawn).
 - [big] More memory (a 64-bit build would be a big task).
-- [big] Logitech G29 SE: shifter and clutch support (its shifter buttons are bound to boost/ram; most shifters are 6-speed); a handbrake.
-- The game resets the wheel settings to the controls file.
+- [big] Logitech G29 SE: the game has no gears or clutch among its inputs, only a handbrake (`Vehicle_HandBrake`): a shifter needs a gearbox plugin. A
+  handbrake that is a button of the wheel can be set in `Input/0x046d/0xc24f/Simulation3.txt`.
+- The game reads the wheel's buttons from `Input/0x046d/0xc24f/*.txt` at every start, so the ones set in its menu are lost: write the user's own there.
 
 ## The v1.0.2 merge
 
