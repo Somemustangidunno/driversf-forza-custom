@@ -539,6 +539,7 @@ const Hook kHooks[4] = {
     {kShiftCall, reinterpret_cast<void*>(hook_shift), 5, {0xE8, 0xB0, 0xEE, 0xFF, 0xFF}, true},
 };
 bool g_active = false;
+volatile DWORD g_ticked = 0;       // when the simulation last ran: it stands still in the pause menu
 
 }  // namespace
 
@@ -546,6 +547,7 @@ bool g_active = false;
 void gearbox_player_car(uint8_t* gv)
 {
     if (!g_active) return;
+    g_ticked = GetTickCount();
     static HANDLE thread = nullptr;  // not from DllMain
     if (!thread) thread = CreateThread(nullptr, 0, wheel_thread, nullptr, 0, nullptr);
     Byte* car = nullptr;
@@ -578,7 +580,7 @@ bool gearbox_display(int* gear, float* revs, bool* handbrake)
     *handbrake = g_switch && g_handbrake;
     *gear = static_cast<int>(g_shown);
     *revs = g_revs;
-    return g_active && g_wheel && g_car && *gear >= kNeutral;
+    return g_active && g_wheel && g_car && *gear >= kNeutral && GetTickCount() - g_ticked < 200;
 }
 
 void mod_gearbox_init()

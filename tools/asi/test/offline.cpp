@@ -31,6 +31,7 @@ int mod_popup_lamps_selftest();
 int mod_headlights_selftest();
 int mod_gearbox_selftest();
 int mod_gearhud_selftest();
+int mod_units_selftest();
 long mod_render_dropped();
 uint32_t mod_render_submodel_overflow_allocs();
 uint32_t mod_render_submodel_slabs();
@@ -708,6 +709,7 @@ int main(int argc, char** argv)
     CHECK(mod_headlights_selftest() == 0);
     CHECK(mod_gearbox_selftest() == 0);
     CHECK(mod_gearhud_selftest() == 0);
+    CHECK(mod_units_selftest() == 0);
     printf("%s (%d failures); log: %s\\dsfcars.log\n", failures ? "FAILED" : "ok", failures, dsf_plugin_dir());
     return failures ? 1 : 0;
 }

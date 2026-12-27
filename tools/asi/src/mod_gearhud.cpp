@@ -24,60 +24,68 @@ const uint8_t kPresentBytes[10] = {0x8B, 0x51, 0x44, 0x53, 0x53, 0x53, 0x53, 0x5
 
 // On the HUD's 1280 x 720 canvas the damage bar (2d_cardamage_front) starts at x 977.5 and spans y 629 to 655
 // (research/cockpit.md, "Exact driving HUD keep-out"). The letter stands on the bar's lower edge, left of it.
-constexpr float kRight = 966.0f, kBottom = 654.0f, kWidth = 22.0f, kHeight = 36.0f, kStroke = 5.0f, kSlant = 0.14f;
+// Shaped as the HUD's speed digits (a seven segment display, the unlit segments faintly there), and as large.
+constexpr float kRight = 970.0f, kBottom = 654.0f, kWidth = 20.0f, kHeight = 37.0f, kStroke = 5.0f, kGap = 0.5f, kSlant = 0.148f;
+constexpr uint8_t kLit = 0xE6, kUnlit = 0x26;
+
 // Shares of the redline, chosen (the user, 2026-12-27: from 65 to 70%, red at the most): the colour starts to change, is green (the
 // automatic itself shifts at 0.95, p183), is red (the limiter holds the engine about the redline).
 constexpr float kGreenFrom = 0.65f, kGreenAt = 0.92f, kRedAt = 0.98f;
 constexpr D3DCOLOR kWhite = 0xFFF2F2F2, kGreen = 0xFF28E048, kRed = 0xFFFF2418;
 
-struct Line { signed char x0, y0, x1, y1; };  // on a 2 x 4 grid, y down
-
-// The strokes of each sign; a line of zeros ends it.
-constexpr int kMaxLines = 5;
-const Line kSigns[10][kMaxLines + 1] = {
-    {{0, 4, 0, 0}, {0, 0, 2, 0}, {2, 0, 2, 2}, {2, 2, 0, 2}, {1, 2, 2, 4}},  // R
-    {{0, 1, 1, 0}, {1, 0, 1, 4}},                                            // 1
-    {{0, 0, 2, 0}, {2, 0, 2, 2}, {2, 2, 0, 2}, {0, 2, 0, 4}, {0, 4, 2, 4}},  // 2
-    {{0, 0, 2, 0}, {2, 0, 2, 4}, {0, 2, 2, 2}, {0, 4, 2, 4}},                // 3
-    {{0, 0, 0, 2}, {0, 2, 2, 2}, {2, 0, 2, 4}},                              // 4
-    {{2, 0, 0, 0}, {0, 0, 0, 2}, {0, 2, 2, 2}, {2, 2, 2, 4}, {2, 4, 0, 4}},  // 5
-    {{2, 0, 0, 0}, {0, 0, 0, 4}, {0, 4, 2, 4}, {2, 4, 2, 2}, {2, 2, 0, 2}},  // 6
-    {{0, 0, 2, 0}, {2, 0, 1, 4}},                                            // 7
-    {{0, 0, 2, 0}, {0, 0, 0, 4}, {2, 0, 2, 4}, {0, 2, 2, 2}, {0, 4, 2, 4}},  // 8
-    {{0, 4, 0, 0}, {0, 0, 2, 4}, {2, 4, 2, 0}},                              // N
+// Segments a to g, bit 0 to 6: top, upper right, lower right, bottom, lower left, upper left, middle.
+constexpr uint8_t kSigns[10] = {
+    0x50,                                            // r
+    0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F,  // 1 to 8
+    0x54,                                            // n
 };
 
 struct Vertex { float x, y, z, w; D3DCOLOR colour; };
 constexpr DWORD kFormat = D3DFVF_XYZRHW | D3DFVF_DIFFUSE;
-constexpr int kMaxVertices = (kMaxLines + 1) * 30 * 2;  // the strokes and the handbrake's line, each with its shadow
+constexpr int kMaxCorners = 6;
+constexpr int kMaxVertices = 8 * (3 * (kMaxCorners - 2) + 6 * kMaxCorners);  // the segments and the handbrake's line
 
-// One stroke as two triangles, with a one pixel wide fading edge on each of its four sides.
-int stroke(Vertex* out, float x0, float y0, float x1, float y1, float half, D3DCOLOR colour)
+// A convex shape (corners clockwise on the screen) as triangles, with an edge that fades over one pixel.
+int shape(Vertex* out, const float (*p)[2], int corners, D3DCOLOR colour)
 {
-    const float dx = x1 - x0, dy = y1 - y0, len = sqrtf(dx * dx + dy * dy);
-    if (len == 0) return 0;
-    const float ux = dx / len, uy = dy / len;
-    float in[4][2], edge[4][2];
-    for (int i = 0; i < 4; ++i) {
-        const float along = i == 0 || i == 3 ? -1.0f : 1.0f, side = i < 2 ? -1.0f : 1.0f;
-        const float cx = along < 0 ? x0 : x1, cy = along < 0 ? y0 : y1;
-        for (int k = 0; k < 2; ++k) {
-            const float r = half + k;  // the ends reach half a stroke past the points: the corners close
-            float* p = k ? edge[i] : in[i];
-            p[0] = cx + ux * along * r - uy * side * r;
-            p[1] = cy + uy * along * r + ux * side * r;
-        }
+    float edge[kMaxCorners][2];
+    for (int i = 0; i < corners; ++i) {  // each corner moved out so that both its sides move by one pixel
+        const float* a = p[(i + corners - 1) % corners];
+        const float* b = p[(i + 1) % corners];
+        const float l1 = hypotf(p[i][0] - a[0], p[i][1] - a[1]), l2 = hypotf(b[0] - p[i][0], b[1] - p[i][1]);
+        const float n1x = (p[i][1] - a[1]) / l1, n1y = (a[0] - p[i][0]) / l1, n2x = (b[1] - p[i][1]) / l2, n2y = (p[i][0] - b[0]) / l2;
+        const float k = 1.0f / (1.0f + n1x * n2x + n1y * n2y);
+        edge[i][0] = p[i][0] + (n1x + n2x) * k;
+        edge[i][1] = p[i][1] + (n1y + n2y) * k;
     }
     int n = 0;
-    const auto put = [&](const float* p, D3DCOLOR c) { out[n++] = {p[0], p[1], 0.0f, 1.0f, c}; };
-    for (int i : {0, 1, 2, 0, 2, 3}) put(in[i], colour);
+    const auto put = [&](const float* q, D3DCOLOR c) { out[n++] = {q[0], q[1], 0.0f, 1.0f, c}; };
+    for (int i = 1; i + 1 < corners; ++i) { put(p[0], colour); put(p[i], colour); put(p[i + 1], colour); }
     const D3DCOLOR clear = colour & 0x00FFFFFF;
-    for (int i = 0; i < 4; ++i) {
-        const int j = (i + 1) % 4;
-        put(in[i], colour); put(in[j], colour); put(edge[j], clear);
-        put(in[i], colour); put(edge[j], clear); put(edge[i], clear);
+    for (int i = 0; i < corners; ++i) {
+        const int j = (i + 1) % corners;
+        put(p[i], colour); put(p[j], colour); put(edge[j], clear);
+        put(p[i], colour); put(edge[j], clear); put(edge[i], clear);
     }
     return n;
+}
+
+// The corners of segment 0 to 6 in a digit w wide and h high with strokes t thick; returns how many.
+int segment(int which, float w, float h, float t, float g, float (*p)[2])
+{
+    const float m = h / 2, u = t / 2;
+    const float shapes[7][kMaxCorners][2] = {
+        {{g, 0}, {w - g, 0}, {w - t - g, t}, {t + g, t}},                                      // a
+        {{w, g}, {w, m - g}, {w - u, m - g}, {w - t, m - u - g}, {w - t, t + g}},              // b
+        {{w - u, m + g}, {w, m + g}, {w, h - g}, {w - t, h - t - g}, {w - t, m + u + g}},      // c
+        {{t + g, h - t}, {w - t - g, h - t}, {w - g, h}, {g, h}},                              // d
+        {{0, m + g}, {u, m + g}, {t, m + u + g}, {t, h - t - g}, {0, h - g}},                  // e
+        {{0, g}, {t, t + g}, {t, m - u - g}, {u, m - g}, {0, m - g}},                          // f
+        {{u + g, m}, {t + g, m - u}, {w - t - g, m - u}, {w - u - g, m}, {w - t - g, m + u}, {t + g, m + u}},  // g
+    };
+    const int corners = which == 0 || which == 3 ? 4 : which == 6 ? 6 : 5;
+    memcpy(p, shapes[which], sizeof(float) * 2 * corners);
+    return corners;
 }
 
 D3DCOLOR colour_at(float revs)
@@ -93,27 +101,30 @@ D3DCOLOR colour_at(float revs)
     return out;
 }
 
-// The sign and its shadow for a back buffer of this size, with a red line under it while the handbrake is on.
+// The sign for a back buffer of this size, with a red line under it while the handbrake is on.
 // gear: 0 reverse, 1 to 8, -1 neutral.
 int build_sign(Vertex* out, int gear, float revs, bool handbrake, float width, float height)
 {
     if (gear < -1 || gear > 8) return 0;
-    const Line* sign = kSigns[gear < 0 ? 9 : gear];
-    const float s = height / 720.0f, left = width / 2 + (kRight - kWidth - 640.0f) * s, top = (kBottom - kHeight) * s;
-    const float half = kStroke / 2 * s, w = kWidth * s - 2 * half, h = kHeight * s - 2 * half;
-    const D3DCOLOR front = gear > 0 ? colour_at(revs) : kWhite;
+    const float s = height / 720.0f, w = kWidth * s, h = kHeight * s;
+    const float left = width / 2 + (kRight - 640.0f) * s - w - h * kSlant, top = (kBottom - kHeight) * s;
+    const D3DCOLOR colour = (gear > 0 ? colour_at(revs) : kWhite) & 0x00FFFFFF;
+    const uint8_t lit = kSigns[gear < 0 ? 9 : gear];
+    float p[kMaxCorners][2];
     int n = 0;
-    for (int pass = 0; pass < 2; ++pass) {
-        const float shift = pass ? 0.0f : 1.5f * s;
-        for (const Line* l = sign; l->x0 | l->y0 | l->x1 | l->y1; ++l) {
-            const auto x = [&](int gx, int gy) { return left + half + shift + w * gx / 2.0f + (h - h * gy / 4.0f) * kSlant; };
-            const auto y = [&](int gy) { return top + half + shift + h * gy / 4.0f; };
-            n += stroke(out + n, x(l->x0, l->y0), y(l->y0), x(l->x1, l->y1), y(l->y1), half, pass ? front : 0xB0000000);
+    for (int i = 0; i < 7; ++i) {
+        const int corners = segment(i, w, h, kStroke * s, kGap * s, p);
+        for (int k = 0; k < corners; ++k) {
+            p[k][0] += left + (h - p[k][1]) * kSlant;
+            p[k][1] += top;
         }
-        if (handbrake) {
-            const float under = (kBottom + 5.0f) * s + shift;
-            n += stroke(out + n, left + half + shift, under, left + half + shift + w, under, 1.5f * s, pass ? kRed : 0xB0000000);
-        }
+        n += shape(out + n, p, corners, lit >> i & 1 ? colour | static_cast<D3DCOLOR>(kLit) << 24
+                                                     : (kWhite & 0x00FFFFFF) | static_cast<D3DCOLOR>(kUnlit) << 24);
+    }
+    if (handbrake) {
+        const float y = (kBottom + 3.0f) * s;
+        const float line[4][2] = {{left, y}, {left + w, y}, {left + w, y + 2.5f * s}, {left, y + 2.5f * s}};
+        n += shape(out + n, line, 4, kRed);
     }
     return n;
 }
@@ -198,20 +209,21 @@ int mod_gearhud_selftest()
     for (int gear = -1; gear <= 8; ++gear) {
         const float s = 1440 / 720.0f;
         const int n = build_sign(v, gear, 0.5f, true, 2560, 1440);
-        if (n <= 0 || n % 3 || n > kMaxVertices) ++errors;
-        for (int i = 0; i < n; ++i)  // left of the bar, on the screen, about on the letter's box
-            if (v[i].x < (kRight - kWidth - 2) * s || v[i].x > 977.5f * s || v[i].y < (kBottom - kHeight - 2) * s || v[i].y > (kBottom + 10) * s) {
+        if (n != 2 * 30 + 4 * 39 + 48 + 30) ++errors;  // segments of four, five and six corners, and the line
+        for (int i = 0; i < n; ++i)                    // left of the bar, about on the digit's box
+            if (v[i].x < (kRight - kWidth - 8) * s || v[i].x > 975.0f * s || v[i].y < (kBottom - kHeight - 2) * s || v[i].y > (kBottom + 8) * s) {
                 ++errors;
                 break;
             }
     }
     if (build_sign(v, 9, 0, false, 2560, 1440) || build_sign(v, -2, 0, false, 2560, 1440)) ++errors;
-    const auto shown = [&](int gear, float revs) { const int n = build_sign(v, gear, revs, false, 1920, 1080); return n > 0 ? v[n / 2].colour : 0; };
-    if (shown(3, 0.3f) != kWhite || shown(3, 0.65f) != kWhite || shown(3, 0.95f) != kGreen || shown(3, 1.0f) != kRed) ++errors;
-    if (shown(0, 1.0f) != kWhite || shown(-1, 1.0f) != kWhite) ++errors;
+    // The upper right segment (the second one: after the top's 30 vertices) is lit in 1 to 4, 7 and 8.
+    const auto shown = [&](int gear, float revs) { build_sign(v, gear, revs, false, 1920, 1080); return v[30].colour; };
+    const auto opaque = [](D3DCOLOR c) { return (c & 0x00FFFFFF) | static_cast<D3DCOLOR>(kLit) << 24; };
+    if (shown(3, 0.3f) != opaque(kWhite) || shown(3, 0.65f) != opaque(kWhite) || shown(3, 0.95f) != opaque(kGreen) || shown(3, 1.0f) != opaque(kRed)) ++errors;
+    if (shown(5, 1.0f) >> 24 != kUnlit || shown(6, 1.0f) >> 24 != kUnlit) ++errors;
     for (float r = 0.66f; r < 0.92f; r += 0.02f)  // on its way: the red share only falls
         if ((shown(3, r) >> 16 & 255) >= (shown(3, r - 0.02f) >> 16 & 255)) ++errors;
-    if (build_sign(v, 3, 0, true, 1920, 1080) != build_sign(v, 3, 0, false, 1920, 1080) + 60) ++errors;
     if (*reinterpret_cast<const uint8_t*>(kPresentSite + 5) != 0xE8) ++errors;
     return errors;
 }
