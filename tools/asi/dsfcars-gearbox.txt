@@ -268,8 +268,8 @@ MAS_MC12_04	amt
 PAG_Huayra_12	amt	0.95758
 PAG_ZondaCinque_09	amt
 SMA_ForTwo_12	amt
+FER_575_02	amt
 WIE_GTMF5_10	amt	0.80827
-WIE_GTMF5_11	amt
 #125	amt
 #212	amt
 #214	amt
@@ -360,6 +360,9 @@ TOY_Soarer430_02	auto
 VOL_S60_11	auto
 VOL_XC70_12	auto
 VW_TouaregR50_08	auto
+BEN_PMContinental_11	auto
+BOW_NemesisEXR_12	auto
+WIE_GTMF5_11	auto
 #118	auto
 #133	auto
 #134	auto

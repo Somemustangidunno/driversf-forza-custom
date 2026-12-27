@@ -325,3 +325,10 @@ The installer copies your save folder first (step 3). Then:
     start. A felony chase in one of the added cars hasn't been tried yet.
 
 Build details, the ID policy and what was tested: [research/batch.md](research/batch.md).
+
+## Another steering wheel
+
+A Logitech G29 needs no setup. For any other wheel close the game, plug the wheel in and run `wheel-setup.cmd`: it asks for one control after the
+other (Enter skips one the wheel has not got) and shows at the end what it understood. It writes `plugins\dsfcars-wheel.ini`, and the game's
+`Input x<vendor> x<product>` folder where the game has none for the wheel. Send in `plugins\dsfcars-wheel-report.txt` and the wheel can be set up
+by itself in the next version (`tools/wheels`). Not supported yet: pedals with a USB cable of their own, and buttons above the 32nd.
