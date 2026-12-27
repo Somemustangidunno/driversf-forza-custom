@@ -56,6 +56,8 @@ DASH_CLEAR, DASH_HALF, DASH_DEPTH = (
     0.35,
 )  # m: under the windscreen, from the middle, below the windscreen's foot
 HEADER = 0.04  # m: the windscreen's top frame reaches this far behind the glass
+# m over the door line: no rear headrest of the open cars reaches higher (24 to 27 cm in 13 cabins)
+HEADREST = 0.26
 RAIL_OVER_DOOR, RAIL_OUT = 0.1, 0.45  # m: over the windscreen's foot, from the middle (the head rests are nearer)
 ROOF_DEPTH = 0.06  # m: a roof lining hangs no lower than this under the windscreen's top
 COCKPIT_FILES = ("nodamage_lod0.xds", "interior_lod0.xds", "lights_lod0.xds", "carattribs.xml")
@@ -783,12 +785,13 @@ def _split(corners: np.ndarray, axis: int, bound: float) -> tuple[np.ndarray, np
 
 
 def _roofless(section: carbin.Section, top: float, front: float, belt: float) -> carbin.Section:
-    """The section without what is behind the windscreen's top edge (`front`): the lining above it, and at the
+    """The section without what is behind the windscreen's top edge (`front`): the lining and what else is over the headrests, and at the
     sides the roof's rails, pillars and window frames over the doors (`belt`). A panel that reaches behind it is cut there:
     the windscreen's own frame stays whole."""
     pool = section.lod0_vertices
-    if not pool:
+    if not pool or section.name.lower().startswith("seat"):
         return section
+    top = min(top, belt + HEADREST)
     position, normal, uv0, uv1, _ = carbin.pool_arrays(pool)
     values = np.concatenate([position, normal, uv0, uv1, np.arange(len(position))[:, None]], 1).astype(float)
     vertices, kept = list(pool), []
@@ -796,7 +799,8 @@ def _roofless(section: carbin.Section, top: float, front: float, belt: float) ->
         if sub.lod == 0 and len(triangles := carbin.sub_tri_array(sub)):
             corners = position[triangles]
             low, side = corners[..., 1].min(1), np.abs(corners[..., 0]).min(1) > RAIL_OUT
-            roof = (corners[..., 2].max(1) > front) & ((low > top) | (side & (low > belt + RAIL_OVER_DOOR)))
+            lining = side | (sub.material == "headliner")
+            roof = (corners[..., 2].max(1) > front) & ((low > top) | (lining & (low > belt + RAIL_OVER_DOOR)))
             stays, _ = _split(values[triangles[roof]], 2, front)
             flat, first = stays.reshape(-1, values.shape[1]), len(vertices)
             extra = [pool[int(v)].extra for v in flat[:, 10].round()]  # (its baked shade: a corner's)
