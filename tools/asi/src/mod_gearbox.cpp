@@ -735,6 +735,64 @@ bool patch_device_state(uint32_t site)
     return patch_bytes(site, code, sizeof code, kDeviceStateCode);
 }
 
+// How the game takes the pedals of a pad (pad + 0x164): 0 not known yet, 1 both on Y (a wheel's "combined pedals"), 2 both on Rz, 3 one on each. It
+// guesses once, from the first pedal it sees moved, and never again: with the accelerator pressed first and the brake's released 1000 beside it
+// it takes 1 (0x00854908). In 1 the accelerator counts the other way round (pad + 0xB0: -1 accelerates, 1 brakes and reverses): released it reads -1,
+// pressed 1, so the car drives off by itself and the accelerator reverses it (measured on the user's G29, 2026-12-28; it happened before this
+// plugin knew wheels). So before each reading: our wheel has two pedals as soon as its Rz says anything, and any other one once the axis that
+// should stand still moves.
+constexpr uint32_t kPedalMode = 0x008548D5;
+constexpr Byte kPedalModeCode[7] = {0x83, 0xBD, 0x64, 0x01, 0x00, 0x00, 0x00};  // cmp dword ptr [ebp + 0x164], 0
+constexpr int kPadDevice = 4, kPadMode = 0x164;
+enum { kModeUnknown, kModeOnY, kModeOnRz, kModeTwo };
+
+bool our_wheel(void* device)
+{
+    static void* asked = nullptr;
+    static bool ours = false;
+    if (device == asked) return ours;
+    asked = device;
+    ours = false;
+    using GetInfo = HRESULT(__stdcall*)(void*, void*);
+    static const DWORD kSizes[] = {580, 1100};
+    for (const DWORD size : kSizes) {  // DIDEVICEINSTANCEA, W: size, guidInstance, guidProduct (its first four bytes: vid, pid)
+        alignas(8) Byte info[1100] = {};
+        at<DWORD>(info, 0) = size;
+        if (FAILED(reinterpret_cast<GetInfo>((*static_cast<void***>(device))[15])(device, info))) continue;
+        ours = at<WORD>(info, 20) == g_cfg.vid && at<WORD>(info, 22) == g_cfg.pid;
+        break;
+    }
+    return ours;
+}
+
+bool two_pedals(int mode, LONG y, LONG rz, bool ours)
+{
+    const auto still = [](LONG v) { return v == 0 || v == 1000 || v == -1000; };
+    return ours ? rz != 0 : (mode == kModeOnY && !still(rz)) || (mode == kModeOnRz && !still(y));
+}
+
+void __cdecl pedal_mode(Byte* pad, LONG y, LONG rz)
+{
+    int& mode = at<int>(pad, kPadMode);
+    if (mode == kModeTwo || !two_pedals(mode, y, rz, our_wheel(at<void*>(pad, kPadDevice)))) return;
+    dsf_log("gearbox: the wheel has two pedals (the game's guess was %d)", mode);
+    mode = kModeTwo;
+}
+
+__declspec(naked) void hook_pedal_mode()
+{
+    __asm {
+        push dword ptr [esp + 0x24]  // Rz
+        push dword ptr [esp + 0x18]  // Y (at + 0x14, one push further)
+        push ebp
+        call pedal_mode
+        add esp, 12
+        cmp dword ptr [ebp + 0x164], 0
+        push 0x008548DC
+        ret
+    }
+}
+
 // "VID:PID" in hex; vid 0 when it is not there.
 Device device_of(const char* text)
 {
@@ -837,6 +895,7 @@ void mod_gearbox_init()
     if (!hooks_match("gearbox", kHooks, 4) || !apply_hooks("gearbox", kHooks, 4)) return;
     g_active = true;
     const bool pedals = g_cfg.gas.index >= 0 && g_cfg.brake.index >= 0 && patch_device_state(kDeviceState);
+    if (!patch_jmp(kPedalMode, reinterpret_cast<void*>(&hook_pedal_mode), sizeof kPedalModeCode, kPedalModeCode)) dsf_log("gearbox: the pedals are as the game guesses");
     dsf_log("gearbox: active (clutch pedal %s%s%s%s)", g_cfg.clutch.index < 0 ? "not set up" : "on", pedals ? ", pedals placed" : "",
             g_cfg.shifter.vid ? ", own shifter" : "", g_cfg.lever.index >= 0 || g_cfg.lever_button >= 0 ? ", real handbrake" : "");
 }
@@ -897,6 +956,53 @@ int mod_gearbox_selftest()
     place_pedals(reinterpret_cast<Byte*>(dev));
     GB(dev[1] == -1000 && dev[5] == 1000 && dev[0] == 0 && dev[2] == 0);
     g_gas = g_brake = 0;
+    // The game's guess about the pedals, through its own reading of a wheel (0x00854680): pad + 0xB0 is -1 (accelerator) to 1 (brake).
+    {
+        alignas(16) static Byte pad[0x200];
+        static DWORD id;
+        static LONG wheel_y, wheel_rz;
+        struct Wheel {  // as COM has it: stdcall
+            static HRESULT __stdcall state(void*, DWORD size, void* to)
+            {
+                memset(to, 0, size);
+                at<LONG>(to, kStateY) = wheel_y, at<LONG>(to, kStateRz) = wheel_rz;
+                return S_OK;
+            }
+            static HRESULT __stdcall info(void*, void* to) { at<DWORD>(to, 20) = id; return S_OK; }
+            static HRESULT __stdcall poll(void*) { return S_OK; }
+        };
+        static void* table[32];
+        table[9] = reinterpret_cast<void*>(&Wheel::state);
+        table[15] = reinterpret_cast<void*>(&Wheel::info);
+        table[25] = reinterpret_cast<void*>(&Wheel::poll);
+        static void* devices[2] = {table, table};
+        const auto wheel = [&](int which, DWORD product, int mode) {
+            id = product;
+            at<void*>(pad, kPadDevice) = &devices[which];
+            at<Byte>(pad, 0xA8) = 1;
+            at<int>(pad, kPadMode) = mode;
+        };
+        const auto read = [&](LONG y, LONG rz) {
+            wheel_y = y, wheel_rz = rz;
+            using Read = bool(__thiscall*)(void*, bool);
+            GB(reinterpret_cast<Read>(0x00854680)(pad, true));
+            return at<float>(pad, 0xB0);
+        };
+        const Config was = g_cfg;
+        g_cfg.vid = 0x046D, g_cfg.pid = 0xC24F;
+        wheel(0, 0xC24F046D, kModeUnknown);
+        GB(read(0, 0) == 0 && at<int>(pad, kPadMode) == kModeUnknown);  // nothing from the wheel yet
+        GB(read(-400, 1000) < -0.6f && at<int>(pad, kPadMode) == kModeTwo);  // the accelerator first, where the game says 1
+        GB(fabsf(read(1000, 1000)) < 0.01f && read(1000, -1000) > 0.9f);     // no foot: nothing; the brake
+        wheel(0, 0xC24F046D, kModeOnY);  // it has guessed wrong already
+        GB(fabsf(read(867, 1000)) < 0.1f);  // (-0.87, the accelerator nearly floored, in the user's game)
+        wheel(1, 0x1234044F, kModeUnknown);  // another wheel: the game's guess, until its brake moves
+        GB(read(-400, 1000) > 0 && at<int>(pad, kPadMode) == kModeOnY && read(1000, 1000) < -0.9f);  // (the bug, as it was)
+        GB(read(1000, 640) > 0 && at<int>(pad, kPadMode) == kModeTwo && fabsf(read(1000, 1000)) < 0.01f);
+        wheel(1, 0x1234044F, kModeOnY);  // combined pedals: the other axis stands still
+        GB(read(-700, 0) > 0.6f && read(700, 0) < -0.6f && at<int>(pad, kPadMode) == kModeOnY);
+        g_cfg = was;
+    }
     GB(bytes_equal(kDeviceState, kDeviceStateCode, sizeof kDeviceStateCode));
 
     alignas(16) static Byte car[0x1400], state[0x100];
