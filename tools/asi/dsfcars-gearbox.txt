@@ -222,7 +222,7 @@ BUG_VeyronSS_11	dct	0.92606
 FER_458Challenge_11	dct	1.03901
 FER_458Spider_12	dct	1.00165
 FER_California_09	dct	0.80040
-FER_F12_13	dct	0.84806
+FER_F12_13	dct	0.72465
 fer_f142_10	dct	1.00165
 FER_F151_11	dct	0.99904
 FER_LaFerrari_13	dct	0.80498

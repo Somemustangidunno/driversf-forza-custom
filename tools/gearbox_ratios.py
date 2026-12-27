@@ -38,9 +38,9 @@ def missing_ratios(car: handling.ForzaCar, fifth: float, sixth: float) -> list[f
     """The dropped gears' ratios in the built car's units, lowest first."""
     if len(car.gears) <= handling.MAX_GEARS:
         return []
-    if (
-        abs(sixth / fifth / (car.gears[4] / car.gears[5]) - 1) < 0.01
-    ):  # a host's own gearing: the first six, the rest dropped
+    kept = handling.dsf_gearbox(car)[0]
+    # Not dsf_gearbox's top two gears: a host's own gearing, which is the car's first six.
+    if abs(sixth / fifth / (kept[5] / kept[4]) - 1) > 0.01:
         return [sixth * car.gears[5] / g for g in car.gears[handling.MAX_GEARS :]]
     dropped = car.gears[handling.MAX_GEARS - 1 : -1]
     reference = min(car.gears, key=lambda g: abs(g - 1.0))
