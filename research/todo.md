@@ -37,22 +37,20 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
 
 ## Cars
 
+- [rebuild] **Done 2026-12-27**: the Balboni (stripe, its band per paint, eight colours from the user's Hot Pursuit video and the purple); scratches
+  smeared over one-piece bodies (Exige S, 599 GTO, Veyron: `mesh_fields.chassis_charts`); the SRT-4s, 599 GTO and DBR9 have both bumper records now.
+  To be seen in the game. The Gallardos' Superleggera bumper is not needed: the plate is gone, crushed too.
 - [rebuild] McLaren F1: drawn at a really bad LOD model. The installed one is LOD 4, the police one LOD 5; both rebuild at LOD 1 (as
   every car checked: the installed roster is patch 16, before the ladder started at LOD 1).
 - [rebuild] Mercedes SL65 Black Series (police): half the door without white, and the police Camaro SS with white below the door line: both are
   the LOD 3 model only (the installed police cars show it up close); a rebuilt car draws LOD 1, then 4, both clean.
 - [rebuild] Honda Civic Si (3rd gen), Mini Coopers, Mercedes 300 SEL: no front plate.
 - [rebuild] Porsche Boxster very unstable, prone to rollovers: the handling floor (patch 23) covers it; drive it after the rebuild.
-- Balboni Gallardo: tops out at 198-201 mph; its stripe is cut off at the badge and should have a small part in another colour
-  (`downloads\Screenshot 2026-12-25 205629.png`). Their packages carry nameplates and pictures now. Idea: the Forza Superleggera front bumper to take the
-  front plate off properly; custom prices for both.
 - [rebuild] Saleen S281 (LOD 3 now, 1 after): the livery shows more on the LOD model than on the real one.
-- Lotus Exige S: an odd shadow effect for scratches.
 - [rebuild] Police liveries may look broken because they load at a lower LOD: right, the installed police cars are LOD 3 to 5.
 - [rebuild] **Done 2026-12-27**: nameplates from the cars' real badges (`tools/batches/nameplate-badges.tsv`), prices for the two Gallardos, the Leaf's
   motor sound and single gear.
 - The Tesla Roadster (DLC): check that it gets the motor sound and one gear too; `gamedb` of its pack, not tested.
-- SRT-4: its bumper never falls off.
 - Shift invincibility (a probe is installed: `[Scanner] shiftprobe` lines).
 - FG Falcon: test the FM4 #5 on host 162.
 - VW Beetle (1963, FH2): Forza files it as a supercar (FamilyBodyID 11), so its garage/online group is the exotics'.
@@ -68,7 +66,6 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
 
 ## Other
 
-- The wheel's vehicle names: update them to the new ones.
 - Garage Forza logo with the performance index, the felony level and maybe the year.
 - A longer colour list.
 - [big] More memory (a 64-bit build would be a big task).
