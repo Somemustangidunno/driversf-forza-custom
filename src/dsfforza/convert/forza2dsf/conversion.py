@@ -1047,7 +1047,8 @@ def convert(
                 plate_rep = {"plates": {}, "dropped_forza_plates": [], "no_plates": True}
             else:
                 # the SFPD fork's front-plate-less cars and hand placements, on both of upstream's plate paths
-                skip = ("front",) if plates.has_no_front_plate(car.name) else ()
+                bare = plates.has_no_front_plate(car.name) or getattr(car.scene, "bare_front", False)
+                skip = ("front",) if bare else ()
                 placement = plates.plate_placement(car.name)
                 stowed_car = dataclasses.replace(car, body=stowed_now) if up_tail else car
                 planning_body = decals.plate_body(stowed_now, car.folder, lods) if opts.textures else None

@@ -136,6 +136,7 @@ class SceneInputs:
     right_spinners: dict[str, carbin.Section] = field(default_factory=dict)  # RF/RR, only the handed CH2 draws
     rake_pose: tuple[float, float, float] | None = None  # (y_pivot, mid_z, theta) applied by fh4._apply_rake_pitch
     plate_locators: tuple[PlateLocator, ...] = ()  # FH4 stock Plate base slabs (never in car.body)
+    bare_front: bool = False  # the source car wears no front plate (nfs_hp)
     calipers: SceneCalipers | None = None  # FH4 stock non-spinning brake calipers
     forzavista: list = field(default_factory=list)  # FH4 SLOD for damage panels in the full entry
 

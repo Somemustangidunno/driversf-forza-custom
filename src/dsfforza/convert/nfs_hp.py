@@ -1,0 +1,542 @@
+"""Hot Pursuit (2010) cars as the converter's input (formats/nfs_car.py reads them; research/nfs-hp.md).
+
+`read_car` gives what fh4.read_car gives: a ForzaCar with its scene and the texture sheet its UVs are on, in Forza's model space
+(x to the right, y up, the front at -z: Hot Pursuit's and DSF's own axes turned by half a circle). Every mesh becomes a subsection of a
+section the damage knows (bumperFa, hooda, trunk ...) under the Forza technique its shader comes closest to:
+
+  *_PaintGloss_*          the body paint; with _ColourOverride a second, fixed colour. A livery is a layer over it, left out here
+  Glass_*                 a window, or the clear cover of a lamp
+  *Emissive*, Rearlights  where the car's lamp map (red brake, yellow indicator, green white light) is lit, the lamp of that colour
+  Phong                   the cabin
+"""
+
+from __future__ import annotations
+
+import io
+import math
+from collections import defaultdict
+from dataclasses import dataclass, field, replace
+from functools import lru_cache
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from dsfforza.convert import paint
+from dsfforza.convert.forza2dsf.car import CarDims, ForzaCar, PlateLocator, SceneInputs, tyre_centre
+from dsfforza.formats import carbin, nfs_car
+from dsfforza.formats import dds as dds_fmt
+
+SIZE = 2048  # the sheet every family (body, lights, wheel) is read from
+SOLID_ROWS = 256  # its last rows: one cell a flat colour
+CELL = 32
+TURN = np.array([-1.0, 1.0, -1.0])
+LODS = 6  # Forza's: 0 the driven car's, 1 to 5
+LAMP_LIT = 40  # of 255: a lamp map's texel that is one
+WINDOW_BELT = 0.62  # a glass whose middle is above this share of the car's height is a window
+
+WHEEL_LODS = (0, 0, 0, 0, 2, 2)  # Hot Pursuit's of a wheel for each of Forza's: its second has a picture for the spokes
+PAINT = "paint"  # the sheet's patch for it: no stripe (alpha 0)
+SMOKED = (20, 20, 22)  # a police light that is off
+
+# Which of a shader's textures is its colour, in the order of the material's imports. Most have the normal map first.
+COLOUR_TEXTURE = {
+    "Vehicle_Opaque_Textured_Phong": 0,
+    "Vehicle_Opaque_Textured": 0,
+    "Vehicle_Opaque_Textured_Normalmapped_AO": None,  # shading alone: a flat colour
+    "Vehicle_Tyre": 0,
+}
+
+
+@dataclass(frozen=True)
+class Spec:
+    """One car: Hot Pursuit's id, the name the package gets, and the Forza car its figures are derived from (build/nfs_hp.py)."""
+
+    car: int
+    media: str
+    make: str
+    model: str
+    year: int
+    base: str
+    kw: float
+    nm: float
+    kg: float
+    mph: float
+    colours: tuple[tuple[int, int, int], ...] = ()
+    badge: tuple[float, float, float, float] | None = None  # where the maker's emblem is on the texture of the car's badges (a maker DSF lacks)
+
+    @property
+    def display(self) -> str:
+        return f"{self.make} {self.model} ({self.year})"
+
+
+@dataclass
+class Sheet:
+    """The one texture of the car: its images packed on shelves, flat colours in the cells below."""
+
+    images: dict = field(default_factory=dict)  # key: (image, wanted size)
+    places: dict = field(default_factory=dict)  # key: (x, y, w, h)
+    cells: dict = field(default_factory=dict)
+    raw: bytes = b""
+
+    def want(self, key, image: Image.Image) -> None:
+        self.images.setdefault(key, image)
+
+    def pack(self) -> None:
+        """Every image at its own size, the largest halved until all fit."""
+        size = {k: im.size for k, im in self.images.items()}
+        while True:
+            self.places, x, y, shelf, fits = {}, 0, 0, 0, True
+            for key in sorted(size, key=lambda k: (-size[k][1], -size[k][0])):
+                w, h = size[key]
+                if x + w > SIZE:
+                    x, y, shelf = 0, y + shelf, 0
+                if y + h > SIZE - SOLID_ROWS or w > SIZE:
+                    fits = False
+                    break
+                self.places[key] = (x, y, w, h)
+                x, shelf = x + w, max(shelf, h)
+            if fits:
+                return
+            big = max(size, key=lambda k: size[k][0] * size[k][1])
+            size[big] = (size[big][0] // 2, size[big][1] // 2)
+
+    def uv(self, key, uv: np.ndarray) -> np.ndarray:
+        """UVs of 0 to 1 on the image, on the sheet: half a texel from its edges, so nothing of a neighbour is filtered in."""
+        x, y, w, h = self.places[key]
+        return (np.clip(uv, 0.5 / np.array([w, h]), 1 - 0.5 / np.array([w, h])) * (w, h) + (x, y)) / SIZE
+
+    def solid(self, rgb: tuple[int, int, int], count: int) -> np.ndarray:
+        per_row = SIZE // CELL
+        i = self.cells.setdefault(tuple(int(c) for c in rgb), len(self.cells))
+        if i >= per_row * (SOLID_ROWS // CELL):
+            raise ValueError("too many flat colours")
+        at = ((i % per_row + 0.5) * CELL, SIZE - SOLID_ROWS + (i // per_row + 0.5) * CELL)
+        return np.tile(np.array(at) / SIZE, (count, 1))
+
+    def finish(self) -> None:
+        sheet = Image.new("RGBA", (SIZE, SIZE))
+        for key, (x, y, w, h) in self.places.items():
+            im = self.images[key]
+            sheet.paste(im if im.size == (w, h) else im.resize((w, h), Image.Resampling.LANCZOS), (x, y))
+        for rgb, i in self.cells.items():
+            x, y = i % (SIZE // CELL) * CELL, SIZE - SOLID_ROWS + i // (SIZE // CELL) * CELL
+            sheet.paste((*rgb, 255), (x, y, x + CELL, y + CELL))
+        self.raw = sheet.tobytes()
+
+
+@lru_cache(maxsize=1)
+def shared_textures(game: Path) -> dict[int, nfs_car.Resource]:
+    return {r.id: r for r in nfs_car.read(game / "VEHICLES" / "VEHICLETEX.BIN") if r.type == nfs_car.TEXTURE}
+
+
+class Source:
+    """The car's file with the shared textures, and its materials."""
+
+    def __init__(self, game: Path, car: int) -> None:
+        self.car = nfs_car.load(game, car)
+        self.shared = shared_textures(Path(game))
+        self.decoded: dict[int, Image.Image | None] = {}
+
+    def image(self, texture: int) -> Image.Image | None:
+        if texture not in self.decoded:
+            r = self.car.resources.get(texture) or self.shared.get(texture)
+            image = None
+            if r is not None and r.type == nfs_car.TEXTURE:
+                fourcc, w, h, data = nfs_car.texture(r)
+                if fourcc in ("DXT1", "DXT5"):
+                    top = max(w // 4, 1) * max(h // 4, 1) * (8 if fourcc == "DXT1" else 16)
+                    dds = dds_fmt.dds_header(w, h, 1, None, fourcc.encode()) + data[:top]
+                    image = Image.open(io.BytesIO(dds)).convert("RGBA")
+            self.decoded[texture] = image
+        return self.decoded[texture]
+
+    def textures(self, material: int) -> list[int]:
+        return [i for i, _ in self.car.resources[material].imports[1:]] if material in self.car.resources else []
+
+    def constant(self, material: int) -> tuple[int, int, int] | None:
+        """The material's own colour: the last four of its constants, in linear light, when they are one (alpha 1)."""
+        r = self.car.resources.get(material)
+        if r is None:
+            return None
+        end = min((at for _, at in r.imports[1:]), default=len(r.blocks[0])) // 4 * 4
+        rgba = np.frombuffer(r.blocks[0][:end], "<f4")[-4:]
+        if len(rgba) < 4 or rgba[3] != 1 or not ((rgba[:3] >= 0) & (rgba[:3] <= 1)).all():
+            return None
+        return tuple(round(paint.linear_to_srgb(float(c)) * 255) for c in rgba[:3])
+
+    def colour_texture(self, mesh: nfs_car.Mesh) -> int | None:
+        textures = self.textures(mesh.material)
+        index = COLOUR_TEXTURE.get(mesh.shader, 1 if "ormal" in mesh.shader else None)
+        if index is None or index >= len(textures) or self.image(textures[index]) is None:
+            return None
+        return textures[index]
+
+    @lru_cache(maxsize=1)  # noqa: B019 (one car, read once)
+    def lamp_map(self) -> np.ndarray | None:
+        """The car's lamp map: of the textures its painted and glass meshes share, the one that is dark but for a few lit spots."""
+        votes: dict[int, int] = defaultdict(int)
+        for model in self.car.models:
+            for mesh in self.car.meshes(self.car.lods(model)[0]):
+                if "Glass_Emissive" in mesh.shader or "LightmappedLights" in mesh.shader:
+                    for t in self.textures(mesh.material):
+                        votes[t] += 1
+        best = None
+        for t, count in votes.items():
+            image = self.image(t)
+            if image is None or t in self.shared:
+                continue
+            rgb = np.asarray(image)[..., :3]
+            lit = (rgb.max(2) >= LAMP_LIT).mean()
+            if 0.0005 < lit < 0.2 and rgb.mean() < 20 and (best is None or count > best[0]):
+                best = (count, rgb)
+        return best[1] if best else None
+
+
+def _wrapped(uv: np.ndarray, triangles: np.ndarray) -> np.ndarray | None:
+    """The corners' UVs in the image's 0 to 1, moved by whole images a triangle: (m, 3, 2). None when a triangle spans more than one."""
+    corners = uv[triangles]
+    corners = corners - np.floor(corners.min(1) + 1e-3)[:, None]
+    return corners if len(corners) and corners.max() < 1.02 else None
+
+
+def lamp_kinds(lamps: np.ndarray, uv: np.ndarray, triangles: np.ndarray, front: np.ndarray) -> np.ndarray:
+    """What each triangle is on the lamp map: "" unlit, else indicator, tail, head or reverse. The brightest texel under it decides."""
+    h, w = lamps.shape[:2]
+    out = np.full(len(triangles), "", dtype="U10")
+    corners = np.nan_to_num(uv[triangles])
+    steps = [(a / 6, b / 6) for a in range(7) for b in range(7 - a)]
+    lit = np.zeros((len(triangles), 3), dtype=int)
+    for a, b in steps:
+        at = corners[:, 0] * (1 - a - b) + corners[:, 1] * a + corners[:, 2] * b
+        texel = lamps[(at[:, 1] % 1 * h).astype(int) % h, (at[:, 0] % 1 * w).astype(int) % w].astype(int)
+        lit = np.maximum(lit, texel)
+    red, green, _ = lit.T
+    on = lit.max(1) >= LAMP_LIT
+    out[on & (green > red)] = "head"
+    out[on & (green > red) & ~front] = "reverse"
+    out[on & (red >= green)] = "tail"
+    out[on & (red >= green) & (green > 0.3 * red)] = "indicator"
+    return out
+
+
+LAMPS = {"head": "oldhead", "tail": "tail_light", "reverse": "reverse_light"}
+
+
+def _pieces(positions: np.ndarray, triangles: np.ndarray) -> np.ndarray:
+    """The connected piece each triangle is of (vertices at one place are one)."""
+    _, same = np.unique(np.round(positions * 1000).astype(int), axis=0, return_inverse=True)
+    t = same.reshape(-1)[triangles]
+    label = np.arange(int(t.max()) + 1)
+    while True:  # every vertex takes the lowest label of its triangles until none changes
+        lowest = label[t].min(1)
+        new = label.copy()
+        np.minimum.at(new, t.reshape(-1), np.repeat(lowest, 3))
+        if (new == label).all():
+            return label[t[:, 0]]
+        label = new[new]
+
+
+def window_names(positions: np.ndarray, triangles: np.ndarray, split: float) -> np.ndarray:
+    """Forza's section for each window triangle: glassF, glassR, glassLF ... (positions in Forza's axes: the front at -z, the left at -x).
+    A pane is a connected piece; the ones that look sideways are a front or a rear door's by which side of `split` (z) they are on."""
+    out = np.full(len(triangles), "body", dtype="U8")
+    corners = positions[triangles]
+    facing = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    pieces = _pieces(positions, triangles)
+    for piece in np.unique(pieces):
+        k = pieces == piece
+        area = np.abs(facing[k]).sum(0)
+        middle = corners[k].reshape(-1, 3).mean(0)
+        if area[0] > max(area[1], area[2]):
+            out[k] = "glass" + ("L" if middle[0] < 0 else "R") + ("F" if middle[2] < split else "R")
+        elif np.ptp(corners[k][..., 0]) > 0.7 and area[1] < 6 * area[2]:
+            out[k] = "glassF" if middle[2] < split else "glassR"
+    return out
+
+
+def part_sections(car: nfs_car.Car) -> dict[int, str]:
+    """{hanging part: the section it is}, by where it sits: the numbers are each car's own."""
+    points = defaultdict(list)
+    for mesh in car.meshes(car.lods(car.models[1])[0]):
+        for part in np.unique(mesh.parts):
+            points[int(part)].append(mesh.positions[mesh.parts == part])
+    out = {}
+    for part, chunks in points.items():
+        p = np.concatenate(chunks)
+        low, high = p.min(0), p.max(0)
+        width, middle = high[0] - low[0], (low + high) / 2
+        if width < 0.6 and abs(middle[0]) > 0.2 and -0.6 < middle[2] < 1 and high[2] - low[2] < 0.35:
+            out[part] = "steering_wheel"
+        elif low[2] < 0 < high[2]:
+            out[part] = "body"  # a whole shell
+        elif width > 1.6 and low[1] < 0.45:
+            out[part] = "bumperFa" if middle[2] > 0 else "bumperRa"
+        elif middle[1] > 0.5:
+            out[part] = "hooda" if middle[2] > 0 else "trunk"
+        else:
+            out[part] = "body"
+    return out
+
+
+def _add(sections: dict, name: str, lod: int, technique: str, positions, normals, uv, triangles) -> None:
+    if not len(triangles):
+        return
+    used, local = np.unique(triangles, return_inverse=True)
+    zero = (0.0, 0.0, 0.0)
+    section = sections.setdefault(name, carbin.Section(name, zero, zero, zero))
+    pool = section.lod_vertices if lod else section.lod0_vertices
+    first = len(pool)
+    pool.extend(
+        carbin.Vertex(tuple(p), tuple(t), tuple(t), tuple(n))
+        for p, t, n in zip(positions[used].tolist(), uv[used].tolist(), normals[used].tolist(), strict=True)
+    )
+    indices = (local.reshape(-1) + first).tolist()
+    section.subsections.append(carbin.SubSection(technique, lod, 4, (0.0, 1.0, 0.0, 1.0) * 2, indices))
+
+
+def _split_corners(mesh_uv, positions, normals, triangles, corners):
+    """The mesh with a vertex a corner, where moving UVs by whole images gave one vertex two of them."""
+    flat = triangles.reshape(-1)
+    return positions[flat], normals[flat], corners.reshape(-1, 2), np.arange(len(flat)).reshape(-1, 3)
+
+
+def _brighter(image: Image.Image) -> Image.Image:
+    return image
+
+
+class Builder:
+    def __init__(self, source: Source, sheet: Sheet, *, police: bool = False) -> None:
+        self.source, self.sheet, self.police = source, sheet, police  # police: its own red and blue lights stay
+        self.lamps = source.lamp_map()
+        self.parts = part_sections(source.car)
+        body = np.concatenate([m.positions for m in source.car.meshes(source.car.lods(source.car.models[0])[0])])
+        self.belt = body[:, 1].min() + WINDOW_BELT * (body[:, 1].max() - body[:, 1].min())
+        place = {w.name: w.position[2] for w in source.car.wheels}
+        self.door_split = -(place["FrontLeft"] + place["RearLeft"]) / 2  # the middle of the wheelbase: where a B-pillar is
+        self.plates: list[PlateLocator] = []
+        self.sections: dict[str, carbin.Section] = {}
+        self.cabin: dict[str, carbin.Section] = {}
+
+    def plan(self) -> None:
+        """The images the meshes draw with, before a UV is given out."""
+        car = self.source.car
+        models = [*car.models, *(m for w in car.wheels for m in w.models)]
+        for model in models:
+            for lod in car.lods(model)[:LODS]:
+                for mesh in car.meshes(lod):
+                    texture = self.source.colour_texture(mesh)
+                    if texture is None or self.technique(mesh) in ("body_fh4", "window", None):
+                        continue
+                    if _wrapped(np.nan_to_num(mesh.uvs[:, 0]), mesh.triangles) is not None:
+                        self.sheet.want(texture, _brighter(self.source.image(texture)))
+        self.sheet.want(PAINT, Image.new("RGBA", (256, 256), (255, 255, 255, 0)))
+        self.sheet.pack()
+
+    def technique(self, mesh: nfs_car.Mesh) -> str | None:
+        """What the whole mesh is drawn as, before its lamps are taken out. None: not at all."""
+        s = mesh.shader
+        if "Blur" in s and "Brakedisc" not in s:
+            return None  # the turning wheel's picture: the converter makes its own
+        if "PaintGloss" in s:
+            return "dsf_trim_gloss" if "ColourOverride" in s else "body_fh4"
+        if "Glass" in s:
+            return "window" if float(np.median(mesh.positions[:, 1])) > self.belt else "glass"
+        if s == "Vehicle_Tyre":
+            return "tire"
+        if "Wheel" in s:
+            return "rim"
+        if "Phong" in s:
+            return "interior"
+        if "LocalEmissive" in s:
+            return "dsf_trim_art" if self.police and "Glass" not in s else "dsf_trim_gloss"  # a police light
+        if "Reflective" in s and "Textured" not in s:
+            return "dsf_trim_gloss"
+        return "dsf_trim_art"
+
+    def uv(self, mesh: nfs_car.Mesh, technique: str):
+        """(positions, normals, UVs on the sheet, triangles)"""
+        off = "LocalEmissive" in mesh.shader and not self.police
+        texture = None if off else self.source.colour_texture(mesh)
+        uv = np.nan_to_num(mesh.uvs[:, 0].astype(float))
+        if technique == "body_fh4":  # spread over a plain patch: paint on one texel would count as a flat trim (forza_materials' swatch)
+            low, high = np.percentile(uv, (0, 100), axis=0)
+            return mesh.positions, mesh.normals, self.sheet.uv(PAINT, (uv - low) / np.maximum(high - low, 1e-6)), mesh.triangles
+        if technique not in ("body_fh4", "window") and texture in self.sheet.places:
+            corners = _wrapped(uv, mesh.triangles)
+            if corners is not None:
+                p, n, t, tri = _split_corners(uv, mesh.positions, mesh.normals, mesh.triangles, corners)
+                return p, n, self.sheet.uv(texture, t), tri
+        rgb = self.source.constant(mesh.material)
+        if rgb is None and texture is not None:
+            rgb = tuple(np.asarray(self.source.image(texture))[..., :3].reshape(-1, 3).mean(0).astype(int))
+        if off:
+            rgb = SMOKED
+        if technique in ("window", "glass"):
+            rgb = (40, 44, 48)
+        elif technique == "rim":
+            rgb = (150, 150, 152)
+        return mesh.positions, mesh.normals, self.sheet.solid(rgb or (24, 24, 25), len(mesh.positions)), mesh.triangles
+
+    def body_mesh(self, mesh: nfs_car.Mesh, lod: int, *, hanging: bool) -> None:
+        technique = self.technique(mesh)
+        if technique is None:
+            return
+        plate = _plate_triangles(mesh)
+        if plate.any():
+            if lod == 0:
+                used = np.unique(mesh.triangles[plate])
+                for end in (1, -1):  # Forza's front is at -z
+                    side = used[mesh.positions[used, 2] * end > 0]
+                    if len(side):
+                        bone = "boneBumperF_license" if end > 0 else "boneTrunk"
+                        p, n = (mesh.positions[side] * TURN).astype(float), (mesh.normals[side] * TURN).astype(float)
+                        self.plates.append(PlateLocator(p, n, bone))
+            mesh = replace(mesh, triangles=mesh.triangles[~plate])
+            if not len(mesh.triangles):
+                return
+        positions, normals, uv, triangles = self.uv(mesh, technique)
+        source_triangles = mesh.triangles
+        kinds = np.full(len(triangles), "", dtype="U10")
+        if self.lamps is not None and ("missive" in mesh.shader or "Rearlights" in mesh.shader) and "Paint" not in mesh.shader:
+            middle = mesh.positions[source_triangles].mean(1)
+            lamp_uv = mesh.uvs[:, min(1, mesh.uvs.shape[1] - 1)]
+            outside = np.abs(middle[:, 2]) > 0.9  # not the dash's own lit dials
+            kinds = np.where(outside, lamp_kinds(self.lamps, lamp_uv, source_triangles, middle[:, 2] > 0), "")
+        if "Rearlights" in mesh.shader:
+            kinds = np.where(kinds == "", "tail", kinds)
+        panes = window_names(positions * TURN, triangles, self.door_split) if technique == "window" else None
+        part = mesh.parts[source_triangles[:, 0]] if hanging else np.zeros(len(triangles), int)
+        out_p, out_n = positions * TURN, normals * TURN
+        if panes is not None and not hanging:
+            for name in np.unique(panes):
+                _add(self.sections, name, lod, technique, out_p, out_n, uv, triangles[panes == name])
+            return
+        for number in np.unique(part):
+            name = self.parts.get(int(number), "body") if hanging else "body"
+            if name == "steering_wheel" or (technique == "interior" and name == "body"):
+                name = "steering_wheel" if name == "steering_wheel" else "interior"
+            for kind in np.unique(kinds[part == number]):
+                pick = triangles[(part == number) & (kinds == kind)]
+                if kind == "indicator":
+                    side = out_p[pick].mean(1)[:, 0] > 0
+                    _add(self.sections, "taillight", lod, "indicator_right", out_p, out_n, uv, pick[side])
+                    _add(self.sections, "taillight", lod, "indicator_left", out_p, out_n, uv, pick[~side])
+                    continue
+                section = name if not kind else "body" if kind == "head" else "taillight"
+                _add(self.sections, section, lod, LAMPS.get(kind, technique), out_p, out_n, uv, pick)
+                if lod == 0 and section in ("interior", "steering_wheel"):
+                    _add(self.cabin, section, 0, "interior", out_p, out_n, uv, pick)
+
+    def body(self) -> None:
+        car = self.source.car
+        for model, hanging in ((car.models[0], False), (car.models[1], True)):
+            lods = car.lods(model)
+            for lod in range(LODS):
+                for mesh in car.meshes(lods[min(lod, len(lods) - 1)]):
+                    self.body_mesh(mesh, lod, hanging=hanging)
+
+    def wheel(self, corner: str) -> carbin.Section:
+        """The left wheel of an axle, centred on its hub."""
+        car = self.source.car
+        source = next(w for w in car.wheels if w.name == corner)
+        sections: dict[str, carbin.Section] = {}
+        for model in source.models:
+            lods = car.lods(model)
+            for lod in range(LODS):
+                for mesh in car.meshes(lods[min(WHEEL_LODS[lod], len(lods) - 1)]):
+                    technique = self.technique(mesh)
+                    if technique is None or _still(mesh):
+                        continue
+                    positions, normals, uv, triangles = self.uv(mesh, technique)
+                    _add(sections, "wheel", lod, technique, positions * TURN, normals * TURN, uv, triangles)
+        return sections["wheel"]
+
+
+def _plate_triangles(mesh: nfs_car.Mesh) -> np.ndarray:
+    """Which triangles are a licence plate: a small upright board across the front or the back. DSF's own goes there instead (one car
+    has a European one, the others Hot Pursuit's county)."""
+    out = np.zeros(len(mesh.triangles), bool)
+    if not (mesh.shader.endswith("_Livery") and "Textured_NormalMapped" in mesh.shader):
+        return out
+    corners = mesh.positions[mesh.triangles]
+    for end in (1, -1):
+        there = (corners[..., 2] * end).min(1) > 1.3
+        if there.any():
+            size = np.ptp(corners[there].reshape(-1, 3), axis=0)
+            if 0.22 < size[0] < 0.6 and 0.07 < size[1] < 0.2 and size[2] < 0.12:
+                out |= there
+    return out
+
+
+def _still(mesh: nfs_car.Mesh) -> bool:
+    """A brake caliper: on one side of the hub only."""
+    p = mesh.positions
+    return "1Bit_Alpha" in mesh.shader and abs(p[:, 1:].mean(0)).max() > 0.05
+
+
+def _tyre(section: carbin.Section) -> tuple[float, float, float]:
+    """(radius, width, how far its outer wall is from the hub) of a wheel's tyre."""
+    pool = section.lod_vertices
+    p = np.array([pool[i].position for s in section.subsections if s.material == "tire" and s.lod == 1 for i in s.indices])
+    return float(np.hypot(p[:, 1], p[:, 2]).max()), float(np.ptp(p[:, 0])), float(abs(p[:, 0]).max())
+
+
+def badge(game: Path, spec: Spec) -> Image.Image | None:
+    """The maker's emblem off the car's own badges (Spec.badge)."""
+    source = Source(Path(game), spec.car)
+    for mesh in source.car.meshes(source.car.lods(source.car.models[0])[0]):
+        if spec.badge and "Greyscale" in mesh.shader and (texture := source.colour_texture(mesh)) is not None:
+            image = source.image(texture)
+            w, h = image.size
+            x0, y0, x1, y1 = spec.badge
+            image = image.crop((round(x0 * w), round(y0 * h), round(x1 * w), round(y1 * h))).convert("RGB")
+            pixels = np.asarray(image).astype(int)
+            ground = pixels[0, 0]  # the flat colour around it
+            alpha = (np.abs(pixels - ground).max(2) > 10).astype(np.uint8) * 255
+            for row in alpha:  # nothing inside the outline is a hole
+                lit = np.flatnonzero(row)
+                if len(lit):
+                    row[lit[0] : lit[-1] + 1] = 255
+            return Image.merge("RGBA", (*image.split(), Image.fromarray(alpha)))
+    return None
+
+
+def read_car(game: Path, folder: Path, spec: Spec, *, police: bool = False) -> tuple[ForzaCar, CarDims, Sheet]:
+    source, sheet = Source(Path(game), spec.car), Sheet()
+    build = Builder(source, sheet, police=police)
+    build.plan()
+    build.body()
+    front, rear = build.wheel("FrontLeft"), build.wheel("RearLeft")
+    sheet.finish()
+    missing = {"body", "interior"} - build.sections.keys()
+    if missing:
+        raise ValueError(f"{spec.media}: no {sorted(missing)}")
+    place = {w.name: w.position for w in source.car.wheels}
+    (radius, width, outer), (rear_radius, rear_width, rear_outer) = _tyre(front), _tyre(rear)
+    colours = [paint.ForzaColour(i, rgb, True, "") for i, rgb in enumerate(spec.colours)]
+    scene = SceneInputs(list(build.cabin.values()), {}, colours)
+    scene.plate_locators = tuple(build.plates)
+    scene.bare_front = not any("BumperF" in p.bone for p in build.plates)
+    scene.rear_wheel = [rear]
+    scene.tyres = {"front": (2 * radius, width), "rear": (2 * rear_radius, rear_width)}
+    body = list(build.sections.values())
+    car = ForzaCar(spec.media, folder, [*body, front], body, [front], scene=scene)
+    z_front, z_rear = place["FrontLeft"][2], place["RearLeft"][2]
+    dims = CarDims(
+        z_front - z_rear,
+        -(z_front + z_rear) / 2,
+        2 * (abs(place["FrontLeft"][0]) + outer),
+        radius,
+        width,
+        "Hot Pursuit's graphics spec",
+        radius - place["FrontLeft"][1],
+        2 * (abs(place["RearLeft"][0]) + rear_outer),
+        tyre_centre([front]),
+        None,
+        width,
+        rear_width,
+    )
+    if not math.isfinite(dims.wheelbase) or not 1.8 < dims.wheelbase < 3.6:
+        raise ValueError(f"{spec.media}: wheelbase {dims.wheelbase}")
+    return car, dims, sheet

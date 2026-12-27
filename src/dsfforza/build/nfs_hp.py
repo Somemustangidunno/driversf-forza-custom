@@ -1,0 +1,257 @@
+"""Hot Pursuit (2010) cars no Forza game has, built like Forza cars (research/nfs-hp.md).
+
+The model is Hot Pursuit's (convert/nfs_hp.py). What Hot Pursuit does not have in Forza's terms (engine curve, suspension, gearing, engine sound)
+comes from the closest Forza car of the user's own discs: a copy of its game database in which that car has this one's name, power, torque,
+weight, top speed and measures (`car_database`), so handling, stats, price and rating are worked out as for any other car.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import shutil
+import sqlite3
+from pathlib import Path
+
+from dsfforza import REPO
+from dsfforza.build import car_package, dsfcar, fh4, port_batch, port_car
+from dsfforza.convert import engine_sound, nfs_hp
+from dsfforza.convert import forza_materials as fm
+from dsfforza.convert.nfs_hp import Spec
+
+GAME = "HP"
+SPOOL = 1  # the car's ID in its package; the car manager gives it its own
+STEAM = "Need for Speed Hot Pursuit"
+
+BLACK, WHITE, SILVER, GREY = (12, 12, 14), (236, 236, 236), (168, 171, 175), (74, 78, 84)
+RED, BLUE, YELLOW, ORANGE, GREEN = (170, 12, 16), (18, 52, 128), (236, 184, 12), (222, 84, 12), (24, 84, 40)
+COMMON = (SILVER, BLACK, WHITE, GREY, RED, BLUE, YELLOW, ORANGE, GREEN, (92, 14, 22), (16, 28, 54), (112, 96, 72))
+SOBER = (BLACK, WHITE, SILVER, GREY, (16, 28, 54), (92, 14, 22), (112, 96, 72), (54, 66, 58))
+
+# hp id, media, make, model, year, the Forza car its other figures are of, kW, Nm, kg, mph
+CARS = {
+    s.media.lower(): s
+    for s in (
+        # Carbon Motors gave 300 hp and 420 lb-ft (BMW's 3.0 turbodiesel), 4,000 lb and 155 mph
+        Spec(383155, "CAR_E7_13", "Carbon Motors", "E7", 2013, "BMW_135iCoupe_09", 224, 569, 1814, 155, SOBER, (0, 0, 0.47, 0.98)),
+        Spec(383432, "POR_918Concept_10", "Porsche", "918 Spyder Concept", 2010, "POR_CarreraGT_03", 535, 610, 1490, 199, COMMON),
+    )
+}
+
+
+# The cars that are police cars too, and how each is painted (police.KINDS) and pooled (tools/batches/police.txt's sections)
+POLICE = {"car_e7_13": ("regular", "sports", "saloon")}
+
+
+def car_database(base: Path, spec: Spec, dims, box, out: Path) -> Path:
+    """A copy of the game database in which spec.base is this car."""
+    shutil.copyfile(base, out)
+    db = sqlite3.connect(out)
+    try:
+        db.row_factory = sqlite3.Row
+        car = db.execute("SELECT * FROM Data_Car WHERE lower(MediaName) = lower(?)", (spec.base,)).fetchone()
+        if car is None:
+            raise ValueError(f"{spec.media}: {spec.base} is not in {base}")
+        cid = car["Id"]
+        ratio = spec.kw * 10 / car["SimPeakPower"]
+        seconds = 1.9 * (spec.kg / 1000) / (spec.kw / 100) ** 0.72 + 0.6  # 0-60 mph: only the garage's stat
+        for column, value in {
+            "MediaName": spec.media,
+            "Year": spec.year,
+            "SimPeakPower": spec.kw * 10,
+            "SimPeakTorque": spec.nm / 100,
+            "CurbWeight": spec.kg / 100,
+            "TopSpeed-mph": spec.mph,
+            "Time:0-60-sec": seconds,
+            "BaseCost": car["BaseCost"] * ratio,
+        }.items():
+            db.execute(f'UPDATE Data_Car SET "{column}" = ? WHERE Id = ?', (value, cid))
+        body = db.execute("SELECT CarBodyID FROM List_UpgradeCarBody WHERE Ordinal = ? AND IsStock = 1", (cid,)).fetchone()[0]
+        db.execute("UPDATE List_UpgradeCarBodyWeight SET Mass = ? WHERE CarBodyId = ? AND IsStock = 1", (spec.kg, body))
+        low, high = box
+        for column, value in {
+            "ModelWheelbase": dims.wheelbase,
+            "ModelFrontTrackOuter": dims.track_outer,
+            "ModelRearTrackOuter": dims.rear_track_outer or dims.track_outer,
+            "BottomCenterWheelbasePosZ": dims.mid_z,
+            **{f"PristineBoundingBoxMin{a}": float(v) for a, v in zip("XYZ", low, strict=True)},
+            **{f"PristineBoundingBoxMax{a}": float(v) for a, v in zip("XYZ", high, strict=True)},
+        }.items():
+            db.execute(f"UPDATE Data_CarBody SET {column} = ? WHERE Id = ?", (value, body))
+        db.commit()
+    finally:
+        db.close()
+    return out
+
+
+def game_folder(given: Path | None = None) -> Path | None:
+    """Hot Pursuit (2010): the given folder, else Steam's libraries."""
+    if given is not None:
+        return Path(given) if (Path(given) / "VEHICLES").is_dir() else None
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as key:
+            steam = Path(winreg.QueryValueEx(key, "SteamPath")[0])
+    except OSError:
+        return None
+    text = ""
+    for name in ("steamapps/libraryfolders.vdf", "config/libraryfolders.vdf"):
+        if (steam / name).is_file():
+            text += (steam / name).read_text(encoding="utf-8", errors="replace")
+    for library in [str(steam), *re.findall(r'"path"\s+"([^"]+)"', text)]:
+        folder = Path(library.replace("\\\\", "\\")) / "steamapps" / "common" / STEAM
+        if (folder / "VEHICLES").is_dir():
+            return folder
+    return None
+
+
+def prepare(args, spec: Spec, game: Path, base_db: Path, work: Path, log=print, *, police: bool = False):
+    """(port_car.PreparedCar, the sheet its atlas is)"""
+    folder = work / spec.media
+    folder.mkdir(parents=True, exist_ok=True)
+    car, dims, sheet = nfs_hp.read_car(game, folder, spec, police=police)
+    points = [v.position for s in car.body for v in s.lod0_vertices]
+    box = [min(p[i] for p in points) for i in range(3)], [max(p[i] for p in points) for i in range(3)]
+    gamedb = car_database(base_db, spec, dims, box, folder / "gamedb.slt")
+    path = game / "VEHICLES" / f"VEH_{spec.car}_MS.BIN"
+    source = port_car.Source(GAME, "Hot Pursuit", str(path), path.stat().st_size, 1, "car")
+    host, sound, choice, info = port_car._pick_hosts(args, spec.media, "FM4", folder, gamedb, [], log, car=car, dims=dims)
+    return port_car.PreparedCar(spec.media, source, folder, car, dims, gamedb, host, sound, choice, info=info), sheet
+
+
+def convert(stream, entries, spec: Spec, game: Path, base_db: Path, isos: list[Path], work: Path, dsf: Path, log=print, *, kind=None):
+    """(the car's three entries, its report); `kind`: a police version (police.KINDS)."""
+    options = ["--dsf", str(dsf), "--out", str(work / "unused.sp"), "--car", spec.media]
+    options += ["--vehicle-buffer", "--damage", "hull", "--glass-links", "--no-chase-cabin"]
+    args = port_car.build_parser().parse_args(options)
+    args.police = kind
+    prep, sheet = prepare(args, spec, game, base_db, work, log, police=kind is not None)
+    plan, why = port_car.forza_sound_plan(
+        args, stream, entries, spec.base, "FM4", prep.folder, base_db, isos, None, log, info=prep.info
+    )
+    if plan is not None:  # its own bank, not the base car's: both may be in the game at once
+        plan.media, plan.game = spec.media, GAME.lower()
+        plan.namespace = engine_sound.car_namespace(plan.game, plan.media, plan.kind)
+    limits = port_car.build_limits(stream, entries, args)
+    with fm.scene_atlas(prep.folder, nfs_hp.SIZE, nfs_hp.SIZE, sheet.raw):
+        return port_car.build_car(
+            stream,
+            entries,
+            prep.host,
+            SPOOL,
+            prep.car,
+            prep.dims,
+            args,
+            *limits,
+            log,
+            gamedb=prep.gamedb,
+            sound=prep.sound,
+            forza_sound=plan,
+            forza_sound_report=why,
+            game="FM4",
+            info=prep.info,
+        ), prep
+
+
+def images(archive: Path, spec: Spec, game: Path, backdrop, png: Path) -> dict[str, bytes]:
+    from dsfforza.game import gui_assets as gui
+
+    emblem = nfs_hp.badge(game, spec)
+    if emblem is not None:
+        logo = gui.Image(*emblem.size, bytearray(emblem.tobytes()))
+    else:
+        logo = gui.maker_badge(gui.dsf_make(spec.make, spec.model))
+    badge = gui.badge_glyph(logo)
+    plate = gui.nameplate(spec.model)
+    plate.kind = "plate"
+    picture = gui.finish_picture(gui.render_car(archive, SPOOL), badge, plate, backdrop, fh4.template(), png)
+    return {dsfcar.BADGE: dsfcar._png_bytes(badge), dsfcar.PLATE: dsfcar._png_bytes(plate), dsfcar.PICTURE: picture}
+
+
+def build(dsf: Path, out: Path, game: Path, base_db: Path, isos: list[Path], names=None, log=print) -> list[Path]:
+    """The packages of the cars (all, or `names`) in `out`/packages; a car of POLICE gives two."""
+    from dsfforza.formats.chnk import read_chunk, write_chunk
+    from dsfforza.game import gui_assets as gui
+
+    folder, work = out / "packages", out / "work"
+    folder.mkdir(parents=True, exist_ok=True)
+    backdrop = gui.vanilla_backdrop()
+    made = []
+    for media, spec in CARS.items():
+        if names and media not in {n.lower() for n in names}:
+            continue
+        for police in (None, POLICE[media]) if media in POLICE else (None,):
+            kind = police[0] if police else None
+            here = work / ("police" if kind else "civilian") / spec.media
+            shutil.rmtree(here, ignore_errors=True)
+            here.mkdir(parents=True)
+            lines: list[str] = []
+            with dsf.open("rb") as stream:
+                root = read_chunk(stream, 0)
+                (clones, report), prep = convert(
+                    stream, root.entries, spec, game, base_db, isos, here, dsf, lines.append, kind=kind
+                )
+                chunk, archive = here / "car.chnk", here / "car.sp"
+                with chunk.open("wb") as handle:
+                    write_chunk(handle, stream, clones, root.version)
+                vsct = port_car.vsct_spec_from_dict(report.get("vsct"))
+                port_car.clone_vehicle.register_clones(stream, root.entries, clones, prep.host, SPOOL, vsct=vsct)
+                memo: dict = {}
+                version = port_car.vehicle_spool.output_version(root.entries, memo, merged=True)
+                with archive.open("wb") as handle:
+                    write_chunk(handle, stream, root.entries, version, memo)
+            (here / "log.txt").write_text("\n".join(lines), encoding="utf-8")
+            ok, text = port_car.run_lint(archive, SPOOL, dsf, prep.host, plain_glass=port_batch.plain_glass(report))
+            if not ok:
+                raise ValueError(f"{spec.media}: {text}")
+            category_id = car_package.POLICE_CATEGORY if kind else None
+            model_id, car_sp = car_package.make_bytes(chunk, None, prep.host, dsf, category_id, vsct_override=vsct)
+            garage = {"handling": report.get("handling") or {}, "vehicle_stats": report.get("vehicle_stats")}
+            manifest = {
+                "format": dsfcar.FORMAT,
+                "format_version": dsfcar.FORMAT_VERSION,
+                "key": dsfcar.key_of(GAME, spec.media, bool(kind)),
+                "version": 1,
+                "car": {"file": dsfcar.CAR, "sha256": "", "model_id": model_id, "host": prep.host},
+                "names": {
+                    "display": spec.display + (" Police" if kind else ""),
+                    "make": spec.make.upper(),
+                    "model": spec.model.upper(),
+                    "year": spec.year,
+                    "maker_group": spec.make.upper(),
+                },
+                "garage": dsfcar._garage_manifest_fields(garage),
+                "requires": [*dsfcar.PIPELINE_REQUIRES, *dsfcar.shader_requirements(car_sp)],
+                "source": {"pipeline": "dsfforza", "game": GAME, "media": spec.media, "plate_source": "text"},
+                **({"police": kind} if kind else {}),
+            }
+            path = folder / f"{manifest['key']}{dsfcar.SUFFIX}"
+            path = dsfcar.write(path, manifest, car_sp, images(archive, spec, game, backdrop, here / "garage.png"))
+            if problems := dsfcar.validate(path):
+                raise ValueError(f"{path.name}: {problems}")
+            sound = (report.get("forza_sound") or {}).get("ok")
+            log(f"{path.name}: {path.stat().st_size / 1e6:.1f} MB, sound {'its own' if sound else 'the host'}")
+            made.append(path)
+    return made
+
+
+def main(argv: list[str] | None = None) -> int:
+    from dsfforza.game import game_paths
+
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
+    parser.add_argument("--game", type=Path, help="Hot Pursuit's folder (default: Steam's)")
+    parser.add_argument("--db", type=Path, required=True, help="FM4's game database, with its DLC (gamedb.slt)")
+    parser.add_argument("--iso", type=Path, action="append", default=[], help="FM4's discs, for the engine sounds")
+    parser.add_argument("--car", action="append", help="only this one (its media name)")
+    parser.add_argument("--out", type=Path, default=REPO / "out" / "build-hp")
+    args = parser.parse_args(argv)
+    game = game_folder(args.game)
+    if game is None:
+        parser.error("Hot Pursuit (2010) not found: give --game")
+    build(game_paths.vanilla(game_paths.game_archive(), quiet=True), args.out, game, args.db, args.iso, args.car)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
