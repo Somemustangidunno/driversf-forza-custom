@@ -11,8 +11,8 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
   neither every car is automatic, and without a clutch pedal the clutch works by itself. The plugin sees what is there from its use.
 - Escaping the police takes the time the countdown shows: at a high felony level it was over after the 20 seconds of the level the pursuit started at.
 - The gear on the HUD stays white in the last gear (there is none to shift up to) and is crimson from 90% of the highest rpm there.
-- Nameplates: the LP Lamborghinis have their badge with black characters under the name, 19 cars whose badge was faded have Hot Pursuit's logo (with that game installed), and the Miura P400 says Miura only.
-- No front plate on the Jaguar E-Type S1 and both XKR-S.
+- Nameplates: the LP Lamborghinis have their badge with black characters under the name, 19 cars whose badge was faded have Hot Pursuit's logo (with that game installed), and the Miura P400 and 18 others no longer repeat their maker under its crest.
+- No front plate on the Jaguar E-Type S1, both XKR-S and the Clio V6; the Clio RS 197 has its front plate in full size.
 - No stripes on police cars: the F430 Scuderia, the GSX and the Zonda Cinque had theirs back in the first v1.1.0 builds.
 - Spike strips at some roadblocks from felony level 4: 35% damage, and the car spins to a halt and stands for 2.5 seconds. A line on the screen says so; an EMP does the same.
 - Police EMPs: one interceptor in four and a rare sports car has one, a single shot each and 90 seconds between any two. It locks on for 5 seconds; a hit takes 25% health, shoves the car sideways and makes its

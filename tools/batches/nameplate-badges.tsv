@@ -1,5 +1,6 @@
 # The real badge on a car's nameplate (gui_assets.badge_table): media, which badge, the word under it. Chosen by eye 2026-12-27.
 # badge: auto (the extractor's), - (none: it names the maker or a part, not the car), or the number of the badge on the car.
+# 0[56-100,0-100]: that part of the badge (% of its width, height), where it names the maker too: the crest over it does (the user, 2026-12-28).
 # badge: lp:... for the LP Lamborghinis (game/lp_badges.py). A car with "-" and a row in hp-nameplates.tsv has Hot Pursuit's logo (2026-12-28).
 # word: for a badge that is only a trim or engine name (SRT8, RS).
 ALF_Giulietta_11	0	
@@ -7,7 +8,7 @@ ALF_Montreal_70	-
 ALF_Spider_86	-	
 AMC_Gremlin_73	-	
 AST_DB5Vantage_64	1	DB5
-AST_V8Vantage_77	1	VANTAGE
+AST_V8Vantage_77	-	
 AUD_LCESportQuattro_83	-	
 AUD_R8GT_11	auto	R8
 AUD_S4_00	-	
@@ -68,7 +69,7 @@ FIA_PuntoEvoSport_10	0
 FOR_10_Mustang_04	-	
 FOR_1_Fusion_11	0	
 FOR_CountrySquire_66	1	
-FOR_Coupe_40	2	
+FOR_Coupe_40	2[51-100,0-100]	COUPE
 FOR_F100_56	0	F100
 FOR_FocusRS500_10	auto	FOCUS RS500
 FOR_FocusRS_09	auto	FOCUS
@@ -97,7 +98,7 @@ HUM_H1Alpha_06	-
 HYU_GenesisCoupe_10	-	
 HYU_GenesisCoupeForza_10	-	
 HYU_Veloster_12	auto	VELOSTER
-JAG_Etype_61	0	
+JAG_Etype_61	0[0-100,0-32]	S1
 JAG_XFR_10	auto	XFR
 JAG_XJ220_93	0	
 JAG_XKRS_09	auto	XKR-S
@@ -120,24 +121,24 @@ LR_RangeRover_08	-
 LR_RangeRover_12	-	
 MAS_Ghibli_97	0	
 MAS_GranSport_06	1	
-MAZ_RX3_73	0	
-MAZ_RX7_85	1	
+MAZ_RX3_73	0[56-100,0-100]	
+MAZ_RX7_85	1[27-100,0-100]	
 MER_190E_90	0	190E
 MER_C63AMG_12	-	
 MIN_CoupeJCW_12	auto	COUPE
-MIT_EclipseGSX_95	auto	ECLIPSE
+MIT_EclipseGSX_95	0	ECLIPSE
 MIT_EclipseGTS_03	auto	ECLIPSE
-MIT_FTO_98	auto	FTO
-MIT_GalantVR4_92	auto	GALANT
+MIT_FTO_98	2	FTO
+MIT_GalantVR4_92	2	VR-4
 MIT_LancerEvoVIIIMR_04	auto	LANCER EVO VIII
 NIS_240SX_94	auto	240SX
 NIS_510_70	0	DATSUN
 NIS_Fairlady432Z_69	-	
 NIS_FairladyZvSTwinTurbo_94	auto	FAIRLADY Z
 NIS_Micra_11	-	
-NIS_R390_98	0	
+NIS_R390_98	0[0-100,41-100]	
 NIS_Skyline2000GTR_71	-	
-NIS_SkylineGTR_93	auto	SKYLINE GT-R
+NIS_SkylineGTR_93	1	SKYLINE
 NIS_SkylineGTRVspec_95	auto	SKYLINE GT-R
 NIS_SkylineGTRVSpecII_02	auto	SKYLINE GT-R
 PAG_ZondaCinque_09	1	
@@ -204,3 +205,12 @@ AST_V12Vantage_10	-
 MER_SL65AMG_09	-	
 NIS_370Z_10	-	
 BMW_Z4_11	-	
+LAM_DiabloGTR_99	3	DIABLO
+MAZ_RX7_90	1	
+AMC_Pacer_77	3	
+GMC_Typhoon_93	1	
+POR_914_70	-	
+FIA_131AbarthStradale_80	0	131
+REN_Clio_03	1	
+TOY_2000GT_69	-	
+TOY_MR2SC_89	0[53-100,0-100]	

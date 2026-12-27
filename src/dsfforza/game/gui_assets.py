@@ -1970,6 +1970,21 @@ BADGE_TABLE = REPO / "tools" / "batches" / "nameplate-badges.tsv"
 BADGE_LINE_H, BADGE_LINE_GAP = 11, 1  # px of the 34 a second line under the badge takes
 
 
+# A badge's number, and the part of it that is kept when it names the maker too, in % of its width and height: 0[56-100,0-100]
+BADGE_PART = re.compile(r"(\d+)(?:\[(\d+)-(\d+),(\d+)-(\d+)\])?")
+
+
+def badge_part(badge: np.ndarray, part: re.Match) -> np.ndarray:
+    """The part of a badge its row keeps, cut to what is drawn there."""
+    if part[2] is None:
+        return badge
+    height, width = badge.shape[:2]
+    x0, x1, y0, y1 = (int(v) for v in part.groups()[1:])
+    badge = badge[height * y0 // 100 : height * y1 // 100, width * x0 // 100 : width * x1 // 100]
+    ys, xs = np.nonzero(badge[..., 3] >= 32)
+    return badge[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1].copy()
+
+
 def badge_table(path: Path = BADGE_TABLE) -> dict[str, tuple[str, str]]:
     """{media lower: (badge: "auto", "-" or its number in _extract_emblem_clusters, the word under it)}."""
     try:
@@ -2011,11 +2026,11 @@ def _emblem_plate_task(args: tuple) -> tuple[str, Image | None]:
         plate, word = Image(*stock), ""
     elif badge == "-" or car_dir is None:
         return media, None
-    elif badge.isdigit():
+    elif part := BADGE_PART.fullmatch(badge):
         clusters = _extract_emblem_clusters(Path(car_dir), media, gamedbs=gamedbs)
-        if int(badge) >= len(clusters):
+        if int(part[1]) >= len(clusters):
             return media, None
-        plate = Image.from_array(clusters[int(badge)]["img"]).fit(*EMBLEM_PLATE_BOX)
+        plate = Image.from_array(badge_part(clusters[int(part[1])]["img"], part)).fit(*EMBLEM_PLATE_BOX)
     elif badge.startswith("lp:"):
         from dsfforza.game import lp_badges
 

@@ -2191,9 +2191,10 @@ NO_FRONT_PLATE = frozenset(
         "mer_c63amg_12",  # the Black Series (the user, 2026-12-27)
         "chr_jeepgcsrt8_12",  # the Grand Cherokee SRT8 WK2 (the user, 2026-12-27)
         "aud_r8spyder_11",  # Hot Pursuit's (the user, 2026-12-27)
-        "jag_etype_61",  # these three: the user, 2026-12-28
+        "jag_etype_61",  # these four: the user, 2026-12-28
         "jag_xkrs_09",
         "jag_xkrs_12",
+        "ren_clio_03",  # the V6
         "bmw_2002turbo_73",  # these nine: the user, 2026-12-27
         "bmw_m3e92_08",
         "bow_nemesisexr_12",
@@ -2570,6 +2571,8 @@ PLATE_PLACEMENT: dict = {
     "peu_308gti_11": {"front": {"at": [0.0, 0.1043]}},
     # Hot Pursuit gives the concept none; the recess taken for its place is 22 cm wide
     "por_918concept_10": {"rear": {"at": [0.0, 0.475]}},
+    # its flat strip is 10 cm high, which made the plate 20 cm wide (the user, 2026-12-28)
+    "ren_clio197_07": {"front": {"at": [0.0, 0.3291]}},
     "ruf_rgt8_11": {"rear": {"at": [0.0, 0.2978]}},
     "saa_93aero_02": {"rear": {"at": [0.0, 0.5996]}},
     "saa_93turbox_08": {"rear": {"at": [0.0, 0.6502]}},
