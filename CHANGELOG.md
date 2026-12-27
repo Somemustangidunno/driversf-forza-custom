@@ -19,6 +19,8 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
   headlights flicker. Out of its range or aim, or with the unit taken out, it misses. (Sounds of your own: `dsfcars\sounds\emp`.)
 - Garage cards show each car's class and performance index on Forza Motorsport 4's scale, whatever game it is from, the felony level it draws and its
   transmission (blue arrows: an automatic with paddles).
+- With a wheel, automatics, and dual clutch and automated manual cars left in D, shift for comfort: at about 38% of the highest rpm with a light foot, 60% at half to two thirds of the pedal, and as late
+  as before when floored (every car shifted at 95% or later until now). `[gearbox] comfort=0` turns it off.
 - Automatics that have paddles take them, as the real ones do in D: a pulled gear is held for 8 seconds, with a kickdown on the floored pedal.
 - The driver's hands match the gearbox: paddles in race cars, dual clutch and automated manuals, no stick shifting in automatics.
 - Nameplates: Hot Pursuit's model logos for cars that had plain lettering; nine logos that stood far too low (Chevrolet Volt, Alfa 8C, Taurus SHO ...) are in place.

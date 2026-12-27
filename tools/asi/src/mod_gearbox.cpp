@@ -52,7 +52,7 @@ constexpr int kPScripted = 0xD6D, kPFrozen = 0xD6E;
 // Step state S.
 constexpr int kSDrive = 0xD8, kSBrake = 0xDC;
 // Gearbox E. The ratios are speed per rpm: they rise with the gear.
-constexpr int kIdle = 0x04, kRedline = 0x08, kGears = 0x0C, kRatio = 0x10, kUpshiftAt = 0x34, kFinal = 0x44,
+constexpr int kIdle = 0x04, kRedline = 0x08, kGears = 0x0C, kRatio = 0x10, kDownshiftAt = 0x30, kUpshiftAt = 0x34, kFinal = 0x44,
               kWheel = 0x48, kClutchClose = 0x70, kShiftSteps = 0x74, kClutchOpening = 0x8D, kClutch = 0x90,
               kRpm = 0x94, kGear = 0x98, kShiftTimer = 0xB4, kSpeed = 0xB8, kShifting = 0xC4;
 constexpr int kSlots = 6;    // forward gears E holds
@@ -546,6 +546,49 @@ void take_paddles(Byte* box)
     shift_to(box, want);
 }
 
+// ---- an automatic left in D --------------------------------------------------------
+// The game shifts up at a share of the redline between E + 0x34 (no pedal) and + 0x3C (floored), and down when the lower gear would turn under
+// + 0x30 to + 0x38: 0.95, 0.99, 0.85 and 0.85 in every car, a race car's way however light the foot. A road car's box in D shifts early for a
+// light foot and late for a floored one, with its shifts down on a line well under the shifts up. No maker's chart was found: the ends of the
+// line are chosen (the user, 2026-12-28) about what owners see of a dual clutch in D: up at 2000 rpm or so, down at 1100. Floored it is the
+// game's own. Race boxes, manual cars and a driver on the paddles are not concerned.
+constexpr float kLightUp = 0.33f, kFullUp = 0.93f;  // of the redline; between them by the pedal to the power of 1.5
+constexpr float kDownLine = 0.75f;                  // of the shift up's line: where the lower gear goes back in
+constexpr float kFloored = 0.95f;                   // of the pedal's travel
+constexpr float kLug = 1.35f;                       // times idle: no higher gear that would turn slower
+constexpr float kFootUp = 0.12f, kFootDown = 0.02f;  // a step (0.04 s): the box takes a pressed pedal quickly, a lifted one over 2 s
+constexpr int kDwellUp = 15, kDwellDown = 4;        // steps after a shift before the next up, down
+bool g_comfort = true;            // [gearbox] comfort
+float g_foot = 0;                 // the pedal as the box takes it
+int g_dwell = 0;                  // steps since the last shift
+
+float up_line(float foot) { return kLightUp + (kFullUp - kLightUp) * foot * sqrtf(foot); }
+
+// Called every step; whether this box shifts for comfort now.
+bool in_comfort(Byte* car)
+{
+    const float pedal = at<float>(car, kPThrottle);
+    g_foot = pedal > g_foot ? min(pedal, g_foot + kFootUp) : max(max(pedal, 0.0f), g_foot - kFootDown);
+    ++g_dwell;
+    const LONG type = g_car_type;
+    return g_comfort && !g_off && g_wheel && (type == kAuto || type == kTip || type == kDct || type == kAmt) && !paddle_mode() && g_foot < kFloored;
+}
+
+void comfort_shift(Byte* car, Byte* box)
+{
+    const int gear = real_gear(box);
+    if (gear < 1 || at<Byte>(box, kShifting)) return;
+    const float redline = at<float>(box, kRedline), line = up_line(g_foot) * redline;
+    if (gear < gears(box) && g_dwell > kDwellUp && at<float>(car, kPBrake) < kPedalRest && rpm_in(box, gear) > line &&
+        rpm_in(box, gear + 1) > kLug * at<float>(box, kIdle)) {
+        shift_to(box, gear + 1);
+        g_dwell = 0;
+    } else if (gear > 1 && g_dwell > kDwellDown && rpm_in(box, gear - 1) < kDownLine * line) {
+        shift_to(box, gear - 1);
+        g_dwell = 0;
+    }
+}
+
 // ---- the three calls -------------------------------------------------------------
 
 ControlsFn g_controls = reinterpret_cast<ControlsFn>(kControls);
@@ -667,6 +710,13 @@ void __fastcall hook_shift(Byte* box, void*, float a1, float a2, uint32_t a3, fl
     if (lever_mode()) return;
     const int gear = real_gear(box), timer = at<int>(box, kShiftTimer);
     const Byte shifting = at<Byte>(box, kShifting), opening = at<Byte>(box, kClutchOpening);
+    float points[4];
+    const bool comfort = in_comfort(car);
+    if (comfort) {  // the game's own part is then only first gear and reverse
+        static const float kNever[4] = {-1, 10, -1, 10};
+        memcpy(points, box + kDownshiftAt, sizeof points);
+        memcpy(box + kDownshiftAt, kNever, sizeof points);
+    }
     if (gear < kSlots || g_box.extra == 0) {
         g_shift(box, a1, a2, a3, a4, a5, a6);
     } else {
@@ -684,6 +734,11 @@ void __fastcall hook_shift(Byte* box, void*, float a1, float a2, uint32_t a3, fl
         r[5] = fifth;
         at<int>(box, kGears) = kSlots;
         set_gear(box, seen < 4 ? seen : gear + seen - 5);
+    }
+    if (comfort) {
+        memcpy(box + kDownshiftAt, points, sizeof points);
+        if (real_gear(box) == gear) comfort_shift(car, box);
+        return;
     }
     const int now = real_gear(box);
     if (now == gear || !paddle_mode()) return;
@@ -889,6 +944,7 @@ void mod_gearbox_init()
     static const Byte kRecordBytes[5] = {0xE8, 0x61, 0x80, 0x2F, 0x00};
     if (!patch_call(kRecordCall, reinterpret_cast<void*>(&hook_record), kRecordBytes)) dsf_log("gearbox: the shift animations stay the stick's");
     g_switch = cfg_bool("gearbox", "handbrake_toggle", true);
+    g_comfort = cfg_bool("gearbox", "comfort", true);
     char wheel[MAX_PATH];  // written by tools/wheel_setup.py
     _snprintf_s(wheel, sizeof wheel, _TRUNCATE, "%s\\dsfcars-wheel.ini", dsf_plugin_dir());
     g_cfg = read_config(wheel, g_cfg);
@@ -1303,6 +1359,57 @@ int mod_gearbox_selftest()
     g_car = nullptr;
     for (int i = 0; i < 60; ++i) step(40, 1, 0);
     GB(at<int>(box, kGear) > 2);
+
+    // Left in D: early shifts for a light foot, the game's own for a floored one, no hunting, a kickdown, and down again on the way to a stop.
+    g_wheel = 1;
+    static const Type kInD[] = {kAuto, kTip, kDct, kAmt};
+    static const float kFeet[] = {0.2f, 0.4f, 0.6f, 0.8f, 1.0f};
+    for (const Type type : kInD) {
+        float last = 0;
+        for (const float foot : kFeet) {
+            fresh(type);
+            g_foot = 0;
+            float speed = 1, least = 9, most = 0;
+            for (int i = 0; i < 25; ++i) step(speed, foot, 0);
+            for (int i = 0; i < 4000 && at<int>(box, kGear) < 5; ++i) {
+                const int was = at<int>(box, kGear);
+                const float share = rpm_in(box, was) / 8000;
+                step(speed += 0.01f + 0.08f * foot, foot, 0);
+                if (at<int>(box, kGear) < was) ++errors;
+                if (at<int>(box, kGear) > was && was > 1) least = min(least, share), most = max(most, share);
+            }
+            GB(at<int>(box, kGear) == 5 && least > last && most < 1.02f && (foot == 1 ? least > 0.88f : fabsf(least - up_line(foot)) < 0.04f));
+            dsf_log("gearbox: type %d, pedal %.1f: up at %.2f to %.2f of the redline", type, foot, least, most);
+            last = least;
+        }
+        // A steady speed: one gear, whatever the pedal does a little of.
+        fresh(type);
+        g_foot = 0;
+        for (int i = 0; i < 200; ++i) step(20, 0.25f, 0);
+        const int cruise = at<int>(box, kGear);
+        int shifts = 0;
+        for (int i = 0; i < 500; ++i) {
+            const int was = at<int>(box, kGear);
+            step(20, 0.25f + 0.05f * (i / 25 % 2), 0);
+            shifts += at<int>(box, kGear) != was;
+        }
+        GB(cruise >= 3 && shifts == 0 && at<int>(box, kGear) == cruise);
+        for (int i = 0; i < 25; ++i) step(20, 1, 0);  // floored: down within a second
+        const int kicked = at<int>(box, kGear);
+        GB(kicked < cruise);
+        dsf_log("gearbox: type %d at 72 km/h: gear %d, floored %d", type, cruise, kicked);
+        for (float speed = 20; speed > 0; speed -= 0.1f) step(speed, 0, 0.5f);
+        for (int i = 0; i < 25; ++i) step(0, 0, 0.0f);
+        GB(at<int>(box, kGear) <= 1);
+        GB(at<float>(box, kDownshiftAt) == .85f && at<float>(box, kUpshiftAt) == .95f && at<float>(box, 0x3C) == .95f);
+    }
+    g_comfort = false;
+    fresh(kAuto);
+    for (int i = 0; i < 200; ++i) step(20, 0.25f, 0);
+    dsf_log("gearbox: the game's own at 72 km/h, a light foot: gear %d", at<int>(box, kGear));
+    g_comfort = true;
+    fresh(kSeq);
+    g_wheel = 0;
 
     // The handbrake: one press puts it on, the next takes it off; another car starts without it.
     fresh(kManual);
