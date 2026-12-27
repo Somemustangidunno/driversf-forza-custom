@@ -53,7 +53,7 @@ def _logos(game: Path) -> dict[int, np.ndarray]:
 
 # The games' own logos, in UI/GROUPS: (bundle, the last digits of the texture's id)
 ORIGINAL, REMASTERED = ("623967.BNDL", 0x70E4656), ("1091124.BNDL", 0xE3C1B9E9)
-DXT5 = 0x4D  # DXGI's number for it, at +0x2C of a Remastered texture's header; the size is at +0x34
+B8G8R8A8 = 0x57  # DXGI's number for it, at +0x2C of a Remastered texture's header; the size is at +0x34
 
 
 @cache
@@ -68,10 +68,9 @@ def game_logo(game: Path, *, remastered: bool) -> np.ndarray | None:
         return None
     if remastered:
         (kind,), (w, h) = struct.unpack_from("<I", r.blocks[0], 0x2C), struct.unpack_from("<2H", r.blocks[0], 0x34)
-        if kind != DXT5:
+        if kind != B8G8R8A8:
             return None
-        rgba = dds.decode_dds(dds.dds_header(w, h, 1, None, b"DXT5") + r.blocks[1][: w * h])[2]
-        rgba = np.frombuffer(bytes(rgba), np.uint8).reshape(h, w, 4)
+        rgba = np.frombuffer(r.blocks[1], np.uint8, w * h * 4).reshape(h, w, 4)[..., [2, 1, 0, 3]]
     else:
         fourcc, w, h, data = nfs_car.texture(r)
         if fourcc.encode("latin1") == BGRA:

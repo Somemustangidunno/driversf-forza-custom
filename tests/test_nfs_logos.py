@@ -8,7 +8,7 @@ from unittest import mock
 
 import numpy as np
 
-from dsfforza.formats import dds, nfs_car
+from dsfforza.formats import nfs_car
 from dsfforza.game import gui_assets, nfs_logos
 
 
@@ -55,9 +55,9 @@ class NfsLogos(unittest.TestCase):
             (groups / nfs_logos.REMASTERED[0]).touch()
             nfs_logos.game_logo.cache_clear()
             again = nfs_car.Resource(
-                nfs_logos.REMASTERED[1], nfs_car.TEXTURE, [bytearray(96), dds.encode_dxt5(rgba.tobytes(), 512, 128)]
+                nfs_logos.REMASTERED[1], nfs_car.TEXTURE, [bytearray(96), rgba[..., [2, 1, 0, 3]].tobytes()]
             )
-            struct.pack_into("<I", again.blocks[0], 0x2C, nfs_logos.DXT5)
+            struct.pack_into("<I", again.blocks[0], 0x2C, nfs_logos.B8G8R8A8)
             struct.pack_into("<2H", again.blocks[0], 0x34, 512, 128)
             with mock.patch.object(nfs_car, "read", return_value=[_texture(number, rgba), again]):
                 for remastered in (False, True):
