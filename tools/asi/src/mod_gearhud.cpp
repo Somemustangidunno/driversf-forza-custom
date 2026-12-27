@@ -142,6 +142,19 @@ D3DCOLOR colour_at(float revs, bool last)
     return out;
 }
 
+// The limiter throws the revs about: red came and went every few frames (the user's clip, 2026-12-28: orange for one physics step of every four
+// or five). Once red it stays so until the revs are clearly lower or the gear changes.
+constexpr float kRedKept = 0.04f;
+
+float steadied(float revs, int gear, bool last)
+{
+    static int red_in = 0;  // the gear it is red in
+    const float at = last ? kLastRedAt : kRedAt;
+    if (revs >= at) red_in = gear;
+    else if (red_in != gear || revs < at - kRedKept) red_in = 0;
+    return red_in && revs < at ? at : revs;
+}
+
 // The sign for a back buffer of this size, with a red line under it while the handbrake is on.
 // gear: 0 reverse, 1 to 8, -1 neutral.
 int build_sign(Vertex* out, int gear, float revs, bool handbrake, char mode, bool last, float width, float height)
@@ -195,7 +208,7 @@ void draw(IDirect3DDevice9* device)
     D3DSURFACE_DESC size = {};
     back->GetDesc(&size);
     const float width = static_cast<float>(size.Width), height = static_cast<float>(size.Height);
-    int n = gearbox ? build_sign(vertices, gear, revs, handbrake, mode, last, width, height) : 0;
+    int n = gearbox ? build_sign(vertices, gear, steadied(revs, gear, last), handbrake, mode, last, width, height) : 0;
     n += emp_overlay(vertices + n, width, height);
     if (n && SUCCEEDED(device->CreateStateBlock(D3DSBT_ALL, &state)) && state) {
         device->GetRenderTarget(0, &target);
@@ -290,6 +303,9 @@ int mod_gearhud_selftest()
     const auto shown = [&](int gear, float revs, bool last = false) { build_sign(v, gear, revs, false, 0, last, 1920, 1080); return v[30].colour; };
     if (shown(4, 0.89f, true) != kWhite || shown(4, 0.91f, true) != kLastRed || shown(4, 1.0f, true) != kLastRed) ++errors;
     if (shown(3, 0.3f) != kWhite || shown(3, 0.65f) != kWhite || shown(3, 0.80f) != kGreen || shown(3, 0.89f) != kYellow || shown(3, 0.95f) != kOrange || shown(3, 0.97f) != kOrange || shown(3, 1.0f) != kRed) ++errors;
+    if (steadied(0.96f, 3, false) != 0.96f || steadied(0.99f, 3, false) != 0.99f || steadied(0.95f, 3, false) != kRedAt || steadied(0.93f, 3, false) != 0.93f ||
+        steadied(0.96f, 3, false) != 0.96f || steadied(0.99f, 3, false) != 0.99f || steadied(0.96f, 4, false) != 0.96f || steadied(0.91f, 5, true) != 0.91f ||
+        steadied(0.87f, 5, true) != kLastRedAt || steadied(0.85f, 5, true) != 0.85f) ++errors;
     if (shown(5, 1.0f) != kUnlit || shown(6, 1.0f) != kUnlit) ++errors;
     for (float r = 0.67f; r < 0.80f; r += 0.02f)  // on its way: the red share only falls
         if ((shown(3, r) >> 16 & 255) >= (shown(3, r - 0.02f) >> 16 & 255)) ++errors;
