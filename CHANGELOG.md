@@ -9,6 +9,9 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
   wheel. A G29 works as it is; `wheel-setup.cmd` sets up any other one (pedals, paddles, lever, buttons), with a shifter or handbrake of its own too.
 - Wheels that lack something drive every car too: without a lever the paddles shift manual cars, without paddles the lever shifts the paddle cars, with
   neither every car is automatic, and without a clutch pedal the clutch works by itself. The plugin sees what is there from its use.
+- Escaping the police takes the time the countdown shows: at a high felony level it was over after the 20 seconds of the level the pursuit started at.
+- The gear on the HUD stays white in the last gear (there is none to shift up to) and is crimson at the limiter there.
+- No stripes on police cars: the F430 Scuderia, the GSX and the Zonda Cinque had theirs back in the first v1.1.0 builds.
 - Spike strips at some roadblocks from felony level 4: 35% damage and a spin.
 - Police EMPs: one interceptor in four and a rare sports car has one, a single shot each and 90 seconds between any two. It locks on for 5 seconds; a hit takes 25% health, shoves the car sideways and makes its
   headlights flicker. Out of its range or aim, or with the unit taken out, it misses. (Sounds of your own: `dsfcars\sounds\emp`.)
@@ -21,7 +24,9 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 - Factory liveries on white cars are white again (the Audi Sport Quattro LCE, the CCGT, the Mugen Civic ...): they came out dark grey in the first v1.1.0 builds.
 - A manual car stands still when it is parked with a wheel connected: the game's own hold at a standstill stays on.
 - Hot Pursuit cars: the game's finest models, sharper textures, real mesh grilles, lamps where the game lights them, plates of Forza's size in their
-  places, and factory colours only (the one Hot Pursuit shows the car in, then its Forza sister's); the Veyron Grand Sport also in two-tone.
+  places, and the factory colours of the game's own lists; the Veyron Grand Sport also in two-tone. Panels the game paints black are black (diffusers, side blades), the
+  headlights shine from their lenses and the tail lights from their LEDs, the open cars have a windscreen frame and a dash without holes, and the displays
+  in the dash of their Forza sister work.
 - `--hot-pursuit`: 21 cars from Need for Speed: Hot Pursuit (2010) that no Forza game has, 18 with the cockpit of their Forza sister, eight with their moving spoilers, and two SFPD cars: the
   Carbon Motors E7, whose own lights are its sirens, and the Ford Police Interceptor Concept.
 - As the cop, the class of the suspect's car (traffic, sports, interceptor) sets the felony levels and the units that come.

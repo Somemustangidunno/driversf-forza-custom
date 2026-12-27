@@ -428,6 +428,7 @@ volatile LONG g_handbrake = 0;
 
 volatile LONG g_shown = -2;       // what the HUD shows: the gear, -2 before the car's first step
 volatile float g_revs = 0;
+volatile LONG g_last = 0;         // it is the car's highest gear
 int g_over = 0;                   // manual: gears above the lever's sixth, chosen with the paddles
 bool g_by_paddle = false;         // dct, amt, tip: the driver has taken over
 // An automatic's paddles (tip), as in a real one left in D: the gear is the driver's for a while after the last pull, then the box's
@@ -556,6 +557,7 @@ void publish(Byte* box, int gear)
 {
     const float redline = at<float>(box, kRedline);
     g_revs = redline > 0 ? at<float>(box, kRpm) / redline : 0;
+    InterlockedExchange(&g_last, gear >= gears(box));
     InterlockedExchange(&g_shown, gear);
 }
 
@@ -813,8 +815,9 @@ char shift_mode()
     return t == kDct || t == kAmt || t == kTip || paddles_shift_manual() ? (paddle_mode() ? 'M' : 'D') : 0;
 }
 
-bool gearbox_display(int* gear, float* revs, bool* handbrake, char* mode)
+bool gearbox_display(int* gear, float* revs, bool* handbrake, char* mode, bool* last)
 {
+    *last = g_last != 0;
     *mode = shift_mode();
     *handbrake = (g_switch || g_pulled >= 0) && g_handbrake;
     *gear = static_cast<int>(g_shown);
@@ -1049,7 +1052,7 @@ int mod_gearbox_selftest()
     GB(shift_mode() == 'D');
     g_paddle_used = 0;  // neither lever nor paddles: the game's automatic
     for (int i = 0; i < 60; ++i) step(40, 1, 0);
-    GB(at<int>(box, kGear) == by_itself && shift_mode() == 0);
+    GB(at<int>(box, kGear) == by_itself && shift_mode() == 0 && (g_last != 0) == (by_itself == gears(box)));
 
     // A wheel without paddles: the lever's gear goes into a dual clutch car, not when it would over-rev, and neutral gives it back.
     fresh(kDct);

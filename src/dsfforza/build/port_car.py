@@ -1646,6 +1646,7 @@ def _sport_roof_clearance(
                 hd_dash=hd_dash,
                 pod_source=gamedb,
                 rake_pose=car.scene.rake_pose if car.scene is not None else None,
+                dash_folder=car.scene.dash_folder if car.scene is not None else None,
             )
             if car.scene is not None:
                 for family, (gauge, calibration) in car.scene.gauges.items():

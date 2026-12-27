@@ -272,7 +272,13 @@ def _plan_entries(
             # The name table's name (the SFPD fork): the package's plate.png shows Forza's, unless the build knew the name already
             # (its plate then has the car's badge or its maker's typeface).
             old = n.get("renamed_from")
-            if old and (old.upper() != model or "plate_source" not in car["manifest"].get("source", {})):
+            source = car["manifest"].get("source", {})
+            logo = (
+                source.get("pipeline") == "dsfforza"
+                and source.get("plate_source") == "emblem"
+                and source.get("game") == "HP"
+            )
+            if old and not logo and (old.upper() != model or "plate_source" not in source):
                 path = _renamed_plate(folder, model)
             if path.is_file():
                 key = (model, path.read_bytes())

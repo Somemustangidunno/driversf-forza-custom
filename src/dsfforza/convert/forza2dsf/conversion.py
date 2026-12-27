@@ -935,6 +935,7 @@ def convert(
                         hd_dash=hd_dash,
                         pod_source=opts.pod_camera_db or payload(stream, child(child(full, "NONR"), "VO3D")),
                         rake_pose=car.scene.rake_pose if car.scene is not None else None,
+                        dash_folder=car.scene.dash_folder if car.scene is not None else None,
                     )
                     if car.scene is not None:
                         for family, (gauge, calibration) in car.scene.gauges.items():
@@ -1123,7 +1124,7 @@ def convert(
 
     if opts.textures:
         # Plates and damage can replace subsections. Resolve the final UVs and triangle IDs.
-        artwork = decals.plan(car.folder, car.body, lods, wheels, ctx=ctx)
+        artwork = decals.plan(car.folder, car.body, lods, wheels, ctx=ctx, police=bool(opts.police))
         if scene is not None:
             from dsfforza.convert import fh4_emblems
 

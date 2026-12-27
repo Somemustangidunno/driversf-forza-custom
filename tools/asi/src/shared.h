@@ -32,7 +32,7 @@ bool archive_package_loaded(int id);
 // simulation tick.
 void gearbox_player_car(uint8_t* gv);
 // The gear to show (-1 neutral, 0 reverse, 1 to 8) and the engine's speed as a share of its redline; false: show nothing.
-bool gearbox_display(int* gear, float* revs, bool* handbrake, char* mode);  // mode: 'D', 'M' or 0, a car with only one
+bool gearbox_display(int* gear, float* revs, bool* handbrake, char* mode, bool* last);  // last: the car has no higher gear; mode: 'D', 'M' or 0, a car with only one
 
 // mod_emp: a signal of the Felony Rework's EMP script (0 off, 1 locking on, 2 locking on but off its aim, 3 hit, 4 missed); 1: taken.
 int emp_signal(uint32_t signal);

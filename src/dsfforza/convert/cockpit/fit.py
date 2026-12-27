@@ -182,9 +182,11 @@ def fit(
     hd_dash: bool = False,
     pod_source: bytes | Path | None = None,
     rake_pose: tuple[float, float, float] | None = None,
+    dash_folder: Path | None = None,
 ) -> CockpitFit:
     """Measure the cockpit; `folder` (the extracted car) supplies the
-    CarAttribs.xml tick tables for the gauge calibration. `main_sections`
+    CarAttribs.xml tick tables for the gauge calibration, `dash_folder` (default
+    `folder`) the dash scene. `main_sections`
     (the main carbin) stands in when the cockpit carbin is a stub (its
     interior, seats and steering wheel at their finest LOD, main atlases) or
     lacks a steering wheel (the main carbin's, drawn flat). Gauges are Forza's
@@ -280,7 +282,16 @@ def fit(
         # display only on the steering wheel on a virtual display (wheel_display_pod).
         sight = [s for n, s in static.items() if n not in SKIP_SECTIONS and not LIGHT_SECTIONS.search(n)]
         digital_plan, digital_report, extra = digital_displays(
-            static, eye, folder, forza, wheel, gauges, version, sight, hd_dash=hd_dash, pod_source=pod_source
+            static,
+            eye,
+            dash_folder or folder,
+            forza,
+            wheel,
+            gauges,
+            version,
+            sight,
+            hd_dash=hd_dash,
+            pod_source=pod_source,
         )
         static.update(extra)
         if digital_plan is not None:

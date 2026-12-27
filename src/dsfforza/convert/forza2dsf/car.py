@@ -137,6 +137,7 @@ class SceneInputs:
     rake_pose: tuple[float, float, float] | None = None  # (y_pivot, mid_z, theta) applied by fh4._apply_rake_pitch
     plate_locators: tuple[PlateLocator, ...] = ()  # FH4 stock Plate base slabs (never in car.body)
     bare_front: bool = False  # the source car wears no front plate (nfs_hp)
+    dash_folder: Path | None = None  # the Forza car whose cockpit this one has: its displays' dash scene (nfs_hp)
     calipers: SceneCalipers | None = None  # FH4 stock non-spinning brake calipers
     forzavista: list = field(default_factory=list)  # FH4 SLOD for damage panels in the full entry
 

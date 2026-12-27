@@ -42,11 +42,17 @@ if (-not (Test-Path -LiteralPath $VcVars)) {
 }
 New-Item -ItemType Directory -Force -Path $out, $obj | Out-Null
 
+# the files by response file: their names together are longer than a command line may be
+function Response($name, $files) {
+    $path = Join-Path $out "$name.rsp"
+    Set-Content -LiteralPath $path -Value $files -Encoding ascii
+    '@"' + $path + '"'
+}
 $sources = Get-ChildItem -LiteralPath $src -Filter *.cpp | Sort-Object Name | ForEach-Object { '"' + $_.FullName + '"' }
 $opt = if ($DebugBuild) { '/Od /Zi' } else { '/O2 /Oy-' }
-$cl = "cl /nologo /c /std:c++17 /EHsc- /GR- /GS- /MT /W3 /Brepro $opt /DWIN32 /D_WINDOWS /DNDEBUG /Fo`"$obj\\`" " + ($sources -join ' ')
+$cl = "cl /nologo /c /std:c++17 /EHsc- /GR- /GS- /MT /W3 /Brepro $opt /DWIN32 /D_WINDOWS /DNDEBUG /Fo`"$obj\\`" " + (Response 'cl' $sources)
 $objs = Get-ChildItem -LiteralPath $src -Filter *.cpp | Sort-Object Name | ForEach-Object { '"' + (Join-Path $obj ($_.BaseName + '.obj')) + '"' }
-$link = "link /nologo /DLL /Brepro /MACHINE:X86 /SAFESEH:NO /DYNAMICBASE:NO /INCREMENTAL:NO /OUT:`"$out\dsfcars.asi`" /DEBUG:NONE " + ($objs -join ' ') + ' kernel32.lib user32.lib'
+$link = "link /nologo /DLL /Brepro /MACHINE:X86 /SAFESEH:NO /DYNAMICBASE:NO /INCREMENTAL:NO /OUT:`"$out\dsfcars.asi`" /DEBUG:NONE " + (Response 'link' $objs) + ' kernel32.lib user32.lib'
 $cmd = "`"$VcVars`" >nul 2>nul && $cl && $link"
 
 $self = [Diagnostics.Process]::GetCurrentProcess()
@@ -65,8 +71,8 @@ if ($Test) {
     Get-ChildItem -LiteralPath $tobj -Filter *.obj | Remove-Item -Force
     $tsrc = @(Get-ChildItem -LiteralPath $src -Filter *.cpp | Where-Object Name -ne 'main.cpp' | Sort-Object Name) +
         @(Get-Item -LiteralPath (Join-Path $PSScriptRoot 'test\offline.cpp'))
-    $tcl = "cl /nologo /c /std:c++17 /EHsc- /GR- /GS- /MT /W3 /O2 /Oy- /DWIN32 /DNDEBUG /DDSF_OFFLINE_TEST /Fo`"$tobj\\`" " + (($tsrc | ForEach-Object { '"' + $_.FullName + '"' }) -join ' ')
-    $tlink = "link /nologo /MACHINE:X86 /SAFESEH:NO /BASE:0x20000000 /DYNAMICBASE:NO /INCREMENTAL:NO /OUT:`"$out\offline.exe`" " + (($tsrc | ForEach-Object { '"' + (Join-Path $tobj ($_.BaseName + '.obj')) + '"' }) -join ' ') + ' kernel32.lib user32.lib'
+    $tcl = "cl /nologo /c /std:c++17 /EHsc- /GR- /GS- /MT /W3 /O2 /Oy- /DWIN32 /DNDEBUG /DDSF_OFFLINE_TEST /Fo`"$tobj\\`" " + (Response 'cl-test' ($tsrc | ForEach-Object { '"' + $_.FullName + '"' }))
+    $tlink = "link /nologo /MACHINE:X86 /SAFESEH:NO /BASE:0x20000000 /DYNAMICBASE:NO /INCREMENTAL:NO /OUT:`"$out\offline.exe`" " + (Response 'link-test' ($tsrc | ForEach-Object { '"' + (Join-Path $tobj ($_.BaseName + '.obj')) + '"' })) + ' kernel32.lib user32.lib'
     cmd /c "`"$VcVars`" >nul 2>nul && $tcl && $tlink"
     if ($LASTEXITCODE -ne 0) { throw "test build failed ($LASTEXITCODE)" }
 }

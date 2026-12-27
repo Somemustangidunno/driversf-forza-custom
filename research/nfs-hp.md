@@ -63,10 +63,19 @@ E7 383155, Police Interceptor Concept 380372; from Remastered the Carrera 4 GTS 
 
 ## UV sets, lamp maps, patterns (confirmed-static, 2026-12-27)
 
-- UV set 0 is the lamp map's (the car's own last texture in the material). Over 22 cars the clear covers' lit area by set 0 is 20518 cm2 where such a
-  lamp is and 39 elsewhere; by set 1 1323 and 2419.
+- UV set 0 is the texture's in a textured shader and the lamp map's in an untextured one (`Glass`, paint); set 1 is the ambient occlusion's. The clear
+  covers' lit area by set 0 is 20518 cm2 where such a lamp is and 39 elsewhere over 22 cars; by set 1 1323 and 2419.
+- Head lamps are lit through their clear cover's map alone, the lamp bodies behind have no light of their own (`convert/nfs_lamps.py` lays the cover's
+  light on what is behind it). `Rearlights_Heightmap`: import 0 is the relief, 1 the lamp map (the LEDs), 4 the colour.
 - The lamp map's channels are lamps: green running lights and head lamps, red brakes (yellow: a tail lamp that is both), blue reversing. Every front
   cover of the 22 cars is lit in green alone. There is no indicator in it: amber lamp bodies are taken for those.
 - A `_Livery` shader that is no paint lays its colour texture by UV set 2; grilles repeat it there (their colour is flat, the pattern is the alpha).
 - A `Greyscale` overlay with a `1Bit` copy in the same place is an emblem drawn twice (cut out, then soft).
-- The per-car list of paints was not found. The cars' default colours are read off the pictures in `UI/IMAGES/CARSELECT`.
+- A painted panel (`*_ColourOverride*`) has two colours, in the light and in the shade; the second may be plain black (the black diffusers of the
+  Gallardos, the R8's blades): the first says what it is.
+- Paints (`game/nfs_paints.py`): in `VEHICLES/VEH_<id>_MS.BIN`, type 0x13 with a first import 0x1C64B (low 24 bits). Linear colours at 0x20 (shade) and
+  0x30 (light), the car select's swatch at 0x40, the metal at 0x94. A second colour is on the swatch only: 0xA56CC..D3 two-tone, 0xA56C3..CA striped.
+  The game's "custom colour" is no record. How much of either colour the converter takes (`IN_LIGHT`, `WHITE`) is by eye, TODO(fit).
+- `GAMEPLAY.BNDL`'s car record holds the logo and the nameplate (+0x38; the R8 Spyder's is 0, also in Remastered).
+- A borrowed Forza cockpit needs its Forza car's `digitalgauge` folder too (`SceneInputs.dash_folder`): without it a display in the dash samples the
+  cockpit's texture and shows pieces of its gauges.

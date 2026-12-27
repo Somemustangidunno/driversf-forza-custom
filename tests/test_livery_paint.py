@@ -2,10 +2,12 @@
 
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 import numpy as np
 
-from dsfforza.convert import dsf_materials, nfs_hp
+from dsfforza.convert import decals, dsf_materials, nfs_hp, nfs_lamps
 from dsfforza.convert import forza_materials as fm
 from dsfforza.formats import nfs_car
 
@@ -43,7 +45,26 @@ class HotPursuit(unittest.TestCase):
         """Green shines at the front, red and yellow at the back, blue reverses, and nothing is a lamp in the middle of the car."""
         lit = np.array([[0, 200, 0], [200, 190, 0], [180, 0, 0], [20, 20, 200], [0, 200, 0], [0, 5, 0]])
         z = np.array([1.9, -2.0, -2.0, -2.0, 0.2, 1.9])
-        self.assertEqual(nfs_hp.lamp_kinds(lit, z).tolist(), ["head", "tail", "tail", "reverse", "", ""])
+        shine = nfs_lamps.split_map(lit, z)
+        # 5 of 255 is the front's faint edge, nothing one sees
+        self.assertEqual(
+            {k: (v > 0.01).nonzero()[0].tolist() for k, v in shine.items()},
+            {"head": [0], "tail": [1, 2], "reverse": [3]},
+        )
+        self.assertEqual([shine["head"][0], shine["tail"][1], shine["reverse"][3]], [1, 1, 1])
+
+    def test_a_panels_own_colour(self):
+        """The last colour of a material's constants; the one before it where that is plain black (a black panel's shade); none if there is none."""
+
+        def constant(*floats):
+            block = np.array(floats, "<f4").tobytes()
+            resource = SimpleNamespace(imports=[(0, 0)], blocks=[block])
+            return nfs_hp.Source.constant(SimpleNamespace(car=SimpleNamespace(resources={7: resource})), 7)
+
+        self.assertEqual(constant(9, 9, 9, 9, 0, 0, 0, 1, 1, 0, 0, 1), (255, 0, 0))
+        black = constant(9, 9, 9, 9, 0.01, 0.01, 0.01, 1, 0, 0, 0, 1)
+        self.assertTrue(black is not None and 0 < max(black) < 40)
+        self.assertIsNone(constant(9, 9, 9, 9, 0, 0, 0, 1, 0, 0, 0, 1))
 
     def test_a_grille_is_cut_at_its_blocks(self):
         """Every piece of a repeated pattern lies on one block, and the pieces have the mesh's area."""
@@ -68,6 +89,19 @@ class HotPursuit(unittest.TestCase):
         self.assertTrue((block > -1e-9).all() and (block < 1 + 1e-9).all())
         p = cut.positions[cut.triangles]
         self.assertAlmostEqual(np.linalg.norm(np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]), axis=1).sum() / 2, 17.5)
+
+
+class PoliceInk(unittest.TestCase):
+    def test_light_pictures_on_the_paint_go(self):
+        """A stripe over the paint goes, a dark mesh on it and what no paint shows stay."""
+        image = np.zeros((32, 32, 4), np.uint8)
+        image[4:8], image[12:16], image[24:28] = (240, 240, 240, 255), (10, 10, 10, 255), (240, 240, 240, 255)
+        corners = np.array([[[0, 0], [1, 0], [1, 0.625]], [[0, 0], [1, 0.625], [0, 0.625]]])  # the paint: rows 0 to 19
+        sub = SimpleNamespace(lod=0, material="body", indices=[0])
+        with mock.patch.object(decals, "source_uv", return_value=corners):
+            out = decals._without_light_ink(image, [SimpleNamespace(subsections=[sub])], {0})
+        self.assertFalse(out[4:8, 2:-2, 3].any())
+        self.assertTrue(out[12:16, :, 3].all() and out[24:28, :, 3].all())
 
 
 if __name__ == "__main__":

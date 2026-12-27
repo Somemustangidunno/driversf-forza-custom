@@ -24,12 +24,15 @@ SEEN = 16  # the least alpha that counts as part of the logo
 
 
 @cache
-def table() -> dict[str, tuple[int, str]]:
-    """{media, lower case: (the logo's texture, the word under it)}"""
+def table() -> dict[str, tuple[int | str, str]]:
+    """{media, lower case: (the logo's texture, or "car:make:model" for that Forza car's own badge; the word under it)}"""
     rows = [
         line.split("\t") for line in TABLE.read_text(encoding="utf-8").splitlines() if line.strip() and line[0] != "#"
     ]
-    return {row[0].lower(): (int(row[1], 16), row[2].strip() if len(row) > 2 else "") for row in rows}
+    return {
+        row[0].lower(): (row[1] if ":" in row[1] else int(row[1], 16), row[2].strip() if len(row) > 2 else "")
+        for row in rows
+    }
 
 
 @cache
@@ -110,12 +113,27 @@ def _on_two_lines(rgba: np.ndarray) -> np.ndarray:
     return out
 
 
+def _forza_badge(car: str, make: str, model: str, under: str):
+    from dsfforza import REPO
+    from dsfforza.game import gui_assets as gui
+
+    folders = (REPO / "out" / "cache" / game / car for game in ("fm4", "fh1"))
+    folder = next((f for f in folders if f.is_dir()), None)
+    plate = gui.emblem_nameplate(folder, car, make, model)
+    if plate is not None:
+        plate = gui.badge_with_line(plate, under)
+        plate.kind = "plate"
+    return plate
+
+
 def nameplate(media: str, model: str):
     """The car's nameplate with its real logo (a gui_assets.Image), what tells it from its namesakes under it; None without one."""
     from dsfforza.build import nfs_hp
     from dsfforza.game import gui_assets as gui
 
     entry = table().get(media.lower())
+    if entry and isinstance(entry[0], str):
+        return _forza_badge(*entry[0].split(":"), entry[1])
     game = nfs_hp.game_folder() if entry else None
     rgba = _logos(game).get(entry[0]) if game else None
     if rgba is None:

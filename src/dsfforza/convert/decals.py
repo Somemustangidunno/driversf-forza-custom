@@ -29,6 +29,7 @@ COCKPIT_CUTOUT = frozenset(
 WHEEL = frozenset({"wheel_emblem", "wheel_emblem_v2"})
 EXTERIOR = BODY | TRIMS | CUTOUT
 PREFIX = "FORZA_Decal_"
+LIGHT_INK = 70  # of 255: a picture on the paint lighter than this shows on a black police car
 
 
 @dataclass(frozen=True)
@@ -752,7 +753,29 @@ def _pack_family(result, folder, family, groups, image, routes, *, drawn=False):
         result.textures[family] = pack(path, image, routes, repeat=family in groups)
 
 
-def plan(folder, sections, lods, wheels, *, encode=True, ctx=None):
+def _without_light_ink(image: np.ndarray, sections, lods) -> np.ndarray:
+    """The atlas with the light pictures on the body paint (stripes, lettering) left to the paint: a police car has none (the SFPD fork). Dark
+    ones, a painted mesh or a gap, stay."""
+    from dsfforza.convert import trim_art
+
+    h, w = image.shape[:2]
+    under = np.zeros((h, w), bool)
+    for section in sections:
+        for sub in section.subsections:
+            if sub.lod in lods and sub.material.lower() in BODY and len(sub.indices):
+                uv = source_uv(section, sub)
+                if np.isfinite(uv).all():
+                    ys, xs, _ = trim_art.triangles_cells(image.shape, uv * (w, h))
+                    under[ys, xs] = True
+    light = under & (image[..., :3].max(2) > LIGHT_INK) & (image[..., 3] > 0)
+    for axis in (0, 1, 0, 1):  # and its soft edge: two texels
+        light |= np.roll(light, 1, axis) | np.roll(light, -1, axis)
+    out = image.copy()
+    out[light & under, 3] = 0
+    return out
+
+
+def plan(folder, sections, lods, wheels, *, encode=True, ctx=None, police=False):
     """`ctx`: the conversion's designs.Context (the SFPD fork): the atlas with the design's art in it, the Super Snake's badges."""
     result = Plan()
     atlases = fm.AtlasCache(folder, read_only=True, ctx=ctx)
@@ -785,6 +808,8 @@ def plan(folder, sections, lods, wheels, *, encode=True, ctx=None):
                         continue
                     image = np.frombuffer(raw, np.uint8).reshape(h, w, 4)
                     drawn = ctx is not None and family == fm.NODAMAGE and raw != plain.get(family)[2]
+                    if police and family == fm.NODAMAGE:
+                        image, drawn = _without_light_ink(image, sections, lods), True
                 uv = source_uv(section, sub)
                 if not np.isfinite(uv).all():
                     continue

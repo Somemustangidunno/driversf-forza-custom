@@ -1,6 +1,7 @@
 # The model logos of Need for Speed: Hot Pursuit (2010) on the nameplates (game/nfs_logos.py): media, the logo's texture (the last digits of its
 # id), the word under it ("-": nothing, not the generation either). Only for cars that would have plain lettering: a car's own badge and DSF's own logotypes stay. Chosen by eye 2026-12-28.
-# Hot Pursuit's own cars (it has none for the R8 Spyder)
+# Hot Pursuit's own cars (it has none for the R8 Spyder: its record has 0 there, in the Remastered too; so the R8's badge in Forza)
+AUD_R8Spyder_11	AUD_R8_08:Audi:R8	SPYDER
 AST_DBSVolante_09	50664	
 BEN_SupersportsConv_10	104452	
 BMW_M6Convertible_07	50663	

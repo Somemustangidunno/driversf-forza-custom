@@ -1,0 +1,57 @@
+// "Losing the cops in 50" takes the 50 seconds it shows.
+//
+// A getaway G (its tick is 0x7FF1xx) has its escape timer at G + 0x4A4: length, what is left (1 to 0), the share a tick takes, two
+// flags. The share is worked out once, when the pursuit starts (0x7FED58: 1 / (escape time x 40 ticks)), but the number on the HUD
+// is the escape time of the settings the pursuit has now (G + 0x204, sent with "escapingStarted", 0x7FF433), and the felony level
+// changes those (Getaway.SetSettings, 0x7FD810). A pursuit that started where 20 s are enough was over after 20 s at level 5 too,
+// with 31 on the clock (the user's clip, 2026-12-27). So the share is worked out again where a countdown starts: at the call that
+// asks whether the timer is still full.
+#include <stdint.h>
+
+#include "patch.h"
+
+namespace {
+
+constexpr uint32_t kFullCall = 0x007FF3F5;  // -> 0x007FD7F0, ecx = the timer
+constexpr uint8_t kFullBytes[5] = {0xE8, 0xF6, 0xE3, 0xFF, 0xFF};
+constexpr int kTimer = 0x4A4, kEscapeTime = 0x204;  // in the getaway
+constexpr float kTicks = 40.0f;  // a second, as the engine has it (0x00DD697C)
+
+struct Timer { float length, left, share; };
+
+bool __fastcall hook_full(Timer* timer)
+{
+    if (timer->left / timer->length != 1.0f) return false;
+    const float seconds = *reinterpret_cast<const float*>(reinterpret_cast<const uint8_t*>(timer) - kTimer + kEscapeTime);
+    if (seconds > 0) timer->share = 1.0f / (seconds * kTicks);
+    return true;
+}
+
+}  // namespace
+
+void mod_escape_init()
+{
+    const bool on = patch_call(kFullCall, reinterpret_cast<void*>(&hook_full), kFullBytes);
+    dsf_log("escape: the countdown %s", on ? "takes the time it shows" : "is the game's own");
+}
+
+#ifdef DSF_OFFLINE_TEST
+int mod_escape_selftest()
+{
+    alignas(16) static uint8_t getaway[0x500];
+    Timer& timer = *reinterpret_cast<Timer*>(getaway + kTimer);
+    timer = {1, 1, 1 / (20 * kTicks)};  // it started where 20 s are enough
+    *reinterpret_cast<float*>(getaway + kEscapeTime) = 50;
+    int errors = *reinterpret_cast<const uint8_t*>(kFullCall) != 0xE8 || bytes_equal(kFullCall, kFullBytes, 5);
+    using Full = bool(__thiscall*)(Timer*);  // through the patched call's target, as the engine reaches it
+    const auto full = reinterpret_cast<Full>(kFullCall + 5 + *reinterpret_cast<const int32_t*>(kFullCall + 1));
+    using Tick = void(__thiscall*)(Timer*);
+    int ticks = 0;
+    if (!full(&timer)) ++errors;
+    for (; timer.left > 0 && ticks < 4000; ++ticks) {
+        reinterpret_cast<Tick>(0x007FFB10)(&timer);  // the engine's own
+        if (full(&timer)) ++errors;
+    }
+    return errors + (ticks < 1998 || ticks > 2002);  // 50 s of 40 ticks
+}
+#endif

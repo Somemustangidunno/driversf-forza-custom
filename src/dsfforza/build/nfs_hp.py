@@ -12,7 +12,6 @@ import math
 import re
 import shutil
 import sqlite3
-from dataclasses import replace
 from pathlib import Path
 
 from dsfforza import REPO
@@ -20,7 +19,7 @@ from dsfforza.build import car_package, dsfcar, fh4, port_batch, port_car
 from dsfforza.convert import engine_sound, nfs_hp, paint
 from dsfforza.convert import forza_materials as fm
 from dsfforza.convert.nfs_hp import Spec
-from dsfforza.custom import gallardo
+from dsfforza.game import nfs_logos, nfs_paints
 
 GAME = "HP"
 SPOOL = 1  # the car's ID in its package; the car manager gives it its own
@@ -28,18 +27,9 @@ STEAM = "Need for Speed Hot Pursuit"
 
 BLACK, WHITE, SILVER, GREY = (12, 12, 14), (236, 236, 236), (168, 171, 175), (74, 78, 84)
 SOBER = (BLACK, WHITE, SILVER, GREY, (16, 28, 54), (92, 14, 22), (112, 96, 72), (54, 66, 58))
-# the Balboni's own, measured on it in Hot Pursuit (custom/gallardo.py)
 # Hot Pursuit's many small textures share one sheet: on 1024 x 1024 most of its artwork was drawn as flat colours (ART_MIN_SCALE_SHARE)
 ATLAS_SIZE = (2048, 1024)
 SAME_COLOUR = 16  # two paints this near (of 255 a channel) are one
-BALBONI = tuple(rgb for rgb, _, _ in gallardo.CARS["LAM_GallardoLP5502VB_09"]["colours"])
-SUPER_SNAKE = (
-    (250, 250, 250),
-    (194, 198, 198),
-    (5, 5, 5),
-    (88, 89, 89),
-    (220, 1, 1),
-)  # FM4's of the GT500 (2010) but the blues: its stripes are blue
 
 # hp id, media, make, model, year, the Forza car its other figures are of, kW, Nm, kg, mph
 CARS = {
@@ -60,7 +50,6 @@ CARS = {
             SOBER,
             (0, 0, 0.47, 0.98),
             built_in_lights=True,
-            paints_of="",
         ),
         Spec(
             321070,
@@ -73,7 +62,7 @@ CARS = {
             420,
             1555,
             185,
-            ((173, 174, 178),),
+            ((234, 234, 226),),
             cabin="POR_997Turbo_07",
         ),
         Spec(
@@ -87,7 +76,7 @@ CARS = {
             700,
             1670,
             195,
-            ((74, 56, 48),),
+            ((118, 106, 100),),
             cabin="POR_997Turbo_07",
             open_top=True,
         ),
@@ -102,8 +91,7 @@ CARS = {
             750,
             1490,
             199,
-            ((178, 179, 176),),
-            paints_of="",
+            ((164, 164, 158),),
         ),
         Spec(
             118196,
@@ -177,10 +165,10 @@ CARS = {
             1250,
             1990,
             253,
-            ((245, 242, 236),),
+            ((235, 235, 235),),
             cabin="BUG_Veyron_09",
             open_top=True,
-            second=(frozenset({0x9BC23677, 0x62E26F08, 0xEF359DDC}), (14, 14, 15)),
+            second=frozenset({0x9BC23677, 0x62E26F08, 0xEF359DDC}),
         ),
         Spec(
             380673,
@@ -208,7 +196,7 @@ CARS = {
             570,
             1810,
             191,
-            ((185, 185, 177),),
+            ((234, 234, 226),),
             cabin="AST_DBS_09",
             open_top=True,
         ),
@@ -252,7 +240,7 @@ CARS = {
             540,
             1530,
             199,
-            BALBONI,
+            ((255, 178, 0),),
             cabin="LAM_GallardoLP570_11",
             rear_drive=True,
             stripes=True,
@@ -268,10 +256,10 @@ CARS = {
             881,
             1789,
             205,
-            SUPER_SNAKE,
+            ((9, 136, 226),),
             cabin="FOR_ShelbyGT500_10",
             stripes=True,
-            paints_of="",
+            stripe_paints=True,
         ),
         Spec(
             383249,
@@ -318,7 +306,6 @@ CARS = {
             stripes=True,
             cabin="LAM_LP6704SV_10",
             open_top=True,
-            paints_of="",
         ),
         Spec(
             380931,
@@ -331,7 +318,7 @@ CARS = {
             366,
             1586,
             155,
-            ((44, 20, 28),),
+            ((63, 44, 50),),
             cabin="NIS_370Z_10",
             open_top=True,
         ),
@@ -377,7 +364,6 @@ CARS = {
             ((12, 12, 14),),
             cabin="FOR_TaurusSHO_10",
             light_bar=((-0.65, 1.515, -0.32), (0.65, 1.7, 0.1)),
-            paints_of="",
         ),
     )
 }
@@ -505,7 +491,6 @@ def game_emblem(game: Path, spec: Spec) -> bytes | None:
     """The garage card's logo of the game the car is from: the Remastered's where that has the car too (and the player has it), else
     Hot Pursuit's (the E7 and the SLR 722 are only in the 2010 game)."""
     from dsfforza.game import gui_assets as gui
-    from dsfforza.game import nfs_logos
 
     again = remastered_folder()
     logo = None
@@ -518,30 +503,23 @@ def game_emblem(game: Path, spec: Spec) -> bytes | None:
     return gui.picture_dds(gui.forza_emblem_tile(gui.Image.from_array(logo)), fh4.template())
 
 
-def factory_colours(spec: Spec) -> list[paint.ForzaColour]:
-    """The colour Hot Pursuit shows the car in, then the factory colours of its Forza sister (Spec.paints_of): none is made up, and none is
-    from Hot Pursuit's "custom colour". Of a two-tone car (Spec.second) the first is plain; the sister's have the second colour."""
-    media = spec.paints_of if spec.paints_of is not None else spec.cabin or spec.base
-    sister = []
-    for game in ("fm4", "fh1") if media else ():
-        folder = REPO / "out" / "cache" / game / media
-        if folder.is_dir() and (gamedb := paint.find_gamedb(folder)):
-            sister = sister or paint.forza_colours(gamedb, media)
-    first = []
-    for rgb in spec.colours:
-        near = min(sister, key=lambda c: math.dist(c.rgb, rgb), default=None)
-        if near is not None and math.dist(near.rgb, rgb) < SAME_COLOUR:
-            sister.remove(near)
-            first.append(near)
-        else:
-            first.append(paint.ForzaColour(0, rgb, metallic=True, colour_class=""))
-    if spec.second is not None:
-        second = spec.second[1]
-        first = [replace(c, striped=True) for c in first]
-        sister = [
-            replace(c, striped=True, stripe=second if math.dist(c.rgb, second) >= SAME_COLOUR else None) for c in sister
-        ]
-    return [replace(c, sequence=i) for i, c in enumerate(first + sister)]
+def factory_colours(game: Path, spec: Spec) -> list[paint.ForzaColour]:
+    """The car's paints in Hot Pursuit (its own file has them; the game's "custom colour" is none of them), the one it is shown in first. Of a
+    two-tone car (Spec.second) and one with stripes (Spec.stripe_paints) each has its second colour, read off its swatch."""
+    paints = nfs_paints.paints(game, spec.car)
+    if spec.colours and paints:
+        shown = min(paints, key=lambda p: (math.dist(p.rgb, spec.colours[0]), p.second is not None))
+        paints = [shown, *(p for p in paints if p is not shown)]
+    out = []
+    for i, p in enumerate(paints):
+        striped = spec.second is not None or spec.stripe_paints
+        second = p.second if p.second is None or math.dist(p.second, p.rgb) >= SAME_COLOUR else None
+        out.append(
+            paint.ForzaColour(
+                i, p.rgb, metallic=p.metallic, colour_class="", striped=striped, stripe=second if striped else None
+            )
+        )
+    return out
 
 
 def _cabin_folder(spec: Spec) -> Path | None:
@@ -557,7 +535,7 @@ def prepare(args, spec: Spec, game: Path, base_db: Path, work: Path, log=print, 
     folder = work / spec.media
     folder.mkdir(parents=True, exist_ok=True)
     car, dims, sheet = nfs_hp.read_car(
-        game, folder, spec, police=police, cabin_from=_cabin_folder(spec), colours=factory_colours(spec)
+        game, folder, spec, police=police, cabin_from=_cabin_folder(spec), colours=factory_colours(game, spec)
     )
     points = [v.position for s in car.body for v in s.lod0_vertices]
     box = [min(p[i] for p in points) for i in range(3)], [max(p[i] for p in points) for i in range(3)]
@@ -641,7 +619,6 @@ def convert(
 
 def images(archive: Path, spec: Spec, game: Path, isos: list[Path], backdrop, png: Path) -> dict[str, bytes]:
     from dsfforza.game import gui_assets as gui
-    from dsfforza.game import nfs_logos
 
     emblem = nfs_hp.badge(game, spec)
     if emblem is not None:
@@ -714,7 +691,12 @@ def build(dsf: Path, out: Path, game: Path, base_db: Path, isos: list[Path], nam
                 },
                 "garage": dsfcar._garage_manifest_fields(garage),
                 "requires": [*dsfcar.PIPELINE_REQUIRES, *dsfcar.shader_requirements(car_sp)],
-                "source": {"pipeline": "dsfforza", "game": GAME, "media": spec.media, "plate_source": "text"},
+                "source": {
+                    "pipeline": "dsfforza",
+                    "game": GAME,
+                    "media": spec.media,
+                    "plate_source": "emblem" if nfs_logos.table().get(spec.media.lower()) else "text",
+                },
                 **({"police": kind} if kind else {}),
             }
             path = folder / f"{manifest['key']}{dsfcar.SUFFIX}"
