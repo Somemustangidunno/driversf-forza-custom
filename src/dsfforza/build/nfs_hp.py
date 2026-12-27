@@ -33,14 +33,198 @@ CARS = {
     s.media.lower(): s
     for s in (
         # Carbon Motors gave 300 hp and 420 lb-ft (BMW's 3.0 turbodiesel), 4,000 lb and 155 mph
-        Spec(383155, "CAR_E7_13", "Carbon Motors", "E7", 2013, "BMW_135iCoupe_09", 224, 569, 1814, 155, SOBER, (0, 0, 0.47, 0.98)),
-        Spec(383432, "POR_918Concept_10", "Porsche", "918 Spyder Concept", 2010, "POR_CarreraGT_03", 535, 610, 1490, 199, COMMON),
+        Spec(
+            383155,
+            "CAR_E7_13",
+            "Carbon Motors",
+            "E7",
+            2013,
+            "BMW_135iCoupe_09",
+            224,
+            569,
+            1814,
+            155,
+            SOBER,
+            (0, 0, 0.47, 0.98),
+        ),
+        Spec(
+            321070, "POR_911Targa4S_10", "Porsche", "911 Targa 4S", 2010, "POR_997Turbo_07", 283, 420, 1555, 185, COMMON
+        ),
+        Spec(
+            380845,
+            "POR_911TurboSCab_10",
+            "Porsche",
+            "911 Turbo S Cabriolet",
+            2010,
+            "POR_997Turbo_07",
+            390,
+            700,
+            1670,
+            195,
+            COMMON,
+        ),
+        Spec(
+            383432,
+            "POR_918Concept_10",
+            "Porsche",
+            "918 Spyder Concept",
+            2010,
+            "POR_CarreraGT_03",
+            528,
+            750,
+            1490,
+            199,
+            COMMON,
+        ),
+        Spec(
+            118196,
+            "POR_BoxsterSpyder_10",
+            "Porsche",
+            "Boxster Spyder",
+            2010,
+            "POR_BoxsterS_10",
+            235,
+            370,
+            1275,
+            166,
+            COMMON,
+        ),
+        Spec(118984, "AUD_R8Spyder_11", "Audi", "R8 Spyder 5.2 FSI", 2011, "aud_r8v10_10", 386, 530, 1720, 194, COMMON),
+        Spec(
+            1065045,
+            "BEN_SupersportsConv_10",
+            "Bentley",
+            "Continental Supersports Convertible",
+            2010,
+            "BEN_ContinentalSS_10",
+            463,
+            800,
+            2395,
+            202,
+            COMMON,
+        ),
+        Spec(172756, "BMW_M6Convertible_07", "BMW", "M6 Convertible", 2007, "BMW_M6_10", 373, 520, 2005, 190, COMMON),
+        Spec(
+            380071,
+            "BUG_VeyronGrandSport_09",
+            "Bugatti",
+            "Veyron 16.4 Grand Sport",
+            2009,
+            "BUG_Veyron_09",
+            736,
+            1250,
+            1990,
+            253,
+            COMMON,
+        ),
+        Spec(
+            380673,
+            "PAG_ZondaCinqueRoadster_09",
+            "Pagani",
+            "Zonda Cinque Roadster",
+            2009,
+            "PAG_ZondaCinque_09",
+            499,
+            780,
+            1260,
+            217,
+            COMMON,
+        ),
+        Spec(
+            383026, "AST_DBSVolante_09", "Aston Martin", "DBS Volante", 2009, "AST_DBS_09", 380, 570, 1810, 191, COMMON
+        ),
+        Spec(
+            1065326,
+            "DOD_ViperSRT10Conv_10",
+            "Dodge",
+            "Viper SRT10 Convertible",
+            2010,
+            "DOD_ViperSRT10ACR_08",
+            447,
+            760,
+            1556,
+            202,
+            COMMON,
+        ),
+        Spec(
+            383249,
+            "LAM_GallardoLP560Spyder_09",
+            "Lamborghini",
+            "Gallardo LP 560-4 Spyder",
+            2009,
+            "LAM_GallardoLP570_11",
+            412,
+            540,
+            1550,
+            201,
+            COMMON,
+        ),
+        Spec(
+            380544,
+            "MAS_GranCabrio_10",
+            "Maserati",
+            "GranCabrio",
+            2010,
+            "MAS_GranTurismoS_10",
+            323,
+            490,
+            1980,
+            176,
+            COMMON,
+        ),
+        Spec(
+            1065371,
+            "LAM_MurcielagoLP650_10",
+            "Lamborghini",
+            "Murcielago LP 650-4 Roadster",
+            2010,
+            "LAM_LP6704SV_10",
+            478,
+            660,
+            1690,
+            205,
+            COMMON,
+        ),
+        Spec(
+            380931, "NIS_370ZRoadster_10", "Nissan", "370Z Roadster", 2010, "NIS_370Z_10", 248, 366, 1586, 155, COMMON
+        ),
+        Spec(
+            172502,
+            "MER_SLR722_06",
+            "Mercedes-Benz",
+            "SLR McLaren 722 Edition",
+            2006,
+            "MER_SLR_05",
+            478,
+            820,
+            1693,
+            209,
+            COMMON,
+        ),
+        Spec(383198, "JAG_XKR_09", "Jaguar", "XKR", 2009, "JAG_XKRS_09", 375, 625, 1753, 174, COMMON),
+        Spec(
+            380372,
+            "FOR_InterceptorConcept_10",
+            "Ford",
+            "Police Interceptor Concept",
+            2010,
+            "FOR_TaurusSHO_10",
+            272,
+            475,
+            1891,
+            148,
+            COMMON,
+            light_bar=((-0.65, 1.515, -0.32), (0.65, 1.7, 0.1)),
+        ),
     )
 }
 
 
 # The cars that are police cars too, and how each is painted (police.KINDS) and pooled (tools/batches/police.txt's sections)
-POLICE = {"car_e7_13": ("regular", "sports", "saloon")}
+POLICE = {"car_e7_13": ("regular", "sports", "saloon"), "for_interceptorconcept_10": ("regular", "regular", "saloon")}
+POLICE_ONLY = frozenset(
+    {"for_interceptorconcept_10"}
+)  # a police car by design, and the Taurus it is made from is there already
 
 
 def car_database(base: Path, spec: Spec, dims, box, out: Path) -> Path:
@@ -66,7 +250,9 @@ def car_database(base: Path, spec: Spec, dims, box, out: Path) -> Path:
             "BaseCost": car["BaseCost"] * ratio,
         }.items():
             db.execute(f'UPDATE Data_Car SET "{column}" = ? WHERE Id = ?', (value, cid))
-        body = db.execute("SELECT CarBodyID FROM List_UpgradeCarBody WHERE Ordinal = ? AND IsStock = 1", (cid,)).fetchone()[0]
+        body = db.execute(
+            "SELECT CarBodyID FROM List_UpgradeCarBody WHERE Ordinal = ? AND IsStock = 1", (cid,)
+        ).fetchone()[0]
         db.execute("UPDATE List_UpgradeCarBodyWeight SET Mass = ? WHERE CarBodyId = ? AND IsStock = 1", (spec.kg, body))
         low, high = box
         for column, value in {
@@ -116,11 +302,36 @@ def prepare(args, spec: Spec, game: Path, base_db: Path, work: Path, log=print, 
     gamedb = car_database(base_db, spec, dims, box, folder / "gamedb.slt")
     path = game / "VEHICLES" / f"VEH_{spec.car}_MS.BIN"
     source = port_car.Source(GAME, "Hot Pursuit", str(path), path.stat().st_size, 1, "car")
-    host, sound, choice, info = port_car._pick_hosts(args, spec.media, "FM4", folder, gamedb, [], log, car=car, dims=dims)
+    host, sound, choice, info = port_car._pick_hosts(
+        args, spec.media, "FM4", folder, gamedb, [], log, car=car, dims=dims
+    )
     return port_car.PreparedCar(spec.media, source, folder, car, dims, gamedb, host, sound, choice, info=info), sheet
 
 
-def convert(stream, entries, spec: Spec, game: Path, base_db: Path, isos: list[Path], work: Path, dsf: Path, log=print, *, kind=None):
+def _pack_of(media: str) -> str:
+    """The FM4 DLC pack file a car is in, "" for a car of the discs."""
+    from dsfforza.build import fm4_dlc, forza_roster
+
+    for package in fm4_dlc.packages(game="FM4"):
+        for source in forza_roster.scan_dlc(package):
+            if source.kind == "car" and Path(source.path).stem.lower() == media.lower():
+                return source.package
+    return ""
+
+
+def convert(
+    stream,
+    entries,
+    spec: Spec,
+    game: Path,
+    base_db: Path,
+    isos: list[Path],
+    work: Path,
+    dsf: Path,
+    log=print,
+    *,
+    kind=None,
+):
     """(the car's three entries, its report); `kind`: a police version (police.KINDS)."""
     options = ["--dsf", str(dsf), "--out", str(work / "unused.sp"), "--car", spec.media]
     options += ["--vehicle-buffer", "--damage", "hull", "--glass-links", "--no-chase-cabin"]
@@ -128,7 +339,18 @@ def convert(stream, entries, spec: Spec, game: Path, base_db: Path, isos: list[P
     args.police = kind
     prep, sheet = prepare(args, spec, game, base_db, work, log, police=kind is not None)
     plan, why = port_car.forza_sound_plan(
-        args, stream, entries, spec.base, "FM4", prep.folder, base_db, isos, None, log, info=prep.info
+        args,
+        stream,
+        entries,
+        spec.base,
+        "FM4",
+        prep.folder,
+        base_db,
+        isos,
+        None,
+        log,
+        _pack_of(spec.base),
+        info=prep.info,
     )
     if plan is not None:  # its own bank, not the base car's: both may be in the game at once
         plan.media, plan.game = spec.media, GAME.lower()
@@ -181,7 +403,8 @@ def build(dsf: Path, out: Path, game: Path, base_db: Path, isos: list[Path], nam
     for media, spec in CARS.items():
         if names and media not in {n.lower() for n in names}:
             continue
-        for police in (None, POLICE[media]) if media in POLICE else (None,):
+        versions = [None] if media not in POLICE_ONLY else []
+        for police in [*versions, POLICE[media]] if media in POLICE else versions:
             kind = police[0] if police else None
             here = work / ("police" if kind else "civilian") / spec.media
             shutil.rmtree(here, ignore_errors=True)

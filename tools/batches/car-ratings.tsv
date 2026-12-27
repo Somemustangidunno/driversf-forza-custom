@@ -43,6 +43,7 @@ AST_DB7Zagato_03	509	fm4
 AST_DB9_05	526	fm4
 AST_DBR1_58	417	fm4
 AST_DBS_09	544	fm4
+AST_DBSVolante_09	518	figures
 AST_ForzaDB9_05	678	fm3
 AST_One77_10	673	fm4
 AST_Rapide_10	516	fm4
@@ -82,6 +83,7 @@ AUD_R8GT_11	627	fh1
 AUD_R8GTSpyder_12	610	fh1
 AUD_R8LMS_09	744	fm4
 AUD_R8Plus_13	652	fh2
+AUD_R8Spyder_11	607	figures
 AUD_R8Ultimate_10	596	fm3
 AUD_R8V10_10	638	fm4
 AUD_RS2_95	446	fm4
@@ -108,6 +110,7 @@ BEN_Continental_04	500	fm4
 BEN_CONTINENTALGT_11	527	fh1
 BEN_ContinentalSS_10	567	fm4
 BEN_PMContinental_11	544	fm4
+BEN_SupersportsConv_10	535	figures
 BER_Mantide_10	645	fm4
 BMW_135iCoupe_09	454	fm4
 BMW_15_LMR_99	971	fm4
@@ -140,6 +143,7 @@ BMW_M5E39_03	481	fm4
 BMW_M635CSi_84	373	fm4
 BMW_M6_10	509	fm4
 BMW_M6_13	590	fh1
+BMW_M6Convertible_07	475	figures
 BMW_M6Design_10	509	fm4
 BMW_MCoupe_02	478	fm4
 BMW_X5_09	276	fm3
@@ -154,6 +158,7 @@ BMW_Z8_00	476	fm4
 BOW_NemesisEXR_12	565	fh1
 BUG_EB110SS_92	665	fm4
 BUG_Veyron_09	756	fm4
+BUG_VeyronGrandSport_09	766	figures
 BUG_VeyronSS_11	815	fm4
 BUI_GSX_70	300	fm4
 BUI_RegalGNX_87	402	fm4
@@ -167,6 +172,7 @@ CAD_CTSV_09	517	fm4
 CAD_CTSVCoupe_11	527	fm4
 CAD_Eldorado_59	182	fm4
 CAD_Escalade_12	254	fh1
+CAR_E7_13	389	figures
 CHE_2_MonteCarloSS_11	729	fm4
 CHE_31_CorvetteZ06_05	722	fm3
 CHE_3_CorvetteC5R_04	815	fm4
@@ -264,6 +270,7 @@ DOD_ViperGTSACR_99	547	fm4
 DOD_ViperSRT10_03	580	fm4
 DOD_ViperSRT10ACR_08	653	fm4
 DOD_ViperSRT10ACRX_12	739	fh1
+DOD_ViperSRT10Conv_10	649	figures
 DOD_Xbox360Charger_08	722	fm3
 EAE_Speedster_12	542	fh1
 EAG_Talon_98	392	fm4
@@ -355,6 +362,7 @@ FOR_FusionStockCar_07	722	fm3
 FOR_GT40_66	561	fm4
 FOR_GT_05	577	fm4
 FOR_GTX1_06	590	fh1
+FOR_InterceptorConcept_10	409	figures
 FOR_Ka_11	101	fm4
 FOR_LCESVTRaptor_12	257	fh1
 FOR_Mustang_65	285	fm4
@@ -451,6 +459,7 @@ JAG_Etype_61	303	fm4
 JAG_XFR_10	500	fm4
 JAG_XJ220_93	617	fm4
 JAG_XK120_54	237	fm4
+JAG_XKR_09	559	figures
 JAG_XKRS_09	523	fm4
 JAG_XKRS_12	562	fm4
 JEE_WillysMB_45	100	fh2
@@ -472,6 +481,7 @@ LAM_DiabloSV_97	559	fm4
 LAM_Gallardo_05	625	fm4
 LAM_GallardoLP5502VB_09	633	figures
 LAM_GallardoLP5604_08	651	figures
+LAM_GallardoLP560Spyder_09	704	figures
 LAM_GallardoLP570_11	705	fm4
 LAM_GallardoLP570Spyder_12	645	fh1
 LAM_Huracan_15	717	fh2
@@ -481,6 +491,7 @@ LAM_Miura_06	697	fm4
 LAM_MiuraP400_67	396	fm4
 LAM_Murcielago_05	610	fm4
 LAM_MurcielagoLP640_07	657	fm4
+LAM_MurcielagoLP650_10	711	figures
 LAM_Reventon_08	677	fm4
 LAM_ReventonRoadster_09	652	fh1
 LAM_SestoElemento_11	741	fm4
@@ -522,6 +533,7 @@ MAS_300S_57	420	fm4
 MAS_35_MC12_05	845	fm3
 MAS_9_MC12_05	848	fm3
 MAS_Ghibli_97	443	fm4
+MAS_GranCabrio_10	451	figures
 MAS_GranSport_06	477	fm4
 MAS_GranTurismo_08	500	fm3
 MAS_GranTurismoMC_10	673	fm4
@@ -581,6 +593,7 @@ MER_S65AMG_12	552	fh1
 MER_SL65AMG_09	555	fm4
 MER_SLK55AMG_10	507	fm4
 MER_SLK55AMG_12	507	fm4
+MER_SLR722_06	646	figures
 MER_SLR_05	616	fm4
 MER_SLRStirlingMoss_10	636	fm4
 MER_SLSAMG_11	608	fm4
@@ -619,6 +632,7 @@ NIS_240SX_94	234	fm4
 NIS_24_GTR_08	858	fm4
 NIS_32_R390GT1_98	859	fm4
 NIS_370Z_10	501	fm4
+NIS_370ZRoadster_10	469	figures
 NIS_3_FairladyZ_03	735	fm4
 NIS_3_GTR_08	858	fm4
 NIS_46_FairladyZ_05	735	fm4
@@ -656,6 +670,7 @@ PAG_17_ZondaGR_03	825	fm4
 PAG_Huayra_12	713	fm4
 PAG_ZondaC12_99	626	fm4
 PAG_ZondaCinque_09	725	fm4
+PAG_ZondaCinqueRoadster_09	757	figures
 PAG_ZondaR_10	872	fm4
 PAN_050_Abruzzi_11	759	fm4
 PAN_11_LMP_03	966	fm4
@@ -716,8 +731,11 @@ POR_82_911GT3Cup_06	681	fm3
 POR_911GT2_12	667	fm4
 POR_911GT2_95	583	fm4
 POR_911SportClassic_10	559	fm4
+POR_911Targa4S_10	559	figures
 POR_911Turbo_82	448	fm4
+POR_911TurboSCab_10	643	figures
 POR_914_70	185	fm4
+POR_918Concept_10	727	figures
 POR_944Turbo_89	404	fm4
 POR_959_87	620	fm4
 POR_996GT1_98	724	fm3
@@ -728,6 +746,7 @@ POR_997GT3RS_07	591	fm4
 POR_997Turbo_07	638	fm4
 POR_BoxsterS_03	466	fm3
 POR_BoxsterS_10	506	fm4
+POR_BoxsterSpyder_10	549	figures
 POR_CarreraGT_03	671	fm4
 POR_CarreraRS_73	402	fm4
 POR_Cayenne_09	473	fm3

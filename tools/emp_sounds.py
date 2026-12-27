@@ -1,6 +1,6 @@
 """Makes the EMP's sounds (tools/asi/sounds/emp: lock, fire, miss), all of it computed here: nothing recorded, nothing from another game.
 
-    python tools/emp_sounds.py [folder]
+python tools/emp_sounds.py [folder]
 """
 
 from __future__ import annotations
@@ -50,9 +50,13 @@ def fire() -> np.ndarray:
     noise = np.random.default_rng(1).normal(size=int(1.9 * RATE))
     t = _time(1.9)
     crack = noise * np.exp(-t * 38)
-    fall = np.tanh(3 * np.sin(_sweep(60 + 1900 * np.exp(-t * 7)) + 2.5 * np.sin(_sweep(113 + 0 * t)))) * np.exp(-t * 3.2)
+    fall = np.tanh(3 * np.sin(_sweep(60 + 1900 * np.exp(-t * 7)) + 2.5 * np.sin(_sweep(113 + 0 * t)))) * np.exp(
+        -t * 3.2
+    )
     boom = np.sin(_sweep(38 + 70 * np.exp(-t * 9))) * np.exp(-t * 2.6)
-    sparks = noise * (np.random.default_rng(2).random(len(t) // 640 + 1).repeat(640)[: len(t)] > 0.72) * np.exp(-t * 2.4)
+    sparks = (
+        noise * (np.random.default_rng(2).random(len(t) // 640 + 1).repeat(640)[: len(t)] > 0.72) * np.exp(-t * 2.4)
+    )
     return _echo(0.7 * crack + 0.5 * fall + 0.8 * boom + 0.13 * sparks, 0.085, 0.35)
 
 

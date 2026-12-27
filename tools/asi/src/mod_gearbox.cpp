@@ -54,7 +54,7 @@ constexpr int kSlots = 6;    // forward gears E holds
 constexpr int kMaxExtra = 2;  // gears a car can have beyond them
 constexpr float kRadPerRpm = 0.10472f;
 
-enum Type : uint8_t { kManual, kSeq, kDct, kAmt, kAuto };  // kAuto: also CVT and single speed
+enum Type : uint8_t { kManual, kSeq, kDct, kAmt, kAuto, kTip };  // kTip: an automatic with paddles.  // kAuto: also CVT and single speed
 enum : int { kNeutral = -1, kReverse = 0 };
 
 template <class T>
@@ -80,7 +80,7 @@ struct Named { char media[60]; Box box; };
 int parse_type(const char* s)
 {
     static const struct { const char* name; Type type; } kNames[] = {
-        {"manual", kManual}, {"seq", kSeq}, {"dct", kDct}, {"amt", kAmt}, {"auto", kAuto}, {"cvt", kAuto}, {"single", kAuto}};
+        {"manual", kManual}, {"seq", kSeq}, {"dct", kDct}, {"amt", kAmt}, {"auto", kAuto}, {"tip", kTip}, {"cvt", kAuto}, {"single", kAuto}};
     for (const auto& n : kNames)
         if (!_stricmp(s, n.name)) return n.type;
     return -1;
@@ -380,14 +380,19 @@ volatile LONG g_handbrake = 0;
 volatile LONG g_shown = -2;       // what the HUD shows: the gear, -2 before the car's first step
 volatile float g_revs = 0;
 int g_over = 0;                   // manual: gears above the lever's sixth, chosen with the paddles
-bool g_by_paddle = false;         // dct, amt: the driver has taken over
+bool g_by_paddle = false;         // dct, amt, tip: the driver has taken over
+// An automatic's paddles (tip), as in a real one left in D: the gear is the driver's for a while after the last pull, then the box's
+// again once he drives on steadily. It still shifts up at the limiter, and the pedal on the floor kicks down.
+constexpr int kTipSteps = 200;    // 8 s at 25 Hz
+constexpr float kTipLimiter = 0.97f, kTipFloor = 0.98f;
+int g_tip_steps = 0;              // left until the box takes over again
 
 bool lever_mode() { return !g_off && g_lever_used && g_car_type == kManual; }
 bool paddle_mode()
 {
     if (g_off || !g_paddle_used) return false;
     const LONG t = g_car_type;
-    return t == kSeq || ((t == kDct || t == kAmt) && g_by_paddle);
+    return t == kSeq || ((t == kDct || t == kAmt || t == kTip) && g_by_paddle);
 }
 
 int gears(Byte* box) { return at<int>(box, kGears) == kSlots ? kSlots + g_box.extra : at<int>(box, kGears); }
@@ -453,8 +458,9 @@ void take_paddles(Byte* box)
     const LONG request = InterlockedExchange(&g_requests, 0);
     const LONG type = g_car_type;
     if (g_off || type == kManual || type == kAuto) return;
-    if (request && type != kSeq) g_by_paddle = true;
+    if (request && type != kSeq) { g_by_paddle = true; g_tip_steps = kTipSteps; }
     if (InterlockedExchange(&g_to_auto, 0)) g_by_paddle = false;
+    if (type == kTip && g_by_paddle && !request && --g_tip_steps <= 0) g_by_paddle = false;
     const int gear = real_gear(box);
     if (!request || gear < 1) return;
     const int want = gear + (request > 0 ? 1 : -1);
@@ -601,6 +607,10 @@ void __fastcall hook_shift(Byte* box, void*, float a1, float a2, uint32_t a3, fl
     }
     const int now = real_gear(box);
     if (now == gear || !paddle_mode()) return;
+    if (g_car_type == kTip) {
+        if (now > gear && at<float>(box, kRpm) >= kTipLimiter * at<float>(box, kRedline)) return;
+        if (now < gear && at<float>(car, kPThrottle) >= kTipFloor) { g_by_paddle = false; return; }  // kickdown
+    }
     if (gear == kReverse || now == kReverse) return;  // reverse stays on the brake pedal
     if (now < gear && g_car_type != kSeq && at<float>(box, kRpm) < 1.5f * at<float>(box, kIdle)) return;  // coming to a stop
     set_gear(box, gear);
@@ -707,7 +717,7 @@ void gearbox_player_car(uint8_t* gv)
         Byte* const spec = model ? at<Byte*>(model, kModelSpec) : nullptr;
         const uint32_t id = spec ? at<uint32_t>(spec, kSpecId) & 0xFFF : 0;
         box = id < kModelCount ? g_boxes[id] : kUnlisted;
-        static const char* const kNames[] = {"manual", "sequential", "dual clutch", "automated manual", "automatic"};
+        static const char* const kNames[] = {"manual", "sequential", "dual clutch", "automated manual", "automatic", "automatic with paddles"};
         dsf_log("gearbox: driving model %u, %s", id, kNames[box.type]);
     }
     g_car = nullptr;
@@ -922,6 +932,22 @@ int mod_gearbox_selftest()
     g_to_auto = 1;
     step(40, 1, 0);
     GB(!g_by_paddle);
+
+    // An automatic with paddles: the pulled gear is held for 8 s, then it shifts by itself again; the floored pedal ends it at once.
+    fresh(kTip);
+    for (int i = 0; i < 80; ++i) step(40, 0.5f, 0);
+    const int cruise = at<int>(box, kGear);
+    GB(cruise > 1 && cruise < gears(box) && !g_by_paddle);
+    g_requests = 1;
+    step(40, 0.5f, 0);
+    for (int i = 0; i < 150; ++i) step(40, 0.5f, 0);
+    GB(g_by_paddle && at<int>(box, kGear) == cruise + 1);
+    for (int i = 0; i < 80; ++i) step(40, 0.5f, 0);
+    GB(!g_by_paddle);
+    g_requests = 1;
+    step(18, 0.5f, 0);
+    for (int i = 0; i < 40; ++i) step(18, 1, 0);
+    GB(!g_by_paddle && at<int>(box, kGear) <= cruise);
 
     // Eight gears in six slots: the real sixth and seventh between the fifth and the top gear, in every mode.
     float road = 5;

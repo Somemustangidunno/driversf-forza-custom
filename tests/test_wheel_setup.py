@@ -23,8 +23,8 @@ WHEEL, SHIFTER = "044F:B66E", "044F:B660"
 class Driver:
     """Somebody who does what the tool asks: a wheel with its pedals on Z, R and U, and a shifter of its own."""
 
-    PEDALS = {"GAS": 2, "BRAKE": 3, "CLUTCH": 4}
-    PRESSES = {"RIGHT paddle": (WHEEL, 2), "LEFT paddle": (WHEEL, 1), "FIRST": (SHIFTER, 1), "SECOND": (SHIFTER, 2), "REVERSE": (SHIFTER, 8),
+    PEDALS = {"GAS": 2, "BRAKE": 3, "CLUTCH": 4}  # noqa: RUF012 (a stand-in, never changed)
+    PRESSES = {"RIGHT paddle": (WHEEL, 2), "LEFT paddle": (WHEEL, 1), "FIRST": (SHIFTER, 1), "SECOND": (SHIFTER, 2), "REVERSE": (SHIFTER, 8),  # noqa: RUF012 (a stand-in, never changed)
                "YES": (WHEEL, 7), "NO /": (WHEEL, 8), "HANDBRAKE button": (WHEEL, 3), "RAM": (WHEEL, 4), "BOOST": (WHEEL, 5), "MAP": None}  # fmt: skip
 
     def __init__(self) -> None:
@@ -64,9 +64,20 @@ class WheelSetup(unittest.TestCase):
             setup.values,
             {
                 "device": WHEEL,
-                "gas_axis": 3, "gas_up": 0, "gas_down": 65535, "brake_axis": 4, "brake_up": 0, "brake_down": 65535,
-                "clutch_axis": 5, "clutch_up": 65535, "clutch_down": 0, "shift_up": 2, "shift_down": 1,
-                "first_gear": 1, "reverse": 8, "shifter": SHIFTER,
+                "gas_axis": 3,
+                "gas_up": 0,
+                "gas_down": 65535,
+                "brake_axis": 4,
+                "brake_up": 0,
+                "brake_down": 65535,
+                "clutch_axis": 5,
+                "clutch_up": 65535,
+                "clutch_down": 0,
+                "shift_up": 2,
+                "shift_down": 1,
+                "first_gear": 1,
+                "reverse": 8,
+                "shifter": SHIFTER,
             },
         )
         self.assertEqual(setup.notes, [])
@@ -137,7 +148,7 @@ class GearboxTable(unittest.TestCase):
             if "\t" in line
         ]
         self.assertGreater(len(rows), 300)
-        self.assertEqual({r[1] for r in rows}, {"manual", "seq", "dct", "amt", "auto", "cvt", "single"})
+        self.assertEqual({r[1] for r in rows}, {"manual", "seq", "dct", "amt", "auto", "tip", "cvt", "single"})
         names = [r[0].lower() for r in rows]
         self.assertEqual(len(names), len(set(names)))
 

@@ -63,6 +63,9 @@ def forza_speeds(build: Path, vanilla: dict[int, float] | None = None) -> dict[s
         if variant.media_out:
             out[variant.media_out] = round(variant.top_speed, 1)
     out.update(CUSTOM_SPEEDS)
+    from dsfforza.build.nfs_hp import CARS  # Hot Pursuit's cars: their handling is fitted to the speed of their Spec
+
+    out.update({spec.media: float(spec.mph) for spec in CARS.values()})
     return out
 
 

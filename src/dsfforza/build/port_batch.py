@@ -598,13 +598,21 @@ def _police_sections(path: Path) -> dict[str, str]:
 def police_pools(path: Path = POLICE_LIST) -> dict[str, str]:
     """{media lower: pool} of the police list: the pool of the section a car is under ([regular/...] everyday cars, [sports/...],
     [interceptor/...]); the pursuit pools of the felony rework (dsfcarsPolice.regular / .sports / .interceptor) are these."""
-    return {media: section.split("/", 1)[0] for media, section in _police_sections(path).items()}
+    from dsfforza.build import nfs_hp
+
+    own = {media: pool for media, (_, pool, _) in nfs_hp.POLICE.items()}  # Hot Pursuit's, built apart from the list
+    return own | {media: section.split("/", 1)[0] for media, section in _police_sections(path).items()}
 
 
 def police_categories(path: Path = POLICE_LIST) -> dict[str, str]:
     """{media lower: category} of the police list ([sports/coupe]: "coupe"); register.lua's resident deal takes a fixed number of
     each (POLICE_POT.quota). None for a section without one."""
-    return {media: section.split("/", 1)[1] for media, section in _police_sections(path).items() if "/" in section}
+    from dsfforza.build import nfs_hp
+
+    own = {media: category for media, (_, _, category) in nfs_hp.POLICE.items()}
+    return own | {
+        media: section.split("/", 1)[1] for media, section in _police_sections(path).items() if "/" in section
+    }
 
 
 def read_list(path: Path) -> list[tuple[str, str | None]]:

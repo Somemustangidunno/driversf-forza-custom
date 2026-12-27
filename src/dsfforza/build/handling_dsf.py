@@ -972,7 +972,9 @@ def build(
     if not ctx.same_model:
         for pid in STABILITY_FLOOR:
             if pid in new and pid in b and new[pid] < b[pid]:
-                new[pid] = float(b[pid])  # written out: a synthesized VO3D has no host under it, so a value left out is the exe's default
+                new[pid] = float(
+                    b[pid]
+                )  # written out: a synthesized VO3D has no host under it, so a value left out is the exe's default
                 changes[:] = [c for c in changes if c[0] != pid]
     return new, changes
 

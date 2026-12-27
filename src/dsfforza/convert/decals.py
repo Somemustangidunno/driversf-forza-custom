@@ -436,7 +436,7 @@ def _apply_layout(slices, uv, w: int, h: int, layout):
 
 def _pack_slices(path, image, slices, *, repeat=False, layout=None, opaque=False, drawn=False):
     """PWL to DSF sRGB, preserving the original BC3 alpha block bits at mip zero; `drawn`: `image` is not the file's (art of ours in it, the SFPD
-    fork), so its alpha is its own."""
+    fork), so its alpha is its own. `path` None: it is a scene's sheet."""
     cache_key = None
     if repeat and layout is None:
         try:
@@ -469,7 +469,7 @@ def _pack_slices(path, image, slices, *, repeat=False, layout=None, opaque=False
     else:
         width, height, rects = _apply_layout(slices, uv, w, h, layout)
     rgba = np.zeros((height, width, 4), np.uint8)
-    blocks, sw, sh, fmt = _untiled(path)
+    blocks, sw, sh, fmt = _untiled(path) if path is not None else (b"", 0, 0, b"DXT5")
     src = (
         np.frombuffer(blocks, np.uint8).reshape(h // 4, w // 4, 16)
         if fmt == b"DXT5" and (sw, sh) == (w, h) and not drawn
@@ -480,7 +480,8 @@ def _pack_slices(path, image, slices, *, repeat=False, layout=None, opaque=False
             rgba[v : v + dy, u : u + dx] = image[y : y + dy, x : x + dx]
         else:
             rgba[v : v + dy, u : u + dx] = image[np.arange(y, y + dy)[:, None] % h, np.arange(x, x + dx) % w]
-    rgba[:, :, :3] = ls.PWL_TO_SRGB_LUT[rgba[:, :, :3]]
+    if path is not None:  # a scene's sheet is sRGB already
+        rgba[:, :, :3] = ls.PWL_TO_SRGB_LUT[rgba[:, :, :3]]
     # BC1 shared sheets (bumper frame and undercarriage) have no alpha input.
     fourcc = b"DXT1" if opaque or (repeat and fmt == b"DXT1") else b"DXT5"
     overwrite_mip0_alpha = src is not None and not opaque and fourcc == b"DXT5"
@@ -704,7 +705,8 @@ def _pack_body(result, folder, image, routes, *, drawn=False):
     reduced. Each cropped map is a texel translation with real neighbours
     around every rectangle. Only frame needs the source alpha.
     """
-    path = fm.texture_path(folder, fm.NODAMAGE)
+    # a scene's sheet is no file whose blocks could be copied: it is encoded from the texels, as art drawn into the atlas is
+    path = None if fm.decoded_atlas(folder) is not None else fm.texture_path(folder, fm.NODAMAGE)
     h, w = image.shape[:2]
     shared: list[tuple[Route, np.ndarray]] = []
     groups: dict[str, list[Route]] = {}

@@ -1753,7 +1753,9 @@ def _apply_install(
             disabled_keys=disabled_keys,
             log=log,
         )
-        for sound, to in emp_sounds(game):  # (after the cars: a failed install tells by the dsfcars folder whether any went in)
+        for sound, to in emp_sounds(
+            game
+        ):  # (after the cars: a failed install tells by the dsfcars folder whether any went in)
             writer.install_file(sound, to)
         manifest["state"] = "installed"
         write_manifest(game, manifest)
