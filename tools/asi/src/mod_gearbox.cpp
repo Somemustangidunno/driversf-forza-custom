@@ -184,6 +184,7 @@ volatile LONG g_pedal = 0;          // clutch pedal, 0 up to 1000 down
 volatile LONG g_requests = 0;       // paddle shifts not taken yet, + up
 volatile LONG g_lever_used = 0, g_paddle_used = 0;
 volatile LONG g_to_auto = 0;        // the right paddle was held: back to automatic
+volatile LONG g_wheel = 0;          // a wheel is connected
 volatile LONG g_off = 0;            // both paddles held for a second: the game's gearbox in every car
 
 struct Buttons {
@@ -257,6 +258,7 @@ DWORD WINAPI wheel_thread(void*)
             }
             if (device < 0) { Sleep(5000); continue; }
             state = {};
+            InterlockedExchange(&g_wheel, 1);
             dsf_log("gearbox: wheel %04X:%04X is joystick %d", g_cfg.vid, g_cfg.pid, device);
         }
         JOYINFOEX j = {};
@@ -264,6 +266,7 @@ DWORD WINAPI wheel_thread(void*)
         j.dwFlags = JOY_RETURNALL;
         if (read(static_cast<UINT>(device), &j) != 0) {  // unplugged: the game's gearbox until the lever moves again
             device = -1;
+            InterlockedExchange(&g_wheel, 0);
             InterlockedExchange(&g_lever_used, 0);
             InterlockedExchange(&g_paddle_used, 0);
             InterlockedExchange(&g_lever, kNeutral);
@@ -292,6 +295,8 @@ volatile LONG g_new_car = 0;      // the driving state below belongs to another 
 int g_in = kNeutral;              // manual: the gear that is engaged, 1 to gears()
 int g_top = kSlots;               // the real gear while E is in its sixth
 float g_top_ratio = 0;            // E's own sixth ratio during a step: the car's top gear
+volatile LONG g_shown = -2;       // what the HUD shows: the gear, -2 before the car's first step
+volatile float g_revs = 0;
 int g_over = 0;                   // manual: gears above the lever's sixth, chosen with the paddles
 bool g_by_paddle = false;         // dct, amt: the driver has taken over
 
@@ -380,6 +385,13 @@ PedalsFn g_pedals = reinterpret_cast<PedalsFn>(kPedals);
 StepFn g_step = reinterpret_cast<StepFn>(kStep);
 ShiftFn g_shift = reinterpret_cast<ShiftFn>(kShift);
 
+void publish(Byte* box, int gear)
+{
+    const float redline = at<float>(box, kRedline);
+    g_revs = redline > 0 ? at<float>(box, kRpm) / redline : 0;
+    InterlockedExchange(&g_shown, gear);
+}
+
 void __fastcall hook_pedals(Byte* car, void*, Byte* state)
 {
     g_pedals(car, state);
@@ -418,6 +430,7 @@ void __fastcall hook_step(Byte* box, void*, float speed, float drive, uint32_t a
         take_paddles(box);
         g_step(box, speed, drive, a3, clutch_in, a5, a6, a7, a8, a9);
         slot = g_top_ratio;
+        publish(box, real_gear(box));
         return;
     }
     // No shift of the game's own, and the clutch no further closed than the pedal lets it.
@@ -434,6 +447,7 @@ void __fastcall hook_step(Byte* box, void*, float speed, float drive, uint32_t a
     slot = g_top_ratio;
     at<float>(box, kClutchClose) = close;
     if (at<float>(box, kClutch) > limit) at<float>(box, kClutch) = limit;
+    publish(box, g_in);
 }
 
 void __fastcall hook_shift(Byte* box, void*, float a1, float a2, uint32_t a3, float a4, float a5, float a6)
@@ -507,10 +521,18 @@ void gearbox_player_car(uint8_t* gv)
         dsf_log("gearbox: driving model %u, %s", id, kNames[box.type]);
     }
     g_car = nullptr;
+    InterlockedExchange(&g_shown, -2);
     g_box = box;
     InterlockedExchange(&g_car_type, box.type);
     InterlockedExchange(&g_new_car, 1);
     g_car = car;
+}
+
+bool gearbox_display(int* gear, float* revs)
+{
+    *gear = static_cast<int>(g_shown);
+    *revs = g_revs;
+    return g_active && g_wheel && g_car && *gear >= kNeutral;
 }
 
 void mod_gearbox_init()
@@ -706,7 +728,10 @@ int mod_gearbox_selftest()
     g_pedal = 1000;
     g_lever = 5;
     step(50, .5f, 0);
-    GB(real_gear(box) == 5 && at<float>(box, 0x28) == slot);
+    GB(real_gear(box) == 5 && at<float>(box, 0x28) == slot && g_shown == 5);
+    g_lever = kNeutral;
+    step(50, 0, 0);
+    GB(g_shown == kNeutral && g_revs > 0);
 
     // A seventh gear above the game's sixth.
     eight(kAuto);

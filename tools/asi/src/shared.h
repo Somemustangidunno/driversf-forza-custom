@@ -31,6 +31,8 @@ bool archive_package_loaded(int id);
 // mod_gearbox: the GameVehicle the player drives right now (null: none); mod_headlights calls it every
 // simulation tick.
 void gearbox_player_car(uint8_t* gv);
+// The gear to show (-1 neutral, 0 reverse, 1 to 8) and the engine's speed as a share of its redline; false: show nothing.
+bool gearbox_display(int* gear, float* revs);
 
 // mod_render: live counters for the global resource hash arena (0x01732BF0,
 // 45,000 stock nodes + lazy 4,096-node overflow slabs, issue #678).
