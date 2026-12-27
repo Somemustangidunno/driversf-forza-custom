@@ -17,7 +17,7 @@
 #include "patch.h"
 #include "shared.h"
 
-int overlay_shape(OverlayVertex* out, const float (*p)[2], int corners, uint32_t colour)
+int overlay_shape(OverlayVertex* out, const float (*p)[2], int corners, uint32_t colour, uint32_t seams)
 {
     float edge[kOverlayCorners][2];
     for (int i = 0; i < corners; ++i) {  // each corner moved out so that both its sides move by one pixel
@@ -34,6 +34,7 @@ int overlay_shape(OverlayVertex* out, const float (*p)[2], int corners, uint32_t
     for (int i = 1; i + 1 < corners; ++i) { put(p[0], colour); put(p[i], colour); put(p[i + 1], colour); }
     const uint32_t clear = colour & 0x00FFFFFF;
     for (int i = 0; i < corners; ++i) {
+        if (seams >> i & 1) continue;  // the side from corner i on meets another piece: a soft edge would show on that one
         const int j = (i + 1) % corners;
         put(p[i], colour); put(p[j], colour); put(edge[j], clear);
         put(p[i], colour); put(edge[j], clear); put(edge[i], clear);
@@ -51,12 +52,14 @@ const uint8_t kPresentBytes[10] = {0x8B, 0x51, 0x44, 0x53, 0x53, 0x53, 0x53, 0x5
 // (research/cockpit.md, "Exact driving HUD keep-out"). The letter stands on the bar's lower edge, left of it.
 // Shaped as the HUD's speed digits (a seven segment display, the unlit segments faintly there), and as large.
 constexpr float kRight = 970.0f, kBottom = 654.0f, kWidth = 20.0f, kHeight = 37.0f, kStroke = 5.0f, kGap = 0.5f, kSlant = 0.148f, kModeGap = 7.0f;
-constexpr uint8_t kLit = 0xE6, kUnlit = 0x26;
+// The speed digits are white at 40%, their unlit segments at 5%: fitted over 860 frames of the user's clips against the ground beside them
+// (alpha 0.38 to 0.45, colour 250 to 262 on six segments). The colours that say something stay strong.
+constexpr D3DCOLOR kWhite = 0x66FFFFFF, kUnlit = 0x0DFFFFFF;
 
 // Shares of the redline, chosen (the user, 2026-12-27: from 65 to 70%, red at the most): the colour starts to change, is green (the
 // automatic itself shifts at 0.95, p183), is red (the limiter holds the engine about the redline).
 constexpr float kGreenFrom = 0.65f, kGreenAt = 0.92f, kRedAt = 0.98f, kLastRedAt = 0.90f;  // (the last gear at 90%: the user, 2026-12-28)
-constexpr D3DCOLOR kWhite = 0xFFF2F2F2, kGreen = 0xFF28E048, kRed = 0xFFFF2418, kLastRed = 0xFFD0004A;  // kLastRed: in the last gear
+constexpr D3DCOLOR kGreen = 0xE628E048, kRed = 0xE6FF2418, kLastRed = 0xE6D0004A;  // kLastRed: in the last gear
 
 // Segments a to g, bit 0 to 6: top, upper right, lower right, bottom, lower left, upper left, middle.
 constexpr uint8_t kSigns[10] = {
@@ -91,27 +94,29 @@ int segment(int which, float w, float h, float t, float g, float (*p)[2])
     return corners;
 }
 
-// The letter D or M in the digits' size and strokes, as pieces of four corners; returns how many.
-int letter(char which, float w, float h, float t, float (*p)[4][2])
+// The letter D or M in the digits' size and strokes, as pieces of four corners; returns how many. `seams`: the sides of each where it meets another.
+int letter(char which, float w, float h, float t, float (*p)[4][2], uint32_t* seams)
 {
     const float c = 0.4f * w, k = 0.41f * t;           // D: its cut corners, and how much shorter they are inside
     const float m = w / 2, y = 0.5f * h, d = 1.7f * t, e = 0.04f * h;  // M: where its slopes meet, how high they are cut, where they start
     const float dee[6][4][2] = {
-        {{0, 0}, {t, 0}, {t, h}, {0, h}},
-        {{t, 0}, {w - c, 0}, {w - c - k, t}, {t, t}},
+        {{0, h}, {0, 0}, {t, t}, {t, h - t}},
+        {{0, 0}, {w - c, 0}, {w - c - k, t}, {t, t}},
         {{w - c, 0}, {w, c}, {w - t, c + k}, {w - c - k, t}},
         {{w, c}, {w, h - c}, {w - t, h - c - k}, {w - t, c + k}},
         {{w, h - c}, {w - c, h}, {w - c - k, h - t}, {w - t, h - c - k}},
-        {{w - c, h}, {t, h}, {t, h - t}, {w - c - k, h - t}},
+        {{w - c, h}, {0, h}, {t, h - t}, {w - c - k, h - t}},
     };
     const float em[4][4][2] = {
         {{0, 0}, {t, 0}, {t, h}, {0, h}},
-        {{t, e}, {m, y - d / 2}, {m, y + d / 2}, {t, d}},
-        {{m, y - d / 2}, {w - t, e}, {w - t, d}, {m, y + d / 2}},
+        {{t + 1, e}, {m, y - d / 2}, {m, y + d / 2}, {t + 1, d}},  // (a pixel off the stem: their soft edges make one line)
+        {{m, y - d / 2}, {w - t - 1, e}, {w - t - 1, d}, {m, y + d / 2}},
         {{w - t, 0}, {w, 0}, {w, h}, {w - t, h}},
     };
     if (which != 'D' && which != 'M') return 0;
     const int count = which == 'D' ? 6 : 4;
+    constexpr uint32_t kDee[6] = {10, 10, 10, 10, 10, 10}, kEm[4] = {0, 2, 8, 0};
+    memcpy(seams, which == 'D' ? kDee : kEm, sizeof(uint32_t) * count);
     memcpy(p, which == 'D' ? dee : em, sizeof(float) * 8 * count);
     return count;
 }
@@ -122,8 +127,8 @@ D3DCOLOR colour_at(float revs, bool last)
     if (last) return kWhite;  // no gear to shift up to
     float t = (revs - kGreenFrom) / (kGreenAt - kGreenFrom);
     t = t < 0 ? 0 : t > 1 ? 1 : t;
-    D3DCOLOR out = 0xFF000000;
-    for (int shift = 0; shift < 24; shift += 8) {
+    D3DCOLOR out = 0;
+    for (int shift = 0; shift < 32; shift += 8) {
         const float a = static_cast<float>(kWhite >> shift & 255), b = static_cast<float>(kGreen >> shift & 255);
         out |= static_cast<D3DCOLOR>(a + (b - a) * t + 0.5f) << shift;
     }
@@ -137,7 +142,7 @@ int build_sign(Vertex* out, int gear, float revs, bool handbrake, char mode, boo
     if (gear < -1 || gear > 8) return 0;
     const float s = height / 720.0f, w = kWidth * s, h = kHeight * s;
     const float left = width / 2 + (kRight - 640.0f) * s - w - h * kSlant, top = (kBottom - kHeight) * s;
-    const D3DCOLOR colour = (gear > 0 ? colour_at(revs, last) : kWhite) & 0x00FFFFFF;
+    const D3DCOLOR colour = gear > 0 ? colour_at(revs, last) : kWhite;
     const uint8_t lit = kSigns[gear < 0 ? 9 : gear];
     float p[kMaxCorners][2];
     int n = 0;
@@ -147,17 +152,17 @@ int build_sign(Vertex* out, int gear, float revs, bool handbrake, char mode, boo
             p[k][0] += left + (h - p[k][1]) * kSlant;
             p[k][1] += top;
         }
-        n += overlay_shape(out + n, p, corners, lit >> i & 1 ? colour | static_cast<D3DCOLOR>(kLit) << 24
-                                                     : (kWhite & 0x00FFFFFF) | static_cast<D3DCOLOR>(kUnlit) << 24);
+        n += overlay_shape(out + n, p, corners, lit >> i & 1 ? colour : kUnlit);
     }
     float pieces[kModeShapes][4][2];
-    const int count = gear > 0 ? letter(mode, w, h, kStroke * s, pieces) : 0;
+    uint32_t seams[kModeShapes];
+    const int count = gear > 0 ? letter(mode, w, h, kStroke * s, pieces, seams) : 0;
     for (int i = 0; i < count; ++i) {
         for (auto& corner : pieces[i]) {
             corner[0] += left - w - kModeGap * s + (h - corner[1]) * kSlant;
             corner[1] += top;
         }
-        n += overlay_shape(out + n, pieces[i], 4, (kWhite & 0x00FFFFFF) | static_cast<D3DCOLOR>(kLit) << 24);
+        n += overlay_shape(out + n, pieces[i], 4, kWhite, seams[i]);
     }
     if (handbrake) {
         const float y = (kBottom + 3.0f) * s;
@@ -264,7 +269,7 @@ int mod_gearhud_selftest()
     const int digit = build_sign(v, 3, 0.5f, false, 0, false, 2560, 1440);
     for (const char* mode = "DM"; *mode; ++mode) {
         const int n = build_sign(v, 3, 0.5f, false, *mode, false, 2560, 1440);
-        if (n != digit + (*mode == 'D' ? 6 : 4) * 30 || n > kMaxVertices) ++errors;
+        if (n != digit + 108 || n > kMaxVertices) ++errors;  // the pieces' insides and their outer edges
         for (int i = digit; i < n; ++i) {
             const float x = v[i].x / 2, y = v[i].y / 2, slant = (kBottom - y) * kSlant;
             if (x < 910 || x - slant > kRight - kHeight * kSlant - kWidth - 4 || y < kBottom - kHeight - 2 || y > kBottom + 2) {
@@ -276,10 +281,9 @@ int mod_gearhud_selftest()
     }
     // The upper right segment (the second one: after the top's 30 vertices) is lit in 1 to 4, 7 and 8.
     const auto shown = [&](int gear, float revs, bool last = false) { build_sign(v, gear, revs, false, 0, last, 1920, 1080); return v[30].colour; };
-    const auto opaque = [](D3DCOLOR c) { return (c & 0x00FFFFFF) | static_cast<D3DCOLOR>(kLit) << 24; };
-    if (shown(4, 0.89f, true) != opaque(kWhite) || shown(4, 0.91f, true) != opaque(kLastRed) || shown(4, 1.0f, true) != opaque(kLastRed)) ++errors;
-    if (shown(3, 0.3f) != opaque(kWhite) || shown(3, 0.65f) != opaque(kWhite) || shown(3, 0.95f) != opaque(kGreen) || shown(3, 1.0f) != opaque(kRed)) ++errors;
-    if (shown(5, 1.0f) >> 24 != kUnlit || shown(6, 1.0f) >> 24 != kUnlit) ++errors;
+    if (shown(4, 0.89f, true) != kWhite || shown(4, 0.91f, true) != kLastRed || shown(4, 1.0f, true) != kLastRed) ++errors;
+    if (shown(3, 0.3f) != kWhite || shown(3, 0.65f) != kWhite || shown(3, 0.95f) != kGreen || shown(3, 1.0f) != kRed) ++errors;
+    if (shown(5, 1.0f) != kUnlit || shown(6, 1.0f) != kUnlit) ++errors;
     for (float r = 0.66f; r < 0.92f; r += 0.02f)  // on its way: the red share only falls
         if ((shown(3, r) >> 16 & 255) >= (shown(3, r - 0.02f) >> 16 & 255)) ++errors;
     if (*reinterpret_cast<const uint8_t*>(kPresentSite + 5) != 0xE8) ++errors;
