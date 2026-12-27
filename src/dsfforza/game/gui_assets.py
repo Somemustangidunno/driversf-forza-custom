@@ -4137,6 +4137,44 @@ def forza_emblem_logo(ui: ForzaUI, game: str | None = None) -> Image:
     return img.crop(*box) if box else img
 
 
+# The SFPD fork: the other two source games' lockups, from their own discs. FH2: Horizon.zip E3/LogoMedium.xds (250x200, badge over
+# "FORZA / HORIZON 2"; its E3LargeLogo is still the first game's). FM3: Textures.zip has the badge (UI4/Common/Forza_Logo3.xds, 320x153)
+# and the title "FORZA MOTORSPORT 3" (Forza_Logo4.xds, 460x40, made for a white page) apart: stacked, as FM4_Logo.xds is.
+FH2_LOCKUP = ("media/ui/textures/Horizon.zip", "E3/LogoMedium.xds")
+FM3_LOCKUP = ("Media/UI/Textures.zip", "UI4/Common/Forza_Logo3.xds", "UI4/Common/Forza_Logo4.xds")
+FM3_TITLE_GREY = 90  # the title's dark grey letters (their channels differ by less): white here, as FM4's are
+
+
+def disc_lockup(iso: Path | None, game: str) -> Image | None:
+    """The full-title logo of FM3 or FH2 from its disc image; None without the disc or the texture."""
+    lockup = {"FH2": FH2_LOCKUP, "FM3": FM3_LOCKUP}.get(game)
+    if lockup is None or iso is None:
+        return None
+    try:
+        image, z, names = ForzaUI._open(Path(iso), lockup[0])
+    except (KeyError, OSError, ValueError):
+        return None
+    try:
+        parts = [Image(*read_xds_rgba(z.read(names[n.lower()]))) for n in lockup[1:]]
+    except KeyError:
+        return None
+    finally:
+        image.close()
+    parts = [img.crop(*img.bbox(12)) for img in parts]
+    if len(parts) == 1:
+        return parts[0]
+    badge, title = parts
+    px = title.array()
+    rgb = px[..., :3].astype(int)
+    px[..., :3][rgb.max(-1) - rgb.min(-1) < FM3_TITLE_GREY] = 255
+    title = title.fit(round(badge.w * 1.35), badge.h)
+    gap = round(badge.h * 0.12)
+    out = Image(max(badge.w, title.w), badge.h + gap + title.h)
+    out.paste(badge, (out.w - badge.w) // 2, 0)
+    out.paste(title, (out.w - title.w) // 2, badge.h + gap)
+    return out
+
+
 def _resample_1d_premul(arr: np.ndarray, new_len: int, axis: int) -> np.ndarray:
     """Premultiplied-alpha 1D resample: exact area average on downscale, bilinear on upscale."""
     old_len = arr.shape[axis]
@@ -4375,9 +4413,14 @@ def pack_emblem_atlas(emblems: list[bytes], *, hires: bool | None = None) -> byt
 
 
 def emblem_dds(
-    ui: ForzaUI, template: bytes | None = None, game: str | None = None, *, hires: bool = True
+    ui: ForzaUI,
+    template: bytes | None = None,
+    game: str | None = None,
+    *,
+    hires: bool = True,
+    logo: Image | None = None,
 ) -> tuple[bytes, Image]:
-    logo = forza_emblem_logo(ui, game=game)
+    logo = logo or forza_emblem_logo(ui, game=game)
     img = forza_emblem_tile(logo) if hires else forza_emblem_image(logo)
     return picture_dds(img, template), img
 
@@ -4412,6 +4455,7 @@ def emblem_texture(
         _file_stat_key(gui),
         _file_stat_key(discs.get("FH1")),
         _file_stat_key(discs.get("FM4")),
+        _file_stat_key(discs.get(game_key)),
         game_key,
         hires,
     )
@@ -4423,7 +4467,8 @@ def emblem_texture(
         template = find_picture(stream, chnk.read_chunk(stream, 0, depth=0), "nissan_370z")
     ui = ForzaUI.of(isos)
     try:
-        data = emblem_dds(ui, template, game=game_key or None, hires=hires)[0]
+        logo = disc_lockup(discs.get(game_key), game_key)
+        data = emblem_dds(ui, template, game=game_key or None, hires=hires, logo=logo)[0]
     finally:
         ui.close()
     if cache_key[0] is not None and (cache_key[1] is not None or cache_key[2] is not None):

@@ -712,6 +712,8 @@ def convert(
                 )
                 car = dataclasses.replace(car, body=body)
             elif stripe_rgb:
+                if car.name.lower() in fm.INVERTED_STRIPE_CARS:
+                    paint_stripes = {}  # no paint has a stripe of its own: the texture's (red) texels under the mask take the paint
                 plate = None
                 if (
                     opts.plate_sources and not variant
@@ -1815,6 +1817,7 @@ def convert(
     if opts.paint and not opts.skip_full:
         from dsfforza.convert import paint
 
+        gamedb = None
         if car.scene is not None:
             colours = car.scene.colours
         else:
@@ -1823,9 +1826,11 @@ def convert(
             )
             colours = paint.forza_colours(gamedb, car.name, car.folder, paint_stripes) if gamedb else []
         if opts.police:  # one black paint (the SFPD fork's police.py)
-            from dsfforza.convert import police
+            from dsfforza.convert import police, stripes
 
-            colours = [paint.ForzaColour(1, police.BLACK, False, "Black")]
+            # A cop has no stripes, but the body's texture still has the car's: they take the paint (paint.stripe_slot).
+            striped = bool(gamedb) and stripes.stripe_colour(gamedb, car.name) is not None
+            colours = [paint.ForzaColour(1, police.BLACK, False, "Black", striped=striped)]
         # Leave room under the NONR buffer for handling edits made after this.
         report["paint"] = paint.install(stream, full, colours, nonr_limit=NONR_LIMIT[0] - 0x400)
         log(f"paint: {report['paint'].get('installed')} factory colours (host had {report['paint'].get('host_count')})")
