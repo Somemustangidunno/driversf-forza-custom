@@ -44,7 +44,7 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
   every car checked: the installed roster is patch 16, before the ladder started at LOD 1).
 - [rebuild] Mercedes SL65 Black Series (police): half the door without white, and the police Camaro SS with white below the door line: both are
   the LOD 3 model only (the installed police cars show it up close); a rebuilt car draws LOD 1, then 4, both clean.
-- [rebuild] Honda Civic Si (3rd gen), Mini Coopers, Mercedes 300 SEL: no front plate.
+- [rebuild] Honda Civic Si (3rd gen), Mini Coopers, Mercedes 300 SEL: no front plate. (All the Minis since 2026-12-27: four were missed.)
 - [rebuild] Porsche Boxster very unstable, prone to rollovers: the handling floor (patch 23) covers it; drive it after the rebuild.
 - [rebuild] Saleen S281 (LOD 3 now, 1 after): the livery shows more on the LOD model than on the real one.
 - [rebuild] Police liveries may look broken because they load at a lower LOD: right, the installed police cars are LOD 3 to 5.
@@ -62,7 +62,6 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
 - An installer option that installs only the latest patches (the Felony Rework patches, the modded exe, ...).
 - The big rebuild: patch logs 019 to 024 (and the FM3 set), once the user has checked the cars. Don't install through
   `install --update-cars` without `--fm3-ultimate` (its main build would drop the FM3 cars).
-- A list of what can be deleted from the work folder.
 
 ## Other
 
