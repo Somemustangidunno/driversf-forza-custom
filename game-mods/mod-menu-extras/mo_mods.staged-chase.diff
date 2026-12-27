@@ -4,12 +4,12 @@
            spawnRandomSuspect()
          end
        },
-+      { name = "Pursuit: Current Car",
-+        description = "Starts a pursuit of the car you drive, with police cars of its class behind you (free roam, a civilian car)",
++      { name = "Chase: Copy of Current Car",
++        description = "A police car of its class chases a copy of the car you drive, ahead of you: shift into either to join (free roam)",
 +        callback = function()
 +          local rework = rawget(_G, "felony_rework")
-+          if rework and rework.FelonyRework_startPursuitWithCurrentCar then
-+            rework.FelonyRework_startPursuitWithCurrentCar()
++          if rework and rework.FelonyRework_stageChase then
++            rework.FelonyRework_stageChase()
 +          end
 +        end
 +      },

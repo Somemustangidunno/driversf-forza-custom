@@ -3,7 +3,8 @@
 // ProfileSettings.GetVehicleUnlocked(8000000 + 0x5000 + signal) (mod_garage's magic query), every tick while a unit locks on.
 //
 // The look follows Unit Vehicles (MIT, Roboboy): "[ <> ]" on the car, closing in and blinking faster, dim while the unit is off
-// its aim. The sounds are <game>\dsfcars\sounds\emp\lock.wav, fire.wav and miss.wav, each optional; none come with the mod.
+// its aim. The sounds are <game>\dsfcars\sounds\emp\lock.wav, fire.wav and miss.wav, each optional (tools/emp_sounds.py makes the
+// ones the install puts there where the player has none).
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <mmsystem.h>

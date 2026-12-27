@@ -50,7 +50,7 @@ FILES = (
     "research/vehicles.tsv",
 )
 # game-mods/: the Felony Rework patches (install --felony-patches reads them from here), the mod menu and RealismMod notes, the crash guard's source
-FOLDERS = ("src/dsfforza/", "tools/batches/", "tools/release/", "game-mods/")
+FOLDERS = ("src/dsfforza/", "tools/batches/", "tools/release/", "game-mods/", "tools/asi/sounds/")
 # assets/stripe_text: the lettering and badge art the Super Snake, Jack's car and the GT500 stripes are drawn from (our own art, read by convert/stripe_text.py and super_snake.py)
 OWN_ART = "assets/stripe_text/"
 # Never in a release, whatever is tracked: game and Forza data, captures, binaries.

@@ -473,3 +473,15 @@ def test_real_gamedb_loo_fits_and_regressions_if_present():
     assert res["cylinders_exact"] >= 0.85, res
     assert res["drivetrain_exact"] >= 0.90, res
     assert res["online_group_exact"] >= 0.75, res
+
+
+def test_fh2_and_fm3_families_are_read_in_their_own_numbering():
+    """FH2's CarBuckets were read as FH4's (the 1963 Beetle an exotic, the P1 a van), FM3's FamilyBodyID as FM4's (2026-12-27)."""
+    beetle, p1, old = (
+        {"MediaName": m, "FamilyBodyID": f, "CarBucket": b}
+        for m, f, b in (("VW_Beetle_66", 11, 11), ("MCL_P1_13", 27, 16), ("AUD_RS3_11", 5, 32))
+    )
+    assert [vm._family(r, False, True, "") for r in (beetle, p1, old)] == [3, 11, 5]
+    assert vm._family({"MediaName": "BMW_X5_09", "FamilyBodyID": 7}, False, False, "fm3") == 6
+    assert vm._family({"MediaName": "BMW_X5_09", "FamilyBodyID": 7}, False, False, "") == 7
+    assert vm._family({"MediaName": "X_Y_20", "FamilyBodyID": 1, "CarBucket": 13}, True, True, "") == 11

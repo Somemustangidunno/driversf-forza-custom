@@ -50,10 +50,8 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
 - [rebuild] Police liveries may look broken because they load at a lower LOD: right, the installed police cars are LOD 3 to 5.
 - [rebuild] **Done 2026-12-27**: nameplates from the cars' real badges (`tools/batches/nameplate-badges.tsv`), prices for the two Gallardos, the Leaf's
   motor sound and single gear.
-- The Tesla Roadster (DLC): check that it gets the motor sound and one gear too; `gamedb` of its pack, not tested.
 - Shift invincibility (a probe is installed: `[Scanner] shiftprobe` lines).
 - FG Falcon: test the FM4 #5 on host 162.
-- VW Beetle (1963, FH2): Forza files it as a supercar (FamilyBodyID 11), so its garage/online group is the exotics'.
 
 - [on hold] New police cars (Hot Pursuit's, the Gumpert Apollo, the Toyota Aygo): Hot Pursuit's liveries are Seacrest County's, only to draw ideas
   from later; the Carbon Motors E7 needs its livery taken off and one of ours. Lower-tier traffic cars.

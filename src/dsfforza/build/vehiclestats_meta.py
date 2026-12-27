@@ -181,6 +181,27 @@ FH4_BUCKET_TO_FAMILY: dict[int, int] = {
     45: 6,  # Trucks
 }
 
+# FH2 has CarBuckets too, with numbers of its own (11 is its cult cars, FH4's is its supercars), and FamilyBodyID as FM4 numbers it but
+# for the cars new in it; FM3's FamilyBodyID is another list. Both to FM4's, read off the cars the games share.
+FH2_FAMILY = {12: 9, 24: 4, 26: 11, 27: 11, 31: 7, 36: 9, 38: 10}
+FM3_FAMILY = {2: 3, 3: 4, 4: 7, 5: 10, 6: 9, 7: 6, 8: 11, 9: 8, 10: 7} | {n: n + 1 for n in range(11, 22)}
+# Cars filed under a family that is not theirs (FH2: the 1963 Beetle a supercar, the Boss 302 a utility vehicle, the Huracan none)
+FAMILY_FIXES = {"vw_beetle_66": 3, "for_mustangboss302_69": 10, "lam_huracan_15": 11}
+FH4_LAST_BUCKET = 45  # CarBuckets goes to 45 in FH4, to 40 in FH2
+
+
+def _family(row, fh4: bool, has_buckets: bool, game: str) -> int:
+    """The car's FamilyBodyID in FM4's numbering."""
+    media = str(row["MediaName"]).lower()
+    if media in FAMILY_FIXES:
+        return FAMILY_FIXES[media]
+    if fh4:
+        return FH4_BUCKET_TO_FAMILY.get(int(row["CarBucket"] or 0), 1)
+    family = int(row["FamilyBodyID"] or 0)
+    return (
+        FH2_FAMILY.get(family, family) if has_buckets else FM3_FAMILY.get(family, family) if game == "fm3" else family
+    )
+
 
 @dataclass(frozen=True)
 class ForzaCarRecord:
@@ -405,7 +426,7 @@ def _table_columns(con: sqlite3.Connection, table: str) -> set[str]:
     return {row[1].lower() for row in con.execute(f"PRAGMA table_info({table})")}
 
 
-def _query_db_record(con: sqlite3.Connection, media: str) -> tuple[ForzaCarRecord, bool] | None:
+def _query_db_record(con: sqlite3.Connection, media: str, game: str = "") -> tuple[ForzaCarRecord, bool] | None:
     car_cols = _table_columns(con, "Data_Car")
     if "medianame" not in car_cols:
         return None
@@ -422,6 +443,10 @@ def _query_db_record(con: sqlite3.Connection, media: str) -> tuple[ForzaCarRecor
     has_cy = "list_cylinders" in tables
     has_asp = "list_aspiration" in tables
     has_buckets = "data_car_buckets" in tables
+    fh4 = has_buckets and (
+        "carbuckets" not in tables
+        or (con.execute("SELECT MAX(Id) FROM CarBuckets").fetchone()[0] or FH4_LAST_BUCKET) >= FH4_LAST_BUCKET
+    )
 
     eng_cols = _table_columns(con, "Data_Engine") if has_engine else set()
     select_parts = [
@@ -506,9 +531,7 @@ def _query_db_record(con: sqlite3.Connection, media: str) -> tuple[ForzaCarRecor
         rotors=bool(row["Rotary"] or row["IsRotors"]),
         aspiration=row["AspStr"],
         diesel=bool(row["Diesel"]),
-        family_body_id=(
-            FH4_BUCKET_TO_FAMILY.get(int(row["CarBucket"] or 0), 1) if has_buckets else int(row["FamilyBodyID"] or 0)
-        ),
+        family_body_id=_family(row, fh4, has_buckets, game),
         car_type_id=int(row["CarTypeID"] or 1),
         engine_placement_id=int(row["EnginePlacementID"] or 1),
         region_id=int(row["RegionID"] or 0),
@@ -573,7 +596,7 @@ def load_forza_record(
     for db in db_list:
         con = sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True)
         try:
-            hit = _query_db_record(con, media)
+            hit = _query_db_record(con, media, "fm3" if "fm3" in {p.lower() for p in Path(db).parts} else "")
         finally:
             con.close()
         if hit is None:

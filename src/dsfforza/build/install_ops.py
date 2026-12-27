@@ -608,6 +608,12 @@ def gearbox_table(asi_file: Path, repo: Path = REPO) -> Path:
     return REPO / "tools" / "asi" / "dsfcars-gearbox.txt"
 
 
+def emp_sounds(game: Path) -> list[tuple[Path, str]]:
+    """The EMP's sounds (tools/emp_sounds.py) the game has no file for yet: (file, where it goes). The player's own stay."""
+    sounds = [(f, f"dsfcars\\sounds\\emp\\{f.name}") for f in sorted((REPO / "tools/asi/sounds/emp").glob("*.wav"))]
+    return [(f, to) for f, to in sounds if not rel_path(game, to).is_file()]
+
+
 UNLIMITER_FILES = ("DriverSF_Unlimiter_USERCAP_R10_DSF.asi", "DriverSF_Unlimiter.ini")
 
 
@@ -1117,6 +1123,8 @@ def migrate_legacy(
         writer.update_file(asi_file, "plugins\\dsfcars.asi")
         writer.update_text(ini_text, "plugins\\dsfcars.ini")
         writer.update_file(gearbox_table(asi_file, repo), "plugins\\dsfcars-gearbox.txt")
+        for sound, to in emp_sounds(game):
+            writer.install_file(sound, to)
         bootstrap = rel_path(game, "Common\\UserLuaScripts\\bootstrap.lua")
         if not bootstrap.is_file() or is_our_bootstrap(bootstrap):
             writer.update_file(lua_dir / "player" / "bootstrap.lua", "Common\\UserLuaScripts\\bootstrap.lua")
@@ -1745,6 +1753,8 @@ def _apply_install(
             disabled_keys=disabled_keys,
             log=log,
         )
+        for sound, to in emp_sounds(game):  # (after the cars: a failed install tells by the dsfcars folder whether any went in)
+            writer.install_file(sound, to)
         manifest["state"] = "installed"
         write_manifest(game, manifest)
     except BaseException:
