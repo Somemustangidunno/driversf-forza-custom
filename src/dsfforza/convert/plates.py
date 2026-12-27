@@ -2189,6 +2189,15 @@ NO_FRONT_PLATE = frozenset(
         "spa_codatroncats_10",
         "toy_mrs_02",
         "mer_c63amg_12",  # the Black Series (the user, 2026-12-27)
+        "bmw_2002turbo_73",  # these nine: the user, 2026-12-27
+        "bmw_m3e92_08",
+        "bow_nemesisexr_12",
+        "fia_131abarthstradale_80",
+        "mer_g65amg_13",
+        "mer_slk55amg_10",
+        "por_cayenne_09",
+        "por_cayenne_12",
+        "vau_monarovxr_05",
         "cit_ds3_11",  # both DS3s: the user, 2026-12-27
         "cit_ds3racing_11",
         "hon_civicsi_86",  # the 3rd gen Civic Si (the user, 2026-12-26)
