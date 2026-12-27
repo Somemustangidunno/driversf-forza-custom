@@ -4084,7 +4084,12 @@ class DamagePlan:
                 is_plate=is_plate,
                 panel_boxes=self._hf_panel_boxes,
             )
-            results[si] = (uv_arr, np.zeros(len(v_arr), dtype=np.int32), np.ones(len(v_arr), dtype=bool))
+            charts = (
+                mesh_fields.chassis_charts(uv_arr, nrm, is_lit)
+                if role == mesh_fields.CHASSIS_ROLE
+                else np.zeros(len(v_arr), dtype=np.int32)
+            )
+            results[si] = (uv_arr, charts, np.ones(len(v_arr), dtype=bool))
         del u8, uv0_all
         return results
 
@@ -4200,6 +4205,40 @@ class DamagePlan:
         del u8
         return sub_seams, by_grp
 
+    def _chassis_seams_host_free(self, builder, parsed_subs: list, uv1_results: dict) -> tuple[dict, dict]:
+        """The chassis triangles whose corners' synthesized UV1 lie in different charts (a side strip and the clean corner, or both
+        strips): each showed the whole scratch atlas (the user, 2026-12-26: the Exige S's scratches have a weird shadow; 8% of its
+        paint). The chart of two corners takes the third, the clean corner where all three differ."""
+        from dsfforza.convert.damage import mesh_fields
+
+        lo, hi = self.forza_box.lo, self.forza_box.hi
+        sub_seams, hits = {}, {}
+        for si, (sub, _idx, v_arr, _codes, pos_v, _seam_pos) in enumerate(parsed_subs):
+            if si not in uv1_results or sub.index_count < 3:
+                continue
+            charts = uv1_results[si][1]
+            n = sub.index_count // 3
+            tri_v = np.asarray(builder.indices[sub.first_index : sub.first_index + n * 3], dtype=np.int64).reshape(n, 3)
+            tri_v += sub.base_vertex
+            at = np.searchsorted(v_arr, tri_v)
+            ch = charts[at]
+            seam = np.flatnonzero((ch >= 0).all(axis=1) & ((ch[:, 0] != ch[:, 1]) | (ch[:, 1] != ch[:, 2])))
+            if not len(seam):
+                continue
+            a, b, c = ch[seam].T
+            target = np.where(b == c, b, np.where((a == b) | (a == c), a, mesh_fields.CHART_CLEAN))
+            strips = {
+                chart: mesh_fields.chassis_side_uv1(pos_v, np.full(len(v_arr), chart == mesh_fields.CHART_LEFT), lo, hi)
+                for chart in (mesh_fields.CHART_LEFT, mesh_fields.CHART_RIGHT)
+            }
+            for corners, local, want in zip(tri_v[seam].tolist(), at[seam].tolist(), target.tolist(), strict=True):
+                for v, i in zip(corners, local, strict=True):
+                    uv = strips[want][i] if want in strips else mesh_fields.DECAL_CLEAN_UV1
+                    hits[si, v, want] = ((float(uv[0]), float(uv[1])), want)
+            rows = list(zip(a.tolist(), b.tolist(), c.tolist(), target.tolist(), strict=True))
+            sub_seams[si] = ((sub.first_index + seam * 3).tolist(), tri_v[seam].tolist(), rows)
+        return sub_seams, hits
+
     def _split_seams_panel_prefetch(
         self,
         builder,
@@ -4209,7 +4248,9 @@ class DamagePlan:
         f: HostField,
     ) -> tuple[dict[int, tuple], dict[tuple[int, int, int], tuple | None]]:
         """Coalesce UV1 seam queries across all 32-byte submodels of one panel."""
-        if self._host_free_mesh or f.uv1 is None or not uv1_results:
+        if self._host_free_mesh:
+            return self._chassis_seams_host_free(builder, parsed_subs, uv1_results)
+        if f.uv1 is None or not uv1_results:
             return {}, {}
         sub_seams, by_grp = self._collect_panel_seams(builder, parsed_subs, uv1_results, f)
         panel_hits: dict[tuple[int, int, int], tuple | None] = {}

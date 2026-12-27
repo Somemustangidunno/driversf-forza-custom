@@ -454,6 +454,28 @@ def _project_lit_lamps(
         uv[sel, 1] = LAMP_SHATTER_UV_V[0] + fv * (LAMP_SHATTER_UV_V[1] - LAMP_SHATTER_UV_V[0])
 
 
+def chassis_side_uv1(pos: np.ndarray, left: np.ndarray, lo, hi) -> np.ndarray:
+    """UV1 of chassis vertices on the left (+x) or right side strip, whatever their normals."""
+    size = np.maximum(np.asarray(hi) - np.asarray(lo), _MIN_BOX_SPAN)
+    zr = np.clip((float(hi[2]) - pos[:, 2]) / float(size[2]), 0.0, 1.0)
+    yr = np.clip((pos[:, 1] - float(lo[1])) / float(size[1]) / WAIST_Y_REL, 0.0, 1.0)
+    v_left = CHASSIS_SIDE_V_LEFT[0] + (1.0 - yr) * (CHASSIS_SIDE_V_LEFT[1] - CHASSIS_SIDE_V_LEFT[0])
+    v_right = CHASSIS_SIDE_V_RIGHT[0] + yr * (CHASSIS_SIDE_V_RIGHT[1] - CHASSIS_SIDE_V_RIGHT[0])
+    u = CHASSIS_SIDE_U[0] + zr * (CHASSIS_SIDE_U[1] - CHASSIS_SIDE_U[0])
+    return np.stack([u, np.where(left, v_left, v_right)], axis=1)
+
+
+# Where a chassis vertex's UV1 lies: triangles across two of them would show the whole atlas (chassis_charts).
+CHART_CLEAN, CHART_LEFT, CHART_RIGHT = 0, 1, 2
+
+
+def chassis_charts(uv: np.ndarray, normals: np.ndarray, lit: np.ndarray) -> np.ndarray:
+    """The chart of each synthesized chassis UV1; -1 for a lit lamp's."""
+    clean = (uv == np.asarray(DECAL_CLEAN_UV1, dtype=np.float64)).all(axis=1)
+    side = np.where(normals[:, 0] > 0.0, CHART_LEFT, CHART_RIGHT)
+    return np.where(lit, -1, np.where(clean, CHART_CLEAN, side)).astype(np.int32)
+
+
 def synthesize_decal_uv1(
     positions: np.ndarray,
     normals: np.ndarray | None,
@@ -526,12 +548,7 @@ def synthesize_decal_uv1(
         side = (y_rel <= WAIST_Y_REL) & (np.abs(nx) > SIDE_NORMAL_X_MIN)
         idx38 = np.flatnonzero(m38)[side]
         if len(idx38):
-            zr = np.clip((float(hi[2]) - pos[idx38, 2]) / float(size[2]), 0.0, 1.0)
-            yr = np.clip(y_rel[side] / WAIST_Y_REL, 0.0, 1.0)
-            uv[idx38, 0] = CHASSIS_SIDE_U[0] + zr * (CHASSIS_SIDE_U[1] - CHASSIS_SIDE_U[0])
-            v_left = CHASSIS_SIDE_V_LEFT[0] + (1.0 - yr) * (CHASSIS_SIDE_V_LEFT[1] - CHASSIS_SIDE_V_LEFT[0])
-            v_right = CHASSIS_SIDE_V_RIGHT[0] + yr * (CHASSIS_SIDE_V_RIGHT[1] - CHASSIS_SIDE_V_RIGHT[0])
-            uv[idx38, 1] = np.where(nx[side] > 0.0, v_left, v_right)
+            uv[idx38] = chassis_side_uv1(pos[idx38], nx[side] > 0.0, lo, hi)
 
     # Lit lamps map per corner quadrant onto the broken-lamp shatter tile (+x, -y) so each
     # corner lamp spans the shatter-blob region rather than compressing into an edge sliver.

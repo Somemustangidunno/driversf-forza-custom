@@ -1,6 +1,6 @@
 """The two custom Gallardos (LP 560-4 and LP 550-2 Valentino Balboni) as car packages: DSF's own LP 560-4 cloned with resource IDs of
 its own, no front plate, handling fitted with the Forza LP 570-4's data set to each car's figures, and on the Balboni a white centre
-stripe and purple among its colours. The engine sound stays the vanilla car's.
+stripe and colours of its own. The engine sound stays the vanilla car's.
 
     uv run python -m dsfforza.custom.gallardo --out out/build-custom      # needs the FH1 disc's gamedb, like every handling fit
 """
@@ -39,7 +39,20 @@ CARS = {
         "model": "GALLARDO LP 550-2 VALENTINO BALBONI",
         "display": "Lamborghini Gallardo LP 550-2 Valentino Balboni (2009)",
         "handling": {"kw": 404.0, "mass": 1540.0, "drive": "RWD", "mph": 207.0, "grip": 1.03},
-        "extra_colours": [(84, 30, 112)],  # metallic purple, after the vanilla six
+        # Its own colours for the vanilla six: (paint, metallic, the stripe's narrow band). Paints and bands measured in the user's
+        # video of the car in Need for Speed: Hot Pursuit (2026-12-27; the band against the white beside it, in the same light),
+        # and the purple the user asked for before.
+        "colours": [
+            ((217, 122, 0), True, (202, 176, 157)),  # Arancio Borealis
+            ((220, 188, 1), True, (211, 192, 173)),  # Yellow Midas
+            ((4, 38, 130), True, (205, 180, 161)),  # Blu Caelum
+            ((182, 226, 56), True, (219, 204, 191)),  # Verde Ithaca
+            ((6, 6, 6), False, (243, 238, 237)),  # Nero Noctis
+            ((242, 242, 242), False, (202, 177, 161)),  # Bianco Monocerus
+            ((164, 167, 169), True, (214, 210, 213)),  # Grigio Thalasso
+            ((74, 76, 80), True, (211, 199, 192)),  # Grigio Telesto
+            ((84, 30, 112), True, (205, 180, 161)),  # purple
+        ],
         "stripe": True,  # the white centre stripe (stripe.py)
         "stripe_skip_z": [
             (-0.98, -0.58)
@@ -85,28 +98,15 @@ def fit_handling(dsf: Path, media: str, spec: dict, year: int) -> tuple[dict, di
     return params, bars
 
 
-def add_colours(stream, full, colours) -> int:
-    """Each sRGB colour as one more metallic paint choice after the vanilla palette's (paint.install's shading, its first SPSP as
-    the template)."""
-    import copy
-
+def set_colours(stream, full, colours) -> int:
+    """The car's palette: (sRGB paint, metallic, the stripe's band) each, shaded as a port's factory colours are."""
     from dsfforza.convert import paint
 
-    spss = paint.palette_set(stream, full)
-    if spss is None:
-        return 0
-    template = spss.children[0]
-    for i, rgb in enumerate(colours):
-        params = paint.shade(paint.ForzaColour(sequence=100 + i, rgb=tuple(rgb), metallic=True, colour_class="custom"))
-        spsp = copy.deepcopy(template)
-        for marp in spsp.children:
-            if marp.tag != "MARP":
-                continue
-            data = paint._current(stream, marp)
-            name = paint.parse_marp(data)[0]
-            marp.payload = paint.set_marp(data, params[name]) if name in params else data
-        spss.children.append(spsp)
-    return len(colours)
+    rows = [
+        paint.ForzaColour(i, rgb, metallic, "custom", {}, striped=True, stripe=band)
+        for i, (rgb, metallic, band) in enumerate(colours, 1)
+    ]
+    return paint.install(stream, full, rows)["installed"] if rows else 0
 
 
 def remove_front_plate(stream, vehc) -> int:
@@ -205,7 +205,7 @@ def chunk(dsf: Path, media: str, spec: dict, params: dict, path: Path) -> dict:
         vo3d = VO3D.parse(clone_vehicle.read_leaf(stream, leaf))
         vo3d.params.update(params)
         leaf.payload = vo3d.build()
-        done = {"colours": add_colours(stream, clones[0], spec.get("extra_colours", ()))}
+        done = {"colours": set_colours(stream, clones[0], spec.get("colours", ()))}
         done["plate"] = sum(remove_front_plate(stream, v) for v in clones)
         if spec.get("stripe"):
             sources = dsf_materials.plate_sources(stream, root.entries)
@@ -219,7 +219,13 @@ def chunk(dsf: Path, media: str, spec: dict, params: dict, path: Path) -> dict:
                 counter[0] += 1
                 return clone_vehicle.vanilla_like_uid(prefix, counter[0])
 
-            done["stripe"] = [stripe.add_stripe(stream, v, new_uid, skip_z=spec["stripe_skip_z"]) for v in clones]
+            # each entry's own Lights material is the accent material's template, the exterior's for the interior entry (both LOD1 programs)
+            own = [dsf_materials._find_lights_template(stream, child(child(v, "MDXN"), "DRSP")) for v in clones]
+            accents = [(own[0], False), (own[2], True), (own[2], True)]
+            done["stripe"] = [
+                stripe.add_stripe(stream, v, new_uid, skip_z=spec["stripe_skip_z"], accent=a)
+                for v, a in zip(clones, accents, strict=True)
+            ]
         with path.open("wb") as out:
             write_chunk(out, stream, clones, root.version)
     return done
@@ -279,7 +285,7 @@ def build(dsf: Path, out: Path, log=print) -> list[Path]:
                 "maker_group": "LAMBORGHINI",
             },
             "garage": {k.lower(): v for k, v in garage[media].items() if k.lower() in dsfcar.GARAGE_KEYS},
-            "requires": list(dsfcar.PIPELINE_REQUIRES),
+            "requires": [*dsfcar.PIPELINE_REQUIRES, *dsfcar.shader_requirements(car_sp)],
             "source": {"pipeline": "dsfforza", "game": "DSF", "media": media},
         }
         path = dsfcar.write(folder / f"{manifest['key']}{dsfcar.SUFFIX}", manifest, car_sp, images)

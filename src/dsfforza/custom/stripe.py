@@ -15,6 +15,7 @@ import numpy as np
 from dsfforza.build import clone_vehicle
 from dsfforza.convert import chassis_variants as cv
 from dsfforza.convert import dsf_common as dc
+from dsfforza.convert.dsf_materials import SHARED_ATLAS
 from dsfforza.formats import vehicle_mesh as vm
 from dsfforza.formats.chnk import child
 
@@ -22,7 +23,15 @@ from dsfforza.formats.chnk import child
 PAIRS = {dc.PAINT: dc.TRIM, bytes.fromhex("10122b9653b14e2a"): bytes.fromhex("10122b9753b14e2a")}
 GLASS = {dc.GLASS, bytes.fromhex("10122b9953b14e2a")}  # the full entry's shared glass, the exterior's own
 WHITE_UV = (0.030, 0.045)  # the white block at the shared atlas's top left (u 0.004..0.057, v 0.008..0.086)
-HALF_WIDTH = 0.11  # m: a 22 cm stripe
+HALF_WIDTH = 0.17  # m: the user's reference picture (2026-12-25): 34 cm on the bonnet, the badge on it
+ACCENT_WIDTH = (
+    0.055  # m: the band along the stripe's left edge (the driver's side) in its own colour, 48 of 303 px there
+)
+BADGE_REACH = (-0.004, 0.006)  # m over the paint: a badge on the bonnet (this one lies 0.6 to 2.2 mm over it)
+BADGE_HALF, BADGE_RISE = (
+    0.05,
+    0.0035,
+)  # m: how far from the centre line it reaches; how much it is raised, onto the stripe
 LIFT = 0.002  # m off the paint
 FACING_UP = 0.3  # face normal y above this: bonnet, roof, engine cover, the bumpers' tops
 SEEN_GLASS: set = (
@@ -58,28 +67,98 @@ def _body_colour(uv) -> bool:
     return _mask(uv) >= PAINT_MASK
 
 
+def accent_material(stream, template, uid: bytes, *, lod1: bool):
+    """A MACO that draws the chosen paint's stripe colour (paint.stripe_slot) under the paint's own clear coat: FORZA_Decal on live body
+    paint, without the paint blended in (the shared atlas packs grey, gloss and paint mask, no colour)."""
+    from dsfforza.convert import decals
+
+    flat = decals.Spec(-1.0, (1.0, 1.0, 0.0, 1.0), (0.0, 1.0, 0.0, 0.0), (1.0, 1.0, 1.0, 0.0))
+    return decals._maco(stream, template, uid, "stripe_accent", SHARED_ATLAS, flat, lod1)
+
+
+def _raise_badge(stream, sbbh, vbs, ibs, layout, paint) -> set:
+    """The bonnet's badge raised onto the stripe (it was hidden under it, then the stripe left a hole for it: the user, 2026-12-18 and
+    2026-12-26). Returns the badge's triangles as (submodel UID, triangle number)."""
+    solid, others = [], []
+    for uid, d in sbbh.items():
+        if d[8:16] in GLASS:
+            continue
+        _, _, stride, offs, _ = layout(d[16:24])
+        raw = _read(stream, child(vbs[d[16:24]], "VXDT"))
+        points = np.frombuffer(raw, "<i2").reshape(-1, stride // 2)[:, :3] / UNIT
+        first, count = struct.unpack_from("<II", d, 0x38)
+        tri = np.frombuffer(_read(stream, child(ibs[d[0x30:0x38]], "IXDT")), "<u2", count, first * 2).astype(np.int64)
+        tri = tri.reshape(-1, 3) + struct.unpack_from("<I", d, 0x20)[0]
+        (solid if d[8:16] == paint else others).append((uid, d[16:24], tri, points[tri], offs))
+    base = np.concatenate([p for *_, p, _ in solid])
+    a, b, c = base[:, 0], base[:, 1], base[:, 2]
+    det = (b[:, 2] - c[:, 2]) * (a[:, 0] - c[:, 0]) + (c[:, 0] - b[:, 0]) * (a[:, 2] - c[:, 2])
+    front = base[..., 2].max() - 0.6
+    badge, moved = set(), {}
+    for uid, vb, tri, corners, offs in others:
+        normal = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+        normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-9)
+        near = (np.abs(corners[..., 0]).max(1) < BADGE_HALF) & (corners[..., 2].min(1) > front)
+        for k in np.flatnonzero(near & (np.abs(normal[:, 1]) > 0.2)):
+            x, y, z = corners[k].mean(0)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                u = ((b[:, 2] - c[:, 2]) * (x - c[:, 0]) + (c[:, 0] - b[:, 0]) * (z - c[:, 2])) / det
+                v = ((c[:, 2] - a[:, 2]) * (x - c[:, 0]) + (a[:, 0] - c[:, 0]) * (z - c[:, 2])) / det
+            on = (u >= 0) & (v >= 0) & (u + v <= 1)
+            if not on.any():
+                continue
+            height = (u * a[:, 1] + v * b[:, 1] + (1 - u - v) * c[:, 1])[on].max()
+            if BADGE_REACH[0] < y - height < BADGE_REACH[1]:
+                badge.add((uid, int(k)))
+                moved.setdefault(vb, (offs, {}))[1].update(
+                    dict.fromkeys(tri[k].tolist(), normal[k] * np.sign(normal[k][1]))
+                )
+    for vb, (offs, verts) in moved.items():
+        _, _, stride, _, _ = layout(vb)
+        leaf = child(vbs[vb], "VXDT")
+        data = bytearray(_read(stream, leaf))
+        for i, n in verts.items():
+            at = i * stride
+            pos = np.array(struct.unpack_from("<3h", data, at)) + np.round(n * BADGE_RISE * UNIT).astype(int)
+            struct.pack_into("<3h", data, at, *(int(q) for q in pos))
+            if 12 in offs:  # the crushed position (absolute, f16 m)
+                crushed = np.array(struct.unpack_from("<3e", data, at + offs[12])) + n * BADGE_RISE
+                struct.pack_into("<3e", data, at + offs[12], *(float(q) for q in crushed))
+        leaf.payload = bytes(data)
+    return badge
+
+
 def _read(stream, e):
     return clone_vehicle.read_leaf(stream, e)
 
 
-def _clip(poly, sign: float, limit: float):
-    """Sutherland-Hodgman against sign * x <= limit; poly: list of (pos float[3], source vertex index)."""
+def _clip(poly, sign: float, limit: float, axis: int = 0):
+    """Sutherland-Hodgman against sign * (x, or the `axis`) <= limit; poly: list of (pos float[3], source vertex index)."""
     out = []
     n = len(poly)
     for i in range(n):
         a, b = poly[i], poly[(i + 1) % n]
-        ina, inb = sign * a[0][0] <= limit, sign * b[0][0] <= limit
+        ina, inb = sign * a[0][axis] <= limit, sign * b[0][axis] <= limit
         if ina:
             out.append(a)
         if ina != inb:
-            t = (limit - sign * a[0][0]) / (sign * (b[0][0] - a[0][0]))
+            t = (limit - sign * a[0][axis]) / (sign * (b[0][axis] - a[0][axis]))
             pos = a[0] + t * (b[0] - a[0])
             out.append((pos, a[1] if t < 0.5 else b[1]))  # attributes from the nearer corner
     return out
 
 
-def add_stripe(stream, vehc, new_uid, half_width: float = HALF_WIDTH, skip_z=()) -> int:
-    """Adds the stripe to one entry; returns the stripe triangles added."""
+def _shows(clear, top, poly) -> bool:
+    """Whether the middle of a piece of paint (within the band) is the car's colour on the outer surface."""
+    if len(poly) < 3:
+        return False
+    cen = np.mean([p[0] for p in poly], axis=0)
+    cell = (int(np.floor(cen[0] / CELL)), int(np.floor(cen[2] / CELL)))
+    return cell in clear and cen[1] >= top[cell][0] - OUTER
+
+
+def add_stripe(stream, vehc, new_uid, half_width: float = HALF_WIDTH, skip_z=(), accent=None) -> int:
+    """Adds the stripe to one entry; returns the stripe triangles added. `accent`: (MACO template, lod1) for the band in the paint's own stripe colour."""
     drsp = child(child(vehc, "MDXN"), "DRSP")
     modl_entry = child(child(vehc, "NONR"), "MODL")
     modl = _read(stream, modl_entry)
@@ -115,6 +194,7 @@ def add_stripe(stream, vehc, new_uid, half_width: float = HALF_WIDTH, skip_z=())
             o += n
         return e, count, stride, offs, size
 
+    badge = _raise_badge(stream, sbbh, vbs, ibs, layout, paint)
     t_e, t_count, t_stride, t_offs, t_size = layout(t_vb)
     t_data = bytearray(_read(stream, child(t_e, "VXDT")))
     ib_e = ibs[t_ib]
@@ -138,7 +218,7 @@ def add_stripe(stream, vehc, new_uid, half_width: float = HALF_WIDTH, skip_z=())
         SEEN_GLASS
     )  # cells with glass at any height (the engine cover's and rear window's footprint); with the entries
     # done before (the interior entry, the cockpit shell drawn through the windows, has no glass of its own)
-    for d in sbbh.values():
+    for uid, d in sbbh.items():
         is_paint = d[8:16] == paint
         is_glass = d[8:16] in GLASS
         _, _, st, _, _ = layout(d[16:24])
@@ -153,7 +233,9 @@ def add_stripe(stream, vehc, new_uid, half_width: float = HALF_WIDTH, skip_z=())
             .reshape(-1, 3)
             + b0
         )
-        for t in tri:
+        for number, t in enumerate(tri):
+            if (uid, number) in badge:
+                continue  # the stripe runs under it
             a, b, c = vd[t[0]], vd[t[1]], vd[t[2]]
             mask = (
                 _mask(np.mean([struct.unpack_from("<2e", raw, int(i) * st + uv_off) for i in t], axis=0))
@@ -205,8 +287,29 @@ def add_stripe(stream, vehc, new_uid, half_width: float = HALF_WIDTH, skip_z=())
             for dz in (-1, 0, 1)
         )
     }
+    # the front bumper has no stripe (the reference picture: it ends at the bonnet's edge): the panel of the foremost paint on the
+    # centre line, by the panel index every vertex carries (TEXCOORD1.x)
+    foremost, bumper = -9.0, None
+    for d in sbbh.values():
+        if d[8:16] != paint:
+            continue
+        _, _, st, offs, _ = layout(d[16:24])
+        raw = _read(stream, child(vbs[d[16:24]], "VXDT"))
+        first, count = struct.unpack_from("<II", d, 0x38)
+        used = np.unique(np.frombuffer(_read(stream, child(ibs[d[0x30:0x38]], "IXDT")), "<u2", count, first * 2))
+        for i in used.astype(int) + struct.unpack_from("<I", d, 0x20)[0]:
+            x, y, z = struct.unpack_from("<3h", raw, int(i) * st)
+            if abs(x) < half_width * UNIT and y / UNIT > floor + MIN_HEIGHT and z > foremost:
+                foremost, bumper = z, raw[int(i) * st + offs[9]]
     added_tris = 0
     new_sbmc, new_lods = [], {}
+    bands = [(-half_width, half_width, trim)]
+    maco = None
+    if accent:
+        accent_uid = new_uid()
+        maco = accent_material(stream, accent[0], accent_uid, lod1=accent[1])
+        # the driver's side, x > 0 (as the reference picture has it)
+        bands = [(-half_width, half_width - ACCENT_WIDTH, trim), (half_width - ACCENT_WIDTH, half_width, accent_uid)]
     for pi, lods in enumerate(parts):
         for li, (_, uids, extras) in enumerate(lods):
             for uid, extra in zip(list(uids), list(extras)):
@@ -223,7 +326,13 @@ def add_stripe(stream, vehc, new_uid, half_width: float = HALF_WIDTH, skip_z=())
                     .reshape(-1, 3)
                     + base
                 )
-                verts, tris = [], []
+                strips = [([], []) for _ in bands]
+                lift = {}  # paint corner (raw position) -> the sum of its triangles' upward normals: neighbours rise together, no gaps
+                for tri in idx:
+                    raw = [struct.unpack_from("<3h", s_data, int(i) * s_stride) for i in tri]
+                    n = np.cross(np.subtract(raw[1], raw[0]), np.subtract(raw[2], raw[0])).astype(float)
+                    for q in raw:
+                        lift[q] = lift.get(q, 0) + (n if n[1] >= 0 else -n)
                 for tri in idx:
                     pos = [np.array(struct.unpack_from("<3h", s_data, i * s_stride), float) / UNIT for i in tri]
                     n = np.cross(pos[1] - pos[0], pos[2] - pos[0])
@@ -238,62 +347,82 @@ def add_stripe(stream, vehc, new_uid, half_width: float = HALF_WIDTH, skip_z=())
                     ):
                         continue  # a detail the paint shader draws dark, not the car's colour
                     cen = (pos[0] + pos[1] + pos[2]) / 3
+                    if cen[2] > 0 and s_data[int(tri[0]) * s_stride + s_offs[9]] == bumper:
+                        continue
                     if any(lo <= cen[2] <= hi for lo, hi in skip_z):
                         continue  # a span set by hand (the engine cover's vent)
-                    cell = (int(np.floor(cen[0] / CELL)), int(np.floor(cen[2] / CELL)))
-                    if cell not in clear or cen[1] < top[cell][0] - OUTER:
-                        continue  # under another surface, or not the car's colour there
-                    if n[1] < 0:
-                        n = -n  # winding either way: the lift goes up
-                    poly = [(pos[k], int(tri[k])) for k in range(3)]
+                    poly = []
+                    for k in range(3):
+                        up = lift[tuple(int(round(q * UNIT)) for q in pos[k])]
+                        poly.append((pos[k] + up / max(np.linalg.norm(up), 1e-9) * LIFT, int(tri[k])))
                     if all(abs(p[0][0]) > half_width for p in poly) and (
                         all(p[0][0] > 0 for p in poly) or all(p[0][0] < 0 for p in poly)
                     ):
                         continue
-                    poly = _clip(_clip(poly, 1.0, half_width), -1.0, half_width)
-                    if len(poly) < 3:
-                        continue
-                    start = len(verts)
-                    for p, src in poly:
-                        q = np.round((p + n * LIFT) * UNIT).astype(int)
-                        v = bytearray(t_stride)
-                        w = s_data[src * s_stride + 6 : src * s_stride + 8]
-                        v[0:8] = struct.pack("<3h", *q) + w
-                        for sem, off in t_offs.items():
-                            if sem in (0,):
+                    middle = _clip(_clip(poly, 1.0, half_width), -1.0, half_width)
+                    pieces = [poly]
+                    if not _shows(
+                        clear, top, middle
+                    ):  # partly under another surface or at an edge: the rows of it that show
+                        rows = np.arange(np.floor(min(p[0][2] for p in poly) / CELL), max(p[0][2] for p in poly) / CELL)
+                        cut = [_clip(_clip(poly, -1.0, -r * CELL, 2), 1.0, (r + 1) * CELL, 2) for r in rows]
+                        pieces = [
+                            q
+                            for q in cut
+                            if len(q) >= 3 and _shows(clear, top, _clip(_clip(q, 1.0, half_width), -1.0, half_width))
+                        ]
+                        if len(pieces) == sum(
+                            len(_clip(_clip(q, 1.0, half_width), -1.0, half_width)) >= 3 for q in cut
+                        ):
+                            pieces = [poly]  # every row shows: whole, without seams between the rows
+                    for whole in pieces:
+                        for (low, high, _), (verts, tris) in zip(bands, strips, strict=True):
+                            poly = _clip(_clip(whole, 1.0, high), -1.0, -low)
+                            if len(poly) < 3:
                                 continue
-                            if sem == 8:
-                                v[off : off + 4] = white
-                                if t_size[8] > 4 and 8 in s_offs and s_size[8] > 4:
-                                    v[off + 4 : off + t_size[8]] = s_data[
-                                        src * s_stride + s_offs[8] + 4 : src * s_stride + s_offs[8] + t_size[8]
-                                    ]
-                            elif sem in s_offs and s_size[sem] == t_size[sem]:
-                                v[off : off + t_size[sem]] = s_data[
-                                    src * s_stride + s_offs[sem] : src * s_stride + s_offs[sem] + t_size[sem]
-                                ]
-                        verts.append(bytes(v))
-                    for k in range(1, len(poly) - 1):
-                        tris.append((start, start + k, start + k + 1))
-                if not tris:
-                    continue
-                vbase = t_count + 0
-                if vbase + len(verts) > 65535 + t_count and len(verts) > 65535:
-                    raise ValueError("stripe too large for u16 indices")
-                t_data += b"".join(verts)
-                first_new = len(ib_data) // 2
-                ib_data += np.array(tris, "<u2").tobytes()
-                fresh = new_uid()
-                e = copy.deepcopy(sbmc[template_uid])
-                nd = bytearray(t_d)
-                nd[0:8] = fresh
-                struct.pack_into("<I", nd, 0x20, vbase)
-                struct.pack_into("<II", nd, 0x38, first_new, len(tris) * 3)
-                child(e, "SBBH").payload = bytes(nd)
-                new_sbmc.append(e)
-                new_lods.setdefault((pi, li), []).append((fresh, extra))
-                t_count += len(verts)
-                added_tris += len(tris)
+                            start = len(verts)
+                            for p, src in poly:
+                                q = np.round(p * UNIT).astype(int)
+                                v = bytearray(t_stride)
+                                w = s_data[src * s_stride + 6 : src * s_stride + 8]
+                                v[0:8] = struct.pack("<3h", *q) + w
+                                for sem, off in t_offs.items():
+                                    if sem in (0,):
+                                        continue
+                                    if sem == 8:
+                                        v[off : off + 4] = white
+                                        if t_size[8] > 4 and 8 in s_offs and s_size[8] > 4:
+                                            v[off + 4 : off + t_size[8]] = s_data[
+                                                src * s_stride + s_offs[8] + 4 : src * s_stride + s_offs[8] + t_size[8]
+                                            ]
+                                    elif sem in s_offs and s_size[sem] == t_size[sem]:
+                                        v[off : off + t_size[sem]] = s_data[
+                                            src * s_stride + s_offs[sem] : src * s_stride + s_offs[sem] + t_size[sem]
+                                        ]
+                                verts.append(bytes(v))
+                            for k in range(1, len(poly) - 1):
+                                tris.append((start, start + k, start + k + 1))
+                for (_, _, material), (verts, tris) in zip(bands, strips, strict=True):
+                    if not tris:
+                        continue
+                    vbase = t_count + 0
+                    if vbase + len(verts) > 65535 + t_count and len(verts) > 65535:
+                        raise ValueError("stripe too large for u16 indices")
+                    t_data += b"".join(verts)
+                    first_new = len(ib_data) // 2
+                    ib_data += np.array(tris, "<u2").tobytes()
+                    fresh = new_uid()
+                    e = copy.deepcopy(sbmc[template_uid])
+                    nd = bytearray(t_d)
+                    nd[0:8] = fresh
+                    nd[8:16] = material
+                    struct.pack_into("<I", nd, 0x20, vbase)
+                    struct.pack_into("<II", nd, 0x38, first_new, len(tris) * 3)
+                    child(e, "SBBH").payload = bytes(nd)
+                    new_sbmc.append(e)
+                    new_lods.setdefault((pi, li), []).append((fresh, extra))
+                    t_count += len(verts)
+                    added_tris += len(tris)
     if not added_tris:
         return 0
     # vertex and index buffers
@@ -322,7 +451,13 @@ def add_stripe(stream, vehc, new_uid, half_width: float = HALF_WIDTH, skip_z=())
     old = _read(stream, mdid)
     ids = [old[i : i + 8] for i in range(0, len(old), 8)]
     at = max(i for i, u in enumerate(ids) if u in sbmc) + 1
-    mdid.payload = b"".join(ids[:at] + fresh_uids + ids[at:])
+    ids = ids[:at] + fresh_uids + ids[at:]
+    if maco is not None:
+        materials = [e for e in drsp.children if e.tag == "MACO"]
+        last = ids.index(_read(stream, child(materials[-1], "MAHE"))[:8])
+        ids.insert(last + 1, accent_uid)
+        drsp.children.insert(drsp.children.index(materials[-1]) + 1, maco)
+    mdid.payload = b"".join(ids)
     for (pi, li), subs in new_lods.items():
         mask, uids, extras = parts[pi][li]
         parts[pi][li] = (mask, list(uids) + [u for u, _ in subs], list(extras) + [x for _, x in subs])
