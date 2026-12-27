@@ -177,7 +177,7 @@ struct Config {
     int clutch_axis;         // 0 to 5 (X Y Z R U V), -1 = no clutch pedal
     int clutch_up, clutch_down;
 };
-Config g_cfg = {0x046D, 0xC24F, 4, 5, 12, 18, -1, 65535, 0};
+Config g_cfg = {0x046D, 0xC24F, 4, 5, 12, 18, 1, 65535, 0};  // the G29: its clutch is Y (byte 8 of its report), 65535 released
 
 volatile LONG g_lever = kNeutral;   // the lever's gear
 volatile LONG g_pedal = 0;          // clutch pedal, 0 up to 1000 down
@@ -527,7 +527,7 @@ void mod_gearbox_init()
     g_cfg.down = button("shift_down", g_cfg.down, 31);
     g_cfg.first = button("first_gear", g_cfg.first, 31 - kSlots);
     g_cfg.reverse = button("reverse", g_cfg.reverse, 31);
-    g_cfg.clutch_axis = num("clutch_axis", 0) - 1;
+    g_cfg.clutch_axis = num("clutch_axis", g_cfg.clutch_axis + 1) - 1;
     if (g_cfg.clutch_axis > 5) g_cfg.clutch_axis = -1;
     g_cfg.clutch_up = num("clutch_up", g_cfg.clutch_up);
     g_cfg.clutch_down = num("clutch_down", g_cfg.clutch_down);
@@ -746,7 +746,7 @@ int mod_gearbox_selftest()
 
     g_car = nullptr;
     g_off = g_requests = g_lever_used = g_paddle_used = g_to_auto = 0;
-    g_cfg.clutch_axis = -1;
+    g_cfg.clutch_axis = 1;
 #undef GB
     return errors;
 }

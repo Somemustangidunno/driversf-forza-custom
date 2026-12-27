@@ -16,6 +16,9 @@ import time
 from pathlib import Path
 
 AXES = "XYZRUV"
+RELEASED, PRESSED = 65535, 0  # a Logitech pedal
+G29 = (0x046D, 0xC24F)
+G29_PEDALS = {"clutch": 1, "gas": 2, "brake": 3}  # axis numbers in AXES (its report: bytes 8, 6 and 7)
 FIRST_GEAR, REVERSE, UP, DOWN = 13, 19, 5, 6  # 1-based buttons of a Logitech G29
 
 
