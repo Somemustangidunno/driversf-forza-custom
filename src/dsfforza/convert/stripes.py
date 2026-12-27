@@ -72,30 +72,23 @@ STRIPE_COLOUR_CARS = {
 STRIPE_IS_PAINT = frozenset({"mas_mc12_04"})
 
 
-# Parts of a car's stripe mask that are not its stripe: {media: (colour, rule(section name, the triangle's unit normal))}. The 2013 GT500's
-# mask holds its black tail panel (between the tail lamps, the trunk's rear face: the database's near-black stripe colour); laid in the
-# stripe's silver, it was a silver panel.
-STRIPE_PANELS = {
-    "for_shelbygt500_13": (
-        (14, 14, 15),
-        lambda section, normal: section.lower().startswith("trunk") and normal[2] > 0.5,
-    ),
-    "for_shelbygt500lce_13": (
-        (14, 14, 15),
-        lambda section, normal: section.lower().startswith("trunk") and normal[2] > 0.5,
-    ),
-}
+# Cars whose own texture masks a black panel that is not the stripe, and its colour. The 2013 GT500's is its tail panel, between the lamps;
+# its stripe is not in the texture (stripe_text.copy_2010_3d lays it on), so what the texture masks on the trunk is the panel. By the
+# trunk's rear face the strip above it, with the SHELBY lettering, was black too (the user, 2026-12-27).
+STRIPE_PANELS = {"for_shelbygt500_13": (14, 14, 15), "for_shelbygt500lce_13": (14, 14, 15)}
 
 
-def _panel_split(section, sub, rule):
-    """(the subsection's triangles that are its panel, the others) by STRIPE_PANELS' rule on each triangle's face normal."""
+def _panel_split(section, sub, m: fm.SubMaterial, car_dir):
+    """(the subsection's triangles that are its panel, the others): on the trunk, masked in the car's own texture (STRIPE_PANELS)."""
+    if not section.name.lower().startswith("trunk"):
+        return [], list(sub.triangles())
+    width, height, rgba = fm._decoded(fm.texture_path(car_dir, m.family, False))
     pool = section.vertices_for(sub)
     panel, rest = [], []
     for tri in sub.triangles():
-        a, b, c = (np.asarray(pool[i].position, float) for i in tri)
-        n = np.cross(b - a, c - a)
-        length = np.linalg.norm(n)
-        (panel if length > 1e-12 and rule(section.name, n / length) else rest).append(tri)
+        u, v = np.mean([m.uv(pool[i].uv0) for i in tri], axis=0) % 1.0
+        masked = rgba[4 * (int(v * height) * width + int(u * width)) + 3] >= 128
+        (panel if masked else rest).append(tri)
     return panel, rest
 
 
@@ -255,7 +248,7 @@ def add_stripes(sections, atlases: fm.AtlasCache, rgb: tuple[int, int, int], lod
                 )
                 parts = [] if panels_only else [(sub, stripe_name(own) if own else name)]
                 if panel is not None and own is None:
-                    on_panel, rest = _panel_split(section, sub, panel[1])
+                    on_panel, rest = _panel_split(section, sub, m, car_dir)
                     if on_panel:
                         parts = (
                             [(dataclasses.replace(sub, index_type=4, indices=[i for t in rest for i in t]), name)]
@@ -265,7 +258,7 @@ def add_stripes(sections, atlases: fm.AtlasCache, rgb: tuple[int, int, int], lod
                         parts.append(
                             (
                                 dataclasses.replace(sub, index_type=4, indices=[i for t in on_panel for i in t]),
-                                stripe_name(panel[0]),
+                                stripe_name(panel),
                             )
                         )
                 for part, material in parts:
