@@ -34,6 +34,11 @@ void gearbox_player_car(uint8_t* gv);
 // The gear to show (-1 neutral, 0 reverse, 1 to 8) and the engine's speed as a share of its redline; false: show nothing.
 bool gearbox_display(int* gear, float* revs, bool* handbrake);
 
+// mod_emp: a signal of the Felony Rework's EMP script (0 off, 1 locking on, 2 locking on but off its aim, 3 hit, 4 missed); 1: taken.
+int emp_signal(uint32_t signal);
+// mod_emp: with the car's headlights on or off now, whether to switch them, and to what (a hit makes them flicker).
+bool emp_flicker(bool on, bool* wanted);
+
 // mod_render: live counters for the global resource hash arena (0x01732BF0,
 // 45,000 stock nodes + lazy 4,096-node overflow slabs, issue #678).
 struct ResourceArenaStats {

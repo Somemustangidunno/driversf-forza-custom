@@ -39,7 +39,7 @@ const int kExtFirst = 304;       // first ID kept outside the vanilla block
 const int kWords = (kExtMax + 31) / 32;
 const uint32_t kMagic = 8000000;  // GetVehicleUnlocked(kMagic + k) queries; the game's Lua numbers are
                                      // floats, so the value must stay below 2^23
-const uint32_t kMagicSpan = 0x5000;  // k = 0 .. 0x4FFF (magic_query)
+const uint32_t kMagicSpan = 0x5010;  // k = 0 .. 0x500F (magic_query)
 const int kVanillaGroups = 40;
 const int kGroupSize = 0x6C;     // one maker group: 20 IDs, count, name[16], badge, manufacturer
 const int kGroupCars = 20;
@@ -303,6 +303,7 @@ int magic_query(uint32_t q)
     if (k >= 0x1000 && k < 0x2000) return (int)(k - 0x1000) <= g_max_groups;   // n <= max groups
     if (k >= 0x2000 && k < 0x3000) return (int)(k - 0x2000) < (g_garage_active ? g_max_id : kVanillaIds);  // id listable
     if (k >= 0x3000 && k < 0x4000) return (int)(k - 0x3000) <= g_max_cars;    // n <= cars per maker group
+    if (k >= 0x5000) return emp_signal(k - 0x5000);
     if (k >= 0x4000 && k < 0x5000) return archive_package_loaded((int)(k - 0x4000)) ? 1 : 0;  // id's package
     return 0;
 }

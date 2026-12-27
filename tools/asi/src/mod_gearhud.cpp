@@ -13,8 +13,33 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "overlay.h"
 #include "patch.h"
 #include "shared.h"
+
+int overlay_shape(OverlayVertex* out, const float (*p)[2], int corners, uint32_t colour)
+{
+    float edge[kOverlayCorners][2];
+    for (int i = 0; i < corners; ++i) {  // each corner moved out so that both its sides move by one pixel
+        const float* a = p[(i + corners - 1) % corners];
+        const float* b = p[(i + 1) % corners];
+        const float l1 = hypotf(p[i][0] - a[0], p[i][1] - a[1]), l2 = hypotf(b[0] - p[i][0], b[1] - p[i][1]);
+        const float n1x = (p[i][1] - a[1]) / l1, n1y = (a[0] - p[i][0]) / l1, n2x = (b[1] - p[i][1]) / l2, n2y = (p[i][0] - b[0]) / l2;
+        const float k = 1.0f / (1.0f + n1x * n2x + n1y * n2y);
+        edge[i][0] = p[i][0] + (n1x + n2x) * k;
+        edge[i][1] = p[i][1] + (n1y + n2y) * k;
+    }
+    int n = 0;
+    const auto put = [&](const float* q, uint32_t c) { out[n++] = {q[0], q[1], 0.0f, 1.0f, c}; };
+    for (int i = 1; i + 1 < corners; ++i) { put(p[0], colour); put(p[i], colour); put(p[i + 1], colour); }
+    const uint32_t clear = colour & 0x00FFFFFF;
+    for (int i = 0; i < corners; ++i) {
+        const int j = (i + 1) % corners;
+        put(p[i], colour); put(p[j], colour); put(edge[j], clear);
+        put(p[i], colour); put(edge[j], clear); put(edge[i], clear);
+    }
+    return n;
+}
 
 namespace {
 
@@ -40,35 +65,12 @@ constexpr uint8_t kSigns[10] = {
     0x54,                                            // n
 };
 
-struct Vertex { float x, y, z, w; D3DCOLOR colour; };
-constexpr DWORD kFormat = D3DFVF_XYZRHW | D3DFVF_DIFFUSE;
-constexpr int kMaxCorners = 6;
-constexpr int kMaxVertices = 8 * (3 * (kMaxCorners - 2) + 6 * kMaxCorners);  // the segments and the handbrake's line
+bool g_gear = false;  // the gear is shown ([gearhud] show, and [gearbox] is on)
 
-// A convex shape (corners clockwise on the screen) as triangles, with an edge that fades over one pixel.
-int shape(Vertex* out, const float (*p)[2], int corners, D3DCOLOR colour)
-{
-    float edge[kMaxCorners][2];
-    for (int i = 0; i < corners; ++i) {  // each corner moved out so that both its sides move by one pixel
-        const float* a = p[(i + corners - 1) % corners];
-        const float* b = p[(i + 1) % corners];
-        const float l1 = hypotf(p[i][0] - a[0], p[i][1] - a[1]), l2 = hypotf(b[0] - p[i][0], b[1] - p[i][1]);
-        const float n1x = (p[i][1] - a[1]) / l1, n1y = (a[0] - p[i][0]) / l1, n2x = (b[1] - p[i][1]) / l2, n2y = (p[i][0] - b[0]) / l2;
-        const float k = 1.0f / (1.0f + n1x * n2x + n1y * n2y);
-        edge[i][0] = p[i][0] + (n1x + n2x) * k;
-        edge[i][1] = p[i][1] + (n1y + n2y) * k;
-    }
-    int n = 0;
-    const auto put = [&](const float* q, D3DCOLOR c) { out[n++] = {q[0], q[1], 0.0f, 1.0f, c}; };
-    for (int i = 1; i + 1 < corners; ++i) { put(p[0], colour); put(p[i], colour); put(p[i + 1], colour); }
-    const D3DCOLOR clear = colour & 0x00FFFFFF;
-    for (int i = 0; i < corners; ++i) {
-        const int j = (i + 1) % corners;
-        put(p[i], colour); put(p[j], colour); put(edge[j], clear);
-        put(p[i], colour); put(edge[j], clear); put(edge[i], clear);
-    }
-    return n;
-}
+using Vertex = OverlayVertex;
+constexpr DWORD kFormat = D3DFVF_XYZRHW | D3DFVF_DIFFUSE;
+constexpr int kMaxCorners = kOverlayCorners;
+constexpr int kMaxVertices = 8 * kOverlayShapeVertices;  // the segments and the handbrake's line
 
 // The corners of segment 0 to 6 in a digit w wide and h high with strokes t thick; returns how many.
 int segment(int which, float w, float h, float t, float g, float (*p)[2])
@@ -118,30 +120,33 @@ int build_sign(Vertex* out, int gear, float revs, bool handbrake, float width, f
             p[k][0] += left + (h - p[k][1]) * kSlant;
             p[k][1] += top;
         }
-        n += shape(out + n, p, corners, lit >> i & 1 ? colour | static_cast<D3DCOLOR>(kLit) << 24
+        n += overlay_shape(out + n, p, corners, lit >> i & 1 ? colour | static_cast<D3DCOLOR>(kLit) << 24
                                                      : (kWhite & 0x00FFFFFF) | static_cast<D3DCOLOR>(kUnlit) << 24);
     }
     if (handbrake) {
         const float y = (kBottom + 3.0f) * s;
         const float line[4][2] = {{left, y}, {left + w, y}, {left + w, y + 2.5f * s}, {left, y + 2.5f * s}};
-        n += shape(out + n, line, 4, kRed);
+        n += overlay_shape(out + n, line, 4, kRed);
     }
     return n;
 }
 
 void draw(IDirect3DDevice9* device)
 {
-    int gear;
-    float revs;
-    bool handbrake;
-    if (!gearbox_display(&gear, &revs, &handbrake)) return;
+    int gear = -2;
+    float revs = 0;
+    bool handbrake = false;
+    const bool gearbox = g_gear && gearbox_display(&gear, &revs, &handbrake);
+    static Vertex vertices[kMaxVertices + kEmpShapes * kOverlayShapeVertices];
+    if (!gearbox && !emp_overlay(vertices, 1280, 720)) return;  // nothing to show: most frames
     IDirect3DSurface9 *back = nullptr, *target = nullptr, *depth = nullptr;
     IDirect3DStateBlock9* state = nullptr;
     if (FAILED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back)) || !back) return;
     D3DSURFACE_DESC size = {};
     back->GetDesc(&size);
-    static Vertex vertices[kMaxVertices];
-    const int n = build_sign(vertices, gear, revs, handbrake, static_cast<float>(size.Width), static_cast<float>(size.Height));
+    const float width = static_cast<float>(size.Width), height = static_cast<float>(size.Height);
+    int n = gearbox ? build_sign(vertices, gear, revs, handbrake, width, height) : 0;
+    n += emp_overlay(vertices + n, width, height);
     if (n && SUCCEEDED(device->CreateStateBlock(D3DSBT_ALL, &state)) && state) {
         device->GetRenderTarget(0, &target);
         device->GetDepthStencilSurface(&depth);
@@ -190,12 +195,12 @@ HRESULT __stdcall h_present(IDirect3DDevice9* device, const RECT* a, const RECT*
 
 void mod_gearhud_init()
 {
-    if (!cfg_bool("gearbox", "enabled", true)) return;
+    g_gear = cfg_bool("gearhud", "gear", true) && cfg_bool("gearbox", "enabled", true);
     uint8_t code[10] = {0x53, 0x53, 0x53, 0x53, 0x50, 0xE8};  // the same pushes, then our function
     const uint32_t offset = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&h_present)) - (kPresentSite + sizeof code);
     memcpy(code + 6, &offset, 4);
     if (!patch_bytes(kPresentSite, code, sizeof code, kPresentBytes)) {
-        dsf_log("gearhud: the Present call is not the known one, no gear on the HUD");
+        dsf_log("gearhud: the Present call is not the known one, nothing is drawn on the HUD");
         return;
     }
     dsf_log("gearhud: active");

@@ -738,6 +738,13 @@ void process_tick(const Byte* engine, const Byte* player_ctrl, bool focused, boo
     Byte* gv = nullptr;
     const bool driving = focused && is_local_player_driving(engine, player_ctrl, &gv);
     gearbox_player_car(driving ? gv : nullptr);
+    if (driving) {
+        const Byte* lights = read_field<const Byte*>(gv, kGvLights);
+        const bool on = lights && (read_field<uint32_t>(lights, kLightsMask) & kLightMaskHeadlights) != 0;
+        bool wanted = on;
+        if (emp_flicker(on, &wanted))
+            reinterpret_cast<SetLightsFn>(kGameVehicleSetLights)(gv, kLightsTargetAll, kLightMaskHeadlights, wanted ? 1u : 0u);
+    }
     if (!driving) {
         g_was_driving = false;
         g_kb_prev = kb_down;
