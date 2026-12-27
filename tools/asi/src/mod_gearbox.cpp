@@ -297,6 +297,10 @@ volatile LONG g_new_car = 0;      // the driving state below belongs to another 
 
 // Physics thread only.
 int g_in = kNeutral;              // manual: the gear that is engaged, 1 to gears()
+constexpr int kNotHeld = -2;
+int g_held = kNotHeld;            // where the lever was when this car was taken over: it counts again once it has moved
+Byte* g_driven = nullptr;         // the car the state here is about, kept over a pause
+int g_away = 0;                   // its steps since the player let go of it
 int g_top = kSlots;               // the real gear while E is in its sixth
 float g_top_ratio = 0;            // E's own sixth ratio during a step: the car's top gear
 // Simulation thread only.
@@ -349,6 +353,8 @@ void move_lever(Byte* box)
     // A lever has six gates: a seventh and eighth gear are the paddles, with the lever in sixth.
     const LONG request = InterlockedExchange(&g_requests, 0);
     int lever = g_lever;
+    if (lever == g_held) return;
+    g_held = kNotHeld;
     if (lever == kSlots) {
         g_over += request > 0 ? 1 : request < 0 ? -1 : 0;
         if (g_over > gears(box) - kSlots) g_over = gears(box) - kSlots;
@@ -426,16 +432,23 @@ void __fastcall hook_controls(Byte* car, void*, Byte* controls)
 void __fastcall hook_pedals(Byte* car, void*, Byte* state)
 {
     g_pedals(car, state);
-    if (car != g_car) return;
+    if (car != g_car) {
+        if (car == g_driven && ++g_away > 10) g_driven = nullptr;  // somebody else drives it now (a pause runs no steps)
+        return;
+    }
     if (InterlockedExchange(&g_new_car, 0)) {
-        g_in = kNeutral;
-        g_by_paddle = false;
-        g_top = g_box.ratio[0] > at<float>(car, kPGearbox + kRatio + 4 * kSlots) ? kSlots : kSlots + g_box.extra;  // the game's sixth
-        g_over = 0;
-        const int gear = at<int>(car, kPGearbox + kGear);
-        if (g_lever == gear) g_in = gear;  // the lever already is in the gear the car drives in
         InterlockedExchange(&g_requests, 0);
         InterlockedExchange(&g_to_auto, 0);
+        if (car != g_driven) {  // it stays in the gear it is in, wherever the lever is
+            Byte* const box = car + kPGearbox;
+            g_top = g_box.ratio[0] > at<float>(box, kRatio + 4 * kSlots) ? kSlots : kSlots + g_box.extra;  // the game's sixth
+            g_in = real_gear(box);
+            g_over = g_in > kSlots ? g_in - kSlots : 0;
+            g_held = g_lever;
+            g_by_paddle = false;
+            g_driven = car;
+        }
+        g_away = 0;
     }
     if (at<Byte>(car, kPScripted) || at<Byte>(car, kPFrozen) || at<float>(car, kPBrake) < 0 || !lever_mode()) return;
     // The accelerator drives in the gear that is in, the brake only brakes.
@@ -637,6 +650,7 @@ int mod_gearbox_selftest()
         g_box = {static_cast<uint8_t>(type), 0, {}};
         g_car_type = type;
         g_new_car = 1;
+        g_driven = nullptr;
         g_car = car;
         g_lever = kNeutral;
         g_pedal = g_requests = g_to_auto = g_off = 0;
@@ -654,8 +668,35 @@ int mod_gearbox_selftest()
     // The hooks sit at the three calls.
     for (const Hook& h : kHooks) GB(*reinterpret_cast<const Byte*>(h.va) == 0xE8 && !bytes_equal(h.va, h.old, 5));
 
-    // Neutral: the engine revs, the clutch stays open, the brake never becomes a drive.
+    // A car that is taken over stays in its gear, whatever the lever says, until the lever moves; over a pause it keeps its state.
     fresh(kManual);
+    at<int>(box, kGear) = 3;
+    g_lever = 5;
+    for (int i = 0; i < 5; ++i) step(20, .5f, 0);
+    GB(g_in == 3 && at<int>(box, kGear) == 3 && g_shown == 3);
+    g_lever = kNeutral;
+    step(20, 0, 0);
+    GB(g_in == kNeutral);
+    g_new_car = 1;  // a pause
+    step(20, 0, 0);
+    GB(g_in == kNeutral);
+    g_car = nullptr;  // away: the game drives it
+    for (int i = 0; i < 12; ++i) step(20, .3f, 0);
+    g_car = car;
+    g_new_car = 1;
+    step(20, .3f, 0);
+    GB(g_in == at<int>(box, kGear) && g_in > 0);
+
+    // The lever in neutral when the drive starts, then moved.
+    const auto take_lever = [&] {
+        fresh(kManual);
+        step(0, 0, 0);
+        g_held = kNotHeld;
+        step(0, 0, 0);
+    };
+
+    // Neutral: the engine revs, the clutch stays open, the brake never becomes a drive.
+    take_lever();
     for (int i = 0; i < 50; ++i) step(0, 0.8f, 0);
     GB(at<float>(box, kClutch) == 0 && at<float>(box, kRpm) > 2000);
     step(0, 0, 1);
@@ -754,6 +795,8 @@ int mod_gearbox_selftest()
     for (int i = 0; i < 12; ++i) step(63, 1, 0);
     GB(real_gear(box) == 7);
     eight(kManual);
+    step(0, 0, 0);
+    g_held = kNotHeld;
     g_pedal = 1000;
     g_lever = 6;
     step(50, 0, 0);
