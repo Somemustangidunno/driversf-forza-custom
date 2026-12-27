@@ -41,7 +41,8 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 - **Custom Gallardos**: `--gallardos` builds the LP 560-4 and the LP 550-2 Valentino Balboni; a game that has them keeps them.
 - **Model IDs** run up to 2200 (upstream's limit). Cars an earlier version of this fork put above that are moved by the install.
 - **Police**: calmer acceleration at the same top speeds (patch log 024), at most five police models in the game's spawn list, takeovers by the
-  car's top speed, police sight and the cooldown grow with the felony level.
+  car's top speed, police sight and the cooldown grow with the felony level. A level that rises during the cooldown restarts it with the
+  new level's time, and the helicopter no longer takes them back to the lowest level's.
 - Everything listed under v1.0.7, which was not released.
 
 ## v1.0.6c
