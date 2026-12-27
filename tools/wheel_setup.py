@@ -105,8 +105,7 @@ def main(argv: list[str] | None = None) -> int:
 
         def say(text: str) -> None:
             print(text, flush=True)
-            log.write(text + "
-")
+            log.write(text + "\n")
             log.flush()
 
         return setup(device, vid, pid, target, say)
@@ -116,7 +115,9 @@ def setup(device: int, vid: int, pid: int, target: Path, say) -> int:
     if (vid, pid) == G29:
         found, pedals = (G29_PEDALS["clutch"], RELEASED, PRESSED), G29_PEDALS
     else:
-        say("Press the clutch ALL the way down and let go, a few times. Nothing else, and end with it released. (10 seconds)")
+        say(
+            "Press the clutch ALL the way down and let go, a few times. Nothing else, and end with it released. (10 seconds)"
+        )
         samples = []
         end = time.monotonic() + 10
         while time.monotonic() < end:
@@ -132,7 +133,11 @@ def setup(device: int, vid: int, pid: int, target: Path, say) -> int:
     target.write_text(ini_text(vid, pid, *found), encoding="ascii")
     say(f"Written to {target}")
     say(f"Press each pedal ({', '.join(pedals)}), move the lever through its gears and pull the paddles. (40 seconds)")
-    names = {FIRST_GEAR + i: f"gear {i + 1}" for i in range(6)} | {REVERSE: "reverse", UP: "paddle up", DOWN: "paddle down"}
+    names = {FIRST_GEAR + i: f"gear {i + 1}" for i in range(6)} | {
+        REVERSE: "reverse",
+        UP: "paddle up",
+        DOWN: "paddle down",
+    }
     last, shown, end = 0, dict.fromkeys(pedals, 0), time.monotonic() + 40
     while time.monotonic() < end:
         state = read(device)
