@@ -1,4 +1,5 @@
-// The gear the player's car is in, drawn left of the HUD's damage bar: 1 to 8, N or R, orange near the redline (shift up).
+// The gear the player's car is in, drawn left of the HUD's damage bar: 1 to 8, N or R. White, turning green towards the best
+// point to shift up, red at the limiter.
 // Only while a steering wheel is connected and the player drives (mod_gearbox publishes both; pause, Shift, cutscenes: nothing).
 //
 // Drawn over the finished frame in IDirect3DDevice9::Present. The device is reached through Driver.exe's one import of
@@ -24,7 +25,10 @@ constexpr int kCreateDeviceSlot = 16, kPresentSlot = 17;
 // On the HUD's 1280 x 720 canvas the damage bar (2d_cardamage_front) starts at x 977.5 and spans y 629 to 655
 // (research/cockpit.md, "Exact driving HUD keep-out"). The letter stands on the bar's lower edge, left of it.
 constexpr float kRight = 966.0f, kBottom = 654.0f, kWidth = 22.0f, kHeight = 36.0f, kStroke = 5.0f, kSlant = 0.14f;
-constexpr float kShiftAt = 0.93f;  // TODO(fit): share of the redline the colour changes at; the automatic shifts at 0.95 (p183)
+// Shares of the redline, chosen (the user, 2026-12-27: from 65 to 70%, red at the most): the colour starts to change, is green (the
+// automatic itself shifts at 0.95, p183), is red (the limiter holds the engine about the redline).
+constexpr float kGreenFrom = 0.65f, kGreenAt = 0.92f, kRedAt = 0.98f;
+constexpr D3DCOLOR kWhite = 0xFFF2F2F2, kGreen = 0xFF28E048, kRed = 0xFFFF2418;
 
 using CreateFn = IDirect3D9*(WINAPI*)(UINT);
 using CreateDeviceFn = HRESULT(__stdcall*)(IDirect3D9*, UINT, D3DDEVTYPE, HWND, DWORD, D3DPRESENT_PARAMETERS*, IDirect3DDevice9**);
@@ -83,6 +87,19 @@ int stroke(Vertex* out, float x0, float y0, float x1, float y1, float half, D3DC
     return n;
 }
 
+D3DCOLOR colour_at(float revs)
+{
+    if (revs >= kRedAt) return kRed;
+    float t = (revs - kGreenFrom) / (kGreenAt - kGreenFrom);
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    D3DCOLOR out = 0xFF000000;
+    for (int shift = 0; shift < 24; shift += 8) {
+        const float a = static_cast<float>(kWhite >> shift & 255), b = static_cast<float>(kGreen >> shift & 255);
+        out |= static_cast<D3DCOLOR>(a + (b - a) * t + 0.5f) << shift;
+    }
+    return out;
+}
+
 // The sign and its shadow for a back buffer of this size. gear: 0 reverse, 1 to 8, -1 neutral.
 int build_sign(Vertex* out, int gear, float revs, float width, float height)
 {
@@ -90,7 +107,7 @@ int build_sign(Vertex* out, int gear, float revs, float width, float height)
     const Line* sign = kSigns[gear < 0 ? 9 : gear];
     const float s = height / 720.0f, left = width / 2 + (kRight - kWidth - 640.0f) * s, top = (kBottom - kHeight) * s;
     const float half = kStroke / 2 * s, w = kWidth * s - 2 * half, h = kHeight * s - 2 * half;
-    const D3DCOLOR front = revs >= kShiftAt && gear > 0 ? 0xFFFF8A10 : 0xFFF2F2F2;
+    const D3DCOLOR front = gear > 0 ? colour_at(revs) : kWhite;
     int n = 0;
     for (int pass = 0; pass < 2; ++pass) {
         const float shift = pass ? 0.0f : 1.5f * s;
@@ -218,9 +235,11 @@ int mod_gearhud_selftest()
             }
     }
     if (build_sign(v, 9, 0, 2560, 1440) || build_sign(v, -2, 0, 2560, 1440)) ++errors;
-    const int n = build_sign(v, 3, 0.95f, 1920, 1080);
-    if (n <= 0 || (v[n / 2].colour & 0xFFFFFF) != 0xFF8A10) ++errors;
-    if (build_sign(v, 0, 0.95f, 1920, 1080) <= 0 || (v[kMaxLines * 30].colour & 0xFFFFFF) != 0xF2F2F2) ++errors;
+    const auto shown = [&](int gear, float revs) { const int n = build_sign(v, gear, revs, 1920, 1080); return n > 0 ? v[n / 2].colour : 0; };
+    if (shown(3, 0.3f) != kWhite || shown(3, 0.65f) != kWhite || shown(3, 0.95f) != kGreen || shown(3, 1.0f) != kRed) ++errors;
+    if (shown(0, 1.0f) != kWhite || shown(-1, 1.0f) != kWhite) ++errors;
+    for (float r = 0.66f; r < 0.92f; r += 0.02f)  // on its way: the red share only falls
+        if ((shown(3, r) >> 16 & 255) >= (shown(3, r - 0.02f) >> 16 & 255)) ++errors;
     return errors;
 }
 #endif
