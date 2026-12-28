@@ -14,6 +14,7 @@ primarily AI made
 - Classified in 3 categories: [71] traffic, [62] sports, [63] interceptor
 - Performance boost for the police vehicles
 - Felony level based cars [traffic at 1-4, sports 3-4, interceptor 5-6]
+- Spike Strips for roadblocks, and EMP's for units
 
 **Custom cars**
 - `install.cmd --super-snakes`: the Shelby GT500 Super Snake and Jack Rourke's Super Snake, built from the 2010 GT500 with updated performance, badging and liveries.
