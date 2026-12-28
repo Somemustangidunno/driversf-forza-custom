@@ -57,7 +57,6 @@ is a setting or a few lines, **[look]** needs a cause found first, **[big]** a p
   user's: shift out of a car, hit it, shift back, hit something.
 - FG Falcon: test the FM4 #5 on host 162.
 
-- The Gumpert Apollo S and the Toyota Aygo as police cars are built (out/build-cop) and commented in police.txt until the user approves their paint.
 - [on hold] New police cars (Hot Pursuit's): Hot Pursuit's liveries are Seacrest County's, only to draw ideas
   from later; the Carbon Motors E7 needs its livery taken off and one of ours. Lower-tier traffic cars.
 - Paints: 16 per car is the engine's (fixed records, Driver.exe 0x88c1e0). 33 cars have more choices in Forza (19 of them more paints).
