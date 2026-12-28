@@ -39,6 +39,7 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
   have their kind's.
 - Automatics that have paddles take them, as the real ones do in D: a pulled gear is held for 8 seconds, with a kickdown on the floored pedal.
 - The driver's hands match the gearbox: paddles in race cars, dual clutch and automated manuals, no stick shifting in automatics.
+- Nameplates: the badges of nine more Mustangs and Shelbys (Boss 302, Cobra R, GT500 KR, 1965 Mustang ...) for their plain lettering.
 - Nameplates: Hot Pursuit's model logos for cars that had plain lettering; nine logos that stood far too low (Chevrolet Volt, Alfa 8C, Taurus SHO ...) are in place.
 - The SLRs are SLR McLarens; the C63 AMG Black Series has no front plate.
 - Factory liveries on white cars are white again (the Audi Sport Quattro LCE, the CCGT, the Mugen Civic ...): they came out dark grey in the first v1.1.0 builds.
@@ -48,7 +49,7 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 - The Charger SRT8's dash display is dark, as Forza's shader leaves it, not a piece of another texture.
 - As the cop, the class of the suspect's car (traffic, sports, interceptor) sets the felony levels and the units that come.
 - A D (the car shifts) or an M (you do) before the gear in cars that can be both: dual clutch, automated manuals, automatics with paddles.
-- The gear beside the damage bar, and the speedometer in mph or km/h (`[units]` in `dsfcars.ini`).
+- The gear beside the damage bar, and the speedometer in mph or km/h: `--speed-unit` or `u` in the installer menu, or on its own with `--patches-only kmh`. An update keeps the choice.
 - Pursuits: no police chase of another driver near you while your escape waits for its repair; a crime reported on you is called out by dispatch, and the
   patrols are then the cars of the felony level your chase would reach; more patrol cars in free roam; cop drivers in every patrolling Forza police car.
 - Installer: `--menu-extras` adds our options to WhiteSnoop's mod menu if you have it (Random Suspect, Suspect by ID, a staged chase, every paint in Spawn Car) and stops its

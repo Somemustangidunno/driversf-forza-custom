@@ -1985,6 +1985,28 @@ def badge_part(badge: np.ndarray, part: re.Match) -> np.ndarray:
     return badge[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1].copy()
 
 
+BADGE_INK = (226, 226, 230)  # what "light" draws a dark lettering in: the grey of the chrome ones
+
+
+def texture_badge(car_dir: Path, where: str) -> np.ndarray:
+    """A badge that is flat lettering in the car's texture and no piece of its own: "x0,y0,x1,y1" (texels of the nodamage atlas), then "turn"
+    for one that is upside down in it and "light" for black ink, which a dark card would swallow."""
+    from dsfforza.convert import forza_materials as fm
+
+    box, *how = where.split()
+    x0, y0, x1, y1 = map(int, box.split(","))
+    w, h, rgba = fm.AtlasCache(car_dir, read_only=True).get(fm.NODAMAGE)[:3]
+    badge = np.frombuffer(bytes(rgba), np.uint8).reshape(h, w, 4)[y0:y1, x0:x1].copy()
+    ys, xs = np.nonzero(badge[..., 3] >= 32)
+    badge = badge[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1]
+    if "turn" in how:
+        badge = badge[::-1, ::-1]
+    if "light" in how:
+        badge = badge.copy()
+        badge[..., :3] = BADGE_INK
+    return badge.copy()
+
+
 def badge_table(path: Path = BADGE_TABLE) -> dict[str, tuple[str, str]]:
     """{media lower: (badge: "auto", "-" or its number in _extract_emblem_clusters, the word under it)}."""
     try:
@@ -2031,6 +2053,8 @@ def _emblem_plate_task(args: tuple) -> tuple[str, Image | None]:
         if int(part[1]) >= len(clusters):
             return media, None
         plate = Image.from_array(badge_part(clusters[int(part[1])]["img"], part)).fit(*EMBLEM_PLATE_BOX)
+    elif badge.startswith("tex:"):
+        plate = Image.from_array(texture_badge(Path(car_dir), badge[4:])).fit(*EMBLEM_PLATE_BOX)
     elif badge.startswith("lp:"):
         from dsfforza.game import lp_badges
 

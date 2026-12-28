@@ -1669,6 +1669,7 @@ class Run:
             force=args.force or installed(self.record),
             dry_run=getattr(args, "dry_run", False),
             check_running=False,  # checked right above via self.probes.running
+            speed_unit=getattr(args, "speed_unit", None),
         )
 
     def install(self) -> str:
@@ -2015,6 +2016,8 @@ PATCHES = (
     ("speed", "the speed uncap (Driver.exe)", True),
     ("crash-guard", "the crash guard plugin", True),
     ("controls", "the mod author's Logitech G29 controls", False),
+    ("mph", "speeds in mph", False),
+    ("kmh", "speeds in km/h", False),
 )
 
 
@@ -2212,6 +2215,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--uninstall puts its files back",
     )
     build.add_argument(
+        "--speed-unit",
+        choices=install_ops.SPEED_UNITS,
+        help="speeds and distances in the game: mph, kmh, or game (by its language); without it an install keeps what the game has "
+        "([units] in plugins/dsfcars.ini)",
+    )
+    build.add_argument(
         "--author-controls",
         action="store_true",
         help="Logitech G29: the mod author's buttons and force feedback in the game's Input folder, so that the paddles only shift "
@@ -2284,6 +2293,9 @@ def passthrough(args) -> int:
 def patches_only(args) -> int:
     """--patches-only: what a release changes besides the cars and their plugin, into a game that is set up already: the patches named, else the
     usual ones. Every step is tried; one that can't be done is told and the others go on (exit code 1)."""
+    if {"mph", "kmh"} <= set(args.patches_only):
+        print("mph or kmh, not both.", file=sys.stderr)
+        return 2
     wanted = set(args.patches_only) or {name for name, _, usual in PATCHES if usual}
     if args.no_crash_guard:
         wanted.discard("crash-guard")
@@ -2329,6 +2341,16 @@ def patches_only(args) -> int:
         except (wheelcontrols.WheelControlsError, OSError) as error:
             failed = True
             print(f"the author's G29 controls: not set ({error})")
+    for unit in sorted(wanted & {"mph", "kmh"}):
+        settings = game / "plugins" / "dsfcars.ini"
+        if not settings.is_file():
+            failed = True
+            print(f"speeds in {unit}: not set (the cars' plugin is not installed: {settings})")
+        elif args.dry_run:
+            print(f"speeds in {unit}: can be set")
+        else:
+            install_ops.set_speed_unit(settings, unit)
+            print(f"speeds in {unit}: set")
     guard = install_ops.crash_guard_file() if "crash-guard" in wanted else None
     if guard is not None:
         target = game / "plugins" / "dsf_replayguard.asi"
@@ -2460,9 +2482,16 @@ def choose_options(parser) -> list[str]:
         "install exactly one patch log (advanced)",
         "only patches, the ones you choose: no cars",
     )
+    units = (
+        ("", "as the game has it now (a new install: mph in English, km/h in other languages)"),
+        ("mph", "mph"),
+        ("kmh", "km/h"),
+        ("game", "by the game's language"),
+    )
     on: set[str] = set()
     patches = {name for name, _, usual in PATCHES if usual}
     jobs = ""
+    unit = 0
     names = ""
     since = ""
     patch = ""
@@ -2485,7 +2514,8 @@ def choose_options(parser) -> list[str]:
                 print("  Don't use these unless you know what you're doing; a normal install needs none of them.")
             print(f"  {i}. [{'x' if flag in on else ' '}] {text}   ({flag})")
         if mode != 4:
-            print(f"\n  j. cars at a time: {jobs or 'automatic'} (advanced)")
+            print(f"\n  u. speeds in: {units[unit][1]}")
+            print(f"  j. cars at a time: {jobs or 'automatic'} (advanced)")
         if mode == 3:
             print(f"  p. patch log to install: {patch or '(not chosen)'}")
         if mode == 1:
@@ -2512,6 +2542,8 @@ def choose_options(parser) -> list[str]:
         elif answer == "p" and mode == 1:
             since = input("patches the build already has, 0 for none (empty: as recorded): ").strip()
             since = since if since.isdigit() else ""
+        elif answer == "u":
+            unit = (unit + 1) % len(units)
         elif answer == "j":
             jobs = input("cars at a time (empty: automatic): ").strip()
             jobs = jobs if jobs.isdigit() else ""
@@ -2519,12 +2551,16 @@ def choose_options(parser) -> list[str]:
             for word in answer.replace(",", " ").split():
                 if mode == 4:
                     if word.isdigit() and 1 <= int(word) <= len(PATCHES):
-                        patches ^= {PATCHES[int(word) - 1][0]}
+                        name = PATCHES[int(word) - 1][0]
+                        patches ^= {name}
+                        patches -= {"mph": {"kmh"}, "kmh": {"mph"}}.get(name, set())
                 elif word.isdigit() and 1 <= int(word) <= len(MENU_FLAGS):
                     on ^= {MENU_FLAGS[int(word) - 1][0]}
     if mode == 4:
         return ["--patches-only", *(name for name, *_ in PATCHES if name in patches)]
     argv = sorted(on)
+    if units[unit][0]:
+        argv += ["--speed-unit", units[unit][0]]
     if jobs:
         argv += ["--jobs", jobs]
     if mode == 3 and patch.replace(",", " ").split():

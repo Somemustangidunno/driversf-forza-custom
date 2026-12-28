@@ -1,5 +1,6 @@
 """The real badge on a nameplate, and the name table's addition under it (the SFPD fork)."""
 
+import re
 import unittest
 
 from dsfforza.game import gui_assets as ga
@@ -31,7 +32,13 @@ class NameplateBadges(unittest.TestCase):
         table = ga.badge_table()
         self.assertGreater(len(table), 150)
         for media, (badge, _) in table.items():
-            self.assertTrue(badge in ("auto", "-") or ga.BADGE_PART.fullmatch(badge) or badge.startswith("lp:"), media)
+            self.assertTrue(
+                badge in ("auto", "-")
+                or ga.BADGE_PART.fullmatch(badge)
+                or badge.startswith("lp:")
+                or re.fullmatch(r"tex:\d+,\d+,\d+,\d+( turn)?( light)?", badge),
+                media,
+            )
 
 
 if __name__ == "__main__":

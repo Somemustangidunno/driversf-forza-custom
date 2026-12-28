@@ -563,6 +563,27 @@ def plugin_has_lua_bootstrap(asi_path: Path | None) -> bool:
     return bool(caps and "lua.bootstrap" in caps)
 
 
+SPEED_UNITS = ("mph", "kmh", "game")
+
+
+def with_speed_unit(ini_text: str, game: Path, wanted: str | None) -> str:
+    """The plugin's settings with [units] speed as `wanted`, else as the game's own dsfcars.ini has it: an update keeps the player's choice."""
+    line = re.compile(r"(?m)^(speed=)(\w+)")
+    if wanted is None:
+        try:
+            had = line.search((Path(game) / "plugins" / "dsfcars.ini").read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            had = None
+        wanted = had[2] if had else None
+    return line.sub(rf"\g<1>{wanted}", ini_text) if wanted in SPEED_UNITS else ini_text
+
+
+def set_speed_unit(settings: Path, unit: str) -> None:
+    """[units] speed in an installed dsfcars.ini, all else in it as it is."""
+    old = settings.read_bytes().decode("utf-8", errors="surrogateescape")
+    settings.write_bytes(with_speed_unit(old, settings.parent.parent, unit).encode("utf-8", errors="surrogateescape"))
+
+
 def resolve_plugin(
     asi_path: Path | None,
     package_files: list[Path] | None = None,
@@ -1158,6 +1179,7 @@ def migrate_command(
         log(f"Nothing to migrate: {game_dir} has no install of the old names (dsfforza).")
         return
     asi_file, ini_text = resolve_plugin(asi_path, repo=repo)
+    ini_text = with_speed_unit(ini_text, game_dir, None)
     if dry_run:
         log(f"[dry-run] would migrate legacy dsfforza install in {game_dir} using {asi_file}")
         return
@@ -1463,6 +1485,7 @@ class InstallOptions:
     repo: Path = REPO
     roster_ids: Path | None = None
     compress_cars: bool = False
+    speed_unit: str | None = None  # SPEED_UNITS; None keeps the game's own setting
 
 
 def _check_foreign_bootstrap_before(
@@ -1791,6 +1814,7 @@ def install_build(
         roster_ids = _roster_ids(opts.roster_ids, package_files, game)
         log(f"Replacing the ID map with {len(roster_ids)} reservations. Save flags follow IDs.")
     asi_file, ini_text = resolve_plugin(opts.asi_path, package_files, repo=opts.repo)
+    ini_text = with_speed_unit(ini_text, game, opts.speed_unit)
     _check_install_ids(game, package_files, asi_file, roster_ids)
     has_lua_bootstrap = plugin_has_lua_bootstrap(asi_file)
     existing = read_install_record(game, strict=True)

@@ -2,6 +2,7 @@
 # badge: auto (the extractor's), - (none: it names the maker or a part, not the car), or the number of the badge on the car.
 # 0[56-100,0-100]: that part of the badge (% of its width, height), where it names the maker too: the crest over it does (the user, 2026-12-28).
 # badge: lp:... for the LP Lamborghinis (game/lp_badges.py). A car with "-" and a row in hp-nameplates.tsv has Hot Pursuit's logo (2026-12-28).
+# badge: tex:x0,y0,x1,y1 [turn] [light]: flat lettering cut from the car's texture, in texels (gui_assets.texture_badge).
 # word: for a badge that is only a trim or engine name (SRT8, RS).
 ALF_Giulietta_11	0	
 ALF_Montreal_70	-	
@@ -77,12 +78,16 @@ FOR_FocusST_12	auto	FOCUS
 FOR_FocusSVT_03	0	
 FOR_FusionStockCar_07	0	
 FOR_Ka_11	1	
-FOR_Mustang_95	-	
+FOR_Mustang_95	0	COBRA R
+FOR_MustangBoss302_13	tex:366,0,502,46 turn light	
+FOR_MustangBoss302_PZA_13	tex:366,0,502,46 turn light	PIZZA HUT EDITION
+FOR_MustangBoss302_69	tex:134,780,484,828 light	BOSS 302
+FOR_Mustang_65	tex:386,143,781,170 light	GT COUPE
 FOR_MustangBOSS429_70	0	
-FOR_MustangCobraR_00	-	
+FOR_MustangCobraR_00	0	COBRA R
 FOR_MustangGT_05	auto	MUSTANG
 FOR_MustangKingCobra_78	0	KING COBRA
-FOR_MustangSVTCobraR_93	-	
+FOR_MustangSVTCobraR_93	tex:490,262,714,314	R (FOX BODY)
 FOR_RS200Evolution_87	-	
 FOR_TaurusSHO_10	auto	TAURUS
 FOR_XBFalconGT_73	0	FALCON
@@ -171,6 +176,7 @@ SHE_Cobra427_65	1
 SHE_CobraDaytona_65	0	
 SHE_GT500428CJ_69	0	GT500
 SHE_GT500_07	auto	GT500
+SHE_GT500KR_68	tex:188,444,644,524	
 SHE_Series1_99	0	
 SSC_UltimateAero_10	0	
 SUB_WRXSTi_08	auto	IMPREZA
