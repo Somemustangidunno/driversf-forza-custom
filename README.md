@@ -34,6 +34,7 @@ primarily AI made
 **Police scanner & Music** : [driversf-felony-scanner](https://github.com/Somemustangidunno/driversf-felony-scanner) 
 Submod of this, reads `Driver.log` and plays chatter and pursuit music. Its pursuit lines come from the `[Scanner]` log lines these patches
 write.
+You can also get the custom EMP sounds here.
 More info on it's repo.
 
 **Speed uncap** (`install.cmd --uncap-speed`)
