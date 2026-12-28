@@ -1733,7 +1733,8 @@ CAR_TWEAKS = {
     "q7": {"black_trim": ("misc", 0.9)},
     "sal_s7": {"door_box": True},
     "mcl_f1": {"door_box": True},
-    "gum_apollos": {"door_box": True},
+    # (its door has a step across the middle, 22 cm over the sill: the badge goes on the flat part under it)
+    "gum_apollos": {"door_box": True, "star_scale": 0.67, "star_dy": -0.106},
     "f430scuderia": {"door_box": True},
     "m3e92": {"no_roof": True},
     "370z": {"no_roof": True},
