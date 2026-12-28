@@ -53,6 +53,13 @@ More info on it's repo.
 - License plate positions manually checked for each car, should be way more accurate now.
 - The full list, patch by patch: [CHANGELOG.md](CHANGELOG.md) and `tools/batches/patchlogs/`
 
+**Wheel support**
+-Supports the Logitech G29 SE by default.
+-Adds Shifter support [paddle + H-Pattern, used based on transmission type]
+-Adds Clutch support
+-Physical handbrake support is untested, wheels have toggle handbrake behavior instead of hold
+If you want your own wheel supported, run wheel-setup.cmd. If the wheel still isn't supported make a issue.
+
 other stuff:
 has various crash guards for the replay editor since it hates my changes, may or may not the replays
 don't run the installer while the game is open, it won't like that
