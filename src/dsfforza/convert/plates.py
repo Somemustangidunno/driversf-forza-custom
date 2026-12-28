@@ -2584,7 +2584,9 @@ PLATE_PLACEMENT: dict = {
     "vau_corsavxr_09": {"front": {"at": [0.0, 0.2722], "scale": 0.901}},
     "vol_s60_11": {"rear": {"at": [0.0, 0.7008], "scale": 0.699}},
     "vw_corrado_95": {"rear": {"at": [-0.02, 0.5675], "scale": 0.898}},
-    "vw_pologti_11": {"front": {"at": [0.0, 0.2285]}, "rear": {"at": [0.0, 0.2675]}},
+    # into their recesses (the user, 2026-12-28)
+    "vw_golfgti_06": {"rear": {"at": [0.0, 0.3592]}},
+    "vw_pologti_11": {"front": {"at": [0.0, 0.3088], "scale": 0.9}, "rear": {"at": [0.0, 0.2675]}},
     "vw_sciroccogt_09": {"front": {"at": [0.0, 0.3741], "scale": 0.801}},
     "vw_type2_63": {"rear": {"at": [0.0, 0.6038], "scale": 0.777}},
 }
