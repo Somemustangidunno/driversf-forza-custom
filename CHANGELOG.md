@@ -8,6 +8,7 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 - The same car in two games or liveries has its plates in the same place (M5, M6, Z4, DB9, Fairlady Z, Transit, Focus RS); the M5's is full size again.
 - No front plates on Forza Motorsport 3's own editions and the SVT Raptor; none at all on the Koenigsegg CCGT.
 - The 430 Scuderia is called F430 Scuderia.
+- "Losing the cops in ..." really takes the time of the felony level (20 to 60 s): the fix for it was in the pursuits where you are the cop.
 
 ## v1.1.0
 
