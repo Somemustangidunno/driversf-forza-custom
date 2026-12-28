@@ -14,6 +14,7 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 - Nameplates: the LP Lamborghinis have their badge with black characters under the name, 19 cars whose badge was faded have Hot Pursuit's logo (with that game installed), and the Miura P400 and 18 others no longer repeat their maker under its crest.
 - 117 more police cars, 194 in all: city cars (Aygo, Ka, C1, Leaf ...), hot hatches, saloons, a Transit, a Ram SRT10, classics (DeLorean, 911 Carrera RS, Mach 1), and interceptors up to the Huracan, the
   Carrera GT and the 959. Their white doors follow each door's own gaps, window line and handles, and no lettering or stripe of the car is left on them.
+- The custom LP 560-4 and LP 550-2 as police cars (`--gallardos`): DSF's own model with white doors, the badge and a working lightbar.
 - Police groups by Forza's own 0-60 times and top speeds. Slow city cars and everyday coupes have groups of their own, so every session has some of each: 21 police cars (7 regular, 6 sports, 8 interceptor).
 - A second colour that goes with the paint: the smart fortwo's safety cell and the Corvette Grand Sport's stripes. Light on dark paints, dark on light ones, bright paints come with either.
 - 14 traffic cars (the Transit, the Camry, the F-350 ...) no longer have Forza's own driver figure in the seat beside the game's.

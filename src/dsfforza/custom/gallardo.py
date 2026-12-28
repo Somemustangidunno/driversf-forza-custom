@@ -13,10 +13,20 @@ import json
 import shutil
 from pathlib import Path
 
-from dsfforza.build import car_package, clone_vehicle, dsfcar, handling, handling_dsf, handling_sim, port_batch
+from dsfforza.build import (
+    car_package,
+    clone_vehicle,
+    dsfcar,
+    handling,
+    handling_dsf,
+    handling_sim,
+    port_batch,
+    port_car,
+)
 from dsfforza.build.port_car import uid_prefix
-from dsfforza.convert import dsf_materials
-from dsfforza.custom import stripe
+from dsfforza.convert import dsf_materials, police
+from dsfforza.custom import police_gallardo, stripe
+from dsfforza.custom.pools import POLICE
 from dsfforza.formats.chnk import child, find, read_chunk, write_chunk
 from dsfforza.formats.vo3d import VO3D
 from dsfforza.game import gui_assets, nfs_logos
@@ -264,19 +274,29 @@ def _plate_holder(vbs, ibs, subs, plate: dict[bytes, set], stream) -> dict[bytes
     return out
 
 
-def chunk(dsf: Path, media: str, spec: dict, params: dict, path: Path) -> dict:
-    """The car's three VEHC entries written to `path`; what was done, for the log."""
+def chunk(dsf: Path, media: str, spec: dict, params: dict, path: Path, *, cop: bool = False) -> dict:
+    """The car's three VEHC entries written to `path`; what was done, for the log. `cop`: its police version (custom/police_gallardo.py)."""
     with dsf.open("rb") as stream:
         root = read_chunk(stream, 0)
         clones = clone_vehicle.make_clones(stream, root.entries, SOURCE, spec["spool"], None)
-        clone_vehicle.renew_uids(stream, clones, uid_prefix("renew", media, spec["spool"]))
+        clone_vehicle.renew_uids(stream, clones, uid_prefix("renew", media + ("_police" if cop else ""), spec["spool"]))
         leaf = child(find(clones[0].children or [], "NONR"), "VO3D")
         vo3d = VO3D.parse(clone_vehicle.read_leaf(stream, leaf))
         vo3d.params.update(params)
         leaf.payload = vo3d.build()
-        done = {"colours": set_colours(stream, clones[0], spec.get("colours", ()))}
+        colours = [(police.BLACK, False, None)] if cop else spec.get("colours", ())
+        done = {"colours": set_colours(stream, clones[0], colours)}
         done["plate"] = sum(remove_front_plate(stream, v) for v in clones)
-        if spec.get("stripe"):
+        if cop:
+            sources = dsf_materials.plate_sources(stream, root.entries)
+            if sources is None:
+                raise ValueError("the shared paint texture is not in the archive: no white doors")
+            prefix = uid_prefix("police", media, spec["spool"])[:4]
+            done["police"] = police_gallardo.apply(stream, clones, sources["atlas"], prefix)
+            notes: list[str] = []
+            port_car.police_boost(stream, clones[0], notes.append, spec["handling"]["mph"], media, POLICE[media][0])
+            done["boost"] = " ".join(notes).strip()
+        elif spec.get("stripe"):
             sources = dsf_materials.plate_sources(stream, root.entries)
             if sources is None:
                 raise ValueError("the shared paint texture is not in the archive: no stripe")
@@ -323,50 +343,56 @@ def pictures(dsf: Path, chunks: dict[str, Path], work: Path) -> dict[str, bytes]
 
 
 def build(dsf: Path, out: Path, log=print) -> list[Path]:
-    """Both cars' packages in `out`/packages."""
+    """Both cars' packages, and their police versions', in `out`/packages."""
     folder, work = out / "packages", out / "work"
     folder.mkdir(parents=True, exist_ok=True)
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir()
-    made, chunks, garage = [], {}, {}
-    for media, spec in CARS.items():
-        params, garage[media] = fit_handling(dsf, media, spec["handling"], spec["year"])
-        chunks[media] = work / f"{media}.chnk"
-        log(f"{spec['display']}: {chunk(dsf, media, spec, params, chunks[media])}")
-    drawn = pictures(dsf, chunks, work)
-    for media, spec in CARS.items():
-        _, car_sp = car_package.make_bytes(chunks[media], None, SOURCE, dsf)
-        images = {
-            dsfcar.PLATE: dsfcar._png_bytes(
-                nfs_logos.nameplate(media, spec["model"]) or gui_assets.nameplate(spec["model"])
-            )
-        }
-        if media in drawn:
-            images[dsfcar.PICTURE] = drawn[media]
-        manifest = {
-            "format": dsfcar.FORMAT,
-            "format_version": dsfcar.FORMAT_VERSION,
-            "key": dsfcar.key_of("DSF", media),
-            "version": 1,
-            "car": {"file": dsfcar.CAR, "sha256": "", "model_id": spec["spool"], "host": SOURCE},
-            "names": {
-                "display": spec["display"],
-                "make": "LAMBORGHINI",
-                "model": spec["model"],
-                "family": "GALLARDO",
-                "year": spec["year"],
-                "maker_group": "LAMBORGHINI",
-            },
-            "garage": {k.lower(): v for k, v in garage[media].items() if k.lower() in dsfcar.GARAGE_KEYS},
-            "requires": [*dsfcar.PIPELINE_REQUIRES, *dsfcar.shader_requirements(car_sp)],
-            "source": {"pipeline": "dsfforza", "game": "DSF", "media": media},
-        }
-        path = dsfcar.write(folder / f"{manifest['key']}{dsfcar.SUFFIX}", manifest, car_sp, images)
-        if problems := dsfcar.validate(path):
-            raise ValueError(f"{path.name}: {problems}")
-        made.append(path)
+    made, handled = [], {m: fit_handling(dsf, m, spec["handling"], spec["year"]) for m, spec in CARS.items()}
+    for cop in (False, True):
+        here = work / ("police" if cop else "civilian")
+        here.mkdir()
+        chunks = {}
+        for media, spec in CARS.items():
+            chunks[media] = here / f"{media}.chnk"
+            log(f"{spec['display']}: {chunk(dsf, media, spec, handled[media][0], chunks[media], cop=cop)}")
+        drawn = pictures(dsf, chunks, here)
+        made += [package(dsf, folder, m, chunks[m], handled[m][1], drawn.get(m), cop=cop) for m in CARS]
     shutil.rmtree(work, ignore_errors=True)
     return made
+
+
+def package(dsf: Path, folder: Path, media: str, chnk: Path, garage: dict, picture: bytes | None, *, cop: bool) -> Path:
+    """One car's package written to `folder`."""
+    spec = CARS[media]
+    _, car_sp = car_package.make_bytes(chnk, None, SOURCE, dsf, car_package.POLICE_CATEGORY if cop else None)
+    plate = nfs_logos.nameplate(media, spec["model"]) or gui_assets.nameplate(spec["model"])
+    images = {dsfcar.PLATE: dsfcar._png_bytes(plate)}
+    if picture:
+        images[dsfcar.PICTURE] = picture
+    manifest = {
+        "format": dsfcar.FORMAT,
+        "format_version": dsfcar.FORMAT_VERSION,
+        "key": dsfcar.key_of("DSF", media, cop),
+        "version": 1,
+        "car": {"file": dsfcar.CAR, "sha256": "", "model_id": spec["spool"], "host": SOURCE},
+        "names": {
+            "display": spec["display"] + (" Police" if cop else ""),
+            "make": "LAMBORGHINI",
+            "model": spec["model"],
+            "family": "GALLARDO",
+            "year": spec["year"],
+            "maker_group": "LAMBORGHINI",
+        },
+        "garage": {k.lower(): v for k, v in garage.items() if k.lower() in dsfcar.GARAGE_KEYS},
+        "requires": [*dsfcar.PIPELINE_REQUIRES, *dsfcar.shader_requirements(car_sp)],
+        "source": {"pipeline": "dsfforza", "game": "DSF", "media": media},
+        **({"police": POLICE[media][0]} if cop else {}),
+    }
+    path = dsfcar.write(folder / f"{manifest['key']}{dsfcar.SUFFIX}", manifest, car_sp, images)
+    if problems := dsfcar.validate(path):
+        raise ValueError(f"{path.name}: {problems}")
+    return path
 
 
 def main(argv: list[str] | None = None) -> int:
