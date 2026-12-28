@@ -114,7 +114,7 @@ def main(argv: list[str]) -> int:
     for line in batch.read_text(encoding="utf-8").splitlines():
         parts = line.split("#")[0].split()
         if len(parts) >= 2:
-            kinds[parts[0].lower()] = parts[1]
+            kinds[parts[0].partition("@")[0].lower()] = parts[1]
     report = json.loads((build / "batch-report.json").read_text(encoding="utf-8"))
     cars = []
     for o in report["ok"]:

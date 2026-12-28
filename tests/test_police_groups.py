@@ -24,6 +24,12 @@ class PoliceGroups(unittest.TestCase):
         self.assertEqual(used, {(p, c) for p, cs in self.quota.items() for c in cs})
         self.assertEqual({p: set(c) for p, c in self.order.items()}, {p: set(c) for p, c in self.quota.items()})
 
+    def test_a_car_pinned_to_a_game_is_known_by_its_name(self):
+        self.assertIn(("dod_srt4_03", "FM3"), port_batch.read_list(port_batch.POLICE_LIST))
+        self.assertEqual(port_batch.police_kinds()["dod_srt4_03"], "regular")
+        self.assertEqual(port_batch.police_categories()["por_959_87"], "super")
+        self.assertFalse([m for m in {**port_batch.police_kinds(), **port_batch.police_pools()} if "@" in m])
+
     def test_the_deal_fits(self):
         self.assertLessEqual(sum(sum(c.values()) for c in self.quota.values()) + 2, 24)
 

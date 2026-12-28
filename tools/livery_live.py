@@ -45,7 +45,7 @@ def police_list() -> list[tuple[str, str]]:
     for line in (REPO / "tools" / "batches" / "police.txt").read_text(encoding="utf-8").splitlines():
         parts = line.split("#")[0].split()
         if len(parts) >= 2:
-            out.append((parts[0], parts[1]))
+            out.append((parts[0].partition("@")[0], parts[1]))
     return out
 
 

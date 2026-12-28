@@ -579,7 +579,7 @@ def police_kinds(path: Path = POLICE_LIST) -> dict[str, str]:
     for line in path.read_text(encoding="utf-8").splitlines():
         words = line.split("#", 1)[0].split()
         if len(words) >= 2 and not words[0].startswith("["):
-            out[words[0].lower()] = words[1]
+            out[words[0].partition("@")[0].lower()] = words[1]
     return out
 
 
@@ -591,7 +591,7 @@ def _police_sections(path: Path) -> dict[str, str]:
         if len(words) == 1 and words[0].startswith("["):
             section = words[0].strip("[]")
         elif len(words) >= 2:
-            out[words[0].lower()] = section
+            out[words[0].partition("@")[0].lower()] = section
     return out
 
 

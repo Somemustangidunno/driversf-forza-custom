@@ -21,7 +21,7 @@ from dsfforza import REPO
 def police_media() -> list[str]:
     lines = (REPO / "tools" / "batches" / "police.txt").read_text(encoding="utf-8").splitlines()
     return [
-        w[0].lower() for w in (line.split("#", 1)[0].split() for line in lines if not line.strip().startswith("[")) if w
+        w[0].partition("@")[0].lower() for w in (line.split("#", 1)[0].split() for line in lines if not line.strip().startswith("[")) if w
     ]
 
 
