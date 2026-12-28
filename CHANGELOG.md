@@ -2,6 +2,13 @@
 
 The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's full notes and the cars it rebuilds).
 
+## v1.1.0a
+
+- Number plates back in their places (Ferrari F430, BMW 135i, Hummer H1, MR2, Sport Quattro ...): a setting for them was ignored since the rebase.
+- The same car in two games or liveries has its plates in the same place (M5, M6, Z4, DB9, Fairlady Z, Transit, Focus RS); the M5's is full size again.
+- No front plates on Forza Motorsport 3's own editions and the SVT Raptor; none at all on the Koenigsegg CCGT.
+- The 430 Scuderia is called F430 Scuderia.
+
 ## v1.1.0
 
 - Steering wheel: a real gearbox per car. The lever and the clutch pedal in manual cars (with a true neutral), the paddles in race cars, dual clutch and
@@ -40,7 +47,6 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 - Automatics that have paddles take them, as the real ones do in D: a pulled gear is held for 8 seconds, with a kickdown on the floored pedal.
 - The driver's hands match the gearbox: paddles in race cars, dual clutch and automated manuals, no stick shifting in automatics.
 - Garage cards: the rating and the gearbox sign are twice as sharp, and the car's year is under the gearbox.
-- Number plates back in their places on 14 cars (Ferrari F430, BMW 135i, Hummer H1, MR2, Sport Quattro ...); none on the Koenigsegg CCGT.
 - Nameplates: the badges of nine more Mustangs and Shelbys (Boss 302, Cobra R, GT500 KR, 1965 Mustang ...) for their plain lettering.
 - Nameplates: Hot Pursuit's model logos for cars that had plain lettering; nine logos that stood far too low (Chevrolet Volt, Alfa 8C, Taurus SHO ...) are in place.
 - The SLRs are SLR McLarens; the C63 AMG Black Series has no front plate.

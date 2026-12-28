@@ -1663,7 +1663,7 @@ def plan_end(
     if not (math.isfinite(base[0]) and math.isfinite(base[1]) and base[0] > 0 and base[1] > 0):
         raise ValueError(f"{end} plate: invalid host plate size {base!r}")
     base = (base[0] * scale, base[1] * scale)  # PLATE_PLACEMENT "scale" (the SFPD fork), whatever places the plate
-    if forza_mesh is not None:
+    if forza_mesh is not None and at is None:  # (a hand placement wins over Forza's own plate too)
         _, mesh, name = forza_mesh
         v = np.array([view_coords(end, p) for t in mesh for p in t], dtype=float)
         if not v.size or not np.isfinite(v).all():
@@ -2165,6 +2165,9 @@ NO_FRONT_PLATE = frozenset(
         "alf_gta_65",
         "alf_zagatotz3stradale_12",
         "ast_forzadb9_05",
+        "aud_forzar8v10_10",  # Forza Motorsport 3's own editions wear none (the user, 2026-12-28)
+        "aud_r8ultimate_10",
+        "for_svtraptor_12",
         "ast_one77_10",
         "ast_v8vantage_77",
         "bmw_m3design_08",
@@ -2506,11 +2509,20 @@ NO_FRONT_PLATE = frozenset(
 # "at": the plate's centre, (across the car, height), in the Forza car's own space (m): plan() adds the placement's dy, so it holds on
 # any host and in a host-free build (until 2026-12-26 it was in the space of the host the car had then: a plate over the F1's tail).
 PLATE_PLACEMENT: dict = {
+    # the same car in two games or liveries: the same place (the user, 2026-12-28)
+    "ast_forzadb9_05": {"rear": {"at": [0.0, 0.5998]}},
+    "aud_sportquattro_83": {"rear": {"at": [0.0, 0.5813]}},
+    "bmw_m5_12": {"rear": {"at": [0.0, 0.6279], "scale": 1.04, "lean": True}},  # 0.27 m wide (the user, 2026-12-18)
+    "bmw_m5design_12": {"rear": {"at": [0.0, 0.6279], "scale": 1.04, "lean": True}},
+    "bmw_m6_10": {"front": {"at": [0.0, 0.3072], "lean": True}},
+    "bmw_m6design_10": {"front": {"at": [0.0, 0.3072], "lean": True}},
+    "bmw_z4mcoupe_08": {"rear": {"at": [0.0, 0.2834], "scale": 1.076, "lean": True}},
+    "for_focusrs500_10": {"front": {"at": [0.0, 0.3139]}},
+    "for_transit_11": {"front": {"at": [0.0, 0.3336], "lean": True}, "rear": {"at": [0.0, 0.6156], "lean": True}},
+    "for_transitssv_11": {"front": {"at": [0.0, 0.3336], "lean": True}, "rear": {"at": [0.0, 0.6156], "lean": True}},
+    "nis_fairladyz_03": {"rear": {"at": [0.0, 0.5186], "lean": True}},
+    "nis_forzafairladyz_03": {"rear": {"at": [0.0, 0.5186], "lean": True}},
     "acu_tsx_10": {"front": {"at": [0.0, 0.1941]}},
-    "bmw_m5_12": {
-        "rear": {"scale": 0.76}
-    },  # its host's plate filled the pocket at 0.357 m: about vanilla's 0.27 (the user, 2026-12-18)
-    "bmw_m5design_12": {"rear": {"scale": 0.81}},  # 0.333 m: the same 0.27
     "alf_155_92": {"rear": {"at": [0.0, 0.6271]}},
     "alf_brerati_09": {"front": {"at": [0.0, 0.1396]}},
     "alf_giulietta_11": {"front": {"at": [0.0, 0.2285]}},
@@ -2520,11 +2532,9 @@ PLATE_PLACEMENT: dict = {
     "ast_v12zagato_12": {"rear": {"at": [0.0, 0.3751]}},
     "aud_lcesportquattro_83": {"rear": {"at": [0.0, 0.5813]}},
     "aud_rs2_95": {"front": {"at": [0.0, 0.3069], "scale": 0.916}},
-    "aud_sportquattro_83": {"rear": {"at": [0.0, 0.5865], "scale": 0.963, "lean": True}},
     "bmw_135icoupe_09": {"front": {"at": [0.0, 0.2815], "scale": 0.855, "lean": True}},
     "bmw_e46m3_05": {"front": {"at": [0.0, 0.1384]}},
     "bmw_z4design_08": {"rear": {"at": [0.0, 0.2834], "scale": 1.076, "lean": True}},
-    "bmw_z4mcoupe_08": {"rear": {"at": [0.0, 0.3648]}},
     "bug_eb110ss_92": {"rear": {"at": [0.0, 0.5467], "scale": 0.91}},
     "bug_veyron_09": {"rear": {"panel": "chassis"}},
     "bug_veyronss_11": {"rear": {"panel": "chassis"}},
@@ -2540,9 +2550,7 @@ PLATE_PLACEMENT: dict = {
     "fer_575_02": {"rear": {"at": [0.0, 0.2912]}},
     "fer_f430_04": {"rear": {"at": [0.0, 0.4186], "scale": 0.866, "lean": True}},
     "fer_f50_95": {"rear": {"at": [0.0, 0.2876]}},
-    "for_f350superduty_08": {"front": {"at": [0.0, 0.2505]}, "rear": {"at": [0.0, 0.3049]}},
     "for_fairlane_64": {"rear": {"at": [0.0, 0.4106]}},
-    "for_focusrs500_10": {"front": {"at": [0.0, 0.3125], "scale": 1.097, "lean": True}},
     "for_focusrs_09": {"front": {"at": [0.0, 0.3139]}, "rear": {"at": [0.0, 0.653]}},
     "for_focusst_12": {"rear": {"at": [0.0, 0.6292]}},
     "for_mustangboss302_pza_13": {"rear": {"at": [0.0, 0.4525]}},
