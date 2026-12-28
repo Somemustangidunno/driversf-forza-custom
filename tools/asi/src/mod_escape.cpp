@@ -10,6 +10,9 @@
 // level that rises while he hides counts too: with a longer time than the one that runs the timer is full again, and the game sends
 // "escapingStarted" anew with that time (a takeover from level 0 to 6 was over 20 s after the countdown's start, 2026-12-28). A shorter
 // time leaves a running countdown alone.
+//
+// The red circle round a unit on the minimap is what it sees: twice the settings' radius across, but as it was when the unit joined
+// (0x8053FC). New settings (the felony level, hiding, the helicopter) now resize the circles that are there.
 #include <stdint.h>
 #include <string.h>
 
@@ -70,10 +73,51 @@ bool patch_getaway()
     return patch_bytes(kGetawayLoad, code, 8, kGetawayBytes);
 }
 
+// Getaway.SetSettings: 0x802910 copies them into the getaway, then calls 0x805120 on it.
+constexpr uint32_t kSettingsCall = 0x00802924;
+constexpr uint8_t kSettingsBytes[5] = {0xE8, 0xF7, 0x27, 0x00, 0x00};
+constexpr int kRadius = 0x150, kUnits = 0x1DC, kUnitCount = 0x40C, kUnitSize = 0x38, kUnitCircle = 0x28, kMostUnits = 10;
+constexpr uint32_t kEngine = 0x00FE7228, kMarkers = 0x764, kMarkerTable = 0x2A338, kMarkerBuckets = 401;
+constexpr uint32_t kSetMarkerSize = 0x00814510;  // (markers, id, size): writes through null for an id that is gone
+
+struct Marker { Marker* next; void* previous; uint32_t id; };
+
+bool marker_exists(const uint8_t* markers, uint32_t id)
+{
+    const Marker* m = *reinterpret_cast<Marker* const*>(markers + kMarkerTable + id % kMarkerBuckets * 4);
+    while (m && m->id != id) m = m->next;
+    return m != nullptr;
+}
+
+int resize_circles(const uint8_t* getaway)
+{
+    const uint8_t* engine = *reinterpret_cast<const uint8_t* const*>(kEngine);
+    uint8_t* markers = engine ? *reinterpret_cast<uint8_t* const*>(engine + kMarkers) : nullptr;
+    const int units = *reinterpret_cast<const int*>(getaway + kUnitCount);
+    const float radius = at(getaway, kRadius);
+    if (!markers || units < 0 || units > kMostUnits || !(radius > 0)) return 0;
+    int resized = 0;
+    for (int i = 0; i < units; ++i) {
+        const uint32_t id = *reinterpret_cast<const uint32_t*>(getaway + kUnits + i * kUnitSize + kUnitCircle);
+        if (id == 0xFFFFFFFF || !marker_exists(markers, id)) continue;
+        reinterpret_cast<void(__thiscall*)(uint8_t*, uint32_t, float)>(kSetMarkerSize)(markers, id, radius * 2);
+        ++resized;
+    }
+    return resized;
+}
+
+void __fastcall hook_settings(uint8_t* getaway)
+{
+    reinterpret_cast<void(__thiscall*)(uint8_t*)>(0x00805120)(getaway);
+    resize_circles(getaway);
+}
+
 }  // namespace
 
 void mod_escape_init()
 {
+    const bool circles = patch_call(kSettingsCall, reinterpret_cast<void*>(&hook_settings), kSettingsBytes);
+    dsf_log("escape: the circles on the minimap %s", circles ? "follow the units' sight" : "stay as they are");
     const bool suspect = patch_getaway();
     const bool cop = patch_call(kChaseCall, reinterpret_cast<void*>(&hook_chase), kChaseBytes);
     dsf_log("escape: the countdown takes the time it shows: as the suspect %s, as the cop %s", suspect ? "yes" : "NO", cop ? "yes" : "NO");
@@ -143,6 +187,28 @@ int mod_escape_selftest()
     errors += run(object, kChaseTimer, kChaseTime, [&](Timer* t) { return chase(t); });
     memset(object, 0, sizeof object);
     errors += run(object, kGetawayTimer, kGetawayTime, [&](Timer*) { getaway_asks(object); return g_started; });
+
+    // Two units with a circle (their ids share a bucket), one whose circle is gone and one that never had one.
+    errors += *reinterpret_cast<const uint8_t*>(kSettingsCall) != 0xE8 || target(kSettingsCall) != reinterpret_cast<uintptr_t>(&hook_settings);
+    static uint8_t engine[0x800], markers[kMarkerTable + kMarkerBuckets * 4];
+    alignas(8) static uint8_t nodes[2][0x1C0];
+    uint8_t*& live = *reinterpret_cast<uint8_t**>(kEngine);
+    uint8_t* const saved = live;
+    live = engine;
+    *reinterpret_cast<uint8_t**>(engine + kMarkers) = markers;
+    const uint32_t ids[4] = {7, 7 + kMarkerBuckets, 9, 0xFFFFFFFF};
+    for (int i = 0; i < 2; ++i) *reinterpret_cast<Marker*>(nodes[i]) = {i ? nullptr : reinterpret_cast<Marker*>(nodes[1]), nullptr, ids[i]};
+    *reinterpret_cast<uint8_t**>(markers + kMarkerTable + 7 * 4) = nodes[0];
+    memset(object, 0, sizeof object);
+    *reinterpret_cast<int*>(object + kUnitCount) = 4;
+    for (int i = 0; i < 4; ++i) *reinterpret_cast<uint32_t*>(object + kUnits + i * kUnitSize + kUnitCircle) = ids[i];
+    const float radii[2] = {100.0f, 130.0f};
+    for (const float radius : radii) {
+        *reinterpret_cast<float*>(object + kRadius) = radius;
+        errors += resize_circles(object) != 2;
+        for (const auto& node : nodes) errors += at(node, 0x130) != radius * 2 || at(node, 0x134) != radius * 2;
+    }
+    live = saved;
     return errors;
 }
 #endif

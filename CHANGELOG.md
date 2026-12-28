@@ -2,6 +2,10 @@
 
 The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's full notes and the cars it rebuilds).
 
+## v1.1.0c
+
+- The red circles round the police on the minimap show how far the units really see: they shrink while you hide and grow with the felony level and the helicopter.
+
 ## v1.1.0b
 
 - "Losing the cops in ..." really takes the time it shows: every escape was over after 20 s (the fix for it was in the pursuits where you are the cop).
