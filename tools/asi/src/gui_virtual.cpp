@@ -81,6 +81,31 @@ void enable_extra_pictures()
         g_uidl_limit = kInlineUidl + kMaxPics;
 }
 
+// A sprite is as large as its texture: FUN_006CC640 looks the texture's size up and stores it in the slot (00AC6370 -> slot +0C/+10),
+// the only place that does. A garage picture of twice the size is entered as 512 x 256, so its card stays as it is, with more texels.
+// (One mip level: the texture quality setting, 00BC3EB0, leaves it alone.)
+const uint32_t kPicW = 512, kPicH = 256;
+const uint32_t kPicUidHigh = 0x2D2E5AF0u;  // bytes 4..7 of make_uid
+typedef void(__thiscall* SpriteSizeFn)(uint8_t*, uint32_t, uint32_t);
+SpriteSizeFn g_sprite_size = reinterpret_cast<SpriteSizeFn>(0x00AC6370);
+
+void __fastcall hook_sprite_size(uint8_t* slot, void*, uint32_t w, uint32_t h)
+{
+    if (w == 2 * kPicW && h == 2 * kPicH && *(const uint32_t*)(slot + 0x34) == kPicUidHigh) {
+        w = kPicW;
+        h = kPicH;
+    }
+    g_sprite_size(slot, w, h);
+}
+
+bool g_large_pics = false;
+
+void enable_large_pictures()
+{
+    const uint8_t expect[] = {0xE8, 0xA7, 0x9C, 0x3F, 0};
+    g_large_pics = g_large_pics || patch_call(0x006CC6C4, (void*)hook_sprite_size, expect);
+}
+
 const uint32_t kUidSeed = 0x2E5A00u;
 
 #pragma pack(push, 1)
@@ -184,8 +209,9 @@ bool validate_dds(const char* path, uint32_t* out_size)
     memcpy(&height, hdr + 12, 4);
     memcpy(&width, hdr + 16, 4);
     memcpy(&fourcc, hdr + 84, 4);
-    if (magic != kDDS || width != 512 || height != 256 || fourcc != kDXT5) {
-        dsf_log("gui_virtual: %s: not 512x256 DXT5 DDS (%ux%u); skipped", path, width, height);
+    const bool large = g_large_pics && width == 2 * kPicW && height == 2 * kPicH;
+    if (magic != kDDS || !(large || (width == kPicW && height == kPicH)) || fourcc != kDXT5) {
+        dsf_log("gui_virtual: %s: not a 512x256 (or 1024x512) DXT5 DDS (%ux%u); skipped", path, width, height);
         return false;
     }
     *out_size = (uint32_t)fsize.QuadPart;
@@ -304,6 +330,7 @@ uint32_t gui_virtual_load_config()
     char rel[MAX_PATH], list[MAX_PATH];
     cfg_str("archive", "pictures_list", "dsfcars\\cars\\pictures.txt", rel, sizeof rel);
     _snprintf_s(list, sizeof list, _TRUNCATE, "%s%s", base, rel);
+    enable_large_pictures();
     uint32_t count = gui_virtual_load_list(base, list);
     if (count) enable_extra_pictures();
     return count;
@@ -643,6 +670,28 @@ int gui_virtual_selftest(const char* dir)
             GV_CHECK(*(uint32_t*)(map + 8) == 921 + kMaxPics);
         }
         *(uint8_t**)dsf_addr::kEngine = saved;
+    }
+    // Only a garage picture of twice the size is entered at half of it.
+    {
+        static uint32_t got[2];
+        const auto real = g_sprite_size;
+        struct Sink {
+            static void __fastcall size(uint8_t*, void*, uint32_t w, uint32_t h) { got[0] = w, got[1] = h; }
+        };
+        g_sprite_size = reinterpret_cast<SpriteSizeFn>(&Sink::size);
+        uint8_t slot[0x40] = {};
+        const uint64_t uid = make_uid(kUidSeed + 5), other = 0x3D2E5AF000001200ULL;
+        memcpy(slot + 0x30, &uid, 8);
+        hook_sprite_size(slot, nullptr, 1024, 512);
+        GV_CHECK(got[0] == 512 && got[1] == 256);
+        hook_sprite_size(slot, nullptr, 512, 256);
+        GV_CHECK(got[0] == 512 && got[1] == 256);
+        memcpy(slot + 0x30, &other, 8);
+        hook_sprite_size(slot, nullptr, 1024, 512);
+        GV_CHECK(got[0] == 1024 && got[1] == 512);
+        g_sprite_size = real;
+        enable_large_pictures();
+        GV_CHECK(g_large_pics);
     }
     // Exact match against known vanilla Picture1 hash (research/gui-assets.md).
     GV_CHECK(gui_name_hash("nissan_370z") == 0x320E7FF2u);

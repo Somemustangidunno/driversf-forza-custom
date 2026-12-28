@@ -128,6 +128,7 @@ void* alloc_exec(size_t n);
 //                     to Driver.log without DriverNGHook.asi or VC++ x86 redistributable
 //   archive.gui_pictures  [archive] pictures_list: virtual Install\gui.sp SPOI injection from
 //                     per-car picture.dds files (gui_virtual.cpp), removing dsfcars\generated\gui.sp
+//   archive.gui_pictures_2x  the same files at 1024 x 512, shown at the size of the 512 x 256 ones
 //   locale.strings    [locale] strings_list: runtime ID:n lookup hook at 0x008352B0/00835320/008353A0
 //                     (mod_locale.cpp), removing copied Locale\<lang>\global.fchunk files
 //   hud.fonts         [archive] glyphs_list: virtual media\Fonts.fchunk extra glyph pages and card
@@ -151,5 +152,5 @@ void* alloc_exec(size_t n);
 // archive.dash_shaders_v1: FORZA_Dashboard GPCH and live digital gauge inputs
 // archive.wheel_shaders_v1: FORZA_WheelRim / FORZA_WheelBlur GPCHs (0xF024A070..0xF024A073)
 #define DSF_CAPABILITIES_MARKER "DSFCARS-CAPABILITIES: "
-#define DSF_CAPABILITIES "archive.packages archive.ids archive.redirect_chain lua.packages archive.slots lua.bootstrap archive.gui_pictures locale.strings hud.fonts hud.multi_emblem hud.hires_emblem archive.lamp_shaders_v4 archive.decal_shaders_v1 archive.rear_hubs_v1 archive.trim_shaders_v1 archive.wheel_shaders_v1 archive.vehicle_buffer_v1 archive.dash_shaders_v1 archive.vehicle_buffer_v2 archive.dash_shaders_v2 archive.dash_shaders_v3 archive.compressed_packages archive.roster_2k"
+#define DSF_CAPABILITIES "archive.packages archive.ids archive.redirect_chain lua.packages archive.slots lua.bootstrap archive.gui_pictures locale.strings hud.fonts hud.multi_emblem hud.hires_emblem archive.lamp_shaders_v4 archive.decal_shaders_v1 archive.rear_hubs_v1 archive.trim_shaders_v1 archive.wheel_shaders_v1 archive.vehicle_buffer_v1 archive.dash_shaders_v1 archive.vehicle_buffer_v2 archive.dash_shaders_v2 archive.dash_shaders_v3 archive.compressed_packages archive.roster_2k archive.gui_pictures_2x"
 extern const char dsf_capabilities[];

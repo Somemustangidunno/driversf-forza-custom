@@ -917,6 +917,13 @@ vertical margins at 4x, keeping all 4 tile edges at `alpha == 0`), and composite
 separable Gaussian drop shadow (`EMBLEM_SHADOW_OFFSET = (4, 4)`, `EMBLEM_SHADOW_SIGMA = 6.0`,
 `EMBLEM_SHADOW_OPACITY = 214 / 255`) behind the mark.
 
+**Garage pictures at `1024 x 512` (SFPD fork, confirmed-static 2026-12-28, not yet seen in game):** the slot's logical size is
+stored in one place only, `0x006CC640` (`call 0x00AC6370` at `0x006CC6C4`; the other call, `0x006CC6D9`, is the `0x80 x 0x80` of a
+texture that is not there yet). `gui_virtual.cpp` hooks that call and enters a `1024 x 512` texture with a garage picture's UID
+(high dword `0x2D2E5AF0`) as `512 x 256`, so the card stays as it is. One mip level is never stripped (`0x00BC3FBB`), and the
+item (0.5 MiB) fits the `0x280000` read buffer. `card_rating.py` doubles the installed pictures when the plugin has
+`archive.gui_pictures_2x`; packages keep `512 x 256`.
+
 **High-resolution `2048 x 1024` 12-slot mipmapped atlas (`#918`, `#928`, confirmed-static &
 runtime):** `CObjectSprite3D::Draw` (`0x00B41A20`) stores `this` (`Spr3D.unlocked<N>`) at
 `res + 4` (`0x00B41ADE` via `0x00ABC910`) and calls `res->vtable[0xB8]`

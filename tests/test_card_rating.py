@@ -55,6 +55,33 @@ class CardRating(unittest.TestCase):
             drawn.add(bytes(new))
         self.assertEqual(len(drawn), len(R.GEARBOXES))
 
+    def test_twice_the_size_and_the_year(self):
+        old = self.picture()
+        large = R.stamp(old, 497, 3, "tip", 1997, large=True)
+        w, h, pixels = dds.decode_dds(large)
+        self.assertEqual((w, h, large[84:88]), (2 * R.WIDTH, 2 * R.HEIGHT, b"DXT5"))
+        plain = dds.decode_dds(R.doubled(old))[2]
+        changed = {
+            (i // 4 % w // 2, i // 4 // w // 2)
+            for i in range(0, len(pixels), 4)
+            if pixels[i : i + 4] != plain[i : i + 4]
+        }
+        boxes = (R.BOX, R.YEAR_BOX)
+        self.assertTrue(all(any(a <= x < c and b <= y < d for a, b, c, d in boxes) for x, y in changed))
+        self.assertTrue(any(x < R.YEAR_BOX[2] and y >= R.GEARBOX_BOX[3] for x, y in changed))  # the year's line
+        self.assertEqual(
+            len(R.stamp(large, 497, 3, "tip", 1998, large=True)), len(large)
+        )  # an installed one is not doubled again
+        self.assertNotEqual(R.stamp(old, 497, 3, "tip", 1997), R.stamp(old, 497, 3, "tip", 1998))
+
+    def test_the_year_of_an_installed_car(self):
+        with tempfile.TemporaryDirectory() as folder:
+            car = Path(folder)
+            self.assertIsNone(R.car_year(car))
+            for text, year in (('{"names": {"year": 1968}}', 1968), ('{"names": {"year": 0}}', None), ("{}", None)):
+                (car / "car.json").write_text(text, encoding="utf-8")
+                self.assertEqual(R.car_year(car), year)
+
     def test_every_type_of_the_table_has_a_name(self):
         repo = Path(__file__).resolve().parents[1]
         rows = (repo / "tools" / "asi" / "dsfcars-gearbox.txt").read_text(encoding="utf-8").splitlines()

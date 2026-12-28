@@ -107,6 +107,7 @@ CAPABILITIES = {
     "archive.slots",
     "lua.bootstrap",
     "archive.gui_pictures",
+    "archive.gui_pictures_2x",  # installed pictures only (card_rating.py), never required by a package
     "locale.strings",
     "hud.fonts",
     "hud.multi_emblem",
