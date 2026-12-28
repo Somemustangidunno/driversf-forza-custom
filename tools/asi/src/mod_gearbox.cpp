@@ -239,6 +239,7 @@ volatile LONG g_to_auto = 0;        // the right paddle was held: back to automa
 volatile LONG g_wheel = 0;          // a wheel is connected
 volatile LONG g_gas = 0, g_brake = 0;  // the pedals, 0 up to 1000 down, when g_cfg has their axes
 volatile LONG g_pulled = -1;        // a real handbrake: 0 released to 1000, -1 without one
+volatile LONG g_pressed_at = 0;     // tick count when a button of the wheel was last down (not a paddle, not the lever)
 volatile LONG g_off = 0;            // both paddles held for a second: the game's gearbox in every car
 
 struct Buttons {
@@ -360,6 +361,17 @@ int handbrake_position(const JOYINFOEX& j, const Config& c)
     return axis_position(j, c.lever, 0.05f);
 }
 
+// The wheel's buttons that are neither a paddle nor the lever: one of them may be the handbrake.
+uint32_t other_buttons(uint32_t buttons, const Config& c)
+{
+    if (c.up >= 0) buttons &= ~(1u << c.up);
+    if (c.down >= 0) buttons &= ~(1u << c.down);
+    if (c.shifter.vid) return buttons;
+    if (c.reverse >= 0) buttons &= ~(1u << c.reverse);
+    for (int g = 0; c.first >= 0 && g < kSlots; ++g) buttons &= ~(1u << (c.first + g));
+    return buttons;
+}
+
 DWORD WINAPI wheel_thread(void*)
 {
     const HMODULE dll = LoadLibraryA("winmm.dll");
@@ -394,6 +406,7 @@ DWORD WINAPI wheel_thread(void*)
             InterlockedExchange(&g_brake, axis_position(j, g_cfg.brake, 0.01f));
             if (lever_brake && !g_cfg.handbrake.vid) InterlockedExchange(&g_pulled, handbrake_position(j, g_cfg));
             wheel_input(state, j.dwButtons, GetTickCount());
+            if (other_buttons(j.dwButtons, g_cfg)) InterlockedExchange(&g_pressed_at, static_cast<LONG>(GetTickCount()));
             if (!g_cfg.shifter.vid) lever_input(j.dwButtons);
         }
         if (g_cfg.shifter.vid) lever_input(poll(mm, shifter, other) ? other.dwButtons : 0);
@@ -424,6 +437,9 @@ float g_top_ratio = 0;            // E's own sixth ratio during a step: the car'
 bool g_switch = true;             // [gearbox] handbrake_toggle: the button switches the handbrake, for a wheel without a lever for it
 Byte* g_braked = nullptr;         // the car the switch is about
 bool g_button = false;
+bool g_by_wheel = false;          // this press is the wheel's: it switches; a controller's or the keyboard's holds, as in the game
+LONG g_before = 0;                // the handbrake before this press
+constexpr DWORD kWheelPress = 100;  // ms: a wheel button down this lately is the press the game reports
 volatile LONG g_handbrake = 0;
 
 volatile LONG g_shown = -2;       // what the HUD shows: the gear, -2 before the car's first step
@@ -623,9 +639,17 @@ void __fastcall hook_controls(Byte* car, void*, Byte* controls)
     if (car != g_braked) {
         g_braked = car;
         g_button = pressed != 0;  // a button held at the start is no press
+        g_by_wheel = true;
         InterlockedExchange(&g_handbrake, 0);
     } else if (pressed && !g_button) {
-        InterlockedExchange(&g_handbrake, !g_handbrake);
+        g_before = g_handbrake;
+        g_by_wheel = false;
+    }
+    if (pressed && !g_by_wheel) {
+        g_by_wheel = GetTickCount() - static_cast<DWORD>(g_pressed_at) < kWheelPress;
+        InterlockedExchange(&g_handbrake, g_by_wheel ? !g_before : 1);
+    } else if (!pressed && g_button && !g_by_wheel) {
+        InterlockedExchange(&g_handbrake, 0);
     }
     g_button = pressed != 0;
     at<Byte>(controls, kInHandbrake) = static_cast<Byte>(g_handbrake);
@@ -1419,9 +1443,16 @@ int mod_gearbox_selftest()
     const auto brake = [&](Byte* c, int button) { controls[kInHandbrake] = static_cast<Byte>(button); hook_controls(c, nullptr, controls); return g_test_handbrake; };
     g_wheel = 1;
     g_braked = nullptr;
+    g_pressed_at = static_cast<LONG>(GetTickCount());  // pressed on the wheel
     GB(brake(car, 0) == 0 && brake(car, 1) == 1 && brake(car, 1) == 1 && brake(car, 0) == 1 && controls[kInHandbrake] == 0);
     GB(brake(car, 1) == 0 && brake(car, 0) == 0 && brake(car, 1) == 1 && brake(car, 0) == 1);
     GB(brake(other, 1) == 1 && brake(other, 0) == 0);  // not the player's: as it was
+    // A controller's button while the wheel is plugged in: held; it also takes off what the wheel put on.
+    g_pressed_at = static_cast<LONG>(GetTickCount() - 1000);
+    GB(brake(car, 1) == 1 && brake(car, 1) == 1 && brake(car, 0) == 0 && brake(car, 0) == 0 && brake(car, 1) == 1 && brake(car, 0) == 0);
+    g_pressed_at = static_cast<LONG>(GetTickCount());
+    GB(brake(car, 1) == 1 && brake(car, 0) == 1);
+    GB(other_buttons(1u << 4 | 1u << 5 | 0x3Fu << 12 | 1u << 18, g_cfg) == 0 && other_buttons(1u, g_cfg) == 1);
     g_car = other;
     GB(brake(other, 0) == 0);
     g_pulled = 900;

@@ -7,6 +7,7 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 - Steering wheel: a real gearbox per car. The lever and the clutch pedal in manual cars (with a true neutral), the paddles in race cars, dual clutch and
   automated manuals automatic until a paddle is pulled, the rest automatic; 7- and 8-speed cars have all their gears. Nothing changes without a
   wheel. A G29 works as it is; `wheel-setup.cmd` sets up any other one (pedals, paddles, lever, buttons), with a shifter or handbrake of its own too.
+- The handbrake button is a switch on the wheel only (one press on, one off): a controller's or the keyboard's is held as in the game, with a wheel plugged in too.
 - `--author-controls` (installer menu, or `wheel-setup.cmd --author-controls`): the mod author's G29 buttons and force feedback. Boost and ram leave the shift paddles; `wheel-setup.cmd --game-controls` undoes it.
 - Wheels that lack something drive every car too: without a lever the paddles shift manual cars, without paddles the lever shifts the paddle cars, with
   neither every car is automatic, and without a clutch pedal the clutch works by itself. The plugin sees what is there from its use.
