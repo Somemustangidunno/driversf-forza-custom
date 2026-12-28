@@ -2157,6 +2157,7 @@ NO_FRONT_PLATE = frozenset(
         "alf_8cspider_10",
         "alf_gta_65",
         "alf_zagatotz3stradale_12",
+        "ast_forzadb9_05",
         "ast_one77_10",
         "ast_v8vantage_77",
         "bmw_m3design_08",

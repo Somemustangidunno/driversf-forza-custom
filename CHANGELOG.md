@@ -20,7 +20,7 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 - Police groups by Forza's own 0-60 times and top speeds. Slow city cars and everyday coupes have groups of their own, so every session has some of each: 21 police cars (7 regular, 6 sports, 8 interceptor).
 - A second colour that goes with the paint: the smart fortwo's safety cell and the Corvette Grand Sport's stripes. Light on dark paints, dark on light ones, bright paints come with either.
 - 14 traffic cars (the Transit, the Camry, the F-350 ...) no longer have Forza's own driver figure in the seat beside the game's.
-- The Chevrolet Volt's lower skirts are black, not light grey. No front plate on the Z4 M Coupe, the Z4 sDrive28i and the HSV GTS.
+- The Chevrolet Volt's lower skirts are black, not light grey. No front plate on the Z4 M Coupe, the Z4 sDrive28i, the HSV GTS and the Forza Motorsport DB9.
 - Damage: every car's body deforms again, with the dents of the game's own car nearest to it. Bodies had stayed whole between crushed bumpers in the first v1.1.0 builds. Wings and nose dent in frontal crashes, doors
   swing open whole, the walls behind the bumpers stay on the car when a bumper is lost, number plates follow the crushed skin, and the star on a police car's door dents with it. The area round a door's handle moves with the door.
 - Top speeds: some 85 cars (the 2010 Corvette Grand Sport convertible, the S2000, the F1 GT) were listed too slow in Forza's own data and stopped dead at that speed; they reach what Forza's simulation gives them.
