@@ -1,7 +1,7 @@
 # driversf-forza-custom [mustang's random assortment of bug fixes and new features]
 
 A fork of [xob0t/driversf-forza](https://github.com/xob0t/driversf-forza) (v1.0.2) that adds the cars from Forza Horizon, Forza Horizon 2, Forza Motorsport 3 and Forza Motorsport 4 discs to Driver: San Francisco on PC, additionally supports FH1 DLC
-also adds **194 new police cars!!!!!**, wow isn't that cool?! they're all built from the forza cars if selected in the installer
+also adds **196 new police cars!!!!!**, wow isn't that cool?! they're all built from the forza cars if selected in the installer
 
 !!! note: pls dont create a new game after installing, game won't load
 
@@ -10,7 +10,7 @@ primarily AI made
 ## What the fork adds
 
 **SFPD police cars** (`install.cmd --police`; the list is `tools/batches/police.txt`)
-- 194 police versions of the ported cars in a lore friendly livery
+- 196 police versions of the ported cars in a lore friendly livery
 - Classified in 3 categories: [10] traffic, [28] sports, [39] interceptor
 - Performance boost for the police vehicles
 - Felony level based cars [traffic at 1-4, sports 3-4, interceptor 5-6]

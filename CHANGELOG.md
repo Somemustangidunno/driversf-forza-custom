@@ -12,7 +12,7 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 - Escaping the police takes the time the countdown shows: at a high felony level it was over after the 20 seconds of the level the pursuit started at.
 - The gear on the HUD goes from green over yellow and orange to red as the revs climb (a player's suggestion). It stays white in the last gear (there is none to shift up to) and is crimson from 90% of the highest rpm there.
 - Nameplates: the LP Lamborghinis have their badge with black characters under the name, 19 cars whose badge was faded have Hot Pursuit's logo (with that game installed), and the Miura P400 and 18 others no longer repeat their maker under its crest.
-- 117 more police cars, 194 in all: city cars (Aygo, Ka, C1, Leaf ...), hot hatches, saloons, a Transit, a Ram SRT10, classics (DeLorean, 911 Carrera RS, Mach 1), and interceptors up to the Huracan, the
+- 119 more police cars, 196 in all: city cars (Aygo, Ka, C1, Leaf ...), hot hatches, saloons, a Transit, a Ram SRT10, classics (DeLorean, 911 Carrera RS, Mach 1), and interceptors up to the Huracan, the
   Carrera GT and the 959. Their white doors follow each door's own gaps, window line and handles, and no lettering or stripe of the car is left on them.
 - The custom LP 560-4 and LP 550-2 as police cars (`--gallardos`): DSF's own model with white doors, the badge and a working lightbar.
 - Police groups by Forza's own 0-60 times and top speeds. Slow city cars and everyday coupes have groups of their own, so every session has some of each: 21 police cars (7 regular, 6 sports, 8 interceptor).
