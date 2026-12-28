@@ -331,5 +331,11 @@ Build details, the ID policy and what was tested: [research/batch.md](research/b
 
 A Logitech G29 needs no setup. For any other wheel close the game, plug the wheel in and run `wheel-setup.cmd`: it asks for one control after the
 other (Enter skips one the wheel has not got) and shows at the end what it understood. It writes `plugins\dsfcars-wheel.ini`, and the game's
-`Input x<vendor> x<product>` folder where the game has none for the wheel. Send in `plugins\dsfcars-wheel-report.txt` and the wheel can be set up
+`Input\0x<vendor>\0x<product>` folder where the game has none for the wheel. Send in `plugins\dsfcars-wheel-report.txt` and the wheel can be set up
 by itself in the next version (`tools/wheels`). Not supported yet: pedals with a USB cable of their own, and buttons above the 32nd.
+
+### The mod author's G29 controls
+
+The game puts boost and ram on the G29's shift paddles. `wheel-setup.cmd --author-controls` (or `install.cmd --author-controls`, also in the installer's
+menu) sets the author's own buttons instead: handbrake 1 (X), ram 8, boost 7, map zoom 12, and the force feedback's effects at 35% (the game: 50%). The
+rest stays as it is. `wheel-setup.cmd --game-controls` puts the game's files back, and so does `--uninstall`. For the G29 only.

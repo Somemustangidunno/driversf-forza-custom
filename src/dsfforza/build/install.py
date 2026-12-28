@@ -78,6 +78,7 @@ from dsfforza.build import (
     menupatch,
     patchlog,
     speedpatch,
+    wheelcontrols,
 )
 from dsfforza.build.install_display import (
     GIB,
@@ -1409,6 +1410,19 @@ class Run:
         log(f"install: mod menu: {'extras added' if changed else 'has the extras already'}")
         return " and the mod menu's extras" if changed else ""
 
+    def author_controls(self, game: Path) -> str:
+        """--author-controls: the mod author's G29 buttons and force feedback (wheelcontrols)."""
+        if not getattr(self.args, "author_controls", False):
+            return ""
+        try:
+            changed = wheelcontrols.apply(game)
+        except (wheelcontrols.WheelControlsError, OSError) as error:
+            log(f"install: the author's wheel controls were not set: {error}")
+            self.summary.notes.append(f"the author's wheel controls were not set: {error}")
+            return " (the author's wheel controls NOT set)"
+        log(f"install: the author's G29 controls: {'set' if changed else 'set already'}")
+        return " and the author's G29 controls" if changed else ""
+
     def drop_stand_ins(self, game: Path) -> None:
         """Hot Pursuit's Gallardos and Super Snake take the place of the ones made from the game's own Gallardo and Forza's GT500."""
         from dsfforza.build import car_manager
@@ -1833,6 +1847,7 @@ class Run:
                 f" and {len(changed)} Felony Rework files patched" if changed else " (Felony Rework already patched)"
             )
         extra += self.menu_extras(game)
+        extra += self.author_controls(game)
         if args.uncap_speed:
             self.reporter.stage("install", "running", "the speed uncap (Driver.exe)")
             changed = speedpatch.apply(game)
@@ -2182,6 +2197,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--uninstall puts its files back",
     )
     build.add_argument(
+        "--author-controls",
+        action="store_true",
+        help="Logitech G29: the mod author's buttons and force feedback in the game's Input folder, so that the paddles only shift "
+        "(wheel-setup.cmd --game-controls puts the game's own back)",
+    )
+    build.add_argument(
         "--menu-extras",
         action="store_true",
         help="add to WhiteSnoop's mod menu, if you have it: Random Suspect, Suspect by ID and a staged chase (these need --felony-patches), every "
@@ -2236,6 +2257,8 @@ def passthrough(args) -> int:
                 print("The mod menu's own file put back.")
             if not args.dry_run and speedpatch.restore(Path(game)):
                 print("Driver.exe put back (the speed uncap is gone).")
+            if not args.dry_run and wheelcontrols.restore(Path(game)):
+                print("The game's own G29 controls put back.")
             install_ops.uninstall_game(game_path, keep_backup=args.keep_backup, dry_run=args.dry_run)
     except InstallError as error:
         print(error, file=sys.stderr)
@@ -2336,6 +2359,10 @@ MENU_MAIN = (
     (
         "--uncap-speed",
         "patch Driver.exe: uncaps the boost speed and the speed of all AI cars in a pursuit (cops and NPC traffic) up to 300 mph; close the game first",
+    ),
+    (
+        "--author-controls",
+        "Logitech G29: the mod author's buttons and force feedback (the paddles only shift: boost 7, ram 8, handbrake 1, map 12); wheel-setup.cmd --game-controls undoes it",
     ),
     ("--traffic-mix", "spread the Forza cars through the interesting-vehicle lists, dealt again every 10 minutes"),
     (

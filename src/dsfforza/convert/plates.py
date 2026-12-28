@@ -2318,6 +2318,7 @@ NO_FRONT_PLATE = frozenset(
         "gum_apolloenraged_12",
         "gum_apollos_10",
         "hen_venomgt_12",
+        "hol_hsvgts_11",
         "hol_hsvw427_09",
         "hon_civicmugen_04",
         "hon_integramugen_02",

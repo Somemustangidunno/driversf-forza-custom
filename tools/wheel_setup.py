@@ -9,6 +9,8 @@ handbrake with a cable of its own is found too. Windows only.
 
     wheel-setup.cmd                            (or: python tools/wheel_setup.py --game "E:/Driver San Francisco")
     wheel-setup.cmd --new                      ask for everything, also when the wheel is known
+    wheel-setup.cmd --author-controls          G29: the mod author's buttons and force feedback (dsfforza/build/wheelcontrols.py)
+    wheel-setup.cmd --game-controls            G29: the game's own again
 """
 
 from __future__ import annotations
@@ -400,9 +402,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--game", type=Path, default=os.environ.get("DSF_GAME_DIR"), help="the game folder")
     parser.add_argument("--new", action="store_true", help="ask for every control, also of a wheel that is known")
     parser.add_argument("--out", type=Path, help="write into this folder and not into the game (to try the tool)")
+    layout = parser.add_mutually_exclusive_group()
+    layout.add_argument(
+        "--author-controls",
+        action="store_true",
+        help="Logitech G29: the mod author's controls, and nothing else is set up (handbrake 1, ram 8, boost 7, map 12: the paddles only "
+        "shift; softer effects)",
+    )
+    layout.add_argument("--game-controls", action="store_true", help="Logitech G29: the game's own controls again")
     args = parser.parse_args(argv)
     if not args.game or not (Path(args.game) / "plugins").is_dir():
         parser.error("no plugins folder: pass --game with the game folder")
+    if args.author_controls or args.game_controls:
+        return controls(Path(args.game), author=args.author_controls)
     game, out = Path(args.game), args.out or Path(args.game)
     report = out / "plugins" / "dsfcars-wheel-report.txt"
     report.parent.mkdir(parents=True, exist_ok=True)
@@ -425,6 +437,8 @@ def main(argv: list[str] | None = None) -> int:
         setup = next((s for _, s in known if s), None)
     if setup is not None:
         say(f"{setup.values['device']} is a wheel this tool knows: nothing to set up.")
+        if setup.values["device"] == G29:
+            say("Boost and ram are on the paddles too. For the mod author's buttons: wheel-setup.cmd --author-controls")
     else:
         # with --out nothing in the game counts as known, so the whole of it can be tried on any wheel
         setup = interview(
@@ -439,6 +453,31 @@ def main(argv: list[str] | None = None) -> int:
     log = "".join(f"; {line}\n" for line in lines)
     report.write_text(ini_text(setup) + "\n; --- what was shown ---\n" + log, encoding="utf-8")
     print(f"Done. To have this wheel supported for everybody, send in this file: {report}")
+    return 0
+
+
+def controls(game: Path, *, author: bool) -> int:
+    """--author-controls and --game-controls."""
+    from dsfforza.build import wheelcontrols
+
+    try:
+        done = wheelcontrols.apply(game) if author else wheelcontrols.restore(game)
+    except (wheelcontrols.WheelControlsError, OSError) as error:
+        print(f"Nothing was changed: {error}")
+        return 1
+    if author:
+        print(
+            "The mod author's G29 controls are in: handbrake 1 (X), ram 8, boost 7, map 12, effects at 35%."
+            if done
+            else "They are in already."
+        )
+        print("The game's own come back with: wheel-setup.cmd --game-controls")
+    else:
+        print(
+            "The game's own G29 controls are back."
+            if done
+            else "The author's controls were not in: nothing to put back."
+        )
     return 0
 
 

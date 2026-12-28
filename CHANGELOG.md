@@ -7,6 +7,7 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 - Steering wheel: a real gearbox per car. The lever and the clutch pedal in manual cars (with a true neutral), the paddles in race cars, dual clutch and
   automated manuals automatic until a paddle is pulled, the rest automatic; 7- and 8-speed cars have all their gears. Nothing changes without a
   wheel. A G29 works as it is; `wheel-setup.cmd` sets up any other one (pedals, paddles, lever, buttons), with a shifter or handbrake of its own too.
+- `--author-controls` (installer menu, or `wheel-setup.cmd --author-controls`): the mod author's G29 buttons and force feedback. Boost and ram leave the shift paddles; `wheel-setup.cmd --game-controls` undoes it.
 - Wheels that lack something drive every car too: without a lever the paddles shift manual cars, without paddles the lever shifts the paddle cars, with
   neither every car is automatic, and without a clutch pedal the clutch works by itself. The plugin sees what is there from its use.
 - Escaping the police takes the time the countdown shows: at a high felony level it was over after the 20 seconds of the level the pursuit started at.
@@ -18,7 +19,7 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 - Police groups by Forza's own 0-60 times and top speeds. Slow city cars and everyday coupes have groups of their own, so every session has some of each: 21 police cars (7 regular, 6 sports, 8 interceptor).
 - A second colour that goes with the paint: the smart fortwo's safety cell and the Corvette Grand Sport's stripes. Light on dark paints, dark on light ones, bright paints come with either.
 - 14 traffic cars (the Transit, the Camry, the F-350 ...) no longer have Forza's own driver figure in the seat beside the game's.
-- The Chevrolet Volt's lower skirts are black, not light grey. No front plate on the Z4 M Coupe and the Z4 sDrive28i.
+- The Chevrolet Volt's lower skirts are black, not light grey. No front plate on the Z4 M Coupe, the Z4 sDrive28i and the HSV GTS.
 - Damage: every car's body deforms again, with the dents of the game's own car nearest to it. Bodies had stayed whole between crushed bumpers in the first v1.1.0 builds. Wings and nose dent in frontal crashes, doors
   swing open whole, the walls behind the bumpers stay on the car when a bumper is lost, number plates follow the crushed skin, and the star on a police car's door dents with it. The area round a door's handle moves with the door.
 - Top speeds: some 85 cars (the 2010 Corvette Grand Sport convertible, the S2000, the F1 GT) were listed too slow in Forza's own data and stopped dead at that speed; they reach what Forza's simulation gives them.
