@@ -14,6 +14,7 @@ vol_s60_11  regular  # Volvo S60 R-Design (2011)
 
 [regular/compact]
 sma_fortwo_12  regular  # smart fortwo (2010)
+# (built and rendered 2026-12-28, waits for the user's word) toy_aygo_11  regular  # Toyota Aygo (2011)
 toy_prius_11  regular  # Toyota Prius (2011)
 aud_rs3_11  regular  # Audi RS3 Sportback (2011)
 for_focusst_06  regular  # Ford Focus ST (2006)
@@ -94,6 +95,7 @@ mcl_mp412c_11  interceptor  # McLaren MP4-12C (2011)
 [interceptor/hyper]
 koe_ccx_06  interceptor  # Koenigsegg CCX (2006)
 lam_reventon_08  interceptor  # Lamborghini Reventón (2008)
+# (built and rendered 2026-12-28, waits for the user's word) gum_apollos_10  interceptor  # Gumpert Apollo S (2010)
 mcl_f1_93  interceptor  # McLaren F1 (1993)  [stands in for McLaren F1 (1997): only the game has it]
 sal_s7_04  interceptor  # Saleen S7 (2004)
 bug_veyron_09  interceptor  # Bugatti Veyron 16.4 (2009)

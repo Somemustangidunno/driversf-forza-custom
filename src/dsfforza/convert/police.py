@@ -163,7 +163,7 @@ def car_frame(sections):
     side = {"F": [], "M": [], "R": []}
     left_glass = []
     left_tris: dict = {}  # id(points) -> the piece's triangles (n, 3, 3): its outline is what the door's top follows
-    ws = rg = None
+    ws = rg = border = None
     for s in sections:
         for sub in s.subsections:
             if sub.lod != 1:
@@ -172,6 +172,8 @@ def car_frame(sections):
             if not len(p):
                 continue
             low = min(low, float(p[:, 1].min()))
+            if s.name.lower() == "body" and sub.material.lower().startswith("black_glass"):
+                border = p
             if SIDE_GLASS.match(s.name):
                 side[s.name[-1].upper()].append(p)
                 if s.name[5].upper() == "L":
@@ -184,6 +186,9 @@ def car_frame(sections):
                 ws = p
             elif s.name.lower() == "glassr":
                 rg = p
+    if ws is None and border is not None and left_glass:  # a windscreen that is no piece of its own (the Apollo): its printed border
+        ahead = border[border[:, 2] < max(float(g[:, 2].mean()) for _name, g in left_glass)]
+        ws = ahead if len(ahead) else None
     if (
         not left_glass or ws is None or not np.isfinite(low)
     ):  # (the One-77's windows are glassLM, the F50's glassLR: no F)
@@ -1728,6 +1733,7 @@ CAR_TWEAKS = {
     "q7": {"black_trim": ("misc", 0.9)},
     "sal_s7": {"door_box": True},
     "mcl_f1": {"door_box": True},
+    "gum_apollos": {"door_box": True},
     "f430scuderia": {"door_box": True},
     "m3e92": {"no_roof": True},
     "370z": {"no_roof": True},
@@ -1847,6 +1853,9 @@ def lightbar(sections, lods, frame, assets, bar_forward=BAR_FORWARD, bar_lift=0.
     across = roof_heights(sections, cross, np.full(len(cross), zc0))
     if np.isfinite(across).any():
         near = across >= np.nanmax(across) - BAR_ROOF_DROP
+        while near.sum() < 3 and np.isfinite(across[~near]).sum() >= 3:  # an aerial (the Aygo's), not the roof: under 10 cm wide
+            across[near] = np.nan
+            near = across >= np.nanmax(across) - BAR_ROOF_DROP
         roof_half = float(np.abs(cross[near]).max())
     else:
         roof_half = frame["half"]
