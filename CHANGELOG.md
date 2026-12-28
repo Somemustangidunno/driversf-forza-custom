@@ -53,7 +53,7 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
   patrols are then the cars of the felony level your chase would reach; more patrol cars in free roam; cop drivers in every patrolling Forza police car.
 - Installer: `--menu-extras` adds our options to WhiteSnoop's mod menu if you have it (Random Suspect, Suspect by ID, a staged chase, every paint in Spawn Car) and stops its
   RealismMod from trying every frame on the added cars. They were patches to apply by hand. The Moods Weather option is gone.
-- Installer: `--patches-only` (also in the menu) puts only the latest patches into the game: Felony Rework, the mod menu, the speed uncap and the crash guard.
+- Installer: `--patches-only` (also in the menu) puts only patches into the game, no cars. Pick them one by one: Felony Rework, the mod menu, the speed uncap, the crash guard and the author's G29 controls (`--patches-only speed crash-guard`; without a name the first four).
 - Balboni Gallardo with its own colours and stripe; nameplates with the cars' real badges; a stripe colour per paint; electric cars with their motor's sound.
 
 - **Upstream v1.0.2** and its newer commits merged, with everything of this fork on top. Upstream's cars no longer borrow a base car of the

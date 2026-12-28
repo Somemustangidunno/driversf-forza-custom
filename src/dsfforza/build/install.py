@@ -2008,6 +2008,16 @@ ADVANCED_FLAGS = frozenset(
 )
 
 
+# --patches-only's choices: (name, what it is, among those put in when none is named)
+PATCHES = (
+    ("felony", "the Felony Rework patches (the SFPD pursuit system)", True),
+    ("menu", "the mod menu's extras (needs the menu)", True),
+    ("speed", "the speed uncap (Driver.exe)", True),
+    ("crash-guard", "the crash guard plugin", True),
+    ("controls", "the mod author's Logitech G29 controls", False),
+)
+
+
 def build_parser() -> argparse.ArgumentParser:
     """dsff install's command line."""
     parser = argparse.ArgumentParser(
@@ -2023,8 +2033,13 @@ def build_parser() -> argparse.ArgumentParser:
     mode.add_argument("--uninstall", action="store_true", help="restore the game's files")
     mode.add_argument(
         "--patches-only",
-        action="store_true",
-        help="only the latest patches: the Felony Rework patches, the mod menu's extras (if you have the menu), the speed uncap (Driver.exe) and the crash guard; no car is built or changed",
+        nargs="*",
+        choices=[name for name, *_ in PATCHES],
+        metavar="PATCH",
+        help="only patches, no car is built or changed: the ones named ("
+        + ", ".join(f"{name}: {text}" for name, text, _ in PATCHES)
+        + "); without a name "
+        + ", ".join(name for name, _, usual in PATCHES if usual),
     )
     mode.add_argument(
         "--migrate",
@@ -2267,8 +2282,11 @@ def passthrough(args) -> int:
 
 
 def patches_only(args) -> int:
-    """--patches-only: what a release changes besides the cars and their plugin, into a game that is set up already. Every step is tried; one
-    that can't be done is told and the others go on (exit code 1)."""
+    """--patches-only: what a release changes besides the cars and their plugin, into a game that is set up already: the patches named, else the
+    usual ones. Every step is tried; one that can't be done is told and the others go on (exit code 1)."""
+    wanted = set(args.patches_only) or {name for name, _, usual in PATCHES if usual}
+    if args.no_crash_guard:
+        wanted.discard("crash-guard")
     game = args.game or os.environ.get("DSF_GAME_DIR")
     if not game:
         print("Set DSF_GAME_DIR to the game folder, or pass --game.", file=sys.stderr)
@@ -2281,11 +2299,16 @@ def patches_only(args) -> int:
         print("Driver.exe is running from this folder; close the game first.", file=sys.stderr)
         return 1
     failed = False
-    steps = [("Felony Rework patches", felonypatch), ("speed uncap (Driver.exe)", speedpatch)]
-    if menupatch.installed(game):
-        steps.append(("mod menu's extras", menupatch))
-    else:
-        print("mod menu's extras: skipped, the mod menu is not installed")
+    steps = []
+    if "felony" in wanted:
+        steps.append(("Felony Rework patches", felonypatch))
+    if "speed" in wanted:
+        steps.append(("speed uncap (Driver.exe)", speedpatch))
+    if "menu" in wanted:
+        if menupatch.installed(game):
+            steps.append(("mod menu's extras", menupatch))
+        else:
+            print("mod menu's extras: skipped, the mod menu is not installed")
     for name, module in steps:
         if problems := module.problems(game):
             failed = True
@@ -2297,7 +2320,16 @@ def patches_only(args) -> int:
         else:
             changed = module.apply(game)
             print(f"{name}: {', '.join(map(str, changed)) or 'already the latest'}")
-    guard = None if args.no_crash_guard else install_ops.crash_guard_file()
+    if "controls" in wanted:
+        try:
+            if args.dry_run:
+                print("the author's G29 controls: can be set")
+            else:
+                print(f"the author's G29 controls: {'set' if wheelcontrols.apply(game) else 'set already'}")
+        except (wheelcontrols.WheelControlsError, OSError) as error:
+            failed = True
+            print(f"the author's G29 controls: not set ({error})")
+    guard = install_ops.crash_guard_file() if "crash-guard" in wanted else None
     if guard is not None:
         target = game / "plugins" / "dsf_replayguard.asi"
         if target.is_file() and target.read_bytes() == guard.read_bytes():
@@ -2426,9 +2458,10 @@ def choose_options(parser) -> list[str]:
         "update only the cars the patch logs list (since the build's patch level)",
         "update only the cars I name (advanced)",
         "install exactly one patch log (advanced)",
-        "only the latest patches (Felony Rework, the mod menu, Driver.exe, the crash guard): no cars, the options below are not used",
+        "only patches, the ones you choose: no cars",
     )
     on: set[str] = set()
+    patches = {name for name, _, usual in PATCHES if usual}
     jobs = ""
     names = ""
     since = ""
@@ -2436,16 +2469,23 @@ def choose_options(parser) -> list[str]:
     while True:
         print_install_order_notice()
         print("dsff install - options (numbers toggle options, e.g. 1 3 5; Enter starts)\n")
-        print("  m. what to do (m moves to the next):")
+        print("  m. what to do (m moves to the next, m5 to number 5):")
         for k, text in enumerate(modes):
             extra = f" [{names}]" if k == 2 and mode == 2 and names else ""
-            print(f"       ({'*' if k == mode else ' '}) {text}{extra}")
-        for i, (flag, text) in enumerate(MENU_FLAGS, 1):
+            print(f"     m{k + 1} ({'*' if k == mode else ' '}) {text}{extra}")
+        if mode == 4:
+            print(
+                "\n  Which patches (they go in as they are in this release; the others are left as they are in the game):"
+            )
+            for i, (name, text, _) in enumerate(PATCHES, 1):
+                print(f"  {i}. [{'x' if name in patches else ' '}] {text}")
+        for i, (flag, text) in enumerate(MENU_FLAGS if mode != 4 else (), 1):
             if i == len(MENU_MAIN) + 1:
                 print("\n  ADVANCED: the conversion pipeline and the installer's safety steps.")
                 print("  Don't use these unless you know what you're doing; a normal install needs none of them.")
             print(f"  {i}. [{'x' if flag in on else ' '}] {text}   ({flag})")
-        print(f"\n  j. cars at a time: {jobs or 'automatic'} (advanced)")
+        if mode != 4:
+            print(f"\n  j. cars at a time: {jobs or 'automatic'} (advanced)")
         if mode == 3:
             print(f"  p. patch log to install: {patch or '(not chosen)'}")
         if mode == 1:
@@ -2458,9 +2498,13 @@ def choose_options(parser) -> list[str]:
             if mode == 3 and not patch.replace(",", " ").split():
                 print("choose the patch log first (p)")
                 continue
+            if mode == 4 and not patches:
+                print("choose a patch first, or m for something else")
+                continue
             break
-        if answer == "m":
-            mode = (mode + 1) % len(modes)
+        if answer == "m" or (answer[0] == "m" and answer[1:].strip().isdigit()):
+            chosen = int(answer[1:] or mode + 2) - 1
+            mode = chosen % len(modes) if answer == "m" or 0 <= chosen < len(modes) else mode
             if mode == 2:
                 names = input("car media names, separated by spaces or commas: ").strip()
         elif answer == "p" and mode == 3:
@@ -2473,10 +2517,13 @@ def choose_options(parser) -> list[str]:
             jobs = jobs if jobs.isdigit() else ""
         else:  # one or several option numbers: "1", "1 3 5" or "1,3,5"
             for word in answer.replace(",", " ").split():
-                if word.isdigit() and 1 <= int(word) <= len(MENU_FLAGS):
+                if mode == 4:
+                    if word.isdigit() and 1 <= int(word) <= len(PATCHES):
+                        patches ^= {PATCHES[int(word) - 1][0]}
+                elif word.isdigit() and 1 <= int(word) <= len(MENU_FLAGS):
                     on ^= {MENU_FLAGS[int(word) - 1][0]}
     if mode == 4:
-        return ["--patches-only"]
+        return ["--patches-only", *(name for name, *_ in PATCHES if name in patches)]
     argv = sorted(on)
     if jobs:
         argv += ["--jobs", jobs]
@@ -2514,7 +2561,7 @@ def main(argv: list[str] | None = None) -> int:
         build_parser().error("--fh4 and --fh4-db are build options")
     if args.status or args.uninstall or args.migrate:
         return passthrough(args)
-    if args.patches_only:
+    if args.patches_only is not None:
         return patches_only(args)
     if args.report:
         from dsfforza.build import report
