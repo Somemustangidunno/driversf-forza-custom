@@ -105,9 +105,10 @@ def test_forza_mode_uses_validated_torque_power_fit():
 
 
 def test_shift_time_table():
-    times = H.shift_times()
+    times = D.shift_times()
     assert times["hud_hornet_52"] == 0.2 and "bug_veyron_09" not in times
     assert all(0.05 <= t <= 0.3 for t in times.values())
+    assert D.hand_set("HUD_Hornet_52")[516] == 0.2
 
 
 def test_top_speed_and_shift_time_are_the_cars():

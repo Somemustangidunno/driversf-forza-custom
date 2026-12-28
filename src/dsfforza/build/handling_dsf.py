@@ -37,6 +37,7 @@ import sqlite3
 import statistics
 import sys
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 
 from dsfforza import REPO
@@ -1221,6 +1222,24 @@ def _synth_from_catalog(
     return out
 
 
+SHIFT_TIMES = Path(__file__).resolve().parents[3] / "tools" / "batches" / "shift-times.tsv"
+
+
+@cache
+def shift_times() -> dict[str, float]:
+    """{media, lower case: s}: the few cars whose shift time is an oddity, Forza's or that of DSF's own car of the model (a 1952 Hudson at 0 s; the user, 2026-12-28)."""
+    rows = [
+        line.split("	") for line in SHIFT_TIMES.read_text(encoding="utf-8").splitlines() if line and line[0] != "#"
+    ]
+    return {row[0].lower(): float(row[1]) for row in rows}
+
+
+def hand_set(media: str) -> dict[int, float]:
+    """The car's values set by hand, over whatever its handling came from."""
+    seconds = shift_times().get(media.lower())
+    return HAND_SET.get(media, {}) | ({516: seconds} if seconds is not None else {})
+
+
 def synthesize_vo3d(
     media: str,
     dbs: list[Path],
@@ -1282,7 +1301,7 @@ def synthesize_vo3d(
         out.update(forza_overlays)
     if not ctx.same_model or (forza_overlays and 431 in forza_overlays):
         out.update(vehicle_cameras.cockpit_rear_vertical_from_head(out))
-    out.update(HAND_SET.get(media, {}))  # the SFPD fork's hand-set values, as in apply()
+    out.update(hand_set(media))  # the SFPD fork's hand-set values, as in apply()
     out = _prune_defaults(out)
 
     donors = sorted({rule.split(" from ")[1] for _, _, _, rule in changes if " from " in rule})

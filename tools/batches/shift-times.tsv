@@ -1,4 +1,4 @@
-# Shift times (s) in place of Forza's GearShiftTime where that is an oddity (the user, 2026-12-28: only those): media, seconds, why.
+# Shift times (s) in place of the car's own (Forza's GearShiftTime, or that of DSF's car of the same model) where that is an oddity (the user, 2026-12-28: only those): media, seconds, why.
 # The value is what the cars nearest to it have in Forza.
 AUD_A4Avant_04	0.2	an everyday car: its kind has 0.16 to 0.2 (it was 0.05)
 FOR_FocusZX4_05	0.2	an everyday car: its kind has 0.16 to 0.2 (it was 0.05)
