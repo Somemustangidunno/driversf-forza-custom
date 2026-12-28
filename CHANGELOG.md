@@ -12,9 +12,14 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 - Escaping the police takes the time the countdown shows: at a high felony level it was over after the 20 seconds of the level the pursuit started at.
 - The gear on the HUD goes from green over yellow and orange to red as the revs climb (a player's suggestion). It stays white in the last gear (there is none to shift up to) and is crimson from 90% of the highest rpm there.
 - Nameplates: the LP Lamborghinis have their badge with black characters under the name, 19 cars whose badge was faded have Hot Pursuit's logo (with that game installed), and the Miura P400 and 18 others no longer repeat their maker under its crest.
-- Two more police cars: the Toyota Aygo (regular) and the Gumpert Apollo S (interceptor).
+- 117 more police cars, 194 in all: city cars (Aygo, Ka, C1, Leaf ...), hot hatches, saloons, a Transit, a Ram SRT10, classics (DeLorean, 911 Carrera RS, Mach 1), and interceptors up to the Huracan, the
+  Carrera GT and the 959. Their white doors follow each door's own gaps, window line and handles, and no lettering or stripe of the car is left on them.
+- Police groups by Forza's own 0-60 times and top speeds. Slow city cars and everyday coupes have groups of their own, so every session has some of each: 21 police cars (7 regular, 6 sports, 8 interceptor).
+- A second colour that goes with the paint: the smart fortwo's safety cell and the Corvette Grand Sport's stripes. Light on dark paints, dark on light ones, bright paints come with either.
+- 14 traffic cars (the Transit, the Camry, the F-350 ...) no longer have Forza's own driver figure in the seat beside the game's.
+- The Chevrolet Volt's lower skirts are black, not light grey. No front plate on the Z4 M Coupe and the Z4 sDrive28i.
 - Damage: every car's body deforms again, with the dents of the game's own car nearest to it. Bodies had stayed whole between crushed bumpers in the first v1.1.0 builds. Wings and nose dent in frontal crashes, doors
-  swing open whole, the walls behind the bumpers stay on the car when a bumper is lost, number plates follow the crushed skin, and the star on a police car's door dents with it.
+  swing open whole, the walls behind the bumpers stay on the car when a bumper is lost, number plates follow the crushed skin, and the star on a police car's door dents with it. The area round a door's handle moves with the door.
 - Top speeds: some 85 cars (the 2010 Corvette Grand Sport convertible, the S2000, the F1 GT) were listed too slow in Forza's own data and stopped dead at that speed; they reach what Forza's simulation gives them.
 - Badges no longer flicker into the paint or their backing (the TSX's boot).
 - The Golf GTI's rear plate and the Polo GTI's front plate sit in their recesses.
