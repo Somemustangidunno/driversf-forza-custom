@@ -17,8 +17,6 @@ AST_009_DBR9_08	seq
 AST_6_AMRLola_11	seq
 AST_ForzaDB9_05	seq
 AUD_14_R10_10	seq
-AUD_1_RS6_03	seq
-AUD_1_S4_02	seq
 AUD_2_A4_11	seq
 AUD_2_R10_08	seq
 AUD_2_R15_11	seq
@@ -44,25 +42,18 @@ BMW_6_M3GTR_01	seq
 BMW_79_M3GT2_10	seq
 BMW_92_M3GTR_09	seq
 BMW_Z4GT3_10	seq
-CAD_16_CTSV_04	seq
 CAD_6_LMP_02	seq
-CAD_8_CTSV_08	seq
-CHE_31_CorvetteZ06_05	seq
 CHE_3_CorvetteC5R_04	seq
 CHE_4_CorvetteC6R_06	seq
 CHE_4_CorvetteC6R_07	seq
 CHE_4_CorvetteZR1_11	seq
 CHE_50_CorvetteC5R_03	seq
 CHE_55_FLM09_10	seq
-CHE_73_CorvetteZ06_03	seq
 CHE_89_FLM09_10	seq
-CHE_99_CorvetteZ06_05	seq
 CHE_99_FLM09_10	seq
 DOD_11_ViperCC_08	seq
 DOD_126_ViperGTSR_03	seq
 DOD_1_ViperGTSR_02	seq
-DOD_22_ViperCC_04	seq
-DOD_23_ViperCC_03	seq
 DOD_2_ViperCC_08	seq
 DOD_57_ViperGTSR_00	seq
 DOD_91_ViperGTSR_00	seq
@@ -82,7 +73,6 @@ FER_90_F430GT_08	seq
 FER_F50GT_96	seq
 fer_fxx_05	seq
 FOR_01_Falcon_09	seq
-FOR_10_Mustang_04	seq
 FOR_17_FGFalcon_11	seq
 FOR_19_FGFalcon_11	seq
 FOR_25_FGFalcon_09	seq
@@ -189,7 +179,6 @@ TOY_6_SC430_08	seq
 TOY_6_Supra_05	seq
 VIP_91_Viper_13	seq
 VIP_93_Viper_13	seq
-VOL_24_S60R_04	seq
 #274	seq
 #275	seq
 AUD_R8Plus_13	dct	0.97155
@@ -429,6 +418,7 @@ KEN_T440_12	manual	0.98967	1.18498
 LAM_Miura_06	manual	0.94454
 # Hot Pursuit's cars (build/nfs_hp.py)
 # Checked against Forza's shift times 2026-12-28: the Murcielago LP640's 0.01 s is the e-gear's; the Clio RS 200, the HPD Fit and the 996 GT3 Cups are lever cars.
+# So are the SPEED World Challenge GT cars of 2002 to 2008 (T56, the S4's own six-speed in both Audis, a dog-ring Hewland in the Cadillac; the Mustang and the Volvo by their road cars).
 CAR_E7_13	auto
 POR_911TurboSCab_10	dct
 POR_918Concept_10	dct

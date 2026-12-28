@@ -30,6 +30,7 @@ import sqlite3
 import statistics
 import sys
 from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
 
 from dsfforza.formats.chnk import Entry, read_chunk, write_chunk
@@ -200,6 +201,18 @@ def _tyre_radius(width_mm: float, aspect: float, rim_in: float) -> float:
     return rim_in * 0.0254 / 2 + width_mm * aspect / 100 / 1000
 
 
+SHIFT_TIMES = Path(__file__).resolve().parents[3] / "tools" / "batches" / "shift-times.tsv"
+
+
+@cache
+def shift_times() -> dict[str, float]:
+    """{media, lower case: s}: the few cars whose GearShiftTime is an oddity (a 1952 Hudson at 0 s; the SFPD fork, the user 2026-12-28)."""
+    rows = [
+        line.split("	") for line in SHIFT_TIMES.read_text(encoding="utf-8").splitlines() if line and line[0] != "#"
+    ]
+    return {row[0].lower(): float(row[1]) for row in rows}
+
+
 def load_forza(media: str, databases: list[Path]) -> ForzaCar:
     """Read a car's vanilla physics from the first FH1, FM4 or FH4 database that has it."""
     for db in databases:
@@ -344,7 +357,7 @@ def _read_car(con, car: sqlite3.Row, db: Path) -> ForzaCar:
         final_drive=gearbox["FinalDriveRatio"],
         gears=[r for r in ratios[1:] if r > 0],
         reverse=ratios[0] if ratios and ratios[0] < 0 else -3.5,
-        shift_time=gearbox["GearShiftTime"],
+        shift_time=shift_times().get(car["MediaName"].lower(), gearbox["GearShiftTime"]),
         redline=cam["RedlineRPM"],
         stall=cam["StallRPM"],
         curve_rpm=rpms,

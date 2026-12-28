@@ -21,6 +21,8 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
   transmission (blue arrows: an automatic with paddles).
 - With a wheel, automatics, and dual clutch and automated manual cars left in D, shift for comfort: at about 38% of the highest rpm with a light foot, 60% at half to two thirds of the pedal, and as late
   as before when floored (every car shifted at 95% or later until now). `[gearbox] comfort=0` turns it off.
+- Gearbox types checked against Forza's shift times: the Murcielago LP640 has its e-gear; the Clio RS 200, the HPD Fit, the 996 GT3 Cups and the SPEED World Challenge GT cars are lever cars. 68 cars with an odd shift time (a 1952 Hudson at 0 s)
+  have their kind's.
 - Automatics that have paddles take them, as the real ones do in D: a pulled gear is held for 8 seconds, with a kickdown on the floored pedal.
 - The driver's hands match the gearbox: paddles in race cars, dual clutch and automated manuals, no stick shifting in automatics.
 - Nameplates: Hot Pursuit's model logos for cars that had plain lettering; nine logos that stood far too low (Chevrolet Volt, Alfa 8C, Taurus SHO ...) are in place.

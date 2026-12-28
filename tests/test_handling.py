@@ -104,6 +104,12 @@ def test_forza_mode_uses_validated_torque_power_fit():
     assert math.isclose(vo3d_scaled.params[18], 1.5 * car.peak_torque[0], rel_tol=1e-6)
 
 
+def test_shift_time_table():
+    times = H.shift_times()
+    assert times["hud_hornet_52"] == 0.2 and "bug_veyron_09" not in times
+    assert all(0.05 <= t <= 0.3 for t in times.values())
+
+
 def test_top_speed_and_shift_time_are_the_cars():
     # Issue #462: p160 is the world speed DSF shows as Forza's top speed (FUN_008994F0,
     # x 1.3 from 160 mph on), with no cap at 160; p516 is Forza's shift time.
