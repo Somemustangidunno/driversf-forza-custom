@@ -1089,7 +1089,7 @@ def apply(
         for pid in H.DONOR_QUIRK_PIDS:
             if pid in out and H.same_f32(out[pid], H.exe_default(pid)):
                 out.pop(pid, None)
-    for pid, val in HAND_SET.get(media, {}).items():  # the SFPD fork's hand-set values (driving feedback)
+    for pid, val in hand_set(media).items():  # the SFPD fork's hand-set values (driving feedback)
         changes.append((pid, out.get(pid), val, "hand-set (driving feedback)"))
         out[pid] = val
     donors = sorted({rule.split(" from ")[1] for _, _, _, rule in changes if " from " in rule})
