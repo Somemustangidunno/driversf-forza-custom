@@ -2160,7 +2160,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--gallardos",
         action="store_true",
         help="also build and install two cars made from the game's own Gallardo LP 560-4: the LP 560-4 without a front plate and the LP 550-2 "
-        "Valentino Balboni with its stripe (dsfforza/custom/gallardo.py; needs the Forza Horizon disc)",
+        "Valentino Balboni with its stripe, and both as police cars (dsfforza/custom/gallardo.py; needs the Forza Horizon disc)",
     )
     build.add_argument(
         "--hot-pursuit",

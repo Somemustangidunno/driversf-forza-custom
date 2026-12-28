@@ -2,7 +2,7 @@
 
 The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's full notes and the cars it rebuilds).
 
-## v1.1.0 (not released yet)
+## v1.1.0
 
 - Steering wheel: a real gearbox per car. The lever and the clutch pedal in manual cars (with a true neutral), the paddles in race cars, dual clutch and
   automated manuals automatic until a paddle is pulled, the rest automatic; 7- and 8-speed cars have all their gears. Nothing changes without a
