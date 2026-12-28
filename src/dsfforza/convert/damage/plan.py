@@ -1050,6 +1050,8 @@ class DamagePlan:
 
     independent: panel_binding.Allocation | None = None
     _host_free_mesh: bool = False
+    _dents = None  # host_dents.HostDents: the crushed shape of the game's car nearest to this one (host-free)
+    _dents_report: dict | None = None
 
     def __init__(
         self,
@@ -1134,6 +1136,11 @@ class DamagePlan:
             self.panels = host_panels(self.upvh, payload(stream, child(nonr, "MODL")))
             self.full_field = self.ext_field = _build_host_free_field(self.panels, host_free_layout, self.upvh)
             self.int_uv1 = None
+            from dsfforza.convert.damage import host_dents
+
+            found = host_dents.of_car(getattr(self.car, "name", ""), stream)
+            if found is not None:
+                self._dents, self._dents_report = found
             return
         cache_key = None
         if host_cache is not None:
@@ -3417,6 +3424,7 @@ class DamagePlan:
         where panels of those roles meet} over the host's rigid panels."""
         if self._host_free_mesh:
             self.report["host_free_mesh"] = True
+            self.report["dents"] = self._dents_report
             return {}
         key = _field_token(f)
         if key in self._motion:
@@ -3595,6 +3603,10 @@ class DamagePlan:
         if not len(pos_v):
             return np.empty((0, 3), dtype=np.float64)
         role = self.panels[pair].role if pair in self.panels else mesh_fields.CHASSIS_ROLE
+        if self._dents is not None:
+            dents = self._dents.crush(role, pos_v, self.forza_box.lo, self.forza_box.hi)
+            if dents is not None:
+                return dents
         roles = np.full(len(pos_v), role, dtype=np.int32)
         s12_pos, _ = mesh_fields.synthesize_crush(
             pos_v,
@@ -4721,14 +4733,22 @@ class DamagePlan:
             pos_arr = np.asarray(base_pm.positions, dtype=np.float64)
             nrm_arr = np.asarray(base_pm.normals, dtype=np.float64)
             role = self.panels[pair].role if pair in self.panels else mesh_fields.CHASSIS_ROLE
-            roles = np.full(len(pos_arr), role, dtype=np.int32)
-            s12_pos, _ = mesh_fields.synthesize_crush(
-                pos_arr,
-                nrm_arr,
-                roles,
-                self.forza_box,
-                panel_boxes=self._hf_panel_boxes,
+            dents = (
+                self._dents.crush(role, pos_arr, self.forza_box.lo, self.forza_box.hi)
+                if self._dents is not None
+                else None
             )
+            if dents is not None:
+                s12_pos = pos_arr + dents.mean(0)  # (a plate does not fold: it goes with the bumper's skin behind it)
+            else:
+                roles = np.full(len(pos_arr), role, dtype=np.int32)
+                s12_pos, _ = mesh_fields.synthesize_crush(
+                    pos_arr,
+                    nrm_arr,
+                    roles,
+                    self.forza_box,
+                    panel_boxes=self._hf_panel_boxes,
+                )
             pm = plates_mod.synthesize_plate_mesh(
                 plate,
                 lod=lod,
