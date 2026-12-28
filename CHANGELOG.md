@@ -6,6 +6,7 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 
 - "Losing the cops in ..." really takes the time it shows: every escape was over after 20 s (the fix for it was in the pursuits where you are the cop).
 - The time out of sight by felony level is 20, 22, 25, 32, 40 and 45 s (was meant to be 20 to 60).
+- While you hide, the units see a little less far than at felony level 1 (100 m, patrols 450 m); seen again, or with the helicopter up, they see as far as their level says.
 
 ## v1.1.0a
 
