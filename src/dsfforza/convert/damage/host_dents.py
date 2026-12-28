@@ -6,7 +6,10 @@ whole between its crushed bumpers (the user, 2026-12-28). Until the host-free bu
 host `handling_dsf.ranked_hosts` puts first (781 of the 857 cars of the last hosted build had the same one), read from the player's archive.
 
 The dents are read off the host's skin: the nearest points of its triangles, in coordinates normalised by both cars' boxes, with the crush its
-corners have there. Its exterior entry is used, which has no inner parts: skin and structure of the Forza car then move together."""
+corners have there. Its exterior entry is used, which has no inner parts: skin and structure of the Forza car then move together.
+
+The chassis panel is dented by a hit from behind only, so the body ahead of the front doors goes on the front structure (`DamagePlan._nose_structure`),
+as the wings and the frame of the game's cars do; on the chassis it never dented in a frontal crash (seen in the game, 2026-12-28)."""
 
 from __future__ import annotations
 
@@ -18,17 +21,32 @@ import numpy as np
 from dsfforza.formats import vehicle_mesh as vm
 from dsfforza.formats.vehicle_mesh import child, payload
 
+# The panels that take each other's dents: those the game crushes together (Driver.exe 0x8806D0: every panel below the front structure has the
+# car's front damage, the chassis and what is left the rear's; the doors are worked out from their neighbours).
 GROUP = {
-    **dict.fromkeys((38, 37, 33, 34, 31, 32, 54, 55, 52, 53), "body"),
+    38: "chassis",
+    **dict.fromkeys((37, 33, 34), "nose"),
+    **{r: f"door {r}" for r in (31, 32, 52, 53, 54, 55)},
     **dict.fromkeys((35, 50, 51), "front"),
     36: "rear",
     4: "bonnet",
     **dict.fromkeys((5, 124), "boot"),
 }
+FRONT_DOORS = (31, 32)
+FITTED = (
+    *FRONT_DOORS,
+    52,
+    53,
+    54,
+    55,
+    4,
+    5,
+)  # panels with shut lines all around: their box on the host's, so that edges stay edges
 NEAR = 24  # triangles looked at, by their middles
 BLEND = 4  # of them, the nearest that are blended
 SOFT = 0.004  # normalised: the blend's width where triangles are equally near
 CHUNK = 256
+TURNED = 0.15  # normalised: how much farther a triangle at a right angle counts
 LEAST_BODY = 0.01  # m: the mean body crush of a host worth taking (the trailers have none)
 _CACHE: OrderedDict[tuple, HostDents | None] = OrderedDict()
 _CACHE_MAX = 8
@@ -41,20 +59,79 @@ class HostDents:
     groups: dict[
         str, tuple[np.ndarray, np.ndarray]
     ]  # group -> (triangles (n, 3, 3) normalised, their corners' crush (n, 3, 3) in m)
+    boxes: dict[str, tuple[np.ndarray, np.ndarray]]  # group -> (lo, hi) in m
+    skin: tuple[np.ndarray, np.ndarray] | None = None  # (triangles normalised, the role of each)
 
-    def crush(self, role: int, points: np.ndarray, lo, hi) -> np.ndarray | None:
-        """The crush (n, 3) of points of a panel of this role on a car with the box lo, hi; None for a role without dents of the host's."""
+    def roles_at(self, tris: np.ndarray, lo, hi) -> np.ndarray:
+        """The role of the host's skin nearest to each of a car's triangles (n, 3, 3), the car's box lo, hi laid on the host's; a skin that
+        faces another way counts as farther."""
+        lo, hi = np.asarray(lo, float), np.asarray(hi, float)
+        q = (tris - (lo + hi) / 2) / np.maximum((hi - lo) / 2, 1e-3)
+        mine, (skin, roles) = _facing(q), self.skin
+        theirs, middles, at = _facing(skin), skin.mean(1), q.mean(1)
+        near = min(NEAR, len(skin))
+        out = np.empty(len(q), int)
+        for s in range(0, len(q), CHUNK):
+            p = at[s : s + CHUNK]
+            d2 = (p**2).sum(1)[:, None] + (middles**2).sum(1)[None] - 2 * p @ middles.T
+            pick = np.argpartition(d2, near - 1, axis=1)[:, :near]
+            dist, _ = _closest(p[:, None], skin[pick])
+            dist += TURNED * (1 - np.abs((mine[s : s + CHUNK, None] * theirs[pick]).sum(-1)))
+            out[s : s + CHUNK] = roles[pick[np.arange(len(p)), dist.argmin(1)]]
+        return out
+
+    def door_line(self) -> tuple[float, float] | None:
+        """(rear, front) z of the host's front doors."""
+        found = [self.boxes[g] for r in FRONT_DOORS if (g := GROUP[r]) in self.boxes]
+        return (min(b[0][2] for b in found), max(b[1][2] for b in found)) if found else None
+
+    def nose_line(self, lo, hi, doors: tuple[float, float] | None) -> float | None:
+        """The z ahead of which the body of a car with the box lo, hi is its nose: the front edge of its front doors, or where the host's is."""
+        if doors is not None:
+            return doors[1]
+        line = self.door_line()
+        return (
+            None
+            if line is None
+            else float(lo[2] + (line[1] - self.lo[2]) / (self.hi[2] - self.lo[2]) * (hi[2] - lo[2]))
+        )
+
+    def crush(self, role: int, points: np.ndarray, lo, hi, doors=None, box=None) -> np.ndarray | None:
+        """The crush (n, 3) of points of a panel of this role on a car with the box lo, hi; None for a role without dents of the host's.
+        `doors`: (rear, front) z of the car's front doors, laid on the host's. `box`: the panel's own (lo, hi), used for FITTED roles."""
         group = GROUP.get(int(role))
         if group is None:
             return None
         if group not in self.groups:
-            group = "body"
+            group, box = "body", None
         if group not in self.groups:
             return None
         lo, hi = np.asarray(lo, float), np.asarray(hi, float)
-        q = (np.asarray(points, float) - (lo + hi) / 2) / np.maximum((hi - lo) / 2, 1e-3)
+        at = np.array(points, float)
+        if box is not None and role in FITTED:
+            (a, b), (c, d) = (np.asarray(e, float) for e in box), self.boxes[group]
+            at = c + np.clip((at - a) / np.maximum(b - a, 1e-3), 0, 1) * (d - c)
+        else:
+            share = (at - lo) / np.maximum(hi - lo, 1e-3)
+            line = self.door_line()
+            if (
+                doors is not None
+                and line is not None
+                and lo[2] < doors[0] < doors[1] < hi[2]
+                and self.lo[2] < line[0] < line[1] < self.hi[2]
+            ):
+                at[:, 2] = np.interp(at[:, 2], (lo[2], *doors, hi[2]), (self.lo[2], *line, self.hi[2]))
+                at[:, :2] = (self.lo + share * (self.hi - self.lo))[:, :2]
+            else:
+                at = self.lo + share * (self.hi - self.lo)
         tris, moved = self.groups[group]
+        q = (at - (self.lo + self.hi) / 2) / np.maximum((self.hi - self.lo) / 2, 1e-3)
         return _off_skin(q, tris, moved) * ((hi - lo) / np.maximum(self.hi - self.lo, 1e-3))
+
+
+def _facing(tris: np.ndarray) -> np.ndarray:
+    n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+    return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
 
 
 def _off_skin(q: np.ndarray, tris: np.ndarray, moved: np.ndarray) -> np.ndarray:
@@ -139,6 +216,7 @@ def read(stream, full, exterior) -> HostDents | None:
     roles = {pair[1]: panel.role for pair, panel in panels.items()}
     mesh, decoded = load_mesh(stream, exterior), {}
     found: dict[str, list] = {}
+    skin, skin_roles = [], []
     lows, highs = [], []
     for n in mesh.parts[0].lods[0].submodels:
         sub = mesh.submodels[n]
@@ -153,12 +231,26 @@ def read(stream, full, exterior) -> HostDents | None:
             if group := GROUP.get(roles.get(int(b1), -1)):
                 own = tris[own_panel == b1]
                 found.setdefault(group, []).append((at[own], (crushed - at)[own]))
-    if "body" not in found:
+                skin.append(at[own])
+                skin_roles.append(np.full(len(own), roles[int(b1)]))
+    if "chassis" not in found:
         return None
     lo, hi = np.min(lows, 0), np.max(highs, 0)
+    found["body"] = [
+        part for g, parts in found.items() if g in ("chassis", "nose") or g.startswith("door") for part in parts
+    ]
     groups = {g: (np.concatenate([a for a, _ in v]), np.concatenate([m for _, m in v])) for g, v in found.items()}
     if np.linalg.norm(groups["body"][1], axis=-1).mean() < LEAST_BODY:
         return None
+    boxes = {g: (a.min((0, 1)), a.max((0, 1))) for g, (a, _) in groups.items()}
+
+    def normalised(a: np.ndarray) -> np.ndarray:
+        return (a - (lo + hi) / 2) / np.maximum((hi - lo) / 2, 1e-3)
+
     return HostDents(
-        lo, hi, {g: ((a - (lo + hi) / 2) / np.maximum((hi - lo) / 2, 1e-3), m) for g, (a, m) in groups.items()}
+        lo,
+        hi,
+        {g: (normalised(a), m) for g, (a, m) in groups.items()},
+        boxes,
+        (normalised(np.concatenate(skin)), np.concatenate(skin_roles)),
     )

@@ -51,7 +51,7 @@ from dsfforza.convert.damage.markers import (
     engine_marker_target,
     tail_trail_targets,
 )
-from dsfforza.convert.damage.parts import part_components_arrays
+from dsfforza.convert.damage.parts import PART_MIN_AREA, PART_SHARE, part_components_arrays
 from dsfforza.convert.damage.tree import (
     BODY_MIN_MASS,
     PDL_SHAPE_BOX,
@@ -737,6 +737,42 @@ def _pick_side_component(
     return (best[1], best[2], best[3]) if best is not None else None
 
 
+def _host_votes(components, host, doors: int) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Per component (roles, areas) of its triangles: the role of the host's skin that lies nearest."""
+    if host is None or not components:
+        return []
+    dents, lo, hi = host
+    tris = [pts.reshape(-1, 3, 3) for pts, _, _ in components]
+    roles = np.split(dents.roles_at(np.concatenate(tris), lo, hi), np.cumsum([len(t) for t in tris])[:-1])
+    if doors < 4:  # (a long door on a four-door host)
+        roles = [np.where(r == 54, 31, np.where(r == 55, 32, r)) for r in roles]
+    return [
+        (r, 0.5 * np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1))
+        for r, t in zip(roles, tris, strict=True)
+    ]
+
+
+def _host_part(components, votes, role: int, used: set[int]) -> tuple[int, np.ndarray, Box] | None:
+    """The components that are mostly this role by ``votes``; of a body without shut lines there, the triangles that are."""
+    whole, loose, best = [], [], (0.0, -1)
+    for n, (roles, areas) in enumerate(votes):
+        if n in used:
+            continue
+        hit = roles == role
+        if (area := float(areas[hit].sum())) >= PART_SHARE * float(areas.sum()):
+            whole.append(components[n][0])
+            best = max(best, (area, n))
+        elif hit.any():
+            loose.append((components[n][0].reshape(-1, 3, 3)[hit], float(areas[hit].sum())))
+    if best[0] >= PART_MIN_AREA:
+        pts = np.concatenate(whole)
+    elif sum(a for _, a in loose) >= PART_MIN_AREA:
+        pts = np.concatenate([t for t, _ in loose]).reshape(-1, 3)
+    else:
+        return None
+    return best[1], pts, Box(tuple(pts.min(axis=0).tolist()), tuple(pts.max(axis=0).tolist()))
+
+
 def _detect_doors_and_wings(
     car,
     place,
@@ -746,11 +782,16 @@ def _detect_doors_and_wings(
     doors: int,
     *,
     has_side_doors: bool = False,
+    host=None,
 ) -> tuple[dict[int, Box], dict[int, np.ndarray], np.ndarray]:
     """Derive door (31/32, 54/55, optional 52/53) and front-wing (33/34) boxes and point
     clouds from Forza's ``body`` shut-line components, returning ``(panels, panel_pts,
-    remaining_chassis_pts)`` so chassis points never shadow door/wing mirror mounts."""
+    remaining_chassis_pts)`` so chassis points never shadow door/wing mirror mounts.
+
+    ``host``: (host_dents.HostDents, lo, hi of the car) of the game's car nearest to this one: the doors and wings are then the parts that lie
+    where its are (the SFPD fork). The sizes and places below took the EB110's rear quarter for its door."""
     comps, _ = _body_shutline_components(car, place)
+    votes = _host_votes(comps, host, doors)
     wb = max(front_z - rear_z, 1.0)
     mid_z = 0.5 * (front_z + rear_z)
     panels: dict[int, Box] = {}
@@ -765,7 +806,9 @@ def _detect_doors_and_wings(
         fd_z_lo = mid_z - 0.10 * wb if doors == 4 else rear_z + 0.15 * wb
         fd_z_hi = front_z - 0.18 * wb
         for role, sign in ((31, 1.0), (32, -1.0)):
-            hit = _pick_side_component(comps, sign, fd_z_lo - 0.15, fd_z_hi + 0.15, body_box, used)
+            hit = _host_part(comps, votes, role, used) or _pick_side_component(
+                comps, sign, fd_z_lo - 0.15, fd_z_hi + 0.15, body_box, used
+            )
             if hit is not None:
                 used.add(hit[0])
                 panel_pts[role], panels[role] = hit[1], hit[2]
@@ -777,7 +820,9 @@ def _detect_doors_and_wings(
         rd_z_lo = rear_z - 0.05 * wb
         rd_z_hi = mid_z - 0.05 * wb
         for role, sign in ((54, 1.0), (55, -1.0)):
-            hit = _pick_side_component(comps, sign, rd_z_lo - 0.15, rd_z_hi + 0.15, body_box, used)
+            hit = _host_part(comps, votes, role, used) or _pick_side_component(
+                comps, sign, rd_z_lo - 0.15, rd_z_hi + 0.15, body_box, used
+            )
             if hit is not None:
                 used.add(hit[0])
                 panel_pts[role], panels[role] = hit[1], hit[2]
@@ -789,7 +834,9 @@ def _detect_doors_and_wings(
         sd_z_lo = rear_z + 0.05 * wb
         sd_z_hi = mid_z + 0.05 * wb
         for role, sign in ((52, 1.0), (53, -1.0)):
-            hit = _pick_side_component(comps, sign, sd_z_lo - 0.15, sd_z_hi + 0.15, body_box, used)
+            hit = _host_part(comps, votes, role, used) or _pick_side_component(
+                comps, sign, sd_z_lo - 0.15, sd_z_hi + 0.15, body_box, used
+            )
             if hit is not None:
                 used.add(hit[0])
                 panel_pts[role], panels[role] = hit[1], hit[2]
@@ -797,7 +844,9 @@ def _detect_doors_and_wings(
     fw_z_lo = front_z - 0.22 * wb
     fw_z_hi = min(body_box.hi[2], front_z + 0.28 * wb)
     for role, sign in ((33, 1.0), (34, -1.0)):
-        hit = _pick_side_component(comps, sign, fw_z_lo, fw_z_hi, body_box, used)
+        hit = _host_part(comps, votes, role, used) or _pick_side_component(
+            comps, sign, fw_z_lo, fw_z_hi, body_box, used
+        )
         if hit is not None:
             used.add(hit[0])
             panel_pts[role], panels[role] = hit[1], hit[2]
@@ -1124,6 +1173,7 @@ def detect_layout(
     split_rear_wheel: bool | None = None,
     tyres: dict | None = None,
     exclude_sections: frozenset[str] = frozenset(),
+    dents=None,
 ) -> CarLayout:
     """Detect a Forza car's complete physical layout (panels, doors, mirror mounts,
     active markers, hubs, cockpit, exhausts) without reading any donor UPVH."""
@@ -1158,7 +1208,14 @@ def detect_layout(
 
     panels, panel_pts = _detect_exterior_panels(sec_tris, car.folder, body_box)
     dw_panels, dw_pts, chassis_pts = _detect_doors_and_wings(
-        car, place, body_box, front_z, rear_z, doors, has_side_doors=has_side_doors
+        car,
+        place,
+        body_box,
+        front_z,
+        rear_z,
+        doors,
+        has_side_doors=has_side_doors,
+        host=None if dents is None else (dents, ext_tris.min(axis=(0, 1)), ext_tris.max(axis=(0, 1))),
     )
     panels.update(dw_panels)
     panel_pts.update(dw_pts)
@@ -2298,6 +2355,7 @@ def install_host_free_hierarchy(
     Full and exterior MODLs receive clean empty skeletons with zero donor LODs and zero
     donor vertex-buffer (`s9`/`s12`/`UV1`) reads; `DamagePlan(..., host_free_layout=...)`
     synthesizes crush (`s12`) and planar decal (`UV1`) directly from Forza geometry."""
+    from dsfforza.convert.damage import host_dents
     from dsfforza.formats.vehicle_mesh import child as vm_child
     from dsfforza.formats.vehicle_mesh import payload as vm_payload
 
@@ -2322,6 +2380,7 @@ def install_host_free_hierarchy(
     )
     gen = retry_cache.get(cache_key) if retry_cache is not None else None
     if gen is None:
+        found = host_dents.of_car(car.name, stream)
         layout = detect_layout(
             car,
             dims,
@@ -2332,6 +2391,7 @@ def install_host_free_hierarchy(
             split_rear_wheel=split_rear_wheel,
             tyres=tyres,
             exclude_sections=exclude_sections,
+            dents=found[0] if found is not None else None,
         )
         layout.lights = default_seed_lights(layout)
         gen = generate_hierarchy(layout, spool_id=spool_id, uid_prefix=uid_prefix)

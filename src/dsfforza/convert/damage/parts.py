@@ -5,6 +5,8 @@ from __future__ import annotations
 import math
 from collections import Counter, defaultdict
 
+import numpy as np
+
 from dsfforza.convert.damage.core import DOORS
 
 # --- Forza parts along real shut lines ------------------------------------------------
@@ -320,3 +322,62 @@ def part_trim(tris, areas, comps, labels, span: dict, fallback) -> list:
                 inside[(lab, c)] += area if within_span(t[2], span[lab]) else 0.0
     drop = {k for k in total if inside[k] < PART_SHARE * total[k]}
     return [fallback if (lab, c) in drop else lab for lab, c in zip(labels, comps)]
+
+
+def crumbs(
+    labels: list, points: np.ndarray, faces: np.ndarray, comps, chassis, swings: set, passes: int = 2
+) -> dict[int, tuple]:
+    """{triangle: panel} for the chassis components under PART_MIN_AREA with PART_SHARE of their border (the edges they share, by position,
+    with other components) along one of `swings`. Two passes: a crumb may lie behind another."""
+    at = np.rint(points * 2000.0).astype(np.int64)  # (0.5 mm)
+    _, spot = np.unique(at, axis=0, return_inverse=True)
+    spot, comps, labels = spot.reshape(-1), np.asarray(comps), list(labels)
+    corner = points[faces]
+    areas = 0.5 * np.linalg.norm(np.cross(corner[:, 1] - corner[:, 0], corner[:, 2] - corner[:, 0]), axis=1)
+    size = np.bincount(comps, weights=areas)
+    members: dict[int, list[int]] = defaultdict(list)
+    for n in np.flatnonzero(size[comps] < PART_MIN_AREA).tolist():
+        members[int(comps[n])].append(n)
+    edges: dict[tuple[int, int], list[int]] = defaultdict(list)
+    ids = spot[faces].tolist()
+    for n, (a, b, c) in enumerate(ids):
+        for e in ((a, b), (b, c), (c, a)):
+            edges[min(e), max(e)].append(n)
+    moved: dict[int, tuple] = {}
+    for _ in range(passes):
+        for comp, own in members.items():
+            if any(labels[n] != chassis for n in own):
+                continue
+            border: Counter = Counter()
+            for n in own:
+                for k in range(3):
+                    a, b = ids[n][k], ids[n][k - 2]
+                    others = [m for m in edges[min(a, b), max(a, b)] if comps[m] != comp]
+                    if others:
+                        border[labels[others[0]]] += float(np.linalg.norm(corner[n, k] - corner[n, k - 2]))
+            if not border:
+                continue
+            pair, length = border.most_common(1)[0]
+            if pair in swings and length >= PART_SHARE * sum(border.values()):
+                for n in own:
+                    labels[n] = moved[n] = pair
+    return moved
+
+
+def skin_under(points: np.ndarray, tris: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Per point on a car's side (triangle or -1, corner shares (3,)): the outermost of `tris` (n, 3, 3) on its side that covers it seen along x."""
+    hits, shares = np.full(len(points), -1), np.zeros((len(points), 3))
+    a, b, c = tris[:, 0], tris[:, 1], tris[:, 2]
+    det = (b[:, 1] - c[:, 1]) * (a[:, 2] - c[:, 2]) + (c[:, 2] - b[:, 2]) * (a[:, 1] - c[:, 1])
+    solid = np.abs(det) > 1e-9
+    det = np.where(solid, det, 1.0)
+    for n, (x, y, z) in enumerate(points.tolist()):
+        u = ((b[:, 1] - c[:, 1]) * (z - c[:, 2]) + (c[:, 2] - b[:, 2]) * (y - c[:, 1])) / det
+        v = ((c[:, 1] - a[:, 1]) * (z - c[:, 2]) + (a[:, 2] - c[:, 2]) * (y - c[:, 1])) / det
+        share = np.stack([u, v, 1 - u - v], -1)
+        at = (share * tris[:, :, 0]).sum(-1)
+        ok = np.flatnonzero(solid & (share >= -1e-6).all(-1) & (at * x > 0) & (np.abs(at - x) < 0.05))
+        if len(ok):
+            hits[n] = ok[np.abs(at[ok]).argmax()]
+            shares[n] = share[hits[n]]
+    return hits, shares

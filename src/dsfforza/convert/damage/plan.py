@@ -75,6 +75,7 @@ from dsfforza.convert.damage.parts import (
     PART_MIN_AREA,
     PART_SHARE,
     SWINGS,
+    crumbs,
     in_door_card,
     part_components,
     part_components_arrays,
@@ -82,6 +83,7 @@ from dsfforza.convert.damage.parts import (
     part_spans,
     part_stats,
     part_trim,
+    skin_under,
     surface_edges,
     surface_edges_arrays,
     tear_length,
@@ -2867,6 +2869,9 @@ class DamagePlan:
                 per_section.setdefault(name, Counter()).update(out[(sid, k)] for sid, k, *_ in picks)
         if mixed_front:
             self._assign_mixed_front(mixed_front, mixed_lamps, lod, sections, out, per_section)
+        self._panel_crumbs(sections, lod, out)
+        self._nose_structure(sections, lod, out)
+        self._badge_rides(sections, lod, out)
         self._bumper_structure(sections, lod, out)
         self._split_mirror_bases(sections, lod, out, per_section)
         self._assign[key] = out
@@ -2877,6 +2882,128 @@ class DamagePlan:
         self.report.setdefault("sections", {})[str(lod)] = sec_rep
         self._assign_cache_put(sections, lod, out, members, sec_rep)
         return out
+
+    def _dent(self, role: int, points: np.ndarray) -> np.ndarray | None:
+        box = self._hf_panel_boxes.get(role)
+        return self._dents.crush(
+            role,
+            points,
+            self.forza_box.lo,
+            self.forza_box.hi,
+            self._door_line(),
+            None if box is None else (box.lo, box.hi),
+        )
+
+    def _door_line(self) -> tuple[float, float] | None:
+        """(rear, front) z of the front doors."""
+        found = [b for r in (31, 32) if (b := self._hf_panel_boxes.get(r)) is not None]
+        return (min(b.lo[2] for b in found), max(b.hi[2] for b in found)) if found else None
+
+    def _panel_crumbs(self, sections, lod: int, out) -> None:
+        """Small pieces of the body left on the chassis whose border is mostly a door's or wing's go with it: a livery's cuts leave some (a
+        tenth of the police star on the TSX's door), and they stood still where the door around them dented."""
+        if self._dents is None:
+            return
+        pools: dict[int, list] = {}
+        swings = {p.pair for p in self.panels_with(SWINGS)}
+        for section in sections:
+            if section_rule(section.name)[0] != "nearest" or not hasattr(section, "vertices_for"):
+                continue
+            keys, faces, points, base, start = [], [], [], {}, 0
+            for sub in section.subsections:
+                tris = sub.tri_array() if sub.lod == lod else ()
+                if not len(tris):
+                    continue
+                pid, cached = self._get_placed_pool(section, sub, pools, self.place.dy, self.place.dz)
+                if pid not in base:
+                    base[pid] = start
+                    start += len(cached[1])
+                    points.append(cached[1])
+                keys.extend((id(sub), k) for k in range(len(tris)))
+                faces.append(np.asarray(tris, dtype=np.int64) + base[pid])
+            if not keys:
+                continue
+            faces, points = np.concatenate(faces), np.concatenate(points)
+            moved = crumbs(
+                [out.get(k) for k in keys], points, faces, part_components_arrays(faces, start), self.chassis, swings
+            )
+            for n, pair in moved.items():
+                out[keys[n]] = pair
+
+    def _badge_rides(self, sections, lod: int, out) -> None:
+        """A police car's badge stands a few mm off the door, cut much finer: with dents of its own it sank into the coarse door. Its triangles
+        take the panel of the skin under them, and its vertices that skin's movement (`_ride`)."""
+        badges = [s for s in sections if s.name.lower() == "police_star"]
+        if self._dents is None or not badges:
+            return
+        pools: dict[int, list] = {}
+        skin, pairs = [], []
+        for section in sections:
+            if section_rule(section.name)[0] != "nearest" or not hasattr(section, "vertices_for") or section in badges:
+                continue
+            for sub in section.subsections:
+                tris = sub.tri_array() if sub.lod == lod else ()
+                if len(tris):
+                    skin.append(self._get_placed_pool(section, sub, pools, self.place.dy, self.place.dz)[1][1][tris])
+                    pairs.extend(out.get((id(sub), k), self.chassis) for k in range(len(tris)))
+        if not skin:
+            return
+        rides = self.__dict__.setdefault("_rides", {})
+        base = np.concatenate(skin)
+        for section in badges:
+            for sub in section.subsections:
+                tris = sub.tri_array() if sub.lod == lod else ()
+                if not len(tris):
+                    continue
+                own = self._get_placed_pool(section, sub, pools, self.place.dy, self.place.dz)[1][1][tris]
+                for k, n in enumerate(skin_under(own.mean(axis=1), base)[0].tolist()):
+                    if n >= 0:
+                        out[(id(sub), k)] = pairs[n]
+                hits, shares = skin_under(own.reshape(-1, 3), base)
+                for q, n, share in zip(
+                    np.rint(own.reshape(-1, 3) * POSITION_UNITS).astype(int).tolist(), hits.tolist(), shares
+                ):
+                    if n >= 0:
+                        rides[tuple(q)] = (pairs[n], base[n], share)
+
+    def _ride(self, f: HostField, pos: np.ndarray, disp: np.ndarray) -> np.ndarray:
+        """`disp` with the badge vertices moved as the skin under them."""
+        rides = self.__dict__.get("_rides")
+        if not rides:
+            return disp
+        for n, q in enumerate(np.rint(pos * POSITION_UNITS).astype(int).tolist()):
+            if (ride := rides.get(tuple(q))) is None:
+                continue
+            pair, corners, share = ride
+            moved = np.array([self._disp(f, pair, tuple(c)) for c in corners.tolist()])
+            if self._rigid(pair) and (w := self._pin_weights_batch(pair, corners)) is not None:
+                moved = moved * np.asarray(w)[:, None]
+            disp[n] = share @ moved
+        return disp
+
+    def _nose_structure(self, sections, lod: int, out) -> None:
+        """The chassis triangles ahead of the front doors go on the front structure: the game dents the chassis panel in hits from behind
+        only (host_dents). The cabin stays: it does not dent."""
+        nose = self._first((37,))
+        if self._dents is None or nose is None:
+            return
+        line = self._dents.nose_line(self.forza_box.lo, self.forza_box.hi, self._door_line())
+        if line is None:
+            return
+        pools: dict[int, list] = {}
+        for section in sections:
+            if section.name.lower() == "interior" or not hasattr(section, "vertices_for"):
+                continue
+            if self.independent and section.name in self.independent.sections:
+                continue
+            for sub in section.subsections:
+                tris = sub.tri_array() if sub.lod == lod else ()
+                if not len(tris):
+                    continue
+                z = self._get_placed_pool(section, sub, pools, self.place.dy, self.place.dz)[1][1][:, 2]
+                for k in np.flatnonzero(z[tris].mean(axis=1) > line).tolist():
+                    if out.get((id(sub), k)) == self.chassis:
+                        out[(id(sub), k)] = nose
 
     def _bumper_structure(self, sections, lod: int, out) -> None:
         """The structure drawn behind a bumper skin goes with that bumper (the SFPD fork): on the front structure or
@@ -3604,7 +3731,7 @@ class DamagePlan:
             return np.empty((0, 3), dtype=np.float64)
         role = self.panels[pair].role if pair in self.panels else mesh_fields.CHASSIS_ROLE
         if self._dents is not None:
-            dents = self._dents.crush(role, pos_v, self.forza_box.lo, self.forza_box.hi)
+            dents = self._dent(role, pos_v)
             if dents is not None:
                 return dents
         roles = np.full(len(pos_v), role, dtype=np.int32)
@@ -4506,7 +4633,7 @@ class DamagePlan:
             disp_arr, ns_off = self._sub_disp_array(
                 pos_v, seam_pos, all_ns_disp, ns_off, disp_cache, fid, pair, rigid=rigid
             )
-            dmg_arr = pos_v + disp_arr
+            dmg_arr = pos_v + self._ride(f, pos_v, disp_arr)
             u8 = np.frombuffer(buf, dtype=np.uint8)
             s9_offs = v_arr * stride + o9
             u8[s9_offs] = b0_bnd
@@ -4733,11 +4860,7 @@ class DamagePlan:
             pos_arr = np.asarray(base_pm.positions, dtype=np.float64)
             nrm_arr = np.asarray(base_pm.normals, dtype=np.float64)
             role = self.panels[pair].role if pair in self.panels else mesh_fields.CHASSIS_ROLE
-            dents = (
-                self._dents.crush(role, pos_arr, self.forza_box.lo, self.forza_box.hi)
-                if self._dents is not None
-                else None
-            )
+            dents = self._dent(role, pos_arr) if self._dents is not None else None
             if dents is not None:
                 s12_pos = pos_arr + dents.mean(0)  # (a plate does not fold: it goes with the bumper's skin behind it)
             else:
