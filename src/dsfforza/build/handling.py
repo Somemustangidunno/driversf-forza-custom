@@ -200,6 +200,17 @@ def _tyre_radius(width_mm: float, aspect: float, rim_in: float) -> float:
     return rim_in * 0.0254 / 2 + width_mm * aspect / 100 / 1000
 
 
+SIM_TOP_SPEED_MAX = 1.25  # x the listed top speed: a simulated one above this is a broken entry (FH1's Corolla DX: 329 mph for 111; next 1.18)
+
+
+def forza_top_speed(listed_mph: float, simulated: float | None) -> float:
+    """The speed (mph) a car reaches in Forza: the listed "TopSpeed-mph", or its own simulation's "SimTopSpeed" (m/s) where that is higher. No
+    car of the four games has a speed limiter (SpeedLimiterID 0), and the listed speed is typed by hand: FH1's Corvette Grand Sport has 175 for
+    a simulated 188 (the real car: 186), and stopped dead at it with power to spare (the user, 2026-12-28)."""
+    sim_mph = (simulated or 0.0) * MPH
+    return sim_mph if listed_mph and listed_mph < sim_mph <= listed_mph * SIM_TOP_SPEED_MAX else listed_mph
+
+
 def load_forza(media: str, databases: list[Path]) -> ForzaCar:
     """Read a car's vanilla physics from the first FH1, FM4 or FH4 database that has it."""
     for db in databases:
@@ -349,7 +360,7 @@ def _read_car(con, car: sqlite3.Row, db: Path) -> ForzaCar:
         stall=cam["StallRPM"],
         curve_rpm=rpms,
         curve_nm=nms,
-        top_speed_mph=car["TopSpeed-mph"],
+        top_speed_mph=forza_top_speed(car["TopSpeed-mph"], dict(car).get("SimTopSpeed")),
         steer_max_angle=car["SteerMaxAngle"],
         drag=car["BodyAeroLongitudinalDrag"] * (car["GameDragScale"] or 1.0),
         spring_front=rates[0],

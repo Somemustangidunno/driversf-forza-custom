@@ -25,5 +25,14 @@ class Hold(unittest.TestCase):
         self.assertNotIn("governor", self.fit(236, 235))
 
 
+class ForzaTopSpeed(unittest.TestCase):
+    def test_the_speed_the_car_reaches(self):
+        top = hs.H.forza_top_speed
+        self.assertAlmostEqual(top(175.0, 83.869), 187.6, 1)  # FH1's Corvette Grand Sport: listed too low
+        self.assertEqual(top(200.0, 85.0), 200.0)  # simulated lower: the listed one
+        self.assertEqual(top(111.0, 147.0), 111.0)  # FH1's Corolla DX: a broken simulation
+        self.assertEqual(top(155.0, None), 155.0)
+
+
 if __name__ == "__main__":
     unittest.main()

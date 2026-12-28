@@ -675,6 +675,12 @@ def convert(
         banner = _glass.banner_share(car.folder.name)
         if banner:  # a sun banner over the windscreen's top, in the colour of the car's own (glass.windscreen_banner)
             car = dataclasses.replace(car, body=_glass.banner_strip(car.body))
+        from dsfforza.convert import badge_lift
+
+        body, lifted = badge_lift.lift(car.body, lods)
+        if lifted:
+            car = dataclasses.replace(car, body=body)
+            log(f"badges lifted off the paint: {lifted} patches")
         if variant and variant.badges:  # the Super Snake's badges in place of the stock cobras (super_snake.py)
             from dsfforza.convert import super_snake
 
