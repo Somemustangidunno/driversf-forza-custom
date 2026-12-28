@@ -648,3 +648,18 @@ Durango and PT Cruiser the rear lenses pulled away from the body before
 the split and stayed seated afterwards. Paint varies by spawn. The
 second bus view cropped the lower pair. The paired frames check
 displacement separately from the light-object tests in `mixed-lights.md`.
+
+## What Forza itself has on damage (the SFPD fork, 2026-12-28)
+
+No dented shape is stored, in FM3, FM4 or FH1; checked on the Golf GTI 06 (FM4), EB110 (FH1), Forza NSX, #42 NSX and #008 DBR9 (FM3).
+
+- The per-vertex table in the section tail is a unit tangent packed 11:11:10 (x in the low bits as FM3's normal, not 10:10:10); `000003ff`
+  = (1, 0, 0) is its default. FM3 keeps the same word inside the vertex, at byte 28.
+- The unread vertex bytes (FM4 24-31, FH1 24-27, FM3 16-39) differ between vertices at one position (38-97% of the repeats; the FM3 tangent
+  8-13%). A crushed position would be one per place, or the skin would tear at every hard edge.
+- `carattribs.xml` has how dents are worked out at run time: `<DamageScalars speed radius damage>` (the Golf: 33/62/98 -> radius 1.3/1.7/3.2 m,
+  damage 1.4/1.8/2.0), scrape values, and `<partDrop partName dropValue>`: which parts come off and how easily (usual: mirrors 0.1, rear bumper
+  and wing 0.3, front bumper and exhausts 0.4). The values are the usual ones on nearly every car.
+- The discs hold no damage meshes, only collision and engine damage sounds.
+
+DSF needs one finished crushed shape per car (s12), so it comes from the game's nearest car (`damage/host_dents.py`).
