@@ -13,7 +13,12 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 - The gear on the HUD goes from green over yellow and orange to red as the revs climb (a player's suggestion). It stays white in the last gear (there is none to shift up to) and is crimson from 90% of the highest rpm there.
 - Nameplates: the LP Lamborghinis have their badge with black characters under the name, 19 cars whose badge was faded have Hot Pursuit's logo (with that game installed), and the Miura P400 and 18 others no longer repeat their maker under its crest.
 - Two more police cars: the Toyota Aygo (regular) and the Gumpert Apollo S (interceptor).
-- No front plate on the Jaguar E-Type S1, both XKR-S and the Clio V6; the Clio RS 197 has its front plate in full size.
+- Damage: every car's body deforms again, with the dents of the game's own car nearest to it. Bodies had stayed whole between crushed bumpers in the first v1.1.0 builds. Wings and nose dent in frontal crashes, doors
+  swing open whole, the walls behind the bumpers stay on the car when a bumper is lost, number plates follow the crushed skin, and the star on a police car's door dents with it.
+- Top speeds: some 85 cars (the 2010 Corvette Grand Sport convertible, the S2000, the F1 GT) were listed too slow in Forza's own data and stopped dead at that speed; they reach what Forza's simulation gives them.
+- Badges no longer flicker into the paint or their backing (the TSX's boot).
+- The Golf GTI's rear plate and the Polo GTI's front plate sit in their recesses.
+- No front plate on the Beetle 1200 and 1500, the Jaguar E-Type S1, both XKR-S and the Clio V6; the Clio RS 197 has its front plate in full size.
 - No stripes on police cars: the F430 Scuderia, the GSX and the Zonda Cinque had theirs back in the first v1.1.0 builds.
 - Spike strips at some roadblocks from felony level 4: 35% damage, and the car spins to a halt and stands for 2.5 seconds. A line on the screen says so; an EMP does the same.
 - Police EMPs: one interceptor in four and a rare sports car has one, a single shot each and 90 seconds between any two. It locks on for 5 seconds; a hit takes 25% health, shoves the car sideways and makes its
