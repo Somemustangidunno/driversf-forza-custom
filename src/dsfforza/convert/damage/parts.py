@@ -24,6 +24,7 @@ from dsfforza.convert.damage.core import DOORS
 SWINGS = DOORS + (33, 34)  # roles that swing on vanilla cars (doors, front wings)
 PART_SHARE = 0.6  # share of a component's area its panel vote needs to take it whole
 PART_MIN_AREA = 0.15  # m2 of whole components a door or wing needs to be a Forza part
+INSIDE_MARGIN = 0.02  # m round a door's box in which small pieces belong to it
 ON_PANEL = 0.8  # share of a small loose component's triangles over a door or wing for it to belong there
 
 
@@ -445,3 +446,40 @@ def border_shares(points: np.ndarray, beside: np.ndarray, width: float) -> np.nd
         out[i : i + 512] = np.sqrt(((points[i : i + 512, None] - border[None]) ** 2).sum(axis=2).min(axis=1))
     out = np.clip(out / width, 0.0, 1.0)
     return out * out * (3 - 2 * out)
+
+
+def inside_panel(
+    labels: list, points: np.ndarray, faces: np.ndarray, comps: np.ndarray, chassis, doors: set
+) -> dict[int, tuple]:
+    """{triangle: panel} for the small chassis components that touch one of `doors` and lie within its outline's box (the piece round a door's
+    handle: the 599 GTO's stood still while its door swung)."""
+    _, spot = np.unique(np.rint(points * 2000.0).astype(np.int64), axis=0, return_inverse=True)
+    spot, corner = spot.reshape(-1)[faces], points[faces]
+    areas = 0.5 * np.linalg.norm(np.cross(corner[:, 1] - corner[:, 0], corner[:, 2] - corner[:, 0]), axis=1)
+    small = np.bincount(comps, weights=areas)[comps] < PART_MIN_AREA
+    members: dict[int, list[int]] = defaultdict(list)
+    for n in np.flatnonzero(small).tolist():
+        if labels[n] == chassis:
+            members[int(comps[n])].append(n)
+    out: dict[int, tuple] = {}
+    for door in sorted(doors):
+        own = [n for n, pair in enumerate(labels) if pair == door]
+        if not own:
+            continue
+        seen, box = set(spot[own].ravel().tolist()), corner[own].reshape(-1, 3)
+        lo, hi = box.min(axis=0) - INSIDE_MARGIN, box.max(axis=0) + INSIDE_MARGIN
+        inside = {
+            c: ns
+            for c, ns in members.items()
+            if (corner[ns] >= lo).all() and (corner[ns] <= hi).all() and ns[0] not in out
+        }
+        grown = True
+        while grown:
+            grown = False
+            for c in list(inside):
+                mine = set(spot[inside[c]].ravel().tolist())
+                if len(mine & seen) >= 2:
+                    out.update(dict.fromkeys(inside.pop(c), door))
+                    seen |= mine
+                    grown = True
+    return out

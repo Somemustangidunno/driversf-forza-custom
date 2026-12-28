@@ -78,6 +78,7 @@ from dsfforza.convert.damage.parts import (
     border_shares,
     crumbs,
     in_door_card,
+    inside_panel,
     on_panel,
     part_components,
     part_components_arrays,
@@ -2806,8 +2807,18 @@ class DamagePlan:
             ]
             span = part_spans([(t, a, c, lab) for (_, t, a, c, _), lab in zip(pending, relabelled)], rem_swing)
             swings = {p.pair for p in self.panels_with(SWINGS)} - active_pairs
+            # a door in one piece with the body (the 73 Trans Am's) cannot open, but dents where the host's door lies (bound() keeps it shut)
+            shut = (
+                {p.pair for p in self.panels_with(DOORS) if p.role in self._hf_parts} - self.swinging
+                if self._dents is not None
+                else set()
+            )
             for (name, tris, areas, comps, before), labels in zip(pending, relabelled):
                 labels = part_trim(tris, areas, comps, labels, span, self.chassis)
+                if shut:
+                    labels = [
+                        b if b in shut and now == self.chassis else now for b, now in zip(before, labels, strict=True)
+                    ]
                 tears = self.report.setdefault("door_tears_m", {}).setdefault(str(lod), [0.0, 0.0])
                 k_entry = keys_of[name]
                 if isinstance(k_entry, tuple) and len(k_entry) == 3 and k_entry[0] == "arr":
@@ -2945,6 +2956,8 @@ class DamagePlan:
             faces, points = np.concatenate(faces), np.concatenate(points)
             labels, comps = [out.get(k) for k in keys], np.asarray(part_components_arrays(faces, start))
             moved = crumbs(labels, points, faces, comps, self.chassis, swings)
+            now = [moved.get(n, pair) for n, pair in enumerate(labels)]
+            moved.update(inside_panel(now, points, faces, comps, self.chassis, swings))
             moved.update(on_panel(labels, moved, points, faces, comps, self.chassis, swings))
             for n, pair in moved.items():
                 out[keys[n]] = pair
@@ -3052,6 +3065,8 @@ class DamagePlan:
         behind: dict[str, list[np.ndarray]] = {"front": [], "rear": []}
         skins: dict[str, list[np.ndarray]] = {"front": [], "rear": []}  # the body's own skin inside a bumper's box
         beside: list[np.ndarray] = []  # the rest of the body
+        wings: list[np.ndarray] = []  # of that, the doors' and wings'
+        swings = {p.pair for p in self.panels_with(SWINGS)} if self._dents is not None else set()
         pools: dict[int, list] = {}
 
         def keep(kind: str, section, sub, faces: np.ndarray) -> None:
@@ -3109,6 +3124,11 @@ class DamagePlan:
                             outside[ks] = False
                             placed = self._get_placed_pool(section, sub, pools, self.place.dy, self.place.dz)[1][1]
                             skins[kind].append(placed[np.unique(t_arr[ks])])
+                    if self._dents is not None:
+                        side = [k for k in range(len(t_arr)) if out.get((id(sub), k)) in swings]
+                        if side:
+                            placed = self._get_placed_pool(section, sub, pools, self.place.dy, self.place.dz)[1][1]
+                            wings.append(placed[np.unique(t_arr[side])])
                     if self._dents is not None and outside.any():
                         placed = self._get_placed_pool(section, sub, pools, self.place.dy, self.place.dz)[1][1]
                         beside.append(placed[np.unique(t_arr[outside])])
@@ -3126,9 +3146,12 @@ class DamagePlan:
         for kind, chunks in behind.items():
             if chunks:
                 at = np.concatenate(chunks)
+                shares = border_shares(at, np.concatenate(wings), BUMPER_BLEND) if wings else np.ones(len(at))
                 moved = self._dent(35 if kind == "front" else 36, at)
-                for q, d in zip(np.rint(at * POSITION_UNITS).astype(int).tolist(), moved, strict=True):
-                    rides[(stays[kind], *q)] = (1.0, d)
+                for q, w, d in zip(
+                    np.rint(at * POSITION_UNITS).astype(int).tolist(), shares.tolist(), moved, strict=True
+                ):
+                    rides[(stays[kind], *q)] = (w, d)
         for kind, chunks in skins.items():
             if chunks:
                 at = np.unique(np.concatenate(chunks), axis=0)

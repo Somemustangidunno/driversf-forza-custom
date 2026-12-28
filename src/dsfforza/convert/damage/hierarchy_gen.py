@@ -33,7 +33,7 @@ from dsfforza.convert.cockpit.hierarchy import (
     roof_drop,
     seat_for_marker,
 )
-from dsfforza.convert.damage.core import MOUNT_REACH, MOUNT_TOUCH, NOT_MOVED, Box
+from dsfforza.convert.damage.core import DOORS, MOUNT_REACH, MOUNT_TOUCH, NOT_MOVED, Box
 from dsfforza.convert.damage.exposed import engine_placement, front_bumper, rear_bumper
 from dsfforza.convert.damage.hull import (
     RootHullSpec,
@@ -739,6 +739,8 @@ def _pick_side_component(
 
 VAN_DOOR = 0.8  # m behind the front axle: a van's front door begins before this
 LONG_DOOR = 0.25  # share of a two-door car's door that lies over a four-door host's front one
+WING_REAR = 0.10  # m: the same for a wing's rear edge
+WING_NOSE = 0.25  # m: and for its front one (its top runs on to the lamps)
 PART_ENDS = 0.02  # m: how far another piece of a door may reach past the ends of its main one
 
 
@@ -759,31 +761,42 @@ def _host_votes(components, host, doors: int) -> list[tuple[np.ndarray, np.ndarr
     return list(zip(roles, areas, strict=True))
 
 
-def _rest_of_part(components, taken: list[int], used: set[int]) -> list[int]:
-    """The other pieces of a door or wing, marked used: a crease splits a Forza skin into components (the EB110's door has two, one above the
-    other). They touch the part, face the same side and do not reach past its ends; with half a door left on the body it tore when it swung open."""
+def _spots(pts: np.ndarray) -> set:
+    return set(map(tuple, np.rint(pts * 2000.0).astype(np.int64).tolist()))
 
-    def spots(pts: np.ndarray) -> set:
-        return set(map(tuple, np.rint(pts * 2000.0).astype(np.int64).tolist()))
+
+def _rest_of_part(components, votes, taken: list[int], used: set[int], wing: bool) -> list[int]:
+    """The other pieces of a door or wing, marked used: a crease splits a Forza skin into components (the EB110's door has two, one above the
+    other). They touch the part, face the same side and do not reach past its ends; with half a door left on the body it tore when it swung open.
+    A wing's may reach a little farther back (its rear edge slants) and curve over its top, where the host's skin is a wing's or door's."""
 
     def side(pts: np.ndarray) -> float:
         t = pts.reshape(-1, 3, 3)
         n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
         return float(np.abs(n[:, 0]).sum() / max(np.linalg.norm(n, axis=1).sum(), 1e-12))
 
+    def outer(n: int) -> bool:
+        roles, areas = votes[n]
+        return float(areas[np.isin(roles, (31, 32, 33, 34))].sum()) >= 0.5 * float(areas.sum())
+
     own = np.concatenate([components[n][0] for n in taken])
-    z0, z1, sign = own[:, 2].min() - PART_ENDS, own[:, 2].max() + PART_ENDS, np.sign(own[:, 0].mean())
-    seen, added = spots(own), []
+    back, ahead = (WING_REAR, WING_NOSE) if wing else (PART_ENDS, PART_ENDS)
+    z0, z1, sign = own[:, 2].min() - back, own[:, 2].max() + ahead, np.sign(own[:, 0].mean())
+    seen, added = _spots(own), []
     todo = [
         n
         for n, (pts, box, _) in enumerate(components)
-        if n not in used and box.lo[2] >= z0 and box.hi[2] <= z1 and box.centre[0] * sign > 0 and side(pts) >= 0.5
+        if n not in used
+        and box.lo[2] >= z0
+        and box.hi[2] <= z1
+        and box.centre[0] * sign > 0
+        and (outer(n) if wing else side(pts) >= 0.5)
     ]
     grown = True
     while grown:
         grown = False
         for n in [n for n in todo if n not in used]:
-            mine = spots(components[n][0])
+            mine = _spots(components[n][0])
             if len(mine & seen) >= 2:  # (an edge)
                 used.add(n)
                 added.append(n)
@@ -792,28 +805,45 @@ def _rest_of_part(components, taken: list[int], used: set[int]) -> list[int]:
     return added
 
 
+def _one_part(components, won: list[tuple[float, int]]) -> list[int]:
+    """Of the components a role has won, the largest and those beside it along the car or joined to it: the 599 GTO's vent panel behind the front
+    wheel lies over the host's door too, but ahead of its own."""
+    won = sorted(won, reverse=True)
+    taken = [won[0][1]]
+    main = components[taken[0]][1]
+    seen = _spots(components[taken[0]][0])
+    for _, n in won[1:]:
+        box = components[n][1]
+        over = min(box.hi[2], main.hi[2]) - max(box.lo[2], main.lo[2])
+        if over >= 0.5 * (box.hi[2] - box.lo[2]) or len(_spots(components[n][0]) & seen) >= 2:
+            taken.append(n)
+            seen |= _spots(components[n][0])
+    return taken
+
+
 def _host_part(components, votes, role: int, used: set[int]) -> tuple[int, np.ndarray, Box] | None:
     """The components that are mostly this role by ``votes``; of a body without shut lines there, the triangles that are."""
-    whole, loose, best = [], [], (0.0, -1)
-    taken: list[int] = []
+    won, loose = [], []
     for n, (roles, areas) in enumerate(votes):
         if n in used:
             continue
         hit = roles == role
         if (area := float(areas[hit].sum())) >= PART_SHARE * float(areas.sum()):
-            whole.append(components[n][0])
-            taken.append(n)
-            best = max(best, (area, n))
+            won.append((area, n))
         elif hit.any():
             loose.append((components[n][0].reshape(-1, 3, 3)[hit], float(areas[hit].sum())))
-    if best[0] >= PART_MIN_AREA:
+    first = -1
+    if won and components[max(won)[1]][2] >= PART_MIN_AREA:
+        taken = _one_part(components, won)
+        first = taken[0]
         used.update(taken)
-        pts = np.concatenate([*whole, *(components[n][0] for n in _rest_of_part(components, taken, used))])
+        taken += _rest_of_part(components, votes, taken, used, role in (33, 34))
+        pts = np.concatenate([components[n][0] for n in taken])
     elif sum(a for _, a in loose) >= PART_MIN_AREA:
         pts = np.concatenate([t for t, _ in loose]).reshape(-1, 3)
     else:
         return None
-    return best[1], pts, Box(tuple(pts.min(axis=0).tolist()), tuple(pts.max(axis=0).tolist()))
+    return first, pts, Box(tuple(pts.min(axis=0).tolist()), tuple(pts.max(axis=0).tolist()))
 
 
 def _side_part(components, votes, role: int, sign: float, z_lo: float, z_hi: float, body_box: Box, used: set[int]):
@@ -908,6 +938,11 @@ def _detect_doors_and_wings(
 
     rem = [pts for idx, (pts, _, _) in enumerate(comps) if idx not in used]
     chassis_pts = np.concatenate(rem, axis=0) if rem else np.zeros((0, 3), dtype=np.float64)
+    if votes and len(
+        chassis_pts
+    ):  # the door of a body in one piece is cut out of a component: it is not the chassis' as well
+        own = {t.tobytes() for r in DOORS if r in panel_pts for t in panel_pts[r].reshape(-1, 3, 3)}
+        chassis_pts = np.array([t for t in chassis_pts.reshape(-1, 3, 3) if t.tobytes() not in own]).reshape(-1, 3)
     return panels, panel_pts, chassis_pts
 
 
