@@ -410,3 +410,24 @@ def on_panel(
         if votes and votes.most_common(1)[0][1] >= ON_PANEL * int(own.sum()):
             out.update(dict.fromkeys(loose[own].tolist(), votes.most_common(1)[0][0]))
     return out
+
+
+def within_reach(a: np.ndarray, b: np.ndarray, reach: float) -> bool:
+    """Whether a point of `a` lies within `reach` of one of `b`: only those near the other cloud's box are compared (each with each took minutes
+    on the race cars' wings)."""
+    for _ in range(2):
+        if not len(a) or not len(b):
+            return False
+        a = a[((a >= b.min(axis=0) - reach) & (a <= b.max(axis=0) + reach)).all(axis=1)]
+        a, b = b, np.unique(a, axis=0)
+    if not len(a) or not len(b):
+        return False
+    cells: dict[tuple, list[int]] = defaultdict(list)
+    for n, c in enumerate(map(tuple, np.floor(b / reach).astype(np.int64).tolist())):
+        cells[c].append(n)
+    around = [(x, y, z) for x in (-1, 0, 1) for y in (-1, 0, 1) for z in (-1, 0, 1)]
+    for p, (x, y, z) in zip(a, np.floor(a / reach).astype(np.int64).tolist(), strict=True):
+        near = [n for i, j, k in around for n in cells.get((x + i, y + j, z + k), ())]
+        if near and float(((b[near] - p) ** 2).sum(axis=1).min()) <= reach * reach:
+            return True
+    return False

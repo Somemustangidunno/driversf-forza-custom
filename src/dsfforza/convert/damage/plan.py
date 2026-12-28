@@ -89,6 +89,7 @@ from dsfforza.convert.damage.parts import (
     surface_edges_arrays,
     tear_length,
     tear_length_arrays,
+    within_reach,
     within_span,
 )
 from dsfforza.convert.damage.tree import (
@@ -1880,31 +1881,23 @@ class DamagePlan:
         key = (id(sections), lod)
         cache = self.__dict__.setdefault("_wing_trunk", {})
         if key not in cache:
+            pools: dict[int, list] = {}
 
             def points(match):
-                pts = [
-                    self.place.point(v.position)
-                    for sec in sections
-                    if match(sec.name.lower())
-                    for sub in sec.subsections
-                    if sub.lod == lod
-                    for v in sec.vertices_for(sub)
-                ]
-                return np.array(pts, float).reshape(-1, 3)
+                used = {}
+                for sec in sections:
+                    if match(sec.name.lower()):
+                        for sub in sec.subsections:
+                            if sub.lod == lod:
+                                pid, cached = self._get_placed_pool(sec, sub, pools, self.place.dy, self.place.dz)
+                                used[pid] = cached[1]
+                return np.concatenate(list(used.values())) if used else np.empty((0, 3))
 
             trunk = points(lambda n: n.startswith("trunk"))
             near = {}
             if len(trunk):
                 for n in {sec.name for sec in sections if sec.name.lower().startswith(("wing", "spoiler"))}:
-                    wing = points(lambda m, n=n: m == n.lower())
-                    best = min(
-                        (
-                            float(np.linalg.norm(wing[i : i + 300, None] - trunk[None], axis=2).min())
-                            for i in range(0, len(wing), 300)
-                        ),
-                        default=9.0,
-                    )
-                    near[n] = best <= self.WING_TRUNK_REACH
+                    near[n] = within_reach(points(lambda m, n=n: m == n.lower()), trunk, self.WING_TRUNK_REACH)
             cache[key] = near
         return cache[key].get(name, False)
 

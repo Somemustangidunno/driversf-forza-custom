@@ -6,7 +6,7 @@ import numpy as np
 
 from dsfforza.convert.damage.hierarchy_gen import Box, _host_part, _host_votes
 from dsfforza.convert.damage.host_dents import HostDents
-from dsfforza.convert.damage.parts import crumbs, on_panel, skin_under
+from dsfforza.convert.damage.parts import crumbs, on_panel, skin_under, within_reach
 
 
 def _skin(moved):
@@ -115,6 +115,14 @@ class HostDentsTest(unittest.TestCase):
         self.assertEqual(
             on_panel(labels, {}, points, np.arange(18).reshape(-1, 3), comps, chassis, {door}), {2: door, 3: door}
         )
+
+    def test_within_reach(self):
+        rng = np.random.default_rng(3)
+        for shift in (0.5, 0.9, 1.0, 1.01, 1.02, 1.04, 1.2):
+            a, b = rng.random((400, 3)), rng.random((300, 3)) + [shift, 0, 0]
+            least = np.linalg.norm(a[:, None] - b[None], axis=2).min()
+            self.assertEqual(within_reach(a, b, 0.03), bool(least <= 0.03), shift)
+        self.assertFalse(within_reach(np.empty((0, 3)), np.zeros((1, 3)), 0.03))
 
 
 if __name__ == "__main__":
