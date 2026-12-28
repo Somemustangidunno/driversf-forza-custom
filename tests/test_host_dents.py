@@ -6,7 +6,7 @@ import numpy as np
 
 from dsfforza.convert.damage.hierarchy_gen import Box, _host_part, _host_votes
 from dsfforza.convert.damage.host_dents import HostDents
-from dsfforza.convert.damage.parts import border_shares, crumbs, on_panel, skin_under, within_reach
+from dsfforza.convert.damage.parts import border_shares, crumbs, inside_panel, on_panel, skin_under, within_reach
 
 
 def _skin(moved):
@@ -129,6 +129,17 @@ class HostDentsTest(unittest.TestCase):
         got = border_shares(points, np.array([[0, 0, 0], [5, 5, 5]], float), 0.08)
         np.testing.assert_allclose(got, [0, 0.15625, 0.5, 1, 1])
         np.testing.assert_allclose(border_shares(points, np.empty((0, 3)), 0.08), np.ones(5))
+
+    def test_the_piece_round_a_handle(self):
+        def square(y0, y1, z0, z1):
+            return [[[1, y0, z0], [1, y1, z0], [1, y1, z1]], [[1, y0, z0], [1, y1, z1], [1, y0, z1]]]
+
+        # a door, the piece at its rear edge that touches it, one beyond the shut line
+        points = np.array(square(0, 1, 0, 1) + square(1, 1.01, 0.1, 0.3) + square(0.2, 0.4, 1.05, 1.2), float).reshape(-1, 3)
+        points = np.concatenate([points, np.array([[1, 1, 0.1], [1, 1, 0.3], [1, 0.9, 0.1]], float)])  # (the door's own edge there)
+        door, chassis = (1, 1), (0, 0)
+        labels, comps = [door] * 2 + [chassis] * 4 + [door], np.array([0, 0, 1, 1, 2, 2, 3])
+        self.assertEqual(inside_panel(labels, points, np.arange(21).reshape(-1, 3), comps, chassis, {door}), {2: door, 3: door})
 
 
 if __name__ == "__main__":
