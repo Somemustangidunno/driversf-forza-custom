@@ -2,6 +2,10 @@
 
 The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's full notes and the cars it rebuilds).
 
+## Unreleased
+
+- Mod menu, World Tools: "Day Changer" goes through the game's own moods in the order of a day (clear day to dusk, fog, frozen); "Default" brings the game's own back. With `--menu-extras`; needs no other mod.
+
 ## v1.1.0b
 
 - "Losing the cops in ..." really takes the time it shows: every escape was over after 20 s (the fix for it was in the pursuits where you are the cop).

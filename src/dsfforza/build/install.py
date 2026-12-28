@@ -2229,7 +2229,7 @@ def build_parser() -> argparse.ArgumentParser:
     build.add_argument(
         "--menu-extras",
         action="store_true",
-        help="add to WhiteSnoop's mod menu, if you have it: Random Suspect, Suspect by ID and a staged chase (these need --felony-patches), every "
+        help="add to WhiteSnoop's mod menu, if you have it: Random Suspect, Suspect by ID and a staged chase (these need --felony-patches), a day changer, every "
         "paint of a car in Spawn Car, and no RealismMod retries on the added cars; --uninstall puts the menu's file back (game-mods/mod-menu-extras)",
     )
     build.add_argument(

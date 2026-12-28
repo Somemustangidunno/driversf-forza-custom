@@ -1,17 +1,17 @@
 --- a/Common/UserLuaScripts/mo_mods.lua
 +++ b/Common/UserLuaScripts/mo_mods.lua
-@@ -1571,6 +1571,11 @@
+@@ -1570,6 +1570,11 @@
+         "[RealismMod] Failed applying to model " ..
          tostring(modelID)
        )
- 
++
 +      -- No vedit handling file for this model (added cars): remember it so
 +      -- this is not retried (and the stats reloaded + GC run) every frame.
 +      self.appliedVehicle = vehicle
 +      self.appliedModel = modelID
-+
+ 
        return false
      end
- 
 @@ -2944,6 +2949,7 @@
  	
  	local vehicle = vehicleManager.spawnVehicle(params)
@@ -20,10 +20,37 @@
  	
  	if characters then
  	  for i = 1, #characters do
-@@ -3013,6 +3019,84 @@
+@@ -3011,6 +3017,109 @@
+   elseif not spooling.requestToSpoolVehicle(modelID, spawn) then
+ 	  addUserUpdateFunction("spawnVehicleAtZapCursor", waitForSpooling(modelID), 1)
    end
- end
- 
++end
++
++-- ===== Day changer (menu: World Tools) =====
++-- The game's own moods (LuaScripts/gamelogic/moods) in the order of a day. It has no night: the sun stands still in all of them.
++DAY_TIMES = {
++  { "Default" },
++  { "Clear Day", "ClearDay" }, { "Pale Day", "Challenge_WhiteStripe" }, { "Blue Sky", "Challenge_Blues" },
++  { "Afternoon", "Coma" }, { "Golden Hour", "Challenge_Escape" }, { "Orange Evening", "Challenge_Vanishing" },
++  { "Sunset", "Challenge_TheDriver" }, { "Twilight", "JericohLite" }, { "Blue Dusk", "JericohFull" },
++  { "Fog", "Fog" }, { "Frozen", "Frozen" }
++}
++dayBefore, daySet = nil, nil
++function dayChange(index)
++  local stack = moodSystem.moodStack or {}
++  local now = stack[#stack] and stack[#stack].name
++  if now ~= daySet then
++    dayBefore = now  -- the game's own mood here: what "Default" goes back to
++  end
++  local mood = DAY_TIMES[index][2] or dayBefore or "ClearDay"
++  if not moodSystem.moodGroups or not moodSystem.moodGroups[mood] then
++    return
++  end
++  moodSystem.clearMoods()
++  moodSystem.applyMood(mood)
++  daySet = mood
++end
++
 +-- ===== Suspect spawner (menu: World Tools) =====
 +-- A car spawned at the zap cursor by the menu's own spawnVehicleAtZapCursor (a car that is not loaded is spooled in the way its Spawn Car does)
 +-- and handed to the game's suspicious vehicle logic: hitting it with the police car you drive (cop mode) starts the chase, as with a suspect
@@ -100,12 +127,10 @@
 +  local id = list[math.random(1, #list)]
 +  print("[Suspect] random Forza car: " .. tostring(id) .. " " .. suspectCarName(id) .. " (of " .. #list .. ")")
 +  return spawnSuspectById(id)
-+end
-+
+ end
+ 
  local function zapSwapVehicleEx(modelID)
-   local function spawn()
-     zapWeaponSupport.enableZapWeapons(true)
-@@ -3473,8 +3557,8 @@
+@@ -3473,8 +3582,8 @@
            }, 
            { actualName = "Set Shader/Color",
              description = "Sets shader (aka color) for the spawned vehicle",
@@ -116,10 +141,23 @@
              horizontalNav = function(self, direction)
                mods.snoopiiMenu.utilNavigation(self, direction or 1)
                mods.shaderSet = self.currentValue
-@@ -4824,6 +4908,41 @@
+@@ -4824,6 +4933,54 @@
            self.name = self.originalName .. " < "..self.moodsList[self.currentValue].." >"
          end
        }, 
++      { originalName = "Day Changer",
++        description = "The time of day, from clear day to dusk, fog and frozen. Default brings the game's own back",
++        currentValue = 1, valueMin = 1, valueMax = #DAY_TIMES, valueStep = 1,
++        callback = function(self)
++          dayChange(self.currentValue)
++        end,
++        horizontalNav = function(self, direction)
++          mods.snoopiiMenu.utilNavigation(self, direction or 1)
++        end,
++        update = function(self)
++          self.name = self.originalName .. " < " .. DAY_TIMES[self.currentValue][1] .. " >"
++        end
++      },
 +      { name = "Random Suspect",
 +        description = "Spawns a random Forza car as a suspicious vehicle: hit it with your police car to start the chase",
 +        callback = function()

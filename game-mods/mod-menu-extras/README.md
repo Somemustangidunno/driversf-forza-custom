@@ -5,6 +5,7 @@ Additions to WhiteSnoop's mod menu (`Common/UserLuaScripts/mo_mods.lua`). The me
 file in `dsfcars-backup/mod-menu`, and `--uninstall` puts it back. A menu that is another version, or edited by hand, is told and left alone
 (`src/dsfforza/build/menupatch.py`).
 
+- World Tools, **Day Changer**: the game's own moods in the order of a day, from clear day to dusk, fog and frozen; Default brings back the one the game had. There is no night in them.
 - World Tools, **Random Suspect** (a random Forza civilian car) and **Suspect by ID** (steps through the drivable cars): the car is handed to the game's suspicious
   vehicle logic, hit it with your police car to start the chase. The installer writes the IDs and names to `suspect_ids.txt` beside the menu.
 - World Tools, **Chase: Copy of Current Car**: a police car of its class after a copy of the car you drive, ahead of you; a pursuit starts when you shift into either.
