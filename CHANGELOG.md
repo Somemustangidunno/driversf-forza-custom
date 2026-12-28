@@ -40,6 +40,7 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 - Automatics that have paddles take them, as the real ones do in D: a pulled gear is held for 8 seconds, with a kickdown on the floored pedal.
 - The driver's hands match the gearbox: paddles in race cars, dual clutch and automated manuals, no stick shifting in automatics.
 - Garage cards: the rating and the gearbox sign are twice as sharp, and the car's year is under the gearbox.
+- Number plates back in their places on 14 cars (Ferrari F430, BMW 135i, Hummer H1, MR2, Sport Quattro ...); none on the Koenigsegg CCGT.
 - Nameplates: the badges of nine more Mustangs and Shelbys (Boss 302, Cobra R, GT500 KR, 1965 Mustang ...) for their plain lettering.
 - Nameplates: Hot Pursuit's model logos for cars that had plain lettering; nine logos that stood far too low (Chevrolet Volt, Alfa 8C, Taurus SHO ...) are in place.
 - The SLRs are SLR McLarens; the C63 AMG Black Series has no front plate.

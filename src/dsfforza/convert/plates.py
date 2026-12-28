@@ -1656,6 +1656,7 @@ def plan_end(
     scale: float = 1.0,
     out: float = 0.0,
     *,
+    lean: bool = False,
     scene_locator=None,
 ) -> Plate:
     base = host.size
@@ -1687,7 +1688,7 @@ def plan_end(
     face_down = max(FACE_DOWN, -host.tilt)
     # placed by hand (PLATE_PLACEMENT "at", the SFPD fork): the centre is given, the surface under it is read
     pocket = _plan_pocket(dm, base, prior_y, ground, face_down, lamps) if end in POCKET_ENDS and at is None else None
-    found = window_search(dm, base, prior_y, ground, face_down) if pocket is None and at is None else None
+    found = window_search(dm, base, prior_y, ground, face_down, allow_recess) if pocket is None and at is None else None
     if pocket is not None:
         source = "pocket"
         (cs, cy), size, b, note = pocket
@@ -1720,6 +1721,10 @@ def plan_end(
     if source == "pocket":
         # The floor under the plate itself (the seed's column saw a few cells of it).
         fit = fit_plane(dm, rows, cols, ok & np.isin(dm.cls[rows, cols], SURFACE_CLASSES))
+        if fit is not None:
+            b = float(np.clip(fit[0], -face_down, MAX_TILT))
+    if source == "manual" and lean:
+        fit = fit_plane(dm, rows, cols, ok)
         if fit is not None:
             b = float(np.clip(fit[0], -face_down, MAX_TILT))
     if source == "host":
@@ -1894,6 +1899,7 @@ def plan(
                 at=(chosen["at"][0], chosen["at"][1] + place.dy) if chosen.get("at") is not None else None,
                 scale=chosen.get("scale", 1.0),
                 out=chosen.get("out", 0.0),
+                lean=chosen.get("lean", False),
                 scene_locator=None
                 if chosen.get("at") is not None
                 else locator,  # (a hand placement wins over a scene's)
@@ -1995,6 +2001,7 @@ NO_PLATES = frozenset(
     # FM3's race cars its gamedb types as production cars (CarTypeID 1): touring cars and stock cars
     (
         "aud_a4touring_08",
+        "koe_ccgt_08",  # (the user, 2026-12-28)
         "mer_cclasstouring_08",
         "che_montecarlossstockcar_07",
         "dod_chargerstockcar_07",
@@ -2493,7 +2500,8 @@ NO_FRONT_PLATE = frozenset(
 # {"height": plate centre above the ground in m (the real car's), "no_recess": True to skip the
 # car's own recesses (a grille or lamp surround taken for a plate recess), "at": [s, y] the plate's
 # centre across the car and up (the surface under it is read, as for the host-position fallback),
-# "scale": the plate's size against the host's, "out": m further towards the viewer, "panel": "chassis" to give the plate the chassis' damage
+# "scale": the plate's size against the host's, "out": m further towards the viewer, "lean": True to tilt the plate with the surface
+# under it instead of standing upright, "panel": "chassis" to give the plate the chassis' damage
 # panel (the Veyron's whole rear is the chassis; its plate went with the host's rear bumper panel, which holds nothing else)}. See plate_placement().
 # "at": the plate's centre, (across the car, height), in the Forza car's own space (m): plan() adds the placement's dy, so it holds on
 # any host and in a host-free build (until 2026-12-26 it was in the space of the host the car had then: a plate over the F1's tail).
@@ -2509,12 +2517,13 @@ PLATE_PLACEMENT: dict = {
     "alf_mito_09": {"front": {"at": [0.0, 0.2489]}},
     "ast_db9_05": {"rear": {"at": [0.0, 0.5998]}},
     "ast_dbs_09": {"front": {"at": [0.0, 0.1944], "scale": 0.923}},
-    "ast_v12zagato_12": {"rear": {"no_recess": True}},
+    "ast_v12zagato_12": {"rear": {"at": [0.0, 0.3751]}},
     "aud_lcesportquattro_83": {"rear": {"at": [0.0, 0.5813]}},
     "aud_rs2_95": {"front": {"at": [0.0, 0.3069], "scale": 0.916}},
-    "bmw_135icoupe_09": {"front": {"no_recess": True}},
+    "aud_sportquattro_83": {"rear": {"at": [0.0, 0.5865], "scale": 0.963, "lean": True}},
+    "bmw_135icoupe_09": {"front": {"at": [0.0, 0.2815], "scale": 0.855, "lean": True}},
     "bmw_e46m3_05": {"front": {"at": [0.0, 0.1384]}},
-    "bmw_z4design_08": {"rear": {"no_recess": True}},
+    "bmw_z4design_08": {"rear": {"at": [0.0, 0.2834], "scale": 1.076, "lean": True}},
     "bmw_z4mcoupe_08": {"rear": {"at": [0.0, 0.3648]}},
     "bug_eb110ss_92": {"rear": {"at": [0.0, 0.5467], "scale": 0.91}},
     "bug_veyron_09": {"rear": {"panel": "chassis"}},
@@ -2526,14 +2535,14 @@ PLATE_PLACEMENT: dict = {
     "dod_chargersrt8_12": {"front": {"at": [0.0, 0.2211]}},
     "dod_lcechargersrt8_12": {"front": {"at": [0.0, 0.2211]}},
     "dod_ramsrt10_06": {"front": {"at": [0.0, 0.2045]}},
-    "dod_vipersrt10acr_08": {"rear": {"no_recess": True}},
+    "dod_vipersrt10acr_08": {"rear": {"at": [0.0, 0.6035], "lean": True}},
     "eag_talon_98": {"rear": {"at": [0.0, 0.2727], "scale": 0.764}},
     "fer_575_02": {"rear": {"at": [0.0, 0.2912]}},
-    "fer_f430_04": {"rear": {"no_recess": True}},
+    "fer_f430_04": {"rear": {"at": [0.0, 0.4186], "scale": 0.866, "lean": True}},
     "fer_f50_95": {"rear": {"at": [0.0, 0.2876]}},
     "for_f350superduty_08": {"front": {"at": [0.0, 0.2505]}, "rear": {"at": [0.0, 0.3049]}},
     "for_fairlane_64": {"rear": {"at": [0.0, 0.4106]}},
-    "for_focusrs500_10": {"front": {"no_recess": True}},
+    "for_focusrs500_10": {"front": {"at": [0.0, 0.3125], "scale": 1.097, "lean": True}},
     "for_focusrs_09": {"front": {"at": [0.0, 0.3139]}, "rear": {"at": [0.0, 0.653]}},
     "for_focusst_12": {"rear": {"at": [0.0, 0.6292]}},
     "for_mustangboss302_pza_13": {"rear": {"at": [0.0, 0.4525]}},
@@ -2548,17 +2557,17 @@ PLATE_PLACEMENT: dict = {
     "hon_fitsport_09": {"rear": {"at": [0.0, 0.6942]}},
     "hon_preludesir_00": {"front": {"at": [0.0, 0.2122], "scale": 0.901}},
     "hon_s2000_03": {"rear": {"at": [0.0, 0.2637]}},
-    "hum_h1alpha_06": {"rear": {"no_recess": True}},
-    "hum_h1alphaopentop_06": {"rear": {"no_recess": True}},
+    "hum_h1alpha_06": {"rear": {"at": [0.0, 0.6468], "scale": 0.949, "lean": True}},
+    "hum_h1alphaopentop_06": {"rear": {"at": [0.0, 0.5412], "scale": 0.894, "lean": True}},
     "kia_ceed_11": {"front": {"at": [0.0, 0.2185], "scale": 0.923}},
-    "koe_ccgt_08": {"rear": {"no_recess": True}},
-    "lam_countach_88": {"rear": {"no_recess": True}},
+    "koe_cc8_02": {"rear": {"at": [-0.02, 0.2291], "scale": 0.9, "lean": True}},
+    "lam_countach_88": {"rear": {"at": [0.0, 0.3872], "lean": True}},
     "lam_reventonroadster_09": {"rear": {"at": [0.005, 0.5182], "scale": 0.915}},
     "lam_veneno_13": {"rear": {"at": [0.0, 0.5043], "scale": 0.899}},
     "lan_delta_92": {"rear": {"at": [0.0, 0.5836]}},
     "lex_gs350_13": {"front": {"at": [0.0, -0.1472], "scale": 0.852}, "rear": {"at": [0.0, 0.6052]}},
     "lot_cortina_66": {"rear": {"at": [0.0, 0.3473]}},
-    "lot_exiges_12": {"rear": {"no_recess": True}},
+    "lot_exiges_12": {"rear": {"at": [0.0, 0.4254], "scale": 0.872, "lean": True}},
     "maz_familiamazdaspeed_01": {"front": {"at": [0.0, 0.2477]}},
     "maz_roadstermazdaspeed_01": {"rear": {"at": [0.0, 0.462]}},
     "maz_rx3_73": {"front": {"at": [0.0, 0.3033]}},
@@ -2585,7 +2594,8 @@ PLATE_PLACEMENT: dict = {
     "sub_legacyb4gt_10": {"rear": {"at": [0.0, 0.5943]}},
     "sub_s204_06": {"rear": {"at": [0.0, 0.2406]}},
     "toy_celicast205_94": {"front": {"at": [0.0, 0.2875]}},
-    "toy_fjcruiser_12": {"front": {"no_recess": True}},
+    "toy_fjcruiser_12": {"front": {"at": [0.0, 0.1108], "scale": 1.038, "lean": True}},
+    "toy_mr2sc_89": {"rear": {"at": [0.0, 0.5058], "lean": True}},
     "tvr_cerbera_98": {"rear": {"at": [0.0, 0.4784]}},
     "vau_corsavxr_09": {"front": {"at": [0.0, 0.2722], "scale": 0.901}},
     "vol_s60_11": {"rear": {"at": [0.0, 0.7008], "scale": 0.699}},
