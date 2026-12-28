@@ -482,6 +482,36 @@ FOLLOW_RES = 0.001  # m: the sampling grid of that copy
 NO_WHITE = ("mirror", "wing", "spoiler", "trunk", "hood", "bumper")  # sections the white never goes on
 
 
+def keep_black(sections, boxes):
+    """The sections with the body paint that stands out of the doors in `boxes` ("black" in the car's livery entry: a mirror's foot, one mesh
+    with the door) as police black, so the door's white leaves it: [{"zm", "ym", "x": [at ym[0], at ym[1]]}], the triangles whose middle is in the
+    box and further out than the line between the two x."""
+    if not boxes:
+        return sections
+    out = []
+    for section in sections:
+        subs, extra = [], []
+        for sub in section.subsections:
+            if section.name.lower() == "body" and fm.resolve(section, sub).role == fm.PAINT and len(sub.indices):
+                pool = section.vertices_for(sub)
+                keep, take = [], []
+                for tri in sub.triangles():
+                    x, y, z = np.mean([pool[i].position for i in tri], axis=0)
+                    foot = any(
+                        b["zm"][0] <= z <= b["zm"][1]
+                        and b["ym"][0] <= y <= b["ym"][1]
+                        and abs(x) > np.interp(y, b["ym"], b["x"])
+                        for b in boxes
+                    )
+                    (take if foot else keep).extend(tri)
+                if take:
+                    extra.append(dataclasses.replace(sub, material=BLACK_TRIM, index_type=4, indices=take))
+                    sub = dataclasses.replace(sub, index_type=4, indices=keep)
+            subs.append(sub)
+        out.append(dataclasses.replace(section, subsections=[*subs, *extra]) if extra else section)
+    return out
+
+
 def drop_pieces(sections, boxes):
     """The sections without the pictures stuck on the car's sides that a police car does not have ("drop" in the car's livery entry: the
     Carrera RS's script, the Cayman R's PORSCHE band): [{"material", "zm", "ym"}], the triangles of that material whose middle is in the box."""
@@ -2421,6 +2451,7 @@ def apply(sections, archive=None, kind="regular", tweaks=None, agency=None):
     global _wall_facing  # noqa: PLW0603
     _wall_facing = (tweaks or {}).get("wall_facing")
     sections = drop_pieces(sections, (tweaks or {}).get("drop", ()))
+    sections = keep_black(sections, (tweaks or {}).get("black", ()))
     frame = car_frame(sections, (tweaks or {}).get("door_poly"))
     if frame is None:
         return sections, {"kind": kind, "agency": agency, "white_triangles": 0, "lightbar": False, "star": False}

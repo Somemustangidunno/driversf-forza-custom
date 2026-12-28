@@ -687,11 +687,11 @@ def convert(
             car = dataclasses.replace(
                 car, body=super_snake.apply(car.body, lettering_over_stripe=variant.stripe_variant == "jack")
             )
-        if not opts.police:  # a layer of the paint that stays one colour (livery.FIXED_LAYERS)
-            body, fixed = livery.fixed_layers(car.body, car.name)
-            if fixed:
-                car = dataclasses.replace(car, body=body)
-                log(f"fixed-colour paint layers: {fixed} subsections")
+        # a layer of the paint, or a trim, that stays one colour (livery.FIXED_LAYERS)
+        body, fixed = livery.fixed_layers(car.body, car.name, police=bool(opts.police))
+        if fixed:
+            car = dataclasses.replace(car, body=body)
+            log(f"fixed-colour paint layers: {fixed} subsections")
         if opts.decals and not opts.police:  # a police version has only the police decals (police.py)
             # Race-livery decals that point at real artwork (the `liveryBadge` slots,
             # livery.py), and racing stripes (the Ford GT's: the paint's stripe mask as a
@@ -706,11 +706,14 @@ def convert(
             stripe_rgb = (
                 variant.stripe_colour if variant else stripes.stripe_colour(gamedb, car.name) if gamedb else None
             )
-            if (
+            if not variant and (paint_stripes := stripes.second_colours(gamedb, car.name)) is not None:
+                stripe_rgb = None  # (the masked texels alone, drawn by FORZA_Decal: no stripe geometry)
+                log("second colour: chosen for each paint")
+            elif (
                 stripe_rgb and not variant
             ):  # a colour per paint, drawn by FORZA_Decal (decals.py) from the palette entry
                 paint_stripes = stripes.per_paint(gamedb, car.name, car.body, fm.AtlasCache(car.folder, ctx=ctx))
-            if paint_stripes is not None:
+            if paint_stripes is not None and stripe_rgb:
                 report["stripe_per_paint"] = len({c for c in paint_stripes.values() if c})
                 log(f"racing stripes: a colour per paint ({report['stripe_per_paint']} colours)")
                 body, _ = stripes.add_stripes(

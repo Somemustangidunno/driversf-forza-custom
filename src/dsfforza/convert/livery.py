@@ -194,14 +194,20 @@ def bake_paint(sections, atlases: fm.AtlasCache, lods=None, min_ink: float = BAK
     return out, count
 
 
-# A paint layer of a road car that is one fixed colour on the car, not the garage's paint: the colour as a flat `dsf_panel~RRGGBB` cell.
-# The smart fortwo's safety cell (`body_3`) is white in the car's data; the user wants it black, like the police version.
-FIXED_LAYERS = {"sma_fortwo_12": {"body_3": "dsf_panel~0E0E10"}}
+# A paint layer or a trim of a road car that is one fixed colour on the car, not the garage's paint: the colour as a flat `dsf_panel~RRGGBB` cell.
+# (The smart fortwo's safety cell has a colour per paint: stripes.SECOND_COLOURS.)
+FIXED_LAYERS = {
+    # the Volt's lower skirts are mid-grey in the car's atlas, its other `plastic2` near black: the user wants them all black
+    "che_volt_11": {"plastic2": "dsf_panel~0E0E10"},
+}
 
 
-def fixed_layers(sections, media: str):
-    """`sections` with the subsections of the car's FIXED_LAYERS on their flat colour; returns (sections, subsections changed)."""
-    layers = FIXED_LAYERS.get(media.lower())
+def fixed_layers(sections, media: str, *, police: bool = False):
+    """`sections` with the subsections of the car's FIXED_LAYERS on their flat colour; returns (sections, subsections changed).
+    police: its trims only (the police livery paints the body itself)."""
+    layers = FIXED_LAYERS.get(media.lower(), {})
+    if police:
+        layers = {k: v for k, v in layers.items() if not k.startswith("body")}
     if not layers:
         return sections, 0
     out, changed = [], 0

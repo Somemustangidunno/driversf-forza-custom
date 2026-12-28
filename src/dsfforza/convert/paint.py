@@ -180,18 +180,20 @@ def forza_colours(
     out: list[ForzaColour] = []
     seen: dict[tuple[int, bool], list[tuple[ForzaColour, tuple | None]]] = {}
     for seq, rgb, metallic, cls in rows:
-        stripe = (stripes or {}).get(seq)
-        base = (rgb & 0xFFFFFF, bool(metallic), stripe)
+        own = (stripes or {}).get(seq)
         swatch = ((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255)
-        colour = ForzaColour(
-            seq, swatch, bool(metallic), cls, colour_settings(folder, seq), stripes is not None, stripe
-        )
-        group = seen.get(base)
-        if group is None:
-            seen[base] = [(colour, None)]
-            out.append(colour)
-        elif _add_distinct_finish(colour, group):
-            out.append(colour)
+        # (stripes.second_colours: several for one paint, or none, a repeat of it)
+        for stripe in own if isinstance(own, tuple) and not (own and isinstance(own[0], int)) else (own,):
+            base = (rgb & 0xFFFFFF, bool(metallic), stripe)
+            colour = ForzaColour(
+                seq, swatch, bool(metallic), cls, colour_settings(folder, seq), stripes is not None, stripe
+            )
+            group = seen.get(base)
+            if group is None:
+                seen[base] = [(colour, None)]
+                out.append(colour)
+            elif _add_distinct_finish(colour, group):
+                out.append(colour)
     return out
 
 

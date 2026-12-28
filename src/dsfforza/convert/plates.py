@@ -2162,6 +2162,8 @@ NO_FRONT_PLATE = frozenset(
         "bmw_m3design_08",
         "bmw_m3gtr_05",
         "bmw_m3gts_10",
+        "bmw_z4mcoupe_08",
+        "bmw_z4sdrive28i_12",
         "bmw_z8_00",
         "bug_eb110ss_92",
         "fer_330p4_67",

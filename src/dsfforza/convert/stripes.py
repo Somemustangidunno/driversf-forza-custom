@@ -129,6 +129,63 @@ def stripe_colour(gamedb, media: str) -> tuple[int, int, int] | None:
     return (best >> 16) & 255, (best >> 8) & 255, best & 255
 
 
+_WHITE, _BLACK, _DARK, _RED = (240, 240, 240), (14, 14, 16), (0x49, 0x4F, 0x4D), (0xEF, 0x24, 0x27)
+_GRAND_SPORT = {
+    0xA22E2F: (_WHITE, _DARK),
+    0xAF2E2F: (_WHITE, _DARK),
+    0xFAFAFA: (_DARK, _RED),
+    0x050505: (_WHITE, _RED),
+    0x050005: (_WHITE, _RED),
+    0xE3A900: (_WHITE, _DARK),
+    0x026BBA: (_WHITE, _DARK),
+    0x951A1D: (_WHITE, _DARK),
+    0x97A1B8: (_DARK,),
+    0x434552: (_WHITE,),
+}
+# Cars whose second colour is chosen for each paint, {paint: its second colours, a palette entry each} (the user, 2026-12-28: light on dark paints,
+# dark on light ones, bright ones both). The smart's is its safety cell (`body_3`, all of it masked in the texture; the car's data has one colour
+# for it). The Grand Sport's stripes are of the game database's own pairs (Combo_Colors_Exceptions; 20 with its greys, the palette holds 16);
+# one white for all of them was lost on the white car.
+SECOND_COLOURS = {
+    "sma_fortwo_12": {
+        0x73AECF: (_WHITE, _BLACK),
+        0xB0BD75: (_WHITE, _BLACK),
+        0xBF190F: (_WHITE, _BLACK),
+        0x212121: (_WHITE,),
+        0x8C8A85: (_WHITE,),
+        0xE0E6ED: (_BLACK,),
+        0xEDF2F5: (_BLACK,),
+    },
+    "che_corvettegs_10": _GRAND_SPORT,
+    "che_corvettegsc_10": _GRAND_SPORT,
+}
+
+
+def second_colours(gamedb, media: str) -> dict[int, tuple] | None:
+    """{paint sequence: its second colours} of a SECOND_COLOURS car, for paint.forza_colours: all of them on the first row of a paint, none on
+    its repeats. None for the other cars, and for a car with a paint the table does not have."""
+    table = SECOND_COLOURS.get(media.lower())
+    if table is None or not gamedb:
+        return None
+    db = sqlite3.connect(f"file:{gamedb}?mode=ro", uri=True)
+    try:
+        rows = db.execute(
+            "SELECT k.Sequence, k.RGB FROM Combo_Colors k JOIN Data_Car c ON c.Id = k.Ordinal WHERE lower(c.MediaName) = lower(?) "
+            "ORDER BY k.Sequence",
+            (media,),
+        ).fetchall()
+    finally:
+        db.close()
+    out, seen = {}, set()
+    for sequence, rgb in rows:
+        rgb &= 0xFFFFFF
+        if rgb not in table:
+            return None
+        out[sequence] = () if rgb in seen else table[rgb]
+        seen.add(rgb)
+    return out or None
+
+
 # TODO(fit): all three chosen, not derived. Forza picks the route per draw with StripeColor.w, and where it gets that value is not decoded yet
 # (research/livery-next.md, "Stripe colour per paint").
 PLAIN_STRIPE = 0.85  # share of the masked texels that must be near their median for the stripe to be of one colour
