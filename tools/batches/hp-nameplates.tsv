@@ -59,6 +59,14 @@ BEN_ContinentalSS_10	50686
 KOE_Agera_11	5065f	
 NIS_370Z_10	8b8fb	
 BMW_Z4_11	8b8fd	
+# only in Hot Pursuit Remastered (the user, 2026-12-28)
+LAM_SestoElemento_11	10f5fc	
+LAM_Countach_88	10f5f3	
+LAM_DiabloSV_97	10f5fb	
+POR_959_87	10f5ff	
+POR_911GT2_12	104257	
+POR_911Turbo_82	10f600	
+BUG_VeyronSS_11	1042e1	
 # made from the game's own Gallardo (custom/gallardo.py)
 LAM_GallardoLP5502VB_09	50674	
 LAM_GallardoLP5604_08	50675	

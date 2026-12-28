@@ -149,9 +149,7 @@ PON_G8GXP_09	auto	G8
 PON_GTO_06	0	
 PON_TransAm_02	auto	TRANS AM
 PON_TransAmGTA_87	0	
-POR_911GT2_12	auto	911
 POR_911SportClassic_10	0	
-POR_911Turbo_82	0	911
 POR_944Turbo_89	auto	944
 POR_996GT1_98	0	
 POR_996GT3_04	auto	911
@@ -214,3 +212,10 @@ FIA_131AbarthStradale_80	0	131
 REN_Clio_03	1	
 TOY_2000GT_69	-	
 TOY_MR2SC_89	0[53-100,0-100]	
+LAM_SestoElemento_11	-	
+LAM_Countach_88	-	
+LAM_DiabloSV_97	-	
+POR_959_87	-	
+POR_911GT2_12	-	
+POR_911Turbo_82	-	
+BUG_VeyronSS_11	-	

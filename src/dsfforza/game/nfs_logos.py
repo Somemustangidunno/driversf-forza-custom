@@ -36,8 +36,9 @@ def table() -> dict[str, tuple[int | str, str]]:
 
 
 @cache
-def _logos(game: Path) -> dict[int, np.ndarray]:
-    """{the last digits of its id: RGBA, cut to what is drawn} of the logos the table names"""
+def _logos(game: Path, again: Path | None = None) -> dict[int, np.ndarray]:
+    """{the last digits of its id: RGBA, cut to what is drawn} of the logos the table names; those the 2010 game does not have (its later
+    cars': the Sesto Elemento, the 959 ...) from the Remastered in the folder `again`"""
     wanted, out = {logo for logo, _ in table().values()}, {}
     for path in sorted((game / "UI" / "IMAGES").glob("*/*.BNDL")):
         for r in nfs_car.read(path):
@@ -51,6 +52,16 @@ def _logos(game: Path) -> dict[int, np.ndarray]:
                 out[number] = rgba[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1].copy()
         if len(out) == len(wanted):
             break
+    for path in sorted((again / "UI").glob("**/*.BNDL")) if again and len(out) < len(wanted) else ():
+        for r in nfs_car.read(path):
+            number = r.id & 0xFFFFFFFF
+            if r.type != nfs_car.TEXTURE or number not in wanted or number in out:
+                continue
+            (kind,), (w, h) = struct.unpack_from("<I", r.blocks[0], 0x2C), struct.unpack_from("<2H", r.blocks[0], 0x34)
+            if kind == B8G8R8A8 and (w, h) == SIZE:
+                rgba = np.frombuffer(r.blocks[1], np.uint8, w * h * 4).reshape(h, w, 4)[..., [2, 1, 0, 3]]
+                ys, xs = np.nonzero(rgba[..., 3] >= SEEN)
+                out[number] = rgba[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1].copy()
     return out
 
 
@@ -135,7 +146,7 @@ def nameplate(media: str, model: str, variant: str | None = None):
     if entry and isinstance(entry[0], str):
         return _forza_badge(*entry[0].split(":"), entry[1])
     game = nfs_hp.game_folder() if entry else None
-    rgba = _logos(game).get(entry[0]) if game else None
+    rgba = _logos(game, nfs_hp.remastered_folder()).get(entry[0]) if game else None
     if rgba is None:
         return None
     width, height = gui.EMBLEM_PLATE_BOX
