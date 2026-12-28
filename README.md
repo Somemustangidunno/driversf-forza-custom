@@ -11,7 +11,7 @@ primarily AI made
 
 **SFPD police cars** (`install.cmd --police`; the list is `tools/batches/police.txt`)
 - 196 police versions of the ported cars in a lore friendly livery
-- Classified in 3 categories: [10] traffic, [28] sports, [39] interceptor
+- Classified in 3 categories: [71] traffic, [62] sports, [63] interceptor
 - Performance boost for the police vehicles
 - Felony level based cars [traffic at 1-4, sports 3-4, interceptor 5-6]
 
