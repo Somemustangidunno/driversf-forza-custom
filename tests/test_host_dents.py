@@ -4,8 +4,9 @@ import unittest
 
 import numpy as np
 
+from dsfforza.convert.damage.hierarchy_gen import Box, _host_part, _host_votes
 from dsfforza.convert.damage.host_dents import HostDents
-from dsfforza.convert.damage.parts import crumbs, skin_under
+from dsfforza.convert.damage.parts import crumbs, on_panel, skin_under
 
 
 def _skin(moved):
@@ -80,6 +81,40 @@ class HostDentsTest(unittest.TestCase):
         )
         self.assertEqual(hits.tolist(), [2, -1, -1])
         np.testing.assert_allclose(shares[0] @ tris[0], [1, 0.5, -0.5])
+
+    def test_a_door_takes_all_its_pieces(self):
+        def piece(z0, z1, y0, y1, x=1.0):
+            pts = np.array([[x, y0, z0], [x, y1, z0], [x, y1, z1], [x, y0, z0], [x, y1, z1], [x, y0, z1]], float)
+            return pts, Box((x, y0, z0), (x, y1, z1)), (z1 - z0) * (y1 - y0)
+
+        # the door's upper half, its lower half, the sill (longer than the door), a piece that touches nothing
+        comps = [piece(0, 1, 0.4, 0.8), piece(0, 1, 0.0, 0.4), piece(-0.5, 1.5, -0.2, 0.0), piece(0.2, 0.8, 1.2, 1.5)]
+        votes = [(np.full(2, r), np.full(2, a / 2)) for r, (_, _, a) in zip((31, 38, 38, 38), comps, strict=True)]
+        used = set()
+        _, pts, box = _host_part(comps, votes, 31, used)
+        self.assertEqual((used, len(pts), box.lo[1], box.hi[1]), ({0, 1}, 12, 0.0, 0.8))
+
+    def test_a_vans_side_is_no_door(self):
+        class Host:
+            def roles_at(self, tris, lo, hi):
+                return np.where(tris.mean(1)[:, 2] > 0, 31, 54)
+
+        def strip(*z):
+            pts = np.concatenate([[[1, 0, a], [1, 1, a], [1, 0, a + 0.1]] for a in z]).astype(float)
+            return pts, None, 0.1
+
+        votes = _host_votes([strip(-0.4, -0.3, -0.2), strip(-0.3, 0.1, 0.2)], (Host(), None, None), 2)
+        self.assertEqual([r.tolist() for r, _ in votes], [[54, 54, 54], [31, 31, 31]])
+
+    def test_a_handle_on_the_door(self):
+        tris, _ = _skin(self.moved)
+        handle = tris * [0, 0.05, 0.05] + [1.01, 0, 0]
+        points = np.concatenate([tris, handle, handle + [0, 3, 0]]).reshape(-1, 3)
+        door, chassis = (1, 1), (0, 0)
+        labels, comps = [door] * 2 + [chassis] * 4, np.array([0, 0, 1, 1, 2, 2])
+        self.assertEqual(
+            on_panel(labels, {}, points, np.arange(18).reshape(-1, 3), comps, chassis, {door}), {2: door, 3: door}
+        )
 
 
 if __name__ == "__main__":

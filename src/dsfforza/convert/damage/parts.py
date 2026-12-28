@@ -24,6 +24,7 @@ from dsfforza.convert.damage.core import DOORS
 SWINGS = DOORS + (33, 34)  # roles that swing on vanilla cars (doors, front wings)
 PART_SHARE = 0.6  # share of a component's area its panel vote needs to take it whole
 PART_MIN_AREA = 0.15  # m2 of whole components a door or wing needs to be a Forza part
+ON_PANEL = 0.8  # share of a small loose component's triangles over a door or wing for it to belong there
 
 
 def part_components(keys: list) -> list[int]:
@@ -381,3 +382,31 @@ def skin_under(points: np.ndarray, tris: np.ndarray) -> tuple[np.ndarray, np.nda
             hits[n] = ok[np.abs(at[ok]).argmax()]
             shares[n] = share[hits[n]]
     return hits, shares
+
+
+def on_panel(
+    labels: list,
+    moved: dict[int, tuple],
+    points: np.ndarray,
+    faces: np.ndarray,
+    comps: np.ndarray,
+    chassis,
+    swings: set,
+) -> dict[int, tuple]:
+    """{triangle: panel} for the small chassis components that touch nothing but lie on one of `swings` (a door's handle)."""
+    labels = [moved.get(n, pair) for n, pair in enumerate(labels)]
+    corner = points[faces]
+    areas = 0.5 * np.linalg.norm(np.cross(corner[:, 1] - corner[:, 0], corner[:, 2] - corner[:, 0]), axis=1)
+    small = np.bincount(comps, weights=areas)[comps] < PART_MIN_AREA
+    loose = np.array([n for n in np.flatnonzero(small).tolist() if labels[n] == chassis], dtype=int)
+    skin = np.array([n for n, pair in enumerate(labels) if pair in swings and not (small[n] and n in moved)], dtype=int)
+    if not len(loose) or not len(skin):
+        return {}
+    hits, _ = skin_under(corner[loose].mean(axis=1), corner[skin])
+    out: dict[int, tuple] = {}
+    for comp in np.unique(comps[loose]).tolist():
+        own = comps[loose] == comp
+        votes = Counter(labels[skin[h]] for h in hits[own].tolist() if h >= 0)
+        if votes and votes.most_common(1)[0][1] >= ON_PANEL * int(own.sum()):
+            out.update(dict.fromkeys(loose[own].tolist(), votes.most_common(1)[0][0]))
+    return out

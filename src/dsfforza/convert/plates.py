@@ -2474,6 +2474,8 @@ NO_FRONT_PLATE = frozenset(
         "vau_astra_12",
         "vau_vx220_04",
         "vip_viper_13",
+        "vw_beetle_66",  # the 1200 and the 1500: the user, 2026-12-28
+        "vw_beetle_68",
         "vw_corrado_95",
         "vw_golfgti_10",
         "vw_sciroccos_81",

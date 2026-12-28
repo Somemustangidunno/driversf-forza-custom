@@ -737,6 +737,11 @@ def _pick_side_component(
     return (best[1], best[2], best[3]) if best is not None else None
 
 
+VAN_DOOR = 0.8  # m behind the front axle: a van's front door begins before this
+LONG_DOOR = 0.25  # share of a two-door car's door that lies over a four-door host's front one
+PART_ENDS = 0.02  # m: how far another piece of a door may reach past the ends of its main one
+
+
 def _host_votes(components, host, doors: int) -> list[tuple[np.ndarray, np.ndarray]]:
     """Per component (roles, areas) of its triangles: the role of the host's skin that lies nearest."""
     if host is None or not components:
@@ -744,33 +749,84 @@ def _host_votes(components, host, doors: int) -> list[tuple[np.ndarray, np.ndarr
     dents, lo, hi = host
     tris = [pts.reshape(-1, 3, 3) for pts, _, _ in components]
     roles = np.split(dents.roles_at(np.concatenate(tris), lo, hi), np.cumsum([len(t) for t in tris])[:-1])
-    if doors < 4:  # (a long door on a four-door host)
-        roles = [np.where(r == 54, 31, np.where(r == 55, 32, r)) for r in roles]
-    return [
-        (r, 0.5 * np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1))
-        for r, t in zip(roles, tris, strict=True)
+    areas = [0.5 * np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1) for t in tris]
+    if doors < 4:  # a long door on a four-door host lies over both of its doors (a van's side only over the rear one)
+        for front, rear in ((31, 54), (32, 55)):
+            roles = [
+                np.where(r == rear, front, r) if a[r == front].sum() >= LONG_DOOR * a.sum() else r
+                for r, a in zip(roles, areas, strict=True)
+            ]
+    return list(zip(roles, areas, strict=True))
+
+
+def _rest_of_part(components, taken: list[int], used: set[int]) -> list[int]:
+    """The other pieces of a door or wing, marked used: a crease splits a Forza skin into components (the EB110's door has two, one above the
+    other). They touch the part, face the same side and do not reach past its ends; with half a door left on the body it tore when it swung open."""
+
+    def spots(pts: np.ndarray) -> set:
+        return set(map(tuple, np.rint(pts * 2000.0).astype(np.int64).tolist()))
+
+    def side(pts: np.ndarray) -> float:
+        t = pts.reshape(-1, 3, 3)
+        n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+        return float(np.abs(n[:, 0]).sum() / max(np.linalg.norm(n, axis=1).sum(), 1e-12))
+
+    own = np.concatenate([components[n][0] for n in taken])
+    z0, z1, sign = own[:, 2].min() - PART_ENDS, own[:, 2].max() + PART_ENDS, np.sign(own[:, 0].mean())
+    seen, added = spots(own), []
+    todo = [
+        n
+        for n, (pts, box, _) in enumerate(components)
+        if n not in used and box.lo[2] >= z0 and box.hi[2] <= z1 and box.centre[0] * sign > 0 and side(pts) >= 0.5
     ]
+    grown = True
+    while grown:
+        grown = False
+        for n in [n for n in todo if n not in used]:
+            mine = spots(components[n][0])
+            if len(mine & seen) >= 2:  # (an edge)
+                used.add(n)
+                added.append(n)
+                seen |= mine
+                grown = True
+    return added
 
 
 def _host_part(components, votes, role: int, used: set[int]) -> tuple[int, np.ndarray, Box] | None:
     """The components that are mostly this role by ``votes``; of a body without shut lines there, the triangles that are."""
     whole, loose, best = [], [], (0.0, -1)
+    taken: list[int] = []
     for n, (roles, areas) in enumerate(votes):
         if n in used:
             continue
         hit = roles == role
         if (area := float(areas[hit].sum())) >= PART_SHARE * float(areas.sum()):
             whole.append(components[n][0])
+            taken.append(n)
             best = max(best, (area, n))
         elif hit.any():
             loose.append((components[n][0].reshape(-1, 3, 3)[hit], float(areas[hit].sum())))
     if best[0] >= PART_MIN_AREA:
-        pts = np.concatenate(whole)
+        used.update(taken)
+        pts = np.concatenate([*whole, *(components[n][0] for n in _rest_of_part(components, taken, used))])
     elif sum(a for _, a in loose) >= PART_MIN_AREA:
         pts = np.concatenate([t for t, _ in loose]).reshape(-1, 3)
     else:
         return None
     return best[1], pts, Box(tuple(pts.min(axis=0).tolist()), tuple(pts.max(axis=0).tolist()))
+
+
+def _side_part(components, votes, role: int, sign: float, z_lo: float, z_hi: float, body_box: Box, used: set[int]):
+    """A door or wing: by the host's skin, else the largest component in its place, unless little of that lies over the host's (a van's side
+    is no front door)."""
+    if (hit := _host_part(components, votes, role, used)) is not None:
+        return hit
+    hit = _pick_side_component(components, sign, z_lo, z_hi, body_box, used)
+    if hit is not None and votes:
+        roles, areas = votes[hit[0]]
+        if areas[roles == role].sum() < LONG_DOOR * areas.sum():
+            return None
+    return hit
 
 
 def _detect_doors_and_wings(
@@ -802,27 +858,27 @@ def _detect_doors_and_wings(
     y_mid_hi = body_box.lo[1] + 0.68 * body_box.size[1]
     y_door_hi = body_box.lo[1] + 0.85 * body_box.size[1]
 
+    # a van's cab is short: no car's front door lies over its own, and its long side is none
+    aside = {n for n, (_, box, _) in enumerate(comps) if box.hi[2] < front_z - VAN_DOOR} if has_side_doors else set()
+    used |= aside
     if doors >= 2:
         fd_z_lo = mid_z - 0.10 * wb if doors == 4 else rear_z + 0.15 * wb
         fd_z_hi = front_z - 0.18 * wb
         for role, sign in ((31, 1.0), (32, -1.0)):
-            hit = _host_part(comps, votes, role, used) or _pick_side_component(
-                comps, sign, fd_z_lo - 0.15, fd_z_hi + 0.15, body_box, used
-            )
+            hit = _side_part(comps, votes, role, sign, fd_z_lo - 0.15, fd_z_hi + 0.15, body_box, used)
             if hit is not None:
                 used.add(hit[0])
                 panel_pts[role], panels[role] = hit[1], hit[2]
             else:
                 x0, x1 = (half_w * 0.72, half_w) if sign > 0 else (-half_w, -half_w * 0.72)
                 panels[role] = Box((x0, y_lo, fd_z_lo), (x1, y_door_hi, fd_z_hi))
+    used -= aside
 
     if doors >= 4:
         rd_z_lo = rear_z - 0.05 * wb
         rd_z_hi = mid_z - 0.05 * wb
         for role, sign in ((54, 1.0), (55, -1.0)):
-            hit = _host_part(comps, votes, role, used) or _pick_side_component(
-                comps, sign, rd_z_lo - 0.15, rd_z_hi + 0.15, body_box, used
-            )
+            hit = _side_part(comps, votes, role, sign, rd_z_lo - 0.15, rd_z_hi + 0.15, body_box, used)
             if hit is not None:
                 used.add(hit[0])
                 panel_pts[role], panels[role] = hit[1], hit[2]
@@ -834,9 +890,7 @@ def _detect_doors_and_wings(
         sd_z_lo = rear_z + 0.05 * wb
         sd_z_hi = mid_z + 0.05 * wb
         for role, sign in ((52, 1.0), (53, -1.0)):
-            hit = _host_part(comps, votes, role, used) or _pick_side_component(
-                comps, sign, sd_z_lo - 0.15, sd_z_hi + 0.15, body_box, used
-            )
+            hit = _side_part(comps, votes, role, sign, sd_z_lo - 0.15, sd_z_hi + 0.15, body_box, used)
             if hit is not None:
                 used.add(hit[0])
                 panel_pts[role], panels[role] = hit[1], hit[2]
@@ -844,9 +898,7 @@ def _detect_doors_and_wings(
     fw_z_lo = front_z - 0.22 * wb
     fw_z_hi = min(body_box.hi[2], front_z + 0.28 * wb)
     for role, sign in ((33, 1.0), (34, -1.0)):
-        hit = _host_part(comps, votes, role, used) or _pick_side_component(
-            comps, sign, fw_z_lo, fw_z_hi, body_box, used
-        )
+        hit = _side_part(comps, votes, role, sign, fw_z_lo, fw_z_hi, body_box, used)
         if hit is not None:
             used.add(hit[0])
             panel_pts[role], panels[role] = hit[1], hit[2]
