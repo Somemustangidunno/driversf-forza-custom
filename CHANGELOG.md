@@ -2,13 +2,17 @@
 
 The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's full notes and the cars it rebuilds).
 
+## v1.1.0b
+
+- "Losing the cops in ..." really takes the time it shows: every escape was over after 20 s (the fix for it was in the pursuits where you are the cop).
+- The time out of sight by felony level is 20, 22, 25, 32, 40 and 45 s (was meant to be 20 to 60).
+
 ## v1.1.0a
 
 - Number plates back in their places (Ferrari F430, BMW 135i, Hummer H1, MR2, Sport Quattro ...): a setting for them was ignored since the rebase.
 - The same car in two games or liveries has its plates in the same place (M5, M6, Z4, DB9, Fairlady Z, Transit, Focus RS); the M5's is full size again.
 - No front plates on Forza Motorsport 3's own editions and the SVT Raptor; none at all on the Koenigsegg CCGT.
 - The 430 Scuderia is called F430 Scuderia.
-- "Losing the cops in ..." really takes the time of the felony level (20 to 60 s): the fix for it was in the pursuits where you are the cop.
 
 ## v1.1.0
 

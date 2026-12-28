@@ -1561,7 +1561,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +--   radius: how near a unit must be to keep him in sight (the game's 110 m), outsideRadiusTime: the cooldown, s out of sight until the escape (20).
 +FelonyRework_visionByLevel = { 500, 575, 650, 750, 850, 950 }
 +FelonyRework_sightByLevel = { 110, 115, 120, 130, 140, 150 }
-+FelonyRework_cooldownByLevel = { 20, 25, 30, 40, 50, 60 }
++FelonyRework_cooldownByLevel = { 20, 22, 25, 32, 40, 45 }
 +-- Busted: in 5 s as before (the user's call), by units a little further away (45 m, it was 35), and only a car that really is stopping
 +-- (6 m/s, 13 mph; it was 10 m/s, 22 mph)
 +FelonyRework_bustedTime, FelonyRework_bustedRadius, FelonyRework_bustedMinSpeed = 5, 45, 6
