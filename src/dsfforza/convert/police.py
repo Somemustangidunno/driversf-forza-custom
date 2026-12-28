@@ -156,9 +156,17 @@ def _positions(section, sub) -> np.ndarray:
     return np.array([pool[i].position for i in used], dtype=np.float64) if used else np.zeros((0, 3))
 
 
-def car_frame(sections):
+def _open_window(door_poly) -> np.ndarray:
+    """The window an open car's drawn door would have: the four corners of its top edge, from end to end, and the same a hand higher."""
+    zs, top = [p[0] for p in door_poly], max(p[1] for p in door_poly)
+    z0, z1 = min(zs), max(zs)
+    return np.array([[0.0, top, z0], [0.0, top, z1], [0.0, top + 0.1, z1], [0.0, top + 0.1, z0]])
+
+
+def car_frame(sections, door_poly=None):
     """The car's measurements from its glass (finest LOD): door box (z_front, z_rear, y_sill, y_belt) and roof
-    (z of the windscreen top, z of the rear glass top, y of the roof, half width), or None without a windscreen."""
+    (z of the windscreen top, z of the rear glass top, y of the roof, half width), or None without a windscreen.
+    door_poly: the drawn door of a car with its top down (no side glass, the Z4 sDrive28i): its window stands on that door's top."""
     low = np.inf
     side = {"F": [], "M": [], "R": []}
     left_glass = []
@@ -186,7 +194,13 @@ def car_frame(sections):
                 ws = p
             elif s.name.lower() == "glassr":
                 rg = p
-    if ws is None and border is not None and left_glass:  # a windscreen that is no piece of its own (the Apollo): its printed border
+    if not left_glass and door_poly:
+        g = _open_window(door_poly)
+        left_glass.append(("glassLF", g))
+        left_tris[id(g)] = g[[[0, 1, 2], [0, 2, 3]]]
+    if (
+        ws is None and border is not None and left_glass
+    ):  # a windscreen that is no piece of its own (the Apollo): its printed border
         ahead = border[border[:, 2] < max(float(g[:, 2].mean()) for _name, g in left_glass)]
         ws = ahead if len(ahead) else None
     if (
@@ -466,6 +480,29 @@ FOLLOW_LODS = (
 )  # the LODs that copy the finest LOD's white (see follow_finest); the door finder and the livery shapes work on the others
 FOLLOW_RES = 0.001  # m: the sampling grid of that copy
 NO_WHITE = ("mirror", "wing", "spoiler", "trunk", "hood", "bumper")  # sections the white never goes on
+
+
+def drop_pieces(sections, boxes):
+    """The sections without the pictures stuck on the car's sides that a police car does not have ("drop" in the car's livery entry: the
+    Carrera RS's script, the Cayman R's PORSCHE band): [{"material", "zm", "ym"}], the triangles of that material whose middle is in the box."""
+    for box in boxes:
+        (z0, z1), (y0, y1) = box["zm"], box["ym"]
+        out = []
+        for section in sections:
+            subs = []
+            for sub in section.subsections:
+                if sub.material == box["material"] and len(sub.indices):
+                    pool = section.vertices_for(sub)
+                    keep = []
+                    for tri in sub.triangles():
+                        _x, y, z = np.mean([pool[i].position for i in tri], axis=0)
+                        if not (z0 <= z <= z1 and y0 <= y <= y1):
+                            keep.extend(tri)
+                    sub = dataclasses.replace(sub, index_type=4, indices=keep)
+                subs.append(sub)
+            out.append(dataclasses.replace(section, subsections=subs))
+        sections = out
+    return sections
 
 
 BLACK_TRIM = "dsf_panel~0E0E10"  # a flat dark cell: the police black
@@ -1825,10 +1862,10 @@ BAR_WIDTH_SHARE = 0.9  # of the roof's half width where the bar stands
 BAR_ROOF_DROP = 0.10  # m: the roof's edge is where its top surface is this far below its highest
 
 
-def lightbar(sections, lods, frame, assets, bar_forward=BAR_FORWARD, bar_lift=0.0):
+def lightbar(sections, lods, frame, assets, bar_forward=BAR_FORWARD, bar_lift=0.0, bar_y=None):
     """The vanilla cop's lightbar on the roof, scaled to the roof's width: (sections police_siren0..5, one per
     siren lamp so each can carry its light, [siren dicts: section, position, direction, flags in the sections'
-    space]) or None."""
+    space]) or None. bar_y: the height (m) its feet stand at on a car with no roof under it (the Z4 sDrive28i's roll hoops)."""
 
     def thin(
         p,
@@ -1854,7 +1891,9 @@ def lightbar(sections, lods, frame, assets, bar_forward=BAR_FORWARD, bar_lift=0.
     across = roof_heights(sections, cross, np.full(len(cross), zc0))
     if np.isfinite(across).any():
         near = across >= np.nanmax(across) - BAR_ROOF_DROP
-        while near.sum() < 3 and np.isfinite(across[~near]).sum() >= 3:  # an aerial (the Aygo's), not the roof: under 10 cm wide
+        while (
+            near.sum() < 3 and np.isfinite(across[~near]).sum() >= 3
+        ):  # an aerial (the Aygo's), not the roof: under 10 cm wide
             across[near] = np.nan
             near = across >= np.nanmax(across) - BAR_ROOF_DROP
         roof_half = float(np.abs(cross[near]).max())
@@ -1879,6 +1918,8 @@ def lightbar(sections, lods, frame, assets, bar_forward=BAR_FORWARD, bar_lift=0.
     heights = roof_heights(sections, xs, zs) if xs else np.array([])
     heights = heights[np.isfinite(heights)]
     base = (float(heights.min()) if len(heights) else frame["roof_y"]) - 0.004 + bar_lift
+    if bar_y is not None:
+        base = bar_y
     by_module: dict = {}
     for p, nrm, rgb in bar:
         # the bar is the vanilla one (+z forward, +x left); Forza space has its front at -z and Placement turns it 180 degrees
@@ -2091,6 +2132,8 @@ def star_decals(sections, lods, frame, assets, paint_x):
         surface = door_surface(
             sections, frame, paint_x, lods=(max(lod, 1),), region=(zc - reach, zc + reach, yc - reach, yc + reach)
         )
+        if frame.get("star_bridge"):
+            surface = _bridged(surface, frame["star_bridge"], (zc - reach, zc + reach, yc - reach, yc + reach))
         for attempt in range(
             5
         ):  # a door that is all creases: the tolerance is eased until the badge is within its LOD's share, at last not split at all
@@ -2178,6 +2221,27 @@ def door_surface(sections, frame, paint_x, lods=(1,), region=None):
                 x = np.where(inside, sign * (l1 * a[:, 0, 0] + l2 * a[:, 1, 0] + l3 * a[:, 2, 0]), -np.inf).max(1)
                 out[k : k + 256] = np.where(np.isfinite(x), x, out[k : k + 256])
         return out
+
+    return at
+
+
+def _bridged(surface, reach, region, step=0.004):
+    """`surface` with its gaps up to 2 * reach high closed: a sticker lies across the 512 TR's strakes, not down between them. Read once
+    on a grid over `region` (z0, z1, y0, y1): ribs are many triangles, and the badge's fit asks for the surface many thousand times."""
+    zs, ys = np.arange(region[0], region[1] + step, step), np.arange(region[2] - reach, region[3] + reach + step, step)
+    zz, yy = np.meshgrid(zs, ys)
+    n = round(reach / step)
+    grids = {}
+    for sign in (1, -1):
+        g = np.pad(surface(sign, zz.ravel(), yy.ravel()).reshape(zz.shape), ((n, n), (0, 0)), mode="edge")
+        grids[sign] = np.lib.stride_tricks.sliding_window_view(g, 2 * n + 1, axis=0).max(-1)
+
+    def at(sign, z, y):
+        fz = np.clip((np.atleast_1d(np.asarray(z, dtype=float)) - zs[0]) / step, 0, len(zs) - 1.001)
+        fy = np.clip((np.atleast_1d(np.asarray(y, dtype=float)) - ys[0]) / step, 0, len(ys) - 1.001)
+        a, b = fz.astype(int), fy.astype(int)
+        u, v, g = fz - a, fy - b, grids[sign]
+        return (g[b, a] * (1 - u) + g[b, a + 1] * u) * (1 - v) + (g[b + 1, a] * (1 - u) + g[b + 1, a + 1] * u) * v
 
     return at
 
@@ -2356,7 +2420,8 @@ def apply(sections, archive=None, kind="regular", tweaks=None, agency=None):
     agency = agency or "sfpd"
     global _wall_facing  # noqa: PLW0603
     _wall_facing = (tweaks or {}).get("wall_facing")
-    frame = car_frame(sections)
+    sections = drop_pieces(sections, (tweaks or {}).get("drop", ()))
+    frame = car_frame(sections, (tweaks or {}).get("door_poly"))
     if frame is None:
         return sections, {"kind": kind, "agency": agency, "white_triangles": 0, "lightbar": False, "star": False}
     assets = vanilla_assets(archive)
@@ -2394,6 +2459,7 @@ def apply(sections, archive=None, kind="regular", tweaks=None, agency=None):
             assets,
             (tweaks or {}).get("bar_forward", BAR_FORWARD),
             (tweaks or {}).get("bar_lift", 0.0),
+            (tweaks or {}).get("bar_y"),
         )
     sirens = list(bar[1]) if bar is not None else []
     if bar is not None:
@@ -2404,6 +2470,7 @@ def apply(sections, archive=None, kind="regular", tweaks=None, agency=None):
     )  # (tweaks: a smaller badge on a small door, the badge moved along the door)
     frame["star_dz"] = (tweaks or {}).get("star_dz", 0.0)
     frame["star_dy"] = (tweaks or {}).get("star_dy", 0.0)  # (the badge moved up or down the door, m)
+    frame["star_bridge"] = (tweaks or {}).get("star_bridge", 0.0)  # (m: gaps between ribs the badge lies across)
     if agency == "fbi":
         sections, more, moved = police_agency.fbi_livery(sections, lods, frame, paint_x)
         extra.extend(more)
