@@ -1127,14 +1127,15 @@ POLICE_POT = { spoolCap = 40, extra = { 265, 118 },  -- the Corvette and the SWA
 		"interceptor", "sports", "interceptor", "sports", "regular", "interceptor", "sports", "interceptor",
 		"sports", "regular", "interceptor", "sports" },
 	-- With categories (police.txt's [pool/category] sections, 2026-12-17) the deal is a fixed number of each instead of `order`, so every
-	-- session has a car of every kind: 20 cars (5 regular, 7 sports, 8 interceptor), SUVs included (ensureSuvs adds none then).
+	-- session has a car of every kind: 21 cars (7 regular, 6 sports, 8 interceptor), SUVs included (ensureSuvs adds none then); 23 with
+	-- the two extras (24 were fine, 25 were not).
 	quota = {
-		regular = { saloon = 2, compact = 1, classic = 1, suv = 1 },
-		sports = { saloon = 2, coupe = 3, muscle = 1, suv = 1 },
+		regular = { saloon = 2, compact = 1, city = 1, coupe = 1, classic = 1, suv = 1 },
+		sports = { saloon = 2, coupe = 2, muscle = 1, suv = 1 },
 		interceptor = { gt = 2, super = 3, hyper = 2, suv = 1 },
 	},
 	categories = {  -- the deal's order within a pool (Lua tables have none)
-		regular = { "saloon", "compact", "classic", "suv" },
+		regular = { "saloon", "compact", "coupe", "city", "classic", "suv" },
 		sports = { "saloon", "coupe", "muscle", "suv" },
 		interceptor = { "gt", "super", "hyper", "suv" },
 	} }
