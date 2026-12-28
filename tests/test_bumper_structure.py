@@ -56,5 +56,25 @@ class BumperStructure(unittest.TestCase):
         self.assertGreater(panels[36].lo[2], 1.5)
 
 
+class NamedByPlace(unittest.TestCase):
+    def sections(self, front_z: float, rear_z: float):
+        from dsfforza.formats.carbin import Section, Vertex
+
+        def one(name, z):
+            pool = [Vertex((x, 0.0, z), (0.0, 0.0), (0.0, 0.0), (0.0, 1.0, 0.0)) for x in (0.0, 1.0, 2.0)]
+            return Section(name, (0, 0, 0), (0, 0, 0), (0, 0, 0), lod_vertices=pool)
+
+        return [one("bumperFrameF", front_z), one("body", 0.0), one("bumperFrameR", rear_z)]
+
+    def test_swapped_frames(self):
+        from dsfforza.convert.forza2dsf.car import named_by_place
+
+        self.assertEqual(
+            [s.name for s in named_by_place(self.sections(2.0, -2.0))], ["bumperFrameR", "body", "bumperFrameF"]
+        )
+        right = self.sections(-2.0, 2.0)
+        self.assertIs(named_by_place(right), right)
+
+
 if __name__ == "__main__":
     unittest.main()

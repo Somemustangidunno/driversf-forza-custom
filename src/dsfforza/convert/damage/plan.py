@@ -75,6 +75,7 @@ from dsfforza.convert.damage.parts import (
     PART_MIN_AREA,
     PART_SHARE,
     SWINGS,
+    border_shares,
     crumbs,
     in_door_card,
     on_panel,
@@ -1048,6 +1049,9 @@ def _remap_host_free_field(f: HostField, moved: np.ndarray) -> HostField:
     return out
 
 
+BUMPER_DEPTH = 1.0  # m: how far from its end of the car a bumper reaches at most
+BUMPER_BLEND = 0.08  # m from the rest of the body over which its skin behind a bumper takes on the bumper's crush
+NOSE_REACH = 0.3  # m behind the front edge of the doors: nothing of the nose lies farther back
 PLATE_CLEAR = 0.004  # m: a crushed car's number plate stands this much farther off the skin
 
 
@@ -2990,8 +2994,8 @@ class DamagePlan:
             ride = rides.get((pair, *q))
             if ride is None:
                 continue
-            if isinstance(ride, np.ndarray):
-                disp[n] = ride
+            if isinstance(ride[0], float):  # a share of the bumper's movement
+                disp[n] = ride[0] * ride[1] + (1 - ride[0]) * disp[n]
                 continue
             corners, share = ride
             moved = np.array([self._disp(f, pair, tuple(c)) for c in corners.tolist()])
@@ -3009,6 +3013,7 @@ class DamagePlan:
         line = self._dents.nose_line(self.forza_box.lo, self.forza_box.hi, self._door_line())
         if line is None:
             return
+        ahead = {p.pair for p in self.panels_with((33, 34, 37))}
         pools: dict[int, list] = {}
         for section in sections:
             if section.name.lower() == "interior" or not hasattr(section, "vertices_for"):
@@ -3020,9 +3025,15 @@ class DamagePlan:
                 if not len(tris):
                     continue
                 z = self._get_placed_pool(section, sub, pools, self.place.dy, self.place.dz)[1][1][:, 2]
-                for k in np.flatnonzero(z[tris].mean(axis=1) > line).tolist():
+                middle = z[tris].mean(axis=1)
+                for k in np.flatnonzero(middle > line).tolist():
                     if out.get((id(sub), k)) == self.chassis:
                         out[(id(sub), k)] = nose
+                for k in np.flatnonzero(
+                    middle < line - NOSE_REACH
+                ).tolist():  # a sill in one piece with a wing (the Vanquish's)
+                    if out.get((id(sub), k)) in ahead:
+                        out[(id(sub), k)] = self.chassis
 
     def _bumper_structure(self, sections, lod: int, out) -> None:
         """The structure drawn behind a bumper skin goes with that bumper (the SFPD fork): on the front structure or
@@ -3039,6 +3050,8 @@ class DamagePlan:
             {"front": self._first((37,)) or self.chassis, "rear": self.chassis} if self._dents is not None else bumpers
         )
         behind: dict[str, list[np.ndarray]] = {"front": [], "rear": []}
+        skins: dict[str, list[np.ndarray]] = {"front": [], "rear": []}  # the body's own skin inside a bumper's box
+        beside: list[np.ndarray] = []  # the rest of the body
         pools: dict[int, list] = {}
 
         def keep(kind: str, section, sub, faces: np.ndarray) -> None:
@@ -3061,7 +3074,13 @@ class DamagePlan:
             ]
             if pts:
                 arr = np.array(pts)
-                boxes[kind] = (arr.min(axis=0), arr.max(axis=0))
+                lo, hi = arr.min(axis=0), arr.max(axis=0)
+                if self._dents is not None:  # (Forza's front is at -z; the M6's bumper has the sills with it)
+                    if kind == "front":
+                        hi[2] = min(hi[2], lo[2] + BUMPER_DEPTH)
+                    else:
+                        lo[2] = max(lo[2], hi[2] - BUMPER_DEPTH)
+                boxes[kind] = (lo, hi)
         if boxes:
             for section in sections:
                 if section_rule(section.name)[0] != "nearest" or not hasattr(section, "vertices_for"):
@@ -3077,6 +3096,7 @@ class DamagePlan:
                         pool = section.vertices_for(sub)
                         pool_pts = (pool, np.array([v.position for v in pool], dtype=float))
                     cents = pool_pts[1][t_arr].mean(axis=1)
+                    outside = np.ones(len(t_arr), dtype=bool)
                     for kind, (lo, hi) in boxes.items():
                         inside = np.all((cents >= lo) & (cents <= hi), axis=1)
                         ks = [k for k in np.flatnonzero(inside).tolist() if (id(sub), k) in out]
@@ -3085,7 +3105,13 @@ class DamagePlan:
                             ks = [k for k in ks if out[(id(sub), k)] in own]
                         for k in ks:
                             out[(id(sub), k)] = stays[kind]
-                        keep(kind, section, sub, t_arr[ks])
+                        if self._dents is not None and ks:
+                            outside[ks] = False
+                            placed = self._get_placed_pool(section, sub, pools, self.place.dy, self.place.dz)[1][1]
+                            skins[kind].append(placed[np.unique(t_arr[ks])])
+                    if self._dents is not None and outside.any():
+                        placed = self._get_placed_pool(section, sub, pools, self.place.dy, self.place.dz)[1][1]
+                        beside.append(placed[np.unique(t_arr[outside])])
         for section in sections:
             for sub in section.subsections:
                 tag = getattr(sub, "exposed", None)
@@ -3102,7 +3128,16 @@ class DamagePlan:
                 at = np.concatenate(chunks)
                 moved = self._dent(35 if kind == "front" else 36, at)
                 for q, d in zip(np.rint(at * POSITION_UNITS).astype(int).tolist(), moved, strict=True):
-                    rides[(stays[kind], *q)] = d
+                    rides[(stays[kind], *q)] = (1.0, d)
+        for kind, chunks in skins.items():
+            if chunks:
+                at = np.unique(np.concatenate(chunks), axis=0)
+                shares = border_shares(at, np.concatenate(beside) if beside else np.empty((0, 3)), BUMPER_BLEND)
+                moved = self._dent(35 if kind == "front" else 36, at)
+                for q, w, d in zip(
+                    np.rint(at * POSITION_UNITS).astype(int).tolist(), shares.tolist(), moved, strict=True
+                ):
+                    rides.setdefault((stays[kind], *q), (w, d))
 
     def _split_mirror_bases(self, sections, lod: int, out: dict, per_section: dict) -> None:
         """Leave each mirror's base on the panel it is mounted on, so that only the head

@@ -431,3 +431,17 @@ def within_reach(a: np.ndarray, b: np.ndarray, reach: float) -> bool:
         if near and float(((b[near] - p) ** 2).sum(axis=1).min()) <= reach * reach:
             return True
     return False
+
+
+def border_shares(points: np.ndarray, beside: np.ndarray, width: float) -> np.ndarray:
+    """0 for the points that are also in `beside` (the neighbours' skin), rising smoothly to 1 at `width` from the nearest of those."""
+    here, there = (np.rint(a * 2000.0).astype(np.int64) for a in (points, beside))
+    keys = set(map(tuple, there.tolist()))
+    border = points[[tuple(k) in keys for k in here.tolist()]]
+    if not len(border):
+        return np.ones(len(points))
+    out = np.empty(len(points))
+    for i in range(0, len(points), 512):
+        out[i : i + 512] = np.sqrt(((points[i : i + 512, None] - border[None]) ** 2).sum(axis=2).min(axis=1))
+    out = np.clip(out / width, 0.0, 1.0)
+    return out * out * (3 - 2 * out)

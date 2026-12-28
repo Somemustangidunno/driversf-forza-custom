@@ -5,7 +5,7 @@ from __future__ import annotations
 import struct
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -174,6 +174,20 @@ def _has_tyre(wheel_sections) -> bool:
     )
 
 
+def named_by_place(sections: list) -> list:
+    """The bumper frames under their right names: the M6 of 2013, the Vanquish of 2013 and the RUF Yellowbird have the front one as
+    "bumperFrameR" and the rear one as "bumperFrameF" (Forza's front is at -z). They took the other bumper's damage and stuck out of a crushed
+    nose."""
+    ends = {}
+    for s in sections:
+        if (name := s.name.lower()) in ("bumperframef", "bumperframer") and len(s.lod_vertices):
+            ends[name] = float(carbin.pool_arrays(s.lod_vertices)[0][:, 2].mean())
+    if not (ends.get("bumperframef", -1.0) > 0 > ends.get("bumperframer", 1.0)):
+        return sections
+    other = {"bumperframef": "bumperFrameR", "bumperframer": "bumperFrameF"}
+    return [replace(s, name=other[s.name.lower()]) if s.name.lower() in other else s for s in sections]
+
+
 def load_car(folder: Path, name: str, gamedb: Path | None = None, *, variant_wheels: bool = False) -> ForzaCar:
     """The car's main carbin. The wheel is its `wheel` section; without one, the
     vanilla variant of a `wheela`/`wheelb` pair (the Minis), else the `wheel` section
@@ -188,7 +202,7 @@ def load_car(folder: Path, name: str, gamedb: Path | None = None, *, variant_whe
     path = find_file(folder, f"{name}.carbin")
     if path is None:
         raise FileNotFoundError(f"{name}.carbin not in {folder}")
-    sections = window_lenses(carbin.parse(path.read_bytes()))
+    sections = named_by_place(window_lenses(carbin.parse(path.read_bytes())))
     db = gamedb if gamedb is not None else cached_gamedb(folder)
     vanilla = vanilla_sections(sections, name=name, gamedb=db)
     wheel = [s for s in sections if s.name == "wheel"]
