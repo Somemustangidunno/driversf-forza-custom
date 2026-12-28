@@ -135,11 +135,17 @@ class HostDentsTest(unittest.TestCase):
             return [[[1, y0, z0], [1, y1, z0], [1, y1, z1]], [[1, y0, z0], [1, y1, z1], [1, y0, z1]]]
 
         # a door, the piece at its rear edge that touches it, one beyond the shut line
-        points = np.array(square(0, 1, 0, 1) + square(1, 1.01, 0.1, 0.3) + square(0.2, 0.4, 1.05, 1.2), float).reshape(-1, 3)
-        points = np.concatenate([points, np.array([[1, 1, 0.1], [1, 1, 0.3], [1, 0.9, 0.1]], float)])  # (the door's own edge there)
+        points = np.array(square(0, 1, 0, 1) + square(1, 1.01, 0.1, 0.3) + square(0.2, 0.4, 1.05, 1.2), float).reshape(
+            -1, 3
+        )
+        points = np.concatenate(
+            [points, np.array([[1, 1, 0.1], [1, 1, 0.3], [1, 0.9, 0.1]], float)]
+        )  # (the door's own edge there)
         door, chassis = (1, 1), (0, 0)
         labels, comps = [door] * 2 + [chassis] * 4 + [door], np.array([0, 0, 1, 1, 2, 2, 3])
-        self.assertEqual(inside_panel(labels, points, np.arange(21).reshape(-1, 3), comps, chassis, {door}), {2: door, 3: door})
+        self.assertEqual(
+            inside_panel(labels, points, np.arange(21).reshape(-1, 3), comps, chassis, {door}), {2: door, 3: door}
+        )
 
 
 if __name__ == "__main__":

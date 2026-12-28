@@ -698,6 +698,57 @@ def vanilla_sections(
     return [_without_stray_lods(s, box) for s in keep] if box is not None else keep
 
 
+def without_seated_driver(sections: list[carbin.Section]) -> list[carbin.Section]:
+    """The sections without the low-poly driver Forza models into a seat of its traffic cars (the Transit, the Camry): DSF seats its own. The
+    figure is the biggest connected piece of a seat, on each LOD, and of more triangles than the car's whole other seat (70 to 2228 against
+    8 to 196 on the 14 cars that have one). For cars with a stub cockpit only: a race car's one real seat outweighs its other one too."""
+    import dataclasses
+
+    import numpy as np
+
+    from dsfforza.convert.damage.plan import _tri_components
+
+    def triangles(section, lod):
+        """(points (n, 3, 3), the subsection and triangle each is)."""
+        pts, at = [], []
+        for k, sub in enumerate(section.subsections):
+            if sub.lod == lod:
+                pool = section.vertices_for(sub)
+                for n, tri in enumerate(sub.triangles()):
+                    pts.append([getattr(pool[i], "position", pool[i]) for i in tri])
+                    at.append((k, n))
+        return np.array(pts, dtype=float).reshape(-1, 3, 3), at
+
+    seats = {s.name.lower(): s for s in sections if s.name.lower() in ("seatl", "seatr")}
+    if len(seats) < 2:
+        return sections
+    out = {}
+    for name, other in (("seatl", "seatr"), ("seatr", "seatl")):
+        seat, gone = seats[name], defaultdict(set)
+        for lod in {sub.lod for sub in seat.subsections}:
+            pts, at = triangles(seat, lod)
+            whole = len(triangles(seats[other], lod)[1])
+            if not whole or len(at) <= 2 * whole:
+                continue  # (a seat like the other one)
+            piece = max(_tri_components(pts, 0.0005), key=len)
+            if len(piece) > whole:
+                for i in piece:
+                    gone[at[i][0]].add(at[i][1])
+        if gone:
+            subs = [
+                dataclasses.replace(
+                    sub,
+                    index_type=4,
+                    indices=[i for n, tri in enumerate(sub.triangles()) if n not in gone[k] for i in tri],
+                )
+                if k in gone
+                else sub
+                for k, sub in enumerate(seat.subsections)
+            ]
+            out[id(seat)] = dataclasses.replace(seat, subsections=subs)
+    return [out.get(id(s), s) for s in sections]
+
+
 STRAY_REACH = 0.5  # m: a LOD whose box lies this far outside the car's (its finest LOD's) is stray geometry
 
 

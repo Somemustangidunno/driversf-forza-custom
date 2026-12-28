@@ -145,6 +145,7 @@ for_mustanggt_05  noroof  # Ford Mustang GT (2005)
 she_gt500_07  regular  # Ford Shelby GT500 (2007)
 pon_gto_06  regular  # Pontiac GTO (2006)
 for_mustangsvtcobrar_93  regular  # Ford SVT Cobra R (1993)
+for_mustangcobrar_00  regular  # Ford SVT Cobra R (2000)
 
 [sports/suv]
 bmw_x5m_11  suv  # BMW X5 M (2011)

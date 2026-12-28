@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from dsfforza.convert.forza2dsf.materials import vanilla_sections
+from dsfforza.convert.forza2dsf.materials import vanilla_sections, without_seated_driver
 from dsfforza.convert.forza2dsf.wheels import ROTOR_CARBINS
 from dsfforza.formats import carbin
 
@@ -188,6 +188,15 @@ def named_by_place(sections: list) -> list:
     return [replace(s, name=other[s.name.lower()]) if s.name.lower() in other else s for s in sections]
 
 
+def _stub_cockpit(folder: Path, name: str) -> bool:
+    """Whether the car is one of Forza's traffic cars: it has no cockpit carbin, or one of
+    placeholder boxes (cockpit.fit.is_stub)."""
+    from dsfforza.convert.cockpit.fit import is_stub
+
+    path = find_file(folder, f"{name}_cockpit.carbin")
+    return path is None or is_stub(carbin.parse(path.read_bytes()))
+
+
 def load_car(folder: Path, name: str, gamedb: Path | None = None, *, variant_wheels: bool = False) -> ForzaCar:
     """The car's main carbin. The wheel is its `wheel` section; without one, the
     vanilla variant of a `wheela`/`wheelb` pair (the Minis), else the `wheel` section
@@ -205,6 +214,8 @@ def load_car(folder: Path, name: str, gamedb: Path | None = None, *, variant_whe
     sections = named_by_place(window_lenses(carbin.parse(path.read_bytes())))
     db = gamedb if gamedb is not None else cached_gamedb(folder)
     vanilla = vanilla_sections(sections, name=name, gamedb=db)
+    if _stub_cockpit(folder, name):
+        vanilla = without_seated_driver(vanilla)
     wheel = [s for s in sections if s.name == "wheel"]
     if not wheel:
         # Minis (`AUS_MiniCooperS_65`, `AUS_ShowCaseMiniCooperS_65`) store `wheela`/`wheelb`.
