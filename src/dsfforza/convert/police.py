@@ -512,6 +512,24 @@ def keep_black(sections, boxes):
     return out
 
 
+def black_parts(sections, parts):
+    """The sections with the trims in `parts` ("black_parts" in the car's livery entry: [[section, material]]) as police black: the DeLorean's
+    grey plastic nose and tail."""
+    if not parts:
+        return sections
+    wanted = {(name.lower(), material) for name, material in parts}
+    return [
+        dataclasses.replace(
+            s,
+            subsections=[
+                dataclasses.replace(sub, material=BLACK_TRIM) if (s.name.lower(), sub.material) in wanted else sub
+                for sub in s.subsections
+            ],
+        )
+        for s in sections
+    ]
+
+
 def drop_pieces(sections, boxes):
     """The sections without the pictures stuck on the car's sides that a police car does not have ("drop" in the car's livery entry: the
     Carrera RS's script, the Cayman R's PORSCHE band): [{"material", "zm", "ym"}], the triangles of that material whose middle is in the box."""
@@ -1643,7 +1661,11 @@ def fill_pick(frame, box, facing=None):
         lo, hi = pts.min(1), pts.max(1)  # a triangle that reaches into the shape is cut to it, whatever its middle
         hit = (np.abs(pts[:, :, 0]).mean(1) > 0.4) & (n[:, 0] * np.sign(pts[:, :, 0].mean(1)) >= facing)
         hit &= (hi[:, 2] > z0) & (lo[:, 2] < z1) & (hi[:, 1] > y0) & (lo[:, 1] < y1)
-        return (_skin_only(pool, tris, set(np.flatnonzero(hit).tolist())), ()) if hit.any() else None
+        if not hit.any():
+            return None
+        chosen = set(np.flatnonzero(hit).tolist())
+        # "wall_facing" of -1 or less: every face in the shape, those under another too (the channels between the 512 TR's strakes)
+        return (chosen if facing <= -1 else _skin_only(pool, tris, chosen)), ()
 
     return pick
 
@@ -2163,7 +2185,8 @@ def star_decals(sections, lods, frame, assets, paint_x):
             sections, frame, paint_x, lods=(max(lod, 1),), region=(zc - reach, zc + reach, yc - reach, yc + reach)
         )
         if frame.get("star_bridge"):
-            surface = _bridged(surface, frame["star_bridge"], (zc - reach, zc + reach, yc - reach, yc + reach))
+            half = size / 2
+            surface = _bridged(surface, frame["star_bridge"], (zc - half, zc + half, yc - half, yc + half))
         for attempt in range(
             5
         ):  # a door that is all creases: the tolerance is eased until the badge is within its LOD's share, at last not split at all
@@ -2255,23 +2278,28 @@ def door_surface(sections, frame, paint_x, lods=(1,), region=None):
     return at
 
 
-def _bridged(surface, reach, region, step=0.004):
-    """`surface` with its gaps up to 2 * reach high closed: a sticker lies across the 512 TR's strakes, not down between them. Read once
-    on a grid over `region` (z0, z1, y0, y1): ribs are many triangles, and the badge's fit asks for the surface many thousand times."""
-    zs, ys = np.arange(region[0], region[1] + step, step), np.arange(region[2] - reach, region[3] + reach + step, step)
-    zz, yy = np.meshgrid(zs, ys)
+def _bridged(surface, reach, region, step=0.01):
+    """One flat plane over `surface` in `region` (z0, z1, y0, y1), for the badge of a ribbed door: a stiff sign that lies across the 512 TR's
+    strakes, not a film that follows each. The plane is the ribs' own (fitted to the surface with its gaps up to 2 * reach high closed),
+    moved out until no rib stands through it."""
+    zz, yy = np.meshgrid(
+        np.arange(region[0], region[1] + step, step), np.arange(region[2] - reach, region[3] + reach + step, step)
+    )
     n = round(reach / step)
-    grids = {}
+    planes = {}
     for sign in (1, -1):
-        g = np.pad(surface(sign, zz.ravel(), yy.ravel()).reshape(zz.shape), ((n, n), (0, 0)), mode="edge")
-        grids[sign] = np.lib.stride_tricks.sliding_window_view(g, 2 * n + 1, axis=0).max(-1)
+        g = surface(sign, zz.ravel(), yy.ravel()).reshape(zz.shape)
+        top = np.lib.stride_tricks.sliding_window_view(np.pad(g, ((n, n), (0, 0)), mode="edge"), 2 * n + 1, axis=0).max(
+            -1
+        )
+        a = np.column_stack([np.ones(zz.size), zz.ravel(), yy.ravel()])
+        plane = np.linalg.lstsq(a, top.ravel(), rcond=None)[0]
+        plane[0] += float((top.ravel() - a @ plane).max())
+        planes[sign] = plane
 
     def at(sign, z, y):
-        fz = np.clip((np.atleast_1d(np.asarray(z, dtype=float)) - zs[0]) / step, 0, len(zs) - 1.001)
-        fy = np.clip((np.atleast_1d(np.asarray(y, dtype=float)) - ys[0]) / step, 0, len(ys) - 1.001)
-        a, b = fz.astype(int), fy.astype(int)
-        u, v, g = fz - a, fy - b, grids[sign]
-        return (g[b, a] * (1 - u) + g[b, a + 1] * u) * (1 - v) + (g[b + 1, a] * (1 - u) + g[b + 1, a + 1] * u) * v
+        c, along, up = planes[sign]
+        return c + along * np.atleast_1d(np.asarray(z, dtype=float)) + up * np.atleast_1d(np.asarray(y, dtype=float))
 
     return at
 
@@ -2451,6 +2479,7 @@ def apply(sections, archive=None, kind="regular", tweaks=None, agency=None):
     global _wall_facing  # noqa: PLW0603
     _wall_facing = (tweaks or {}).get("wall_facing")
     sections = drop_pieces(sections, (tweaks or {}).get("drop", ()))
+    sections = black_parts(sections, (tweaks or {}).get("black_parts", ()))
     sections = keep_black(sections, (tweaks or {}).get("black", ()))
     frame = car_frame(sections, (tweaks or {}).get("door_poly"))
     if frame is None:

@@ -8,10 +8,17 @@ from dsfforza.convert import police
 
 
 class Bridge(unittest.TestCase):
-    def test_a_gap_between_two_ribs_is_closed(self):
-        ribs = lambda sign, z, y: np.where(np.abs(((np.asarray(y) + 0.025) % 0.05) - 0.025) < 0.005, 0.95, 0.90)  # noqa: E731, ARG005
+    def test_the_badge_is_flat_over_the_ribs(self):
+        def ribs(_sign, z, y):
+            return (
+                0.9
+                + 0.1 * np.asarray(z)
+                + np.where(np.abs(((np.asarray(y) + 0.025) % 0.05) - 0.025) < 0.006, 0.05, 0.0)
+            )
+
+        z, y = np.linspace(-0.1, 0.1, 21), np.linspace(0, 0.2, 21)
         at = police._bridged(ribs, 0.035, (-0.1, 0.1, 0.0, 0.2))
-        np.testing.assert_allclose(at(1, np.zeros(21), np.linspace(0, 0.2, 21)), 0.95)
+        np.testing.assert_allclose(at(1, z, y), 0.95 + 0.1 * z, atol=1e-6)
 
 
 class OpenCar(unittest.TestCase):
