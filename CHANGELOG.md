@@ -5,6 +5,7 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 ## v1.1.0c
 
 - The red circles round the police on the minimap show how far the units really see: they shrink while you hide and grow with the felony level and the helicopter.
+- With Cross in the pursuit the units see 15% further (not while you hide).
 
 ## v1.1.0b
 

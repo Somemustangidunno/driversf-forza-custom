@@ -38,7 +38,7 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
        if not isMissionActive() and not gameStatus.onlineSession then
          addUserUpdateFunction("FelonyRework_AddCopTables", FelonyRework_checkPlayerCopCar, 120)
  	  end
-@@ -305,6 +312,75 @@
+@@ -305,6 +312,85 @@
      print(count .. " CHASERS WERE ACIVE WITHIN FELONY RADIUS!")
    end
    return count
@@ -48,26 +48,29 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
 +-- the felony's radius is raised by FelonyRework_airSupportScale (settings sent to the engine with Chase/Getaway.SetSettings).
 +FelonyRework_airSupportFile = "Common\\UserLuaScripts\\felonyrework\\airsupport.txt"
 +FelonyRework_airSupportScale = 1.5
-+FelonyRework_airSupportApplied = false  -- or what is applied: "air" or "hidden", and the felony level it is applied at
++FelonyRework_airSupportApplied = false  -- or what is applied: "air", "hidden", "cross", and the felony level it is applied at
 +-- While the player hides (the escape's countdown runs) the units see a little less than at felony level 1 (sight 110 m, vision 500 m:
 +-- FelonyRework_sightByLevel, FelonyRework_visionByLevel), at any level; seen again, they have their level's back. Not under the helicopter:
 +-- it keeps them informed.
 +FelonyRework_hiddenSight, FelonyRework_hiddenVision = 100, 450
++-- Cross in the pursuit: the units see a little further, on top of the helicopter's when both are there; not while the player hides.
++FelonyRework_crossSightScale = 1.15
 +function FelonyRework_isHiding()
 +  -- the countdown is an update function of the game's own, removed however it ends (seen, escaped, busted)
 +  return Getaway.IsAGetawayActive() and not isMissionActive() and userUpdateFunctions.escapeCountdown ~= nil
 +    and localPlayer.primaryFelony.settings.getawayMode == "Cop"
 +end
 +
-+function FelonyRework_airSupportSettings(defaults, on, hidden)
++function FelonyRework_airSupportSettings(defaults, on, hidden, cross)
 +  local settings = {}
 +  for key, value in pairs(defaults) do
 +    settings[key] = value
 +  end
-+  if on then
++  local scale = (on and FelonyRework_airSupportScale or 1) * (cross and FelonyRework_crossSightScale or 1)
++  if scale ~= 1 then
 +    for _, key in ipairs({"radius", "chaserCountHudDisplayRadius", "felErngRadius"}) do
 +      if type(settings[key]) == "number" then
-+        settings[key] = settings[key] * FelonyRework_airSupportScale
++        settings[key] = settings[key] * scale
 +      end
 +    end
 +  elseif hidden then
@@ -91,7 +94,8 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
 +  -- took every level's cooldown, sight and vision back to the lowest (2026-12-28).
 +  local level = getaway and felony_getaway.getCurrentHeatLevel() or 0
 +  local hidden = not on and FelonyRework_isHiding()
-+  local applied = on and "air " .. level or hidden and "hidden " .. level
++  local cross = getaway and not hidden and not isMissionActive() and crossVehicle ~= nil
++  local applied = (on or hidden or cross) and (on and "air " or hidden and "hidden " or "") .. (cross and "cross " or "") .. level
 +  local before = FelonyRework_airSupportApplied
 +  if applied == before then
 +    return
@@ -99,22 +103,28 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
 +  FelonyRework_airSupportApplied = applied
 +  if getaway then
 +    local settings = type(felony_getaway.Heat) == "table" and felony_getaway.Heat[level] or felony_getaway.defaultGetawaySettings
-+    Getaway.SetSettings(target, FelonyRework_airSupportSettings(settings, on, hidden))
++    Getaway.SetSettings(target, FelonyRework_airSupportSettings(settings, on, hidden, cross))
 +  else
 +    Chase.SetSettings(target, FelonyRework_airSupportSettings(felony_chase.defaultChaseSettings, on))
 +  end
-+  if on or before and before:sub(1, 3) == "air" then
++  local function had(what)
++    return before and before:find(what, 1, true) ~= nil
++  end
++  if on or had("air") then
 +    print("[AirSupport] helicopter " .. (on and "on station: felony radius x" .. FelonyRework_airSupportScale or "gone: felony radius back to normal"))
 +  end
 +  if hidden then
 +    print("[Vision] hidden: the units see "..tostring(FelonyRework_hiddenSight).." m, patrols "..tostring(FelonyRework_hiddenVision).." m (level "..level..")")
-+  elseif before and before:sub(1, 6) == "hidden" then
++  elseif had("hidden") then
 +    print("[Vision] " .. (on and "the helicopter keeps the units informed" or "seen: the units see as far as before"))
++  end
++  if not hidden and cross ~= (had("cross") or false) then
++    print("[Vision] Cross " .. (cross and "is here: the units see x" .. FelonyRework_crossSightScale or "is gone"))
 +  end
  end
  
  function FelonyRework_getDistanceBetweenGameVehicles(vehicle1, vehicle2, debugMsg)
-@@ -603,7 +679,7 @@
+@@ -603,7 +689,7 @@
  	    felony_getaway.heatTable["Heat4"] = false
  	    felony_getaway.heatTable["Heat5"] = false
  	    felony_getaway.heatTable["Heat6"] = false
@@ -123,7 +133,7 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
        elseif heatArg == 3 then
          felony_getaway.heatTable["Heat0"] = false
  	    felony_getaway.heatTable["Heat1"] = false
-@@ -611,7 +687,7 @@
+@@ -611,7 +697,7 @@
  	    felony_getaway.heatTable["Heat4"] = false
  	    felony_getaway.heatTable["Heat5"] = false
  	    felony_getaway.heatTable["Heat6"] = false
@@ -132,7 +142,7 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
        elseif heatArg == 4 then
          felony_getaway.heatTable["Heat0"] = false
  	    felony_getaway.heatTable["Heat1"] = false
-@@ -619,7 +695,7 @@
+@@ -619,7 +705,7 @@
  	    felony_getaway.heatTable["Heat3"] = false
  	    felony_getaway.heatTable["Heat5"] = false
  	    felony_getaway.heatTable["Heat6"] = false
@@ -141,7 +151,7 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
        elseif heatArg == 5 then
          felony_getaway.heatTable["Heat0"] = false
  	    felony_getaway.heatTable["Heat1"] = false
-@@ -627,7 +703,7 @@
+@@ -627,7 +713,7 @@
  	    felony_getaway.heatTable["Heat3"] = false
  	    felony_getaway.heatTable["Heat4"] = false
  	    felony_getaway.heatTable["Heat6"] = false 
@@ -150,7 +160,7 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
        elseif heatArg == 6 then
          felony_getaway.heatTable["Heat0"] = false
  	    felony_getaway.heatTable["Heat1"] = false
-@@ -635,7 +711,7 @@
+@@ -635,7 +721,7 @@
  	    felony_getaway.heatTable["Heat3"] = false
  	    felony_getaway.heatTable["Heat4"] = false
  	    felony_getaway.heatTable["Heat5"] = false
@@ -159,7 +169,7 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
  	  end
  	elseif heatArg == felony_getaway.getCurrentHeatLevel() then
        print("FELONY LEVEL WAS ALREADY " ..tostring(heatArg))
-@@ -1209,7 +1285,7 @@
+@@ -1209,7 +1295,7 @@
  end
  
  function FelonyRework_checkPlayerCopCar()
@@ -168,7 +178,7 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
  	 addUserUpdateFunction("FelonyRework_CopControlChecking", FelonyRework_controlCheck, 1200)
     elseif localPlayer.inZap or localPlayer.inCutsceneOrIcam or localPlayer.currentVehicle.model_id ~= 62 or localPlayer.currentVehicle.model_id ~= 188 or localPlayer.currentVehicle.model_id ~= 265 or localPlayer.currentVehicle.model_id ~= 302 then
        FelonyVehicleSpawnManager.ClearModelTypes()
-@@ -1236,6 +1312,8 @@
+@@ -1236,6 +1322,8 @@
  	  FelonyRework_enableInterceptorTable()
  	elseif localPlayer.currentVehicle.controlled and localPlayer.currentVehicle and localPlayer.currentVehicle.model_id == 302 and not localPlayer.inCutsceneOrIcam then
  	  FelonyRework_enableMonacoTable()
@@ -177,7 +187,7 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
    end
    removeUserUpdateFunction("FelonyRework_CopControlChecking")
    addUserUpdateFunction("FelonyRework_AddCopTables", FelonyRework_checkPlayerCopCar, 1200)
-@@ -1397,10 +1475,9 @@
+@@ -1397,10 +1485,9 @@
    end
  end
  
@@ -191,7 +201,7 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
      {
        246,
        167,
-@@ -1472,11 +1549,46 @@
+@@ -1472,11 +1559,46 @@
        62
      }
    }
