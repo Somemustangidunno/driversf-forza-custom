@@ -13,6 +13,8 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 - Hot Pursuit's open cars have their windscreen's glass from the seat too, with its cracks (13 cars; it was left out with the roof of the closed car their cockpit is from).
 - Audi R8 (2008): its side blades are black again on every paint (since v1.1.0 in the database's silver, on a light car like the body).
 - Shelby GT500 (2007): white stripes on every paint and blue ones on the white car; the grey ones are gone.
+- From the seat of Hot Pursuit's cars: their own bonnet (the cockpit's donor's stood there, or none), their own quarter windows, no strip of the closed car's seal at the Bentley's mirror.
+- Cockpits: no more holes behind see-through overlays (the Porsche 911s' passenger door; also in Forza's 997s from their next build on).
 
 ## v1.1.0c
 

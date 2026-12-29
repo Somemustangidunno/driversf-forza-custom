@@ -85,12 +85,13 @@ E7 383155, Police Interceptor Concept 380372; from Remastered the Carrera 4 GTS 
 - **Damage**: the fixes of 2026-12-28 for the Forza cars were what they lacked. At full damage the front moves 18 to 46 cm (0 to 13 before; Forza's
   cars 11 to 55), no seam of the 23 parts by more than 2 cm.
 - **Mirrors**: a borrowed cockpit brings its car's outer mirrors (`mirrorL`, `mirrorR`), and the body has its own: from the seat both stood there, on the
-  Veyron and the Gallardos side by side. The cockpit's are left out (`OUTER_MIRRORS`), as the 918, which borrows none, always was.
+  Veyron and the Gallardos side by side. The cockpit's are left out (`NOT_BORROWED`, with its bonnet since), as the 918, which borrows none, always was.
 - **Gaps beside the pillar** (from the seat, open cars): not the coupe's seals, as first thought, but the car's own outer strips with the lining missing.
   The lining is in Hot Pursuit's cabin mesh (`interior`), and the shell leaves out every section the cockpit has by name. `_frame_lining` gives it to the body.
 - **R8 Spyder's blades**: no fault. Both paint materials of its flank (0x37886a78, 0xd9b5bf70) have no colour of their own, so it is all body colour.
 - What looks pale at the foot of a pillar in a render from outside is the car's own: the R8's silver frame, the Bentley's quarter window, gloss black in the sun.
-- Open: two small holes low in the passenger's door of the 911s, seen from the seat; a small upright piece of the coupe's seal at the Bentley's mirror.
+- The holes low in the 911s' passenger door: `visible_triangles` took Forza's `badge` overlays for solid and left the panel behind them out (Forza's 997 has them too).
+  The upright piece at the Bentley's mirror was the coupe's seal (`_roofless`, CORNER_UP).
 
 ## The R8 Spyder's bumper, and the windscreen from the seat (2026-12-29)
 
@@ -101,3 +102,10 @@ E7 383155, Police Interceptor Concept 380372; from Remastered the Carrera 4 GTS 
 - `Spec.dark_frame`: the moulding round the glass is material 0x50a6ecf6, bright; it takes the gloss black of the panels beside it (0xc311fc39). The user's wish.
 - `_roofless` leaves out every window of the closed car, and the shell leaves out each section the cockpit has by name: an open car had no windscreen from
   the seat. `cabin` puts the car's own in its place.
+
+## Checking a cockpit against the outside model (the user's idea, 2026-12-29)
+
+Both models from the driver's eye, five views (the head turns 45 degrees left, 35 to 37 right): where the outside model is solid and the cockpit shows
+sky is a hole, the other way round a leftover. Seats and inside mirrors differ in every car with a borrowed cockpit. It found the missing bonnets
+(`NOT_BORROWED`). Open: the 918 beside the driver's feet (Hot Pursuit has no inner panel there, only backs of the bodywork), the Boxster Spyder at the
+driver's mirror corner, the Zonda along the passenger's door top.

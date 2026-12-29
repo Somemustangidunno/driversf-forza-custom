@@ -73,13 +73,17 @@ DARK = (14, 14, 15)
 GLOSS_BLACK = (27, 27, 27)  # Hot Pursuit's own of the panels beside the R8 Spyder's windscreen (0xc311fc39)
 MIRROR_FRAME = 0.02  # m
 POINT_UP, SPLINTER, POINTS_OVER = 0.015, 0.02, 3  # m; m across; one held by another
+CORNER_OUT, CORNER_UP = (
+    0.6,
+    0.05,
+)  # m from the middle; over the door line: the seal of the closed car behind an outer mirror
 FOOT, FRAME_DEPTH = 0.03, 0.02  # m: over the windscreen's foot; behind the glass
 HEADREST = 0.26
 RAIL_OVER_DOOR, RAIL_OUT = 0.1, 0.45  # m: over the windscreen's foot, from the middle (the head rests are nearer)
 ROOF_DEPTH = 0.06  # m: a roof lining hangs no lower than this under the windscreen's top
 COCKPIT_FILES = ("nodamage_lod0.xds", "interior_lod0.xds", "lights_lod0.xds", "carattribs.xml")
 MIRROR_HALF = 0.25  # m: an inside mirror reaches less far from the middle, a frame's lining further
-OUTER_MIRRORS = ("mirrorl", "mirrorr")  # a Forza cockpit's sections
+NOT_BORROWED = ("mirrorl", "mirrorr", "hooda")  # a Forza cockpit's sections of the outside: this car has its own
 REPEATED = 1.5  # a pattern's texture is laid over its mesh more than this often
 # repeats of the pattern each way on the sheet; the LODs that have it (the coarser are its mean colour)
 GRILLE_BLOCK, GRILLE_LODS = 2, 3
@@ -1008,6 +1012,14 @@ def _roofless(
             point = near.any(1) & (rise > POINT_UP) & (splinter | (low > belt - POINT_UP))
             for _ in range(POINTS_OVER):
                 trim |= np.isin(places, places[trim]).any(1) & point
+            # what is left of the closed car's seal between door and pillar: from under the door line up to where the rest of it is gone
+            corner = (
+                near.any(1)
+                & (np.abs(corners[..., 0]).min(1) > CORNER_OUT)
+                & (corners[..., 2].max(1) <= front + TRIM_REACH)
+            )
+            corner &= (corners[..., 1].max(1) > belt + CORNER_UP) & (low < belt + CORNER_UP)
+            trim |= corner & np.isin(places, places[trim]).any(1)
             triangles, roof = triangles[~trim], roof[~trim]
             stays, _ = _split(values[triangles[roof]], 2, front)
             flat, first = stays.reshape(-1, values.shape[1]), len(vertices)
@@ -1233,8 +1245,8 @@ def cabin(source: Path, folder: Path, name: str, body: list, *, open_top: bool) 
     for path in source.iterdir():
         if path.name.lower() in COCKPIT_FILES:
             shutil.copyfile(path, folder / path.name.lower())
-    # the body has its own outer mirrors: the other car's stood beside them, or half in them, seen from the seat
-    sections = [transform_section_lod0(s, move) for s in sections if s.name.lower() not in OUTER_MIRRORS]
+    # the body has its own: the other car's mirrors stood beside them, or half in them, seen from the seat, and its bonnet took this one's place
+    sections = [transform_section_lod0(s, move) for s in sections if s.name.lower() not in NOT_BORROWED]
     if not open_top:
         return sections
     line = _outline(body, low[1] + FOOT)
@@ -1246,10 +1258,14 @@ def cabin(source: Path, folder: Path, name: str, body: list, *, open_top: bool) 
                 mirror.append(carbin.pool_arrays(section.lod0_vertices)[0][np.unique(carbin.sub_tri_array(sub))])
     mirror = np.concatenate(mirror)
     sections = [_roofless(s, high[1] - ROOF_DEPTH, high[2] + HEADER, low[1], rim, mirror) for s in sections]
-    # _roofless leaves the closed car's windows out; this car's own windscreen in their place, or there is none seen from the seat
-    glass = next(s for s in body if s.name.lower() == "glassf")
-    own = replace(glass, subsections=[sub for sub in glass.subsections if sub.lod == 0], lod_vertices=[])
-    return [*(s for s in sections if s.name.lower() != "glassf"), own]
+    # _roofless leaves the closed car's windows out; this car's own in their place (windscreen, quarter windows), or none is seen from the seat
+    own = [
+        replace(s, subsections=[sub for sub in s.subsections if sub.lod == 0], lod_vertices=[])
+        for s in body
+        if s.name.lower().startswith("glass")
+    ]
+    names = {s.name.lower() for s in own}
+    return [*(s for s in sections if s.name.lower() not in names), *own]
 
 
 def _near(points: np.ndarray, others: np.ndarray, reach: float) -> np.ndarray:

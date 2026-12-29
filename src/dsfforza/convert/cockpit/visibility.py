@@ -3,6 +3,7 @@ visible_triangles and culling."""
 
 from __future__ import annotations
 
+import itertools
 import math
 
 import numpy as np
@@ -767,9 +768,14 @@ def _raster(parts, owner, resolution: int, depth, ids=None, chunk: int = 1 << 16
     return covered, bbox
 
 
+# See-through overlays a few millimetres over the panel they are drawn on (stitching, shading, lettering; decals.py): they hide nothing. Taken for
+# solid, they had the panel behind them left out, a hole where the overlay is clear (the Porsche 997's passenger door).
+OVERLAYS = frozenset({"badge", "badge2", "cockpit_badge", "emblem", "stripe_badge", "brake_badge"})
+
+
 def _visibility_blocks(sections: list[carbin.Section], lods: list[int] | tuple[int, ...] | None):
-    """Collect per-subsection triangle coordinates, global vertex IDs and glass mask."""
-    blocks, points, vertex_ids, glass = [], [], [], []
+    """Collect per-subsection triangle coordinates, global vertex IDs, the glass mask and the overlay mask (OVERLAYS)."""
+    blocks, points, vertex_ids, glass, overlay = [], [], [], [], []
     vertex_base = 0
     for si, s in enumerate(sections):
         want_lod = 0 if lods is None else lods[si]
@@ -788,8 +794,9 @@ def _visibility_blocks(sections: list[carbin.Section], lods: list[int] | tuple[i
                 fm.classify_cockpit(sub.material)[0] if want_lod == 0 else fm.classify(sub.material)[0]
             ) == fm.GLASS
             glass.append(np.full(len(t), is_glass))
+            overlay.append(np.full(len(t), sub.material.lower() in OVERLAYS))
         vertex_base += len(vpool)
-    return blocks, points, vertex_ids, glass, vertex_base
+    return blocks, points, vertex_ids, glass, overlay, vertex_base
 
 
 def visible_triangles(
@@ -809,7 +816,7 @@ def visible_triangles(
     triangle with a vertex within `near_keep` of an eye, plus one ring of
     neighbours (triangles sharing a vertex with a visible one) so slivers
     along visible surfaces stay. Glass (fm role glass) neither occludes nor
-    is culled. Triangles crossing a face's near plane are clipped, not
+    is culled; overlays (OVERLAYS) do not occlude. Triangles crossing a face's near plane are clipped, not
     skipped (large dash and floor triangles next to the head, the IS F's and M3's);
     triangles too small to cover a pixel
     centre count as seen when they are within `tiny_slack` (relative depth)
@@ -817,10 +824,13 @@ def visible_triangles(
     kept triangle indices}. Forza space."""
     import numpy as np
 
-    blocks, points, vertex_ids, glass, vertex_base = _visibility_blocks(sections, lods)
+    blocks, points, vertex_ids, glass, overlay, vertex_base = _visibility_blocks(sections, lods)
     if not blocks:
         return {}
     points, vertex_ids, glass = np.concatenate(points), np.concatenate(vertex_ids), np.concatenate(glass)
+    overlay = np.concatenate(overlay)
+    # what is behind an overlay is found without it, the overlay itself with it
+    through = [glass, glass | overlay] if overlay.any() else [glass]
     pts_x = np.ascontiguousarray(points[..., 0])
     pts_y = np.ascontiguousarray(points[..., 1])
     pts_z = np.ascontiguousarray(points[..., 2])
@@ -829,19 +839,19 @@ def visible_triangles(
     near_sq = near_keep * near_keep
     from dsfforza import _accel
 
-    for eye in eyes:
+    for eye, clear in itertools.product(eyes, through):
         ex, ey, ez = float(eye[0]), float(eye[1]), float(eye[2])
         rx = pts_x - ex
         ry = pts_y - ey
         rz = pts_z - ez
         seen[(rx * rx + ry * ry + rz * rz).min(axis=1) < near_sq] = True
-        if _accel.visible_triangles_eye(rx, ry, rz, glass, resolution, NEAR_PLANE, tiny_slack, seen):
+        if _accel.visible_triangles_eye(rx, ry, rz, clear, resolution, NEAR_PLANE, tiny_slack, seen):
             continue
         rel_xyz = (rx, ry, rz)
         for axis, sign in CUBE_FACES:
             ids = np.full(resolution * resolution, -1, dtype=np.int64)
             depth = np.zeros(resolution * resolution)  # 1 / z, larger is nearer
-            parts, owner = _screen_parts(rel_xyz, axis, sign, half, glass, frustum_cull=True)
+            parts, owner = _screen_parts(rel_xyz, axis, sign, half, clear, frustum_cull=True)
             covered, bbox = _raster(parts, owner, resolution, depth, ids)
             seen[ids[ids >= 0]] = True
             # A triangle that covered no pixel centre: the pixel under the centroid of
