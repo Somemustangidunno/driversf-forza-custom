@@ -79,6 +79,49 @@ class IsoTrim(unittest.TestCase):
         self.assertFalse(list(self.dir.glob("*.trimming")))
         self.assertIsNone(iso_trim.trim(self.iso, self.dir / "again", log=lambda *_: None))  # nothing more to leave out
 
+    def test_an_image_trimmed_before_keeps_its_first_original(self):
+        whole = self.iso.read_bytes()
+        backup = self.dir / "originals"
+        iso_trim.trim(self.iso, backup, log=lambda *_: None)
+        kept = iso_trim.trim(self.iso, backup, log=lambda *_: None, drop=frozenset({"media/cars/car_007.zip"}))
+        self.assertEqual(kept.read_bytes(), whole)
+        self.assertEqual([p.name for p in backup.iterdir()], ["disc.iso"])
+        left = self.read(self.iso)
+        self.assertNotIn("Media/cars/CAR_007.zip", left)
+        self.assertEqual(sum(p.startswith("Media/cars/") for p in left), 299)
+
+    def test_only_a_car_that_is_built_from_another_disc_goes(self):
+        def car(name, *games):
+            made = [
+                iso_trim.forza_roster.Source(g, g, f"media/cars/{name}.zip", 1, 1, "car", f"{g}.iso") for g in games
+            ]
+            return iso_trim.forza_roster.Car(name, made)
+
+        cars = {
+            c.name: c
+            for c in (
+                car("both", "FH1", "FM4"),
+                car("unlisted", "FH2"),
+                car("one", "FM4"),
+                car("other_build", "FH2", "FM3"),
+                car("pack", "FH2"),
+            )
+        }
+        chosen = {
+            ("all", "both", None): ("FH1.iso", "media/cars/both.zip"),
+            ("all", "one", None): ("FM4.iso", "media/cars/one.zip"),
+            ("fm3", "other_build", None): ("FM3.iso", "media/cars/other_build.zip"),  # Horizon 2's stays
+            ("all", "pack", None): ("", "a.zip::media/cars/pack/"),  # built from a DLC pack: the disc's stays
+        }
+        with unittest.mock.patch.object(iso_trim.forza_roster, "roster", return_value=(cars, [])):
+            with unittest.mock.patch.object(iso_trim, "_selection", return_value=chosen):
+                self.assertEqual(iso_trim.unused_cars([]), {("FM4.iso", "media/cars/both.zip")})
+            with (
+                unittest.mock.patch.object(iso_trim, "_selection", side_effect=[chosen, {}]),
+                self.assertRaises(ValueError),
+            ):
+                iso_trim.unused_cars([])
+
     def test_a_bad_copy_leaves_the_original_alone(self):
         whole = self.iso.read_bytes()
         with (

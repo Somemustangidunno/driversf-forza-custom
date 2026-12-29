@@ -120,7 +120,8 @@ from version 0.1.8 or earlier):
 1. Download the latest `driversf-forza-<version>.zip` from
    [this fork's Releases](https://github.com/Somemustangidunno/driversf-forza-custom/releases) and unzip it.
 2. Put your Forza `.iso` files in its `assets` folder.
-   Short of space? `t` in the menu of `install.cmd` makes them smaller (six discs: 47 to 19 GB). It checks every
+   Short of space? `t` in the menu of `install.cmd` makes them smaller (six discs: 47 to 17 GB, or 12 GB
+   without the cars that are built from another disc: then the discs only work together). It checks every
    file first and keeps the originals in `assets\originals` unless you let it delete them. A trimmed disc can't be played.
 3. **Install every mod you want first** (Felony Rework, the mod menu, any mod with its own
    `bootstrap.lua`), then close the game and double-click `install.cmd`. A mod installed after the
