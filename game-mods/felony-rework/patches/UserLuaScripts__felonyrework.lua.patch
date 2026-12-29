@@ -49,7 +49,7 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
 +FelonyRework_airSupportFile = "Common\\UserLuaScripts\\felonyrework\\airsupport.txt"
 +FelonyRework_airSupportScale = 1.5
 +FelonyRework_airSupportApplied = false  -- or what is applied: "air", "hidden", "cross", and the felony level it is applied at
-+-- While the player hides (the escape's countdown runs) the units see a little less than at felony level 1 (sight 110 m, vision 500 m:
++-- While the player hides (the escape's countdown runs) the units see a little less than at felony level 1 (sight 130 m, vision 500 m:
 +-- FelonyRework_sightByLevel, FelonyRework_visionByLevel), at any level; seen again, they have their level's back. Not under the helicopter:
 +-- it keeps them informed.
 +FelonyRework_hiddenSight, FelonyRework_hiddenVision = 100, 450
