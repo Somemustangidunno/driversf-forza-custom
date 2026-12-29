@@ -9,6 +9,9 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 - The Bugatti logo is drawn anew for its size: 30 round dots in a wider ring and plain white letters (the 50 dots of the real one were a jagged pattern).
 - Every few minutes of a pursuit (2 to 5) the traffic is back at the game's own density for 45 to 90 seconds.
 - No front plate on the Mercedes-Benz ML 63, E 63, CL 65, S65 and SLK55 (2012) AMG and the 300 SLR; the ML 63 and E 63 police cars too.
+- Hot Pursuit's R8 Spyder: the front bumper of Forza's R8 5.2 (a whole grille instead of a black board), and black round the windscreen as on the R8 GT Spyder.
+- Hot Pursuit's open cars have their windscreen's glass from the seat too, with its cracks (13 cars; it was left out with the roof of the closed car their cockpit is from).
+- Audi R8 (2008): its side blades are black again on every paint (since v1.1.0 in the database's silver, on a light car like the body).
 
 ## v1.1.0c
 

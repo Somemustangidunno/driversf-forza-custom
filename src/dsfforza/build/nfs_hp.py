@@ -123,6 +123,8 @@ CARS = {
             ((92, 62, 44),),
             cabin="aud_r8v10_10",
             open_top=True,
+            forza_bumper=True,  # (the user, 2026-12-29)
+            dark_frame=True,  # as the R8 GT Spyder's (the user, 2026-12-29)
         ),
         Spec(
             1065045,

@@ -66,6 +66,11 @@ STRIPE_COLOUR_CARS = {
 }
 
 
+# Those of them whose mask is a panel of that colour on every paint, not a stripe: the database's colour per paint (per_paint) does not reach it.
+# (The R8's blades: silver by the database, so on a white or a silver car they looked like the body.)
+FIXED_PANEL_CARS = frozenset({"aud_r8_08"})
+
+
 # Cars whose stripe mask is a paint split, not a stripe: without it the car is another car (the MC12's navy lower body, sides and tail). When a
 # build is over the size limits, the full entry (traffic, other views, the garage) takes a coarser LOD before it gives up their stripes
 # (port_car; other cars' decals and stripes give way first).
@@ -200,7 +205,7 @@ def per_paint(gamedb, media: str, sections, atlases: fm.AtlasCache) -> dict[int,
     one with an inverted mask (INVERTED_STRIPE_CARS) stays as it was."""
     from PIL import Image, ImageDraw
 
-    if media.lower() in fm.INVERTED_STRIPE_CARS:
+    if media.lower() in fm.INVERTED_STRIPE_CARS or media.lower() in FIXED_PANEL_CARS:
         return None
     try:
         db = sqlite3.connect(f"file:{gamedb}?mode=ro", uri=True)

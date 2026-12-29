@@ -92,3 +92,12 @@ E7 383155, Police Interceptor Concept 380372; from Remastered the Carrera 4 GTS 
 - What looks pale at the foot of a pillar in a render from outside is the car's own: the R8's silver frame, the Bentley's quarter window, gloss black in the sun.
 - Open: two small holes low in the passenger's door of the 911s, seen from the seat; a small upright piece of the coupe's seal at the Bentley's mirror.
 
+## The R8 Spyder's bumper, and the windscreen from the seat (2026-12-29)
+
+- `Spec.forza_bumper` (`convert/nfs_bumper.py`): the cabin car's `bumperFa`, moved as its cockpit is (`cabin_shift`). Both noses are then 0.93 m from
+  the middle, 0.11 to 0.56 m high and end at z -2.27. Its parts are nearly all one texel each: they become flat colours of the sheet, the rest cut-outs.
+  Colours are the trim shaders' (`trims.settings`, forza-materials.md). The mesh is `grille1_alpha.xds`, as Forza binds it: twice the diamonds of the
+  `grille1_s_LOD0.xds` that `grilles.py` uses.
+- `Spec.dark_frame`: the moulding round the glass is material 0x50a6ecf6, bright; it takes the gloss black of the panels beside it (0xc311fc39). The user's wish.
+- `_roofless` leaves out every window of the closed car, and the shell leaves out each section the cockpit has by name: an open car had no windscreen from
+  the seat. `cabin` puts the car's own in its place.

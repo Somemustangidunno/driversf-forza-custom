@@ -152,8 +152,8 @@ def _blend(pool, weights):
     )
 
 
-def split_section(section) -> int:
-    """Cuts the section's grille subsections (LOD 1 and coarser) at every BLOCK-th repeat of their pattern; returns the pieces
+def split_section(section, block: int = BLOCK) -> int:
+    """Cuts the section's grille subsections (LOD 1 and coarser) at every `block`-th repeat of their pattern; returns the pieces
     added. The new vertices go at the end of the section's pool; the subsection becomes a triangle list."""
     from dsfforza.formats import carbin
 
@@ -167,7 +167,7 @@ def split_section(section) -> int:
         xo, xs, yo, ys = sub.uv_transform[:4]
 
         def tuv(v, xs=xs, xo=xo, ys=ys, yo=yo):
-            return ((v.uv0[0] * xs + xo) / BLOCK, (v.uv0[1] * ys + yo) / BLOCK)
+            return ((v.uv0[0] * xs + xo) / block, (v.uv0[1] * ys + yo) / block)
 
         indices = []
         for tri in sub.triangles():

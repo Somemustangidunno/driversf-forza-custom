@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from dsfforza.convert import nfs_aero, nfs_lamps, paint, plates, police, police_agency
+from dsfforza.convert import nfs_aero, nfs_bumper, nfs_lamps, paint, plates, police, police_agency
 from dsfforza.convert.forza2dsf.car import CarDims, ForzaCar, PlateLocator, SceneInputs, tyre_centre
 from dsfforza.formats import carbin, nfs_animation, nfs_car
 from dsfforza.formats import dds as dds_fmt
@@ -70,6 +70,7 @@ TRIM_REACH, TRIM_OVER, MIRROR_REACH = (
 LIP_REACH = 0.24  # m: how far behind the glass the header of an open car ends at most
 BACK_DEPTH = 0.004  # m: behind the panel it is the back of
 DARK = (14, 14, 15)
+GLOSS_BLACK = (27, 27, 27)  # Hot Pursuit's own of the panels beside the R8 Spyder's windscreen (0xc311fc39)
 MIRROR_FRAME = 0.02  # m
 POINT_UP, SPLINTER, POINTS_OVER = 0.015, 0.02, 3  # m; m across; one held by another
 FOOT, FRAME_DEPTH = 0.03, 0.02  # m: over the windscreen's foot; behind the glass
@@ -124,6 +125,8 @@ class Spec:
     second: frozenset[int] | None = None  # two-tone paints: the paint materials in the second colour
     rear_drive: bool = False  # where `base` drives all four wheels
     open_top: bool = False  # where `cabin` has a roof: its lining is left out
+    forza_bumper: bool = False  # its front bumper is the `cabin` car's (convert/nfs_bumper.py)
+    dark_frame: bool = False  # the bright moulding round its windscreen is gloss black
     stripe_paints: bool = False  # each of its paints has a stripe colour of its own
     stripes: bool = False  # its own livery layer is the car's stripes (a police car's is its county's: left out)
     built_in_lights: bool = False  # as a police car it flashes its own red and blue lights, and gets no roof bar
@@ -1140,6 +1143,24 @@ def _back_sides(sections: dict[str, carbin.Section], uv: tuple[float, float]) ->
             _panel(interior, sub.lod, corners[shown][:, ::-1], uv, BACK_DEPTH)
 
 
+def _dark_frame(sections: dict[str, carbin.Section], uv: tuple[float, float]) -> None:
+    """The bright moulding round the windscreen in the flat colour at `uv`."""
+    line = _outline(sections.values(), _windscreen(list(sections.values()))[0][1])
+    rim = np.concatenate([a + (b - a) * np.linspace(0, 1, 12)[:, None] for (a, _), (b, _) in itertools.pairwise(line)])
+    body = sections["body"]
+    for sub in list(body.subsections):
+        triangles = carbin.sub_tri_array(sub)
+        if sub.material != "chrome" or not len(triangles):
+            continue
+        corners = carbin.pool_arrays(body.vertices_for(sub))[0][triangles]
+        frame = _near(corners.reshape(-1, 3), rim, TRIM_REACH).reshape(-1, 3).all(1)
+        if frame.any():
+            _panel(body, sub.lod, corners[frame], uv)
+            body.subsections.remove(sub)
+            if not frame.all():
+                body.subsections.append(replace(sub, index_type=4, indices=triangles[~frame].reshape(-1).tolist()))
+
+
 def _frame_lining(sections: dict[str, carbin.Section]) -> None:
     """An open car's own lining of the windscreen's frame, from the interior to the body. The cockpit entry takes the whole interior from the
     closed car's cockpit, whose trim there _roofless cuts away: from the seat there was sky between the pillar and its outer strips."""
@@ -1224,7 +1245,11 @@ def cabin(source: Path, folder: Path, name: str, body: list, *, open_top: bool) 
             if sub.lod == 0 and sub.material.startswith("mirrorMiddle") and len(sub.indices):
                 mirror.append(carbin.pool_arrays(section.lod0_vertices)[0][np.unique(carbin.sub_tri_array(sub))])
     mirror = np.concatenate(mirror)
-    return [_roofless(s, high[1] - ROOF_DEPTH, high[2] + HEADER, low[1], rim, mirror) for s in sections]
+    sections = [_roofless(s, high[1] - ROOF_DEPTH, high[2] + HEADER, low[1], rim, mirror) for s in sections]
+    # _roofless leaves the closed car's windows out; this car's own windscreen in their place, or there is none seen from the seat
+    glass = next(s for s in body if s.name.lower() == "glassf")
+    own = replace(glass, subsections=[sub for sub in glass.subsections if sub.lod == 0], lod_vertices=[])
+    return [*(s for s in sections if s.name.lower() != "glassf"), own]
 
 
 def _near(points: np.ndarray, others: np.ndarray, reach: float) -> np.ndarray:
@@ -1259,9 +1284,17 @@ def read_car(
         bare_front=plates.has_no_front_plate(spec.media),
         second=frozenset() if police or spec.second is None else spec.second,
     )
+    bumper = nfs_bumper.Bumper(cabin_from, spec.cabin) if spec.forza_bumper and cabin_from is not None else None
+    if bumper is not None:
+        bumper.plan(sheet)
     build.plan()
     build.body()
+    if bumper is not None:
+        shift = cabin_shift(cabin_from, spec.cabin, list(build.sections.values()))
+        bumper.replace(build.sections, shift, sheet, PAINT, _add)
     dark = tuple(sheet.solid(DARK, 1)[0])
+    if spec.dark_frame:
+        _dark_frame(build.sections, tuple(sheet.solid(GLOSS_BLACK, 1)[0]))
     _back_sides(build.sections, dark)
     front, rear = build.wheel("FrontLeft"), build.wheel("RearLeft")
     sheet.finish()
