@@ -54,6 +54,7 @@ FILES = (
 FOLDERS = ("src/dsfforza/", "tools/batches/", "tools/release/", "game-mods/", "tools/asi/sounds/", "tools/wheels/")
 # assets/stripe_text: the lettering and badge art the Super Snake, Jack's car and the GT500 stripes are drawn from (our own art, read by convert/stripe_text.py and super_snake.py)
 OWN_ART = "assets/stripe_text/"
+MAKER_LOGOS = "assets/maker_logos/"  # logos drawn for the badges (gui_assets.drawn_logo)
 # Never in a release, whatever is tracked: game and Forza data, captures, binaries.
 REFUSED = (".iso", ".sp", ".fchunk", ".slt", ".xex", ".dat", ".exe", ".dll", ".7z", ".chnk", ".png", ".jpg")
 ASSETS_NOTE = """Put your Forza disc images (Xbox 360 .iso files) in this folder:
@@ -73,8 +74,8 @@ def tracked(repo: Path = REPO) -> list[str]:
 
 def select(files: list[str]) -> list[str]:
     """The tracked files that go in the zip."""
-    keep = [f for f in files if f in FILES or f.startswith(FOLDERS + (OWN_ART,))]
-    bad = [f for f in keep if f.lower().endswith(REFUSED) and not f.startswith(OWN_ART)]
+    keep = [f for f in files if f in FILES or f.startswith(FOLDERS + (OWN_ART, MAKER_LOGOS))]
+    bad = [f for f in keep if f.lower().endswith(REFUSED) and not f.startswith((OWN_ART, MAKER_LOGOS))]
     if bad:
         raise SystemExit(f"refusing to package {', '.join(bad)}")
     missing = [f for f in FILES if f not in files]

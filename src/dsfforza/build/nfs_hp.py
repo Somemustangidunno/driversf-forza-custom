@@ -621,7 +621,9 @@ def images(archive: Path, spec: Spec, game: Path, isos: list[Path], backdrop, pn
     from dsfforza.game import gui_assets as gui
 
     emblem = nfs_hp.badge(game, spec)
-    if emblem is not None:
+    if (drawn := gui.drawn_logo(spec.make)) is not None:
+        logo = drawn
+    elif emblem is not None:
         logo = gui.Image(*emblem.size, bytearray(emblem.tobytes()))
     else:
         ui = gui.ForzaUI.of(isos)

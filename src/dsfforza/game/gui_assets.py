@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import functools
 import hashlib
 import io
 import itertools
@@ -3299,7 +3300,26 @@ def cached_logo_image(isos: list[Path] | None, make: str) -> tuple[bool, Image |
     return False, None
 
 
+DRAWN_LOGOS = REPO / "assets" / "maker_logos"
+
+
+@functools.lru_cache(maxsize=64)
+def drawn_logo(make: str) -> Image | None:
+    """A maker's logo drawn for the badge's 98 px (assets/maker_logos/<make>.png), in place of the games' own: Bugatti's has about 50 dots in
+    a ring 3 px wide there, and black, white and red in one DXT5 block, which holds two colours and what is between them."""
+    path = DRAWN_LOGOS / f"{make.lower().replace(' ', '-')}.png"
+    if not path.is_file():
+        return None
+    from PIL import Image as PillowImage
+
+    with PillowImage.open(path) as image:
+        rgba = image.convert("RGBA")
+    return Image(*rgba.size, bytearray(rgba.tobytes()))
+
+
 def logo_image(ui: ForzaUI, make: str) -> Image | None:
+    if (drawn := drawn_logo(make)) is not None:
+        return drawn
     ukey = getattr(ui, "_cache_key", None) if isinstance(ui, ForzaUI) else None
     ckey = (ukey, make.lower()) if ukey is not None else None
     if ckey is not None and ckey in _LOGO_IMAGE_CACHE:
@@ -5508,7 +5528,7 @@ def _build(
             kind, *rest = json.loads(key)
             if kind == "plate":
                 _TEXT_PLATES[tuple(rest)] = image
-            elif kind == "logo":
+            elif kind == "logo" and drawn_logo(rest[0]) is None:
                 logo_cache[rest[0]] = image
 
     def logos(make: str):
