@@ -708,6 +708,15 @@ Build of 17:45 with `TrafficSpawnRadius=700`, `VehicleFullDetail=1`, `TrafficDia
   never counts, so the game (or DriverNGHook) presents another way. Unfixed; FPS not measured
   here (the test VM can now measure it: `tools/wsb/guest/fps.ps1`, PresentMon).
 
+## A lane's pattern: spacing and speed (2026-12-29, confirmed-static)
+
+`0x770860` adds a road: `0x77BD90` (call at 0x770894, `esi` = the traffic manager) fills five lane patterns on its stack, 0x660 bytes each from
++8; `0x774340` sets up the lanes (`0x77DA40`: the lane's speed, lane+0x754, is pattern+0x658), `0x773DF0` builds them with `0x77CF80` (call at
+0x773E30). Pattern: +8 the number of places, +0x64C the node of their ring (first at +0x650; next at +4, place in m at +8, kind at +0xC), +0x654
+its length, +0x658 the speed, +0x65C zero for no traffic. A lane is a loop of ceil((lane + 1500 m) / length) patterns, 100 places at most
+(0x77D00B), and must be longer than the lane (`int3` at 0x77D03A). A place's position is speed x clock, modulo the loop (0x77E110), so a speed
+changed later would make every car jump. The patterns are a copy for each road: `mod_density.cpp` changes them there for its traffic jams.
+
 ## Open
 
 1. Probe numbers for the fixed radius (the user confirmed 500 m by eye: no pop-in): spawn
