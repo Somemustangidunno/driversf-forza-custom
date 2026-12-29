@@ -77,6 +77,8 @@ HEADREST = 0.26
 RAIL_OVER_DOOR, RAIL_OUT = 0.1, 0.45  # m: over the windscreen's foot, from the middle (the head rests are nearer)
 ROOF_DEPTH = 0.06  # m: a roof lining hangs no lower than this under the windscreen's top
 COCKPIT_FILES = ("nodamage_lod0.xds", "interior_lod0.xds", "lights_lod0.xds", "carattribs.xml")
+MIRROR_HALF = 0.25  # m: an inside mirror reaches less far from the middle, a frame's lining further
+OUTER_MIRRORS = ("mirrorl", "mirrorr")  # a Forza cockpit's sections
 REPEATED = 1.5  # a pattern's texture is laid over its mesh more than this often
 # repeats of the pattern each way on the sheet; the LODs that have it (the coarser are its mean colour)
 GRILLE_BLOCK, GRILLE_LODS = 2, 3
@@ -1138,6 +1140,40 @@ def _back_sides(sections: dict[str, carbin.Section], uv: tuple[float, float]) ->
             _panel(interior, sub.lod, corners[shown][:, ::-1], uv, BACK_DEPTH)
 
 
+def _frame_lining(sections: dict[str, carbin.Section]) -> None:
+    """An open car's own lining of the windscreen's frame, from the interior to the body. The cockpit entry takes the whole interior from the
+    closed car's cockpit, whose trim there _roofless cuts away: from the seat there was sky between the pillar and its outer strips."""
+    body, interior = sections["body"], sections["interior"]
+    line = _outline(sections.values(), _windscreen(list(sections.values()))[0][1] + FOOT)
+    if not line:
+        return
+    rim = np.concatenate([a + (b - a) * np.linspace(0, 1, 12)[:, None] for (a, _), (b, _) in itertools.pairwise(line)])
+    belt, kept = _windscreen(list(sections.values()))[0][1], []
+    for sub in interior.subsections:
+        triangles = carbin.sub_tri_array(sub)
+        if len(triangles):
+            pool = interior.vertices_for(sub)
+            position = carbin.pool_arrays(pool)[0]
+            corners = position[triangles]
+            near = _near(corners.reshape(-1, 3), rim, TRIM_REACH).reshape(-1, 3)
+            lining = (near & (corners[..., 1] > belt + TRIM_OVER)).any(1) & (corners[..., 1].min(1) > belt)
+            piece = _pieces(position, triangles)  # the inside mirror hangs alone in the middle: the cockpit has its own
+            wide = np.zeros(int(piece.max()) + 1)
+            np.maximum.at(wide, piece, np.abs(corners[..., 0]).max(1))
+            lining &= wide[piece] > MIRROR_HALF
+            if lining.any():
+                first = body.lod_vertices if sub.lod else body.lod0_vertices
+                used, local = np.unique(triangles[lining], return_inverse=True)
+                indices = (local.reshape(-1) + len(first)).tolist()
+                first.extend(pool[k] for k in used.tolist())
+                body.subsections.append(replace(sub, index_type=4, indices=indices))
+                if lining.all():
+                    continue
+                sub = replace(sub, index_type=4, indices=triangles[~lining].reshape(-1).tolist())
+        kept.append(sub)
+    interior.subsections[:] = kept
+
+
 def _panel(section: carbin.Section, lod: int, corners: np.ndarray, uv: tuple[float, float], depth: float = 0.0) -> None:
     """Adds flat triangles to a section, `depth` behind where they are."""
     normal = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
@@ -1176,7 +1212,8 @@ def cabin(source: Path, folder: Path, name: str, body: list, *, open_top: bool) 
     for path in source.iterdir():
         if path.name.lower() in COCKPIT_FILES:
             shutil.copyfile(path, folder / path.name.lower())
-    sections = [transform_section_lod0(section, move) for section in sections]
+    # the body has its own outer mirrors: the other car's stood beside them, or half in them, seen from the seat
+    sections = [transform_section_lod0(s, move) for s in sections if s.name.lower() not in OUTER_MIRRORS]
     if not open_top:
         return sections
     line = _outline(body, low[1] + FOOT)
@@ -1241,6 +1278,8 @@ def read_car(
         _own_dash_inside(build.sections)
         cockpit = cabin(cabin_from, folder, spec.cabin, list(build.sections.values()), open_top=spec.open_top)
     frame = _frame(build.sections) if spec.open_top and cabin_from is not None else np.zeros((0, 3, 3))
+    if len(frame):
+        _frame_lining(build.sections)
     for lod in sorted({sub.lod for sub in build.sections["body"].subsections if sub.lod <= 2 and len(frame)}):
         _panel(build.sections["body"], lod, frame, dark)
     scene = SceneInputs(cockpit, {}, colours)

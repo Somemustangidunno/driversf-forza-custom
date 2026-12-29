@@ -5,6 +5,7 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 ## Unreleased
 
 - Less traffic at higher felony levels (90, 80, 65, 50, 35 and 25%): the units crash into fewer cars. Nothing disappears: fewer cars come after the ones that are there.
+- Hot Pursuit cars: the damage fixes of v1.1.0 are in them too (the front now crumples by 18 to 46 cm at full damage, before it was 0 to 13), one outer mirror a side from the seat (the borrowed cockpit's stood beside the car's own), and no gaps beside the windscreen's pillars of the open cars.
 
 ## v1.1.0c
 
