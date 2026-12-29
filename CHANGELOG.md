@@ -2,8 +2,9 @@
 
 The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's full notes and the cars it rebuilds).
 
-## Unreleased
+## v1.1.0c
 
+- The units' sight drops 4 seconds into the cooldown, when the scanner's cooldown music starts, not at once.
 - With Cross in the pursuit the units see 30% further (it was 15%).
 - The units see further before you are out of sight: 130, 140, 150, 165, 180 and 200 m by felony level (it was 110 to 150). While you hide it stays 100 m.
 - Mod menu, World Tools: "Day Changer" goes through the game's own moods in the order of a day (clear day to dusk, fog, frozen); "Default" brings the game's own back. With `--menu-extras`; needs no other mod.
