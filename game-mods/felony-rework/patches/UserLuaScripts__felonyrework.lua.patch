@@ -54,7 +54,7 @@ diff --git a/Common/UserLuaScripts/felonyrework.lua b/Common/UserLuaScripts/felo
 +-- it keeps them informed.
 +FelonyRework_hiddenSight, FelonyRework_hiddenVision = 100, 450
 +-- Cross in the pursuit: the units see a little further, on top of the helicopter's when both are there; not while the player hides.
-+FelonyRework_crossSightScale = 1.15
++FelonyRework_crossSightScale = 1.3
 +function FelonyRework_isHiding()
 +  -- the countdown is an update function of the game's own, removed however it ends (seen, escaped, busted)
 +  return Getaway.IsAGetawayActive() and not isMissionActive() and userUpdateFunctions.escapeCountdown ~= nil
