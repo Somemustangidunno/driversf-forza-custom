@@ -8,6 +8,7 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 - Hot Pursuit cars: the damage fixes of v1.1.0 are in them too (the front now crumples by 18 to 46 cm at full damage, before it was 0 to 13), one outer mirror a side from the seat (the borrowed cockpit's stood beside the car's own), and no gaps beside the windscreen's pillars of the open cars.
 - The Bugatti logo is drawn anew for its size: 30 round dots in a wider ring and plain white letters (the 50 dots of the real one were a jagged pattern).
 - Every few minutes of a pursuit (2 to 5) the traffic is back at the game's own density for 45 to 90 seconds.
+- No front plate on the Mercedes-Benz ML 63, E 63, CL 65, S65 and SLK55 (2012) AMG and the 300 SLR; the ML 63 and E 63 police cars too.
 
 ## v1.1.0c
 

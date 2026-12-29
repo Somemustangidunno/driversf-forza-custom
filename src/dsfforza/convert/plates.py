@@ -2214,6 +2214,12 @@ NO_FRONT_PLATE = frozenset(
         "fia_131abarthstradale_80",
         "mer_g65amg_13",
         "mer_slk55amg_10",
+        "mer_300slr_55",  # these six: the user, 2026-12-29
+        "mer_cl65amg_10",
+        "mer_e63amg_10",
+        "mer_ml63amg_09",
+        "mer_s65amg_12",
+        "mer_slk55amg_12",
         "por_cayenne_09",
         "por_cayenne_12",
         "vau_monarovxr_05",
