@@ -2,6 +2,10 @@
 
 The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's full notes and the cars it rebuilds).
 
+## Unreleased
+
+- Less traffic at higher felony levels (90, 80, 65, 50, 35 and 25%): the units crash into fewer cars. Nothing disappears: fewer cars come after the ones that are there.
+
 ## v1.1.0c
 
 - The units' sight drops 4 seconds into the cooldown, when the scanner's cooldown music starts, not at once.

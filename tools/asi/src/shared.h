@@ -36,6 +36,8 @@ bool gearbox_display(int* gear, float* revs, bool* handbrake, char* mode, bool* 
 
 // mod_emp: a signal of the Felony Rework's EMP script (0 off, 1 locking on, 2 locking on but off its aim, 3 hit, 4 missed); 1: taken.
 int emp_signal(uint32_t signal);
+// mod_density: the percentage of the ambient traffic a pursuit leaves.
+int density_signal(uint32_t percent);
 // mod_staged_chase: 0 + model the suspect's, 0x1000 + model the police cars' (1: asked for), 0x2000 waiting?, 0x2001 out?, 0x2002 never mind.
 int staged_chase_signal(uint32_t signal);
 // mod_emp: with the car's headlights on or off now, whether to switch them, and to what (a hit makes them flicker).

@@ -304,6 +304,7 @@ int magic_query(uint32_t q)
     if (k >= 0x2000 && k < 0x3000) return (int)(k - 0x2000) < (g_garage_active ? g_max_id : kVanillaIds);  // id listable
     if (k >= 0x3000 && k < 0x4000) return (int)(k - 0x3000) <= g_max_cars;    // n <= cars per maker group
     if (k >= 0x6000) return staged_chase_signal(k - 0x6000);
+    if (k >= 0x5100) return density_signal(k - 0x5100);
     if (k >= 0x5000) return emp_signal(k - 0x5000);
     if (k >= 0x4000 && k < 0x5000) return archive_package_loaded((int)(k - 0x4000)) ? 1 : 0;  // id's package
     return 0;
