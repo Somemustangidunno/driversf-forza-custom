@@ -40,7 +40,7 @@ from dsfforza.convert import (
 from dsfforza.convert.cockpit import geometry as instruments
 from dsfforza.convert.fh4_dials import DialSection, GaugeCover, PrivateGauge
 from dsfforza.convert.forza2dsf.car import CarDims, ForzaCar, PlateLocator, SceneInputs, tyre_centre, tyre_size
-from dsfforza.formats import carbin, fh4_gsf, panel_animation
+from dsfforza.formats import carbin, durango, fh4_gsf, panel_animation
 from dsfforza.formats import forza_gr2 as gr
 
 # ForzaTech-extraction-tools d126767b, scripts/carbin_importer.py, normalized LF.
@@ -79,7 +79,52 @@ def reader():
     fh4_forzavista.bind(ns)
     fh4_paint.bind(ns)
     fh4_calipers.bind(ns)
+    _bind_durango(ns["Texture"])
     return ns
+
+
+# Horizon 2's names for texture slots and their UV scales, and Horizon 4's for the same slots; the constants kept theirs. From the CBMP and TXMP
+# tables of both games' shaderbins (m_ch1normglossalphaemissive, int_ch1diffnormglossalpha, badge_ch1difnormglossao): textures and scales are
+# listed in one order, diffuse, normal, reflectance, gloss, occlusion, opacity. The lit artwork is int_gauges' second texture.
+LATER_NAMES = {
+    1842973913: 2165207588,  # diffuse (DiffuseATexture)
+    3248255181: 1972415244,
+    2355464081: 4192733069,  # normal
+    1930371206: 2485952580,
+    571256108: 1284940182,  # reflectance
+    3411007342: 977636089,
+    2118795745: 2837404023,  # gloss
+    1053368021: 1711498804,
+    1473893534: 1770825295,  # opacity
+    1955985836: 1334899531,
+    1309499017: 3930519298,  # lit artwork
+    3425279802: 1447328092,
+}
+
+
+def _later_names(parameters):
+    for old, new in LATER_NAMES.items():
+        if old in parameters and new not in parameters:
+            parameters[new] = parameters.pop(old)
+
+
+def _bind_durango(texture):
+    """Xbox One textures (Horizon 2) have the console's header and tiling; later games' go to the reference reader."""
+    later = texture.deserialize
+
+    def deserialize(self):
+        data = path_bytes(self.path)
+        if not durango.is_durango(data):
+            return later(self)
+        self.guid = durango.guid(data)
+        self.buffer = durango.to_dds(data)
+        return None
+
+    def path_bytes(path):
+        with later.__globals__["open"](path, "rb") as f:
+            return f.read()
+
+    texture.deserialize = deserialize
 
 
 def stock(scene):
@@ -175,6 +220,9 @@ class Library:
             if instance.name.lower().split("|")[0] == "backfacinggeo":
                 instance.parent_material = _parent_material(ns, blob.stream)
             instance.params.deserialize(blob.stream)
+            # Horizon 2 on Xbox One spells the shaders in mixed case (INT_m_ch2..., badge_metal_CH1...), Horizon 4 in lower case.
+            instance.params.shader_name = (instance.params.shader_name or "").lower()
+            _later_names(instance.params.parameters)
 
         return load
 
@@ -222,13 +270,16 @@ def member(z, name):
 
 
 def palette(data):
-    """Every surveyed finish has one group 29, sometimes after other layers."""
-    if data[:6] != b"burG\x01\x01" or data[20:26] != b"LCNM\x01\x01":
-        raise ValueError("Expected ManufacturerColors v1.1")
-    if len(data) < 44:
+    """Every surveyed finish has one group 29, sometimes after other layers. Version 1.0 is Horizon 2's on Xbox One: a header four bytes
+    shorter, and the group in two bytes."""
+    old = data[:6] == b"burG\x01\x00" and data[16:22] == b"LCNM\x01\x00"
+    if not old and (data[:6] != b"burG\x01\x01" or data[20:26] != b"LCNM\x01\x01"):
+        raise ValueError("Expected ManufacturerColors v1.0 or v1.1")
+    start, record = (40, struct.Struct("<H3fB")) if old else (44, struct.Struct("<I3fB"))
+    if len(data) < start:
         raise ValueError("Truncated ManufacturerColors header")
-    pos, size, raw = struct.unpack_from("<III", data, 32)
-    if pos != 44 or not size or size != raw or len(data) != ((pos + size + 3) & ~3) or any(data[pos + size :]):
+    pos, size, raw = struct.unpack_from("<III", data, start - 12)
+    if pos != start or not size or size != raw or len(data) != ((pos + size + 3) & ~3) or any(data[pos + size :]):
         raise ValueError("Bad ManufacturerColors payload")
     s = io.BytesIO(data[pos : pos + size])
     colours = []
@@ -238,10 +289,10 @@ def palette(data):
             raise ValueError("Missing primary colour")
         primary = []
         for _ in range(layers[0]):
-            record = s.read(17)
-            if len(record) != 17:
+            blob = s.read(record.size)
+            if len(blob) != record.size:
                 raise ValueError("Truncated manufacturer colour")
-            group, r, g, b, length = struct.unpack("<I3fB", record)
+            group, r, g, b, length = record.unpack(blob)
             ref = s.read(length).decode("ascii").lower()
             if len(ref) != length or not ref.endswith(".materialbin"):
                 raise ValueError(f"Unexpected colour {ref}")
