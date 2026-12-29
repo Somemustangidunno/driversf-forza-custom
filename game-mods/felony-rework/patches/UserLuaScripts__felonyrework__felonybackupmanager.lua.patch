@@ -1,7 +1,7 @@
 diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 --- a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
 +++ b/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua
-@@ -4,8 +4,1234 @@
+@@ -4,8 +4,1218 @@
    addUserUpdateFunction("FelonyRework_managingFelonyBackup", FelonyRework_felonyBackupManagerChecks, 120)
  end
  
@@ -14,43 +14,28 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +-- game's traffic in %, by level (dsfcars.asi, mod_density.cpp, leaves the rest of the places on the roads empty; it forgets it 10 s after
 +-- the last word from here).
 +FelonyRework_trafficByLevel = { 100, 90, 80, 70, 55, 45 }
++-- Every few minutes of a pursuit the traffic is the game's own again for a while. Seconds: from one time to the next, and how long.
++FelonyRework_fullTrafficEvery = { 120, 300 }
++FelonyRework_fullTrafficLasts = { 45, 90 }
++fullTrafficFrom, fullTrafficUntil = nil, nil
++function FelonyRework_fullTraffic()
++  local now = g_NetworkTime
++  local last = FelonyRework_fullTrafficEvery[2] + FelonyRework_fullTrafficLasts[2]
++  if not fullTrafficFrom or now >= fullTrafficUntil or fullTrafficFrom - now > last then  -- the last: the clock began again
++    fullTrafficFrom = now + math.random(FelonyRework_fullTrafficEvery[1], FelonyRework_fullTrafficEvery[2])
++    fullTrafficUntil = fullTrafficFrom + math.random(FelonyRework_fullTrafficLasts[1], FelonyRework_fullTrafficLasts[2])
++  end
++  return now >= fullTrafficFrom
++end
 +function FelonyRework_trafficDensity()
 +  if not (Getaway.IsAGetawayActive() or Chase.IsAChaseActive()) or isMissionActive() then
++    fullTrafficFrom = nil
 +    return
 +  end
 +  local level = FelonyRework_pursuitLevel()
 +  local percent = level and FelonyRework_trafficByLevel[math.min(level, 6)]
 +  if percent then
-+    ProfileSettings.GetVehicleUnlocked(8000000 + 0x5100 + percent)
-+  end
-+end
-+
-+-- Now and then a traffic jam, in free roam and in pursuits, not in missions: the roads that come into range while it lasts are full of slow
-+-- cars (mod_density.cpp, "percent" 200; it forgets it 10 s after the last word from here). Seconds: from one to the next, and how long.
-+FelonyRework_jamEvery = { 360, 780 }
-+FelonyRework_jamLasts = { 60, 100 }
-+jamNext, jamUntil, jamClock = nil, nil, nil
-+function FelonyRework_startJam()
-+  jamUntil = g_NetworkTime + math.random(FelonyRework_jamLasts[1], FelonyRework_jamLasts[2])
-+  jamNext = jamUntil + math.random(FelonyRework_jamEvery[1], FelonyRework_jamEvery[2])
-+end
-+function FelonyRework_trafficJam()
-+  local now = g_NetworkTime
-+  if jamClock and now < jamClock then  -- the clock began again
-+    jamNext, jamUntil = nil, nil
-+  end
-+  jamClock = now
-+  if isMissionActive() then
-+    jamUntil = nil
-+    return
-+  end
-+  if not jamNext then
-+    jamNext = now + math.random(FelonyRework_jamEvery[1], FelonyRework_jamEvery[2])
-+  elseif now >= jamNext then
-+    FelonyRework_startJam()
-+  end
-+  if jamUntil and now < jamUntil then
-+    ProfileSettings.GetVehicleUnlocked(8000000 + 0x5100 + 200)
++    ProfileSettings.GetVehicleUnlocked(8000000 + 0x5100 + (FelonyRework_fullTraffic() and 100 or percent))
 +  end
 +end
 +
@@ -1221,7 +1206,6 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
 +  pcall(FelonyRework_shiftProbeStep)
 +  FelonyRework_pursuitTraffic()
 +  pcall(FelonyRework_trafficDensity)
-+  pcall(FelonyRework_trafficJam)
 +  FelonyRework_pursuitCensus()
 +  FelonyRework_dismissRegularsStep()
 +  pcall(FelonyRework_scannerStep)
@@ -1236,7 +1220,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
      if localPlayer.primaryFelony.getawayGameVehicle then
  	  if localPlayer.primaryFelony.settings.getawayMode == "Cop" or localPlayer.primaryFelony.settings.chaseMode == "Cop" then
  	    FelonyRework_felonyBackupManager()
-@@ -21,6 +1247,21 @@
+@@ -21,6 +1231,21 @@
  	  felonyChaseBackupEnable = false
  	  felonyChaseCurrentVehicleOrEvader = nil
  	  forceUpdateSpooledPoliceVehicles = false
@@ -1258,7 +1242,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
  	  getawayFastVehicle = false
  	  getawayHeavyVehicle = false
  	  InterceptorBackup = false
-@@ -61,6 +1302,7 @@
+@@ -61,6 +1286,7 @@
  	  SWATBackupCheckComplete = true
  	end
    end
@@ -1266,7 +1250,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if Chase.IsAChaseActive() then
      if task then
  	  if not felonyChaseBackupMissionCheck then
-@@ -106,102 +1348,89 @@
+@@ -106,102 +1332,89 @@
  
  getawayFastVehicle = false
  interceptorBackupInvalid = false
@@ -1443,7 +1427,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    end
  end
  
-@@ -209,82 +1438,1067 @@
+@@ -209,82 +1422,1067 @@
  SWATBackup = false
  SWATBackupInvalid = false
  function FelonyRework_felonySWATBackup()
@@ -2576,7 +2560,7 @@ diff --git a/Common/UserLuaScripts/felonyrework/felonybackupmanager.lua b/Common
    if SWATBackupCheckComplete then
      SWATBackupCheckComplete = false
    end
-@@ -394,7 +2608,7 @@
+@@ -394,7 +2592,7 @@
      felonyChaseBackupValid = false
    end
    if validCopModelSet and felonyChaseBackupValid and validCopModelsChecked then

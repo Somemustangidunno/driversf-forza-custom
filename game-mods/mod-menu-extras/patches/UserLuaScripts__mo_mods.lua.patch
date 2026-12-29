@@ -141,7 +141,7 @@
              horizontalNav = function(self, direction)
                mods.snoopiiMenu.utilNavigation(self, direction or 1)
                mods.shaderSet = self.currentValue
-@@ -4824,6 +4933,63 @@
+@@ -4824,6 +4933,54 @@
            self.name = self.originalName .. " < "..self.moodsList[self.currentValue].." >"
          end
        }, 
@@ -170,15 +170,6 @@
 +          local rework = rawget(_G, "felony_rework")
 +          if rework and rework.FelonyRework_stageChase then
 +            rework.FelonyRework_stageChase()
-+          end
-+        end
-+      },
-+      { name = "Traffic Jam",
-+        description = "The roads ahead fill up with slow traffic for a minute or so (free roam and pursuits)",
-+        callback = function()
-+          local rework = rawget(_G, "felony_rework")
-+          if rework and rework.FelonyRework_startJam then
-+            rework.FelonyRework_startJam()
 +          end
 +        end
 +      },

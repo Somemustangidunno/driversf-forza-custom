@@ -715,7 +715,15 @@ Build of 17:45 with `TrafficSpawnRadius=700`, `VehicleFullDetail=1`, `TrafficDia
 0x773E30). Pattern: +8 the number of places, +0x64C the node of their ring (first at +0x650; next at +4, place in m at +8, kind at +0xC), +0x654
 its length, +0x658 the speed, +0x65C zero for no traffic. A lane is a loop of ceil((lane + 1500 m) / length) patterns, 100 places at most
 (0x77D00B), and must be longer than the lane (`int3` at 0x77D03A). A place's position is speed x clock, modulo the loop (0x77E110), so a speed
-changed later would make every car jump. The patterns are a copy for each road: `mod_density.cpp` changes them there for its traffic jams.
+changed later would make every car jump. The patterns are a copy for each road: a trial of traffic jams changed them there (commit a613b6dc, taken out again).
+
+On hold: the jam crashed the game after 27 s (2026-12-29, `int3` at 0x77CB5A, after the player hit a traffic car). Confirmed-static: that is in
+`0x77C050`, an audit of a lane's books: +0x7F8 (its places on the road, with an index) must be what a walk over the places counts. It is called
+from 0x780944 when a car of the lane is no longer valid, and from 0x77F2C9 when the lane's list of cars is full: it has room for 50 (+0x4D4 to
++0x72C, 12 bytes each), and the other three that add to it (0x77FC63, 0x780075, 0x780228) do not check. The second would have stopped at 0x77CB48
+before. Not proven: what put the count out. Adjoining stretches of a road are linked (+0x768 before, +0x76C after) and hand their cars over one for
+one (0x77F7DB, 0x780645), so a jammed stretch linked to one with the game's own spacing and speed is the first suspect. A new try has to keep
+linked stretches alike and stay under 50 cars a lane.
 
 ## Open
 

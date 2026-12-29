@@ -7,7 +7,7 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 - Less traffic at higher felony levels (100, 90, 80, 70, 55 and 45%): the units crash into fewer cars. Nothing disappears: fewer cars come after the ones that are there.
 - Hot Pursuit cars: the damage fixes of v1.1.0 are in them too (the front now crumples by 18 to 46 cm at full damage, before it was 0 to 13), one outer mirror a side from the seat (the borrowed cockpit's stood beside the car's own), and no gaps beside the windscreen's pillars of the open cars.
 - The Bugatti logo is drawn anew for its size: 30 round dots in a wider ring and plain white letters (the 50 dots of the real one were a jagged pattern).
-- Now and then a traffic jam, in free roam and in pursuits (every 6 to 14 minutes, for a minute or so; not in missions): the roads ahead fill up with slow traffic. Mod menu, World Tools: "Traffic Jam" starts one (with `--menu-extras`).
+- Every few minutes of a pursuit (2 to 5) the traffic is back at the game's own density for 45 to 90 seconds.
 
 ## v1.1.0c
 
