@@ -198,6 +198,22 @@ PLAIN_TEXELS = 1024  # masked texels under the body: fewer show no stripe, and i
 PLAIN_REACH = 48  # ... near: this many levels in each channel
 
 
+# {paint: its stripe} of cars whose stripes are not the database's on every paint, for per_paint. The 2007 GT500's: the database's own white, and blue
+# on the white car, in place of its grey ones (the user, 2026-12-29).
+_GT500_WHITE = (0xF6, 0xF6, 0xF6)
+PAINT_STRIPES = {
+    "she_gt500_07": {
+        0xC20101: _GT500_WHITE,
+        0x010F58: _GT500_WHITE,
+        0xF6F6F6: (0x01, 0x0F, 0x58),
+        0x050505: _GT500_WHITE,
+        0x333333: _GT500_WHITE,
+        0x646464: _GT500_WHITE,
+        0xFB8604: _GT500_WHITE,
+    },
+}
+
+
 def per_paint(gamedb, media: str, sections, atlases: fm.AtlasCache) -> dict[int, tuple[int, int, int] | None] | None:
     """{paint sequence: its stripe's colour, None for a paint without one} of a car whose stripe Forza draws in one colour per paint
     (Combo_Colors_Exceptions), for paint.forza_colours; None for the other cars. Forza's body shader (FH1 0x7a3e8) then draws the masked texels in
@@ -211,7 +227,7 @@ def per_paint(gamedb, media: str, sections, atlases: fm.AtlasCache) -> dict[int,
         db = sqlite3.connect(f"file:{gamedb}?mode=ro", uri=True)
         try:
             rows = db.execute(
-                "SELECT k.Sequence, e.HasStripe, e.ColorStripe FROM Combo_Colors k JOIN Data_Car c ON c.Id = k.Ordinal LEFT JOIN "
+                "SELECT k.Sequence, k.RGB, e.HasStripe, e.ColorStripe FROM Combo_Colors k JOIN Data_Car c ON c.Id = k.Ordinal LEFT JOIN "
                 "Combo_Colors_Exceptions e ON e.Ordinal = k.Ordinal AND e.Sequence = k.Sequence WHERE lower(c.MediaName) = lower(?)",
                 (media,),
             ).fetchall()
@@ -220,7 +236,7 @@ def per_paint(gamedb, media: str, sections, atlases: fm.AtlasCache) -> dict[int,
         width, height, rgba = atlases.get(fm.NODAMAGE)
     except (sqlite3.Error, FileNotFoundError, OSError):
         return None
-    if not any(has for _, has, _ in rows):
+    if not any(has for _, _, has, _ in rows):
         return None
     covered = Image.new("L", (width, height), 0)
     draw = ImageDraw.Draw(covered)
@@ -238,10 +254,11 @@ def per_paint(gamedb, media: str, sections, atlases: fm.AtlasCache) -> dict[int,
     on = texels[(np.array(covered) > 0) & (texels[..., 3] >= 128)][:, :3].astype(int)
     if len(on) < PLAIN_TEXELS or (np.abs(on - np.median(on, 0)).max(1) <= PLAIN_REACH).mean() < PLAIN_STRIPE:
         return None
-    colours = {}
-    for sequence, has, raw in rows:
+    colours, chosen = {}, PAINT_STRIPES.get(media.lower(), {})
+    for sequence, paint_rgb, has, raw in rows:
         value = int(raw or 0) & 0xFFFFFF
-        colours[sequence] = ((value >> 16) & 255, (value >> 8) & 255, value & 255) if has else None
+        own = ((value >> 16) & 255, (value >> 8) & 255, value & 255)
+        colours[sequence] = chosen.get(int(paint_rgb) & 0xFFFFFF, own) if has else None
     return colours
 
 

@@ -2,7 +2,7 @@
 
 import unittest
 
-from dsfforza.convert import paint
+from dsfforza.convert import paint, stripes
 
 
 def colour(sequence, rgb, *, metallic=False, striped=True, stripe=None):
@@ -14,6 +14,11 @@ RED, WHITE, BLACK = (200, 10, 10), (250, 250, 250), (5, 5, 5)
 
 
 class StripePerPaint(unittest.TestCase):
+    def test_the_2007_gt500_has_no_grey_stripe_and_none_in_its_paint(self):
+        for rgb, stripe in stripes.PAINT_STRIPES["she_gt500_07"].items():
+            self.assertNotEqual(((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255), stripe)
+            self.assertIn(stripe, ((0xF6, 0xF6, 0xF6), (0x01, 0x0F, 0x58)))
+
     def test_other_cars_keep_the_vanilla_slot(self):
         for metallic in (False, True):
             params = paint.shade(colour(1, RED, metallic=metallic, striped=False))
