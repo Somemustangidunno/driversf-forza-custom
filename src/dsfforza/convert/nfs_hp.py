@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from dsfforza.convert import nfs_aero, nfs_bumper, nfs_lamps, paint, plates, police, police_agency
+from dsfforza.convert import nfs_aero, nfs_bumper, nfs_lamps, nfs_wheel, paint, plates, police, police_agency
 from dsfforza.convert.forza2dsf.car import CarDims, ForzaCar, PlateLocator, SceneInputs, tyre_centre
 from dsfforza.formats import carbin, nfs_animation, nfs_car
 from dsfforza.formats import dds as dds_fmt
@@ -77,6 +77,7 @@ CORNER_OUT, CORNER_UP = (
     0.6,
     0.05,
 )  # m from the middle; over the door line: the seal of the closed car behind an outer mirror
+DIAL_REACH, DIAL_LIFT = 0.6, 0.001  # m: round the steering wheel; over the panel they are on
 FOOT, FRAME_DEPTH = 0.03, 0.02  # m: over the windscreen's foot; behind the glass
 HEADREST = 0.26
 RAIL_OVER_DOOR, RAIL_OUT = 0.1, 0.45  # m: over the windscreen's foot, from the middle (the head rests are nearer)
@@ -130,6 +131,9 @@ class Spec:
     rear_drive: bool = False  # where `base` drives all four wheels
     open_top: bool = False  # where `cabin` has a roof: its lining is left out
     forza_bumper: bool = False  # its front bumper is the `cabin` car's (convert/nfs_bumper.py)
+    wheel: str = (
+        ""  # the Forza car whose steering wheel is made into its own (convert/nfs_wheel.py), for a car without `cabin`
+    )
     dark_frame: bool = False  # the bright moulding round its windscreen is gloss black
     stripe_paints: bool = False  # each of its paints has a stripe colour of its own
     stripes: bool = False  # its own livery layer is the car's stripes (a police car's is its county's: left out)
@@ -494,6 +498,7 @@ class Builder:
         self.lamps = nfs_lamps.Lamps(source, finest, self._no_lamp)
         self.sections: dict[str, carbin.Section] = {}
         self.cabin: dict[str, carbin.Section] = {}
+        self.dials: list[tuple] = []  # (positions, normals, UVs, triangles) of the lit, textured parts: _dials_inside
 
     def plan(self) -> None:
         """The images the meshes draw with, before a UV is given out."""
@@ -741,6 +746,13 @@ class Builder:
         if self.stripes and technique == "body_fh4" and (stripe := self.source.stripe(mesh)) is not None:
             self._stripe(mesh, lod, stripe, hanging=hanging)
         positions, normals, uv, triangles = self.uv(mesh, technique)
+        if (
+            lod == 0
+            and technique == "dsf_trim_art"
+            and "Emissive" in mesh.shader
+            and self.source.colour_texture(mesh) is not None
+        ):
+            self.dials.append((positions * TURN, normals * TURN, uv, triangles))
         source_triangles = mesh.triangles
         panes = window_names(positions * TURN, triangles, self.door_split) if technique == "window" else None
         part = mesh.parts[source_triangles[:, 0]] if hanging else np.zeros(len(triangles), int)
@@ -1173,6 +1185,16 @@ def _dark_frame(sections: dict[str, carbin.Section], uv: tuple[float, float]) ->
                 body.subsections.append(replace(sub, index_type=4, indices=triangles[~frame].reshape(-1).tolist()))
 
 
+def _dials_inside(dials: list, cabin: dict[str, carbin.Section]) -> None:
+    """The instruments by the steering wheel into the cockpit, for a car that keeps Hot Pursuit's own: they are lit parts among the bodywork's, which
+    has one flat colour from the seat."""
+    points = carbin.pool_arrays(cabin["steering_wheel"].lod0_vertices)[0]
+    wheel = (points.min(0) + points.max(0)) / 2
+    for positions, normals, uv, triangles in dials:
+        near = (np.linalg.norm(positions[triangles] - wheel, axis=2) < DIAL_REACH).all(1)
+        _add(cabin, "interior", 0, "interior", positions + DIAL_LIFT * normals, normals, uv, triangles[near])
+
+
 def _frame_lining(sections: dict[str, carbin.Section]) -> None:
     """An open car's own lining of the windscreen's frame, from the interior to the body. The cockpit entry takes the whole interior from the
     closed car's cockpit, whose trim there _roofless cuts away: from the seat there was sky between the pillar and its outer strips."""
@@ -1286,6 +1308,7 @@ def read_car(
     *,
     police: bool = False,
     cabin_from: Path | None = None,
+    wheel_from: Path | None = None,
     colours: list | None = None,
 ) -> tuple[ForzaCar, CarDims, Sheet]:
     source, sheet = Source(Path(game), spec.car), Sheet()
@@ -1303,6 +1326,8 @@ def read_car(
     bumper = nfs_bumper.Bumper(cabin_from, spec.cabin) if spec.forza_bumper and cabin_from is not None else None
     if bumper is not None:
         bumper.plan(sheet)
+    if wheel_from is not None:
+        sheet.want(nfs_wheel.EMBLEM, badge(game, spec))
     build.plan()
     build.body()
     if bumper is not None:
@@ -1322,6 +1347,13 @@ def read_car(
     colours = colours or [
         paint.ForzaColour(i, rgb, metallic=True, colour_class="") for i, rgb in enumerate(spec.colours)
     ]
+    if cabin_from is None:
+        _dials_inside(build.dials, build.cabin)
+    if wheel_from is not None:
+        build.cabin["steering_wheel"] = nfs_wheel.build(
+            wheel_from, spec.wheel, build.cabin["steering_wheel"], sheet, _add
+        )
+        sheet.finish()
     cockpit = list(build.cabin.values())
     if cabin_from is not None:
         _own_dash_inside(build.sections)

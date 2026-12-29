@@ -2513,6 +2513,9 @@ def choose_options(parser) -> list[str]:
                 print("\n  ADVANCED: the conversion pipeline and the installer's safety steps.")
                 print("  Don't use these unless you know what you're doing; a normal install needs none of them.")
             print(f"  {i}. [{'x' if flag in on else ' '}] {text}   ({flag})")
+        print(
+            "\n  t. make the disc images smaller (tracks, music, videos and filler left out; the originals are kept unless you say so)"
+        )
         if mode != 4:
             print(f"\n  u. speeds in: {units[unit][1]}")
             print(f"  j. cars at a time: {jobs or 'automatic'} (advanced)")
@@ -2542,6 +2545,10 @@ def choose_options(parser) -> list[str]:
         elif answer == "p" and mode == 1:
             since = input("patches the build already has, 0 for none (empty: as recorded): ").strip()
             since = since if since.isdigit() else ""
+        elif answer == "t":
+            from dsfforza.build import iso_trim
+
+            iso_trim.main([])
         elif answer == "u":
             unit = (unit + 1) % len(units)
         elif answer == "j":

@@ -109,3 +109,13 @@ Both models from the driver's eye, five views (the head turns 45 degrees left, 3
 sky is a hole, the other way round a leftover. Seats and inside mirrors differ in every car with a borrowed cockpit. It found the missing bonnets
 (`NOT_BORROWED`). Open: the 918 beside the driver's feet (Hot Pursuit has no inner panel there, only backs of the bodywork), the Boxster Spyder at the
 driver's mirror corner, the Zonda along the passenger's door top.
+
+## The E7's cabin, and the dials of the two cars that keep their own (2026-12-29)
+
+- Hot Pursuit's cabins of the E7 and the 918 follow the real ones (the user's photographs); cockpits of the Taurus, Charger, Carrera GT and Panamera were tried
+  and make other cars of them. Their instruments are lit, textured parts among the bodywork's (`Emissive`), which has one flat colour from the seat:
+  `_dials_inside` adds those round the steering wheel to the cockpit. The needles are part of the picture and stand still.
+- `Spec.wheel` (`convert/nfs_wheel.py`): the Maserati GranTurismo S's wheel (the user's idea) for the E7's, 37.1 against 37.5 cm. Its parts are told apart by
+  Forza's material names; which of them are the silver V is by eye, from the photograph.
+- Horizon 2 on Xbox One: single car zips open with the FH4 reader (`convert/fh4.py`), without the shared `cars/_library` (materials, textures). The Huracan
+  has 240,000 triangles outside against 22,500 on Xbox 360, the same shape; the cockpit 96,000 against 68,000, nearly the same to the eye.

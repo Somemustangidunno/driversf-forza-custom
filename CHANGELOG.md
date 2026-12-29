@@ -15,6 +15,8 @@ The SFPD edition, patch by patch (`tools/batches/patchlogs/` holds each patch's 
 - Shelby GT500 (2007): white stripes on every paint and blue ones on the white car; the grey ones are gone.
 - From the seat of Hot Pursuit's cars: their own bonnet (the cockpit's donor's stood there, or none), their own quarter windows, no strip of the closed car's seal at the Bentley's mirror.
 - Cockpits: no more holes behind see-through overlays (the Porsche 911s' passenger door; also in Forza's 997s from their next build on).
+- Carbon Motors E7 and Porsche 918: their dials show from the seat. The E7 has a round steering wheel (the Maserati GranTurismo S's, with the E7's silver V and emblem) instead of the angular one.
+- Smaller disc images: `t` in the installer's menu, or `dsff iso_trim`, leaves out the tracks, music, videos and filler (six discs: 47 to 19 GB). The cars come out the same. The originals are kept unless you say so.
 
 ## v1.1.0c
 

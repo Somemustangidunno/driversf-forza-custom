@@ -22,7 +22,9 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import hashlib
 import io
+import os
 import struct
 import sys
 from collections.abc import Iterator
@@ -201,6 +203,108 @@ class XIso:
         with out.open("wb") as target:
             for offset in range(0, entry.size, block):
                 target.write(self.read(entry, offset, block))
+
+
+def _tree(names: list[bytes]) -> tuple[list[int], dict[int, tuple[int | None, int | None]]]:
+    """(the entries in the order they are stored, {entry: (left, right)}) of a directory's balanced search tree over sorted `names`."""
+    order, children = [], {}
+
+    def add(low: int, high: int) -> int | None:
+        if low >= high:
+            return None
+        middle = (low + high) // 2
+        order.append(middle)
+        children[middle] = (add(low, middle), add(middle + 1, high))
+        return middle
+
+    add(0, len(names))
+    return order, children
+
+
+def _directory_table(entries: list[tuple[bytes, int, int, int]]) -> bytes:
+    """A directory's table from its (name, sector, size, attributes); the size depends on the names alone."""
+    entries = sorted(entries, key=lambda e: e[0].upper())
+    order, children = _tree([e[0] for e in entries])
+    places, at = {}, 0
+    for k in order:
+        length = (14 + len(entries[k][0]) + 3) // 4 * 4
+        if at % SECTOR + length > SECTOR:  # an entry lies in one sector
+            at = (at + SECTOR - 1) // SECTOR * SECTOR
+        places[k] = at
+        at += length
+    if at > 0xFFFF * 4:
+        raise ValueError("too many files in one directory")
+    table = bytearray(b"\xff" * max(SECTOR, (at + SECTOR - 1) // SECTOR * SECTOR))
+    for k in order:
+        name, sector, size, attributes = entries[k]
+        left, right = (0 if c is None else places[c] // 4 for c in children[k])
+        struct.pack_into("<HHIIBB", table, places[k], left, right, sector, size, attributes, len(name))
+        table[places[k] + 14 : places[k] + 14 + len(name)] = name
+    return bytes(table)
+
+
+def write(image: XIso, entries: list[FileEntry], out: Path, progress=None, block: int = 4 << 20) -> dict[str, bytes]:
+    """A new image ("xiso": the partition alone) at `out` with these files of `image`, their paths and attributes as they are.
+    Returns {path: SHA-256 of what was read}; `progress(bytes)` is called as they are copied."""
+    folders: dict[str, list] = {"": []}
+    attributes = {e.path: e.attributes for e in image.files() if e.is_dir}
+    for entry in entries:
+        parts = entry.path.split("/")
+        for depth in range(1, len(parts)):
+            folder = "/".join(parts[:depth])
+            if folder not in folders:
+                folders[folder] = []
+                folders["/".join(parts[: depth - 1])].append(folder)
+        folders["/".join(parts[:-1])].append(entry)
+
+    def name(child) -> bytes:
+        return (child if isinstance(child, str) else child.path).rsplit("/", 1)[-1].encode("latin-1")
+
+    def sectors(size: int) -> int:
+        return (size + SECTOR - 1) // SECTOR
+
+    # the tables first, then the files in the order they have on the disc
+    at, tables, files = 0x10000 // SECTOR + 1, {}, {}
+    for folder, children in folders.items():
+        size = len(_directory_table([(name(c), 0, 0, 0) for c in children]))
+        tables[folder] = at, size
+        at += sectors(size)
+    ordered = sorted(entries, key=lambda e: e.sector)
+    for entry in ordered:
+        files[entry.path] = at
+        at += sectors(entry.size)
+    digests = {}
+    with out.open("wb") as target:
+        target.truncate(at * SECTOR)
+        for folder, children in folders.items():
+            rows = [
+                (name(c), *tables[c], attributes.get(c, DIRECTORY))
+                if isinstance(c, str)
+                else (name(c), files[c.path], c.size, c.attributes)
+                for c in children
+            ]
+            target.seek(tables[folder][0] * SECTOR)
+            target.write(_directory_table(rows))
+        for entry in ordered:
+            target.seek(files[entry.path] * SECTOR)
+            digest = hashlib.sha256()
+            for offset in range(0, entry.size, block):
+                data = image.read(entry, offset, block)
+                if len(data) != min(block, entry.size - offset):
+                    raise EOFError(f"{entry.path}: the image ends inside it")
+                digest.update(data)
+                target.write(data)
+                if progress:
+                    progress(len(data))
+            digests[entry.path] = digest.digest()
+        header = bytearray(SECTOR)
+        header[:20] = header[-20:] = MAGIC
+        struct.pack_into("<II", header, 20, *tables[""])
+        target.seek(0x10000)
+        target.write(header)
+        target.flush()
+        os.fsync(target.fileno())
+    return digests
 
 
 class _EntryFile(io.RawIOBase):

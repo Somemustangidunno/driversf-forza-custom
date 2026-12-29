@@ -50,6 +50,7 @@ CARS = {
             SOBER,
             (0, 0, 0.47, 0.98),
             built_in_lights=True,
+            wheel="MAS_GranTurismoS_10",
         ),
         Spec(
             321070,
@@ -385,7 +386,7 @@ def _set_eye(db: sqlite3.Connection, cid: int, spec: Spec, body: list) -> None:
     """The place the cockpit camera hangs from (CarPartPositions 9, between the driver's hands): the cabin's car's, moved with the cabin.
     With Hot Pursuit's own cabin there is none: the converter takes the steering wheel's middle."""
     where = "FROM CarPartPositions WHERE PartId = 9 AND Ordinal = "
-    source, place = _cabin_folder(spec), None
+    source, place = _forza_folder(spec.cabin), None
     if source is not None:
         other = sqlite3.connect(f"file:{(source.parent / 'gamedb.slt').as_posix()}?mode=ro", uri=True)
         try:
@@ -524,11 +525,11 @@ def factory_colours(game: Path, spec: Spec) -> list[paint.ForzaColour]:
     return out
 
 
-def _cabin_folder(spec: Spec) -> Path | None:
-    """The base car's extracted Forza files, for its cockpit; None when it is not wanted or not here (Hot Pursuit's cabin stays)."""
-    if not spec.cabin:
+def _forza_folder(name: str) -> Path | None:
+    """A Forza car's extracted files, for its cockpit or steering wheel; None when none is wanted or it is not here (Hot Pursuit's stays)."""
+    if not name:
         return None
-    folders = (REPO / "out" / "cache" / game / spec.cabin for game in ("fm4", "fh1"))
+    folders = (REPO / "out" / "cache" / game / name for game in ("fm4", "fh1"))
     return next((f for f in folders if (f / "nodamage_lod0.xds").is_file()), None)
 
 
@@ -537,7 +538,13 @@ def prepare(args, spec: Spec, game: Path, base_db: Path, work: Path, log=print, 
     folder = work / spec.media
     folder.mkdir(parents=True, exist_ok=True)
     car, dims, sheet = nfs_hp.read_car(
-        game, folder, spec, police=police, cabin_from=_cabin_folder(spec), colours=factory_colours(game, spec)
+        game,
+        folder,
+        spec,
+        police=police,
+        cabin_from=_forza_folder(spec.cabin),
+        wheel_from=_forza_folder(spec.wheel),
+        colours=factory_colours(game, spec),
     )
     points = [v.position for s in car.body for v in s.lod0_vertices]
     box = [min(p[i] for p in points) for i in range(3)], [max(p[i] for p in points) for i in range(3)]
