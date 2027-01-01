@@ -57,7 +57,7 @@ More info on it's repo.
 - Supports the Logitech G29 SE by default.
 - Adds Shifter support [paddle + H-Pattern, used based on transmission type]
 - Adds Clutch support
-- Physical handbrake support is untested, wheels have toggle handbrake behavior instead of hold
+- Physical handbrake support is untested, wheels have toggle handbrake behavior instead of hold.
 
 
 If you want your own wheel supported, run wheel-setup.cmd. If the wheel still isn't supported make a issue.
