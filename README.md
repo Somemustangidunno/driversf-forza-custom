@@ -49,7 +49,7 @@ More info on it's repo.
 **Car building**
 - Accurate (hopefully) topspeeds for the cars, especially those above 207 MPH [note that ingame speed is different from speedo speed, only accurate on speedo]
 - Support For Forza Horizon 1 DLC, and Forza Horizon 2 [Xbox 360 .iso]
-- Race cars and vehicles with other kinds of decals [stripes etc] actually get them now, they may look a bit choppy sometimes but they should work
+- Race cars and vehicles with other kinds of decals [stripes etc] actually get them now, they may look a bit choppy sometimes but they should work [uses upstream version for v1.1.0 onwards] 
 - License plate positions manually checked for each car, should be way more accurate now.
 - The full list, patch by patch: [CHANGELOG.md](CHANGELOG.md) and `tools/batches/patchlogs/`
 
